@@ -83,7 +83,7 @@ test("a tab dragged to the right edge splits; one page in both panes is typed in
   await expect(page.locator(".pane-drop-split")).toBeVisible();
   await page.mouse.move(panel.x + panel.width * 0.85, panel.y + panel.height * 0.5, { steps: 16 });
   await expect(page.locator(".pane-drop-split[data-over]")).toBeVisible();
-  await expect(page.locator(".tab-drag-hint")).toHaveText("Release to split right");
+  await expect(page.locator(".tab-drag-image .drag-chip-text")).toHaveText("Release to split right");
   await shots(page, "drag-to-split");
   await page.mouse.up();
   await expect.poll(() => names(page, "Open pages, right")).toEqual(["Beta"]);

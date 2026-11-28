@@ -82,7 +82,7 @@ const localTree = (page: Page) => page.getByRole("tree", { name: "Pages in this 
 const workspaces = (page: Page) => page.getByRole("tree", { name: /^Workspaces on / });
 const workspaceRow = (page: Page, name: string) => workspaces(page).getByRole("treeitem", { name: new RegExp(`^${name}`) });
 const pagesIn = (page: Page, name: string) => page.getByRole("group", { name: `Pages in ${name}` });
-const badge = (page: Page) => page.locator(".space-drag-badge");
+const badge = (page: Page) => page.locator(".drag-chip .drag-chip-text");
 /** The Private Space header, a drop target (it heads a reorderable sidebar section, ADR-0019 amendment). */
 const header = (page: Page) => page.locator('.side-section[data-section="private"] > .sec-drop');
 
@@ -242,6 +242,10 @@ test.describe("drag and drop between the Private Space and a workspace", () => {
 
     // A viewer workspace takes no pages.
     const viewer = await startDrag(page, localTree(page).getByRole("treeitem", { name: "Diary", exact: true }));
+    // From the start of the drag, every workspace says whether it takes the page (0.12.4).
+    await expect(workspaceRow(page, "Studio")).toHaveAttribute("data-drop-ready", "yes");
+    await expect(workspaceRow(page, "Gallery")).toHaveAttribute("data-drop-ready", "refused");
+    await shot(page, "drop-ready-light");
     await viewer.over(workspaceRow(page, "Gallery"), 0.5);
     await expect(badge(page)).toHaveText("You are a viewer in Gallery.");
     await expectIndicator(page, []);
@@ -259,11 +263,11 @@ test.describe("drag and drop between the Private Space and a workspace", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(await readdir(vault)).not.toContain("Secret.md");
 
-    // Within the Private Space: a file move, no dialog, no badge.
+    // Within the Private Space: a file move, no dialog; the chip says where it goes (0.12.4).
     const inTree = await startDrag(page, localTree(page).getByRole("treeitem", { name: "Diary", exact: true }));
     await inTree.over(localTree(page).getByRole("treeitem", { name: "Projects" }), 0.5);
     await expectIndicator(page, ["Projects: inside"]);
-    await expect(badge(page)).toHaveCount(0);
+    await expect(badge(page)).toHaveText("Move into Projects");
     await inTree.drop();
     await expect.poll(async () => (await readdir(join(vault, "Projects"))).sort()).toEqual(["Diary.md", "Notes.md", "Plan.md"]);
     await expect(page.getByRole("dialog")).toHaveCount(0);

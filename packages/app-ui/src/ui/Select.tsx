@@ -188,10 +188,11 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
     }
   };
 
-  // The search field takes focus when the list opens.
+  // The search field takes focus when the list opens, once placed: a browser does not focus inside the hidden first render.
+  const placed = place !== null;
   useLayoutEffect(() => {
-    if (open && filter) field.current?.focus();
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (open && placed && filter) field.current?.focus();
+  }, [open, placed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Before paint: below the button when it fits, otherwise on the side with more room, clamped to the window. Then it
   // follows the button each frame while open: the dialog around it can still be animating in or move (the bubble moves

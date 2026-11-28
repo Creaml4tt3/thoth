@@ -79,7 +79,7 @@ async function signInWithToken(page: Page, token: string) {
 const workspaces = (page: Page) => page.getByRole("tree", { name: /^Workspaces on / });
 const workspaceRow = (page: Page, name: string) => workspaces(page).getByRole("treeitem", { name: new RegExp(`^${name}`) });
 const pagesIn = (page: Page, name: string) => page.getByRole("group", { name: `Pages in ${name}` });
-const badge = (page: Page) => page.locator(".space-drag-badge");
+const badge = (page: Page) => page.locator(".drag-chip .drag-chip-text");
 
 async function shot(page: Page, name: string) {
   await mkdir(SHOTS, { recursive: true });
