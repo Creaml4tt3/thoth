@@ -60,7 +60,7 @@ const live = (ws: FakeWorkspace) => [...ws.pages.values()].filter((p) => !p.dele
 const row = (tree: HTMLElement, name: string | RegExp) => within(tree).getByRole("treeitem", { name });
 /** The Private Space header (its name and the Local badge). */
 const header = () => within(screen.getByRole("complementary")).getByText("Local").closest(".sec") as HTMLElement;
-const badge = () => document.querySelector(".space-drag-badge");
+const badge = () => document.querySelector(".drag-chip .drag-chip-text");
 
 async function expand(app: Harness, list: HTMLElement) {
   await app.user.click(row(list, /^Studio/));

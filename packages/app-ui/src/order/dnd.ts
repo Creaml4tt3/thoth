@@ -183,7 +183,7 @@ export function useTreeDnd(options: TreeDndOptions): TreeDnd {
       clearHover();
       if (via.current === id) via.current = null;
       setDrop(null);
-      if (found) setSpaceHover({ owner: key, x: event.clientX, y: event.clientY, text: found.to.text, to: null });
+      if (found) setSpaceHover({ owner: key, x: event.clientX, y: event.clientY, text: found.to.text, to: null, kind: "refused" });
       else clearSpaceHover(key);
       return;
     }
@@ -192,7 +192,7 @@ export function useTreeDnd(options: TreeDndOptions): TreeDnd {
     event.dataTransfer.dropEffect = modeAtDrop(event);
     via.current = id;
     setDrop((d) => (highlight === null ? null : d?.id === highlight && d.zone === "inside" ? d : { id: highlight, zone: "inside" }));
-    setSpaceHover({ owner: key, x: event.clientX, y: event.clientY, text, to });
+    setSpaceHover({ owner: key, x: event.clientX, y: event.clientY, text, to, kind: modeAtDrop(event) });
     if (highlight === id && opts.current.onHoverOpen) {
       if (hover.current?.id !== id) {
         clearHover();
@@ -314,7 +314,7 @@ export function useAcrossDropZone(resolve: (drag: SpaceDrag, move: boolean) => A
   const over = (event: DragEvent<HTMLElement>) => {
     const found = find(event);
     if (found === null) return clearSpaceHover(owner);
-    setSpaceHover({ owner, x: event.clientX, y: event.clientY, text: found.to.text, to: found.to.to });
+    setSpaceHover({ owner, x: event.clientX, y: event.clientY, text: found.to.text, to: found.to.to, kind: found.to.to === null ? "refused" : modeAtDrop(event) });
     if (found.to.to === null) return; // refused: the pointer shows "no drop"
     event.preventDefault();
     event.dataTransfer.dropEffect = modeAtDrop(event);

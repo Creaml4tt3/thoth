@@ -375,6 +375,8 @@ export const en = {
       noTransfers: (server: string) => `${server} does not accept transfers.`,
       exportRestricted: (workspace: string) => `${workspace} does not allow copying or moving its pages out.`,
       signedOut: (server: string) => `Sign in to ${server} first.`,
+      /** The key hint on a Move chip: holding it copies instead. */
+      copyKey: (mac: boolean): string => (mac ? "⌥ copy" : "Alt copy"),
     },
   },
 

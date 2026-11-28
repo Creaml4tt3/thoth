@@ -32,6 +32,7 @@ import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { IconButton } from "@thoth/app-ui/ui/IconButton.tsx";
 import { SidebarResizer, useSidebarWidth } from "@thoth/app-ui/ui/SidebarResizer.tsx";
 import { TooltipLayer, tipIfClipped } from "@thoth/app-ui/ui/Tooltip.tsx";
+import { SpaceDragBadge } from "@thoth/app-ui/order/SpaceDragBadge.tsx";
 import { HintContext } from "@thoth/app-ui/keyboard/hints.ts";
 import { Mark } from "@thoth/app-ui/ui/Mark.tsx";
 import { Notice } from "@thoth/app-ui/ui/Notice.tsx";
@@ -606,6 +607,7 @@ export function WorkspaceApp({ env, directory, capabilities, account, signOut, s
         </main>
         {!side.hidden && <SidebarResizer sidebar={sidebar} shell={shell} />}
         <TooltipLayer />
+        <SpaceDragBadge />
         <div className="sr-only" aria-live="polite" aria-atomic="true" data-favorites-note="">
           {favoriteSaid}
         </div>

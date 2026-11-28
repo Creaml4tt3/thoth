@@ -324,6 +324,7 @@ export const th: Strings = {
       noTransfers: (server) => `${server} ไม่รับการโอนย้าย`,
       exportRestricted: (workspace) => `${workspace} ไม่อนุญาตให้คัดลอกหรือย้ายหน้าออกไป`,
       signedOut: (server) => `เข้าสู่ระบบ ${server} ก่อน`,
+      copyKey: (mac) => (mac ? "⌥ คัดลอก" : "Alt คัดลอก"), // REVIEW
     },
   },
 
