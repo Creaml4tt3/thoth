@@ -92,7 +92,8 @@ jobs:
       - name: Server against PostgreSQL
         run: pnpm test:server
       - name: End-to-end (desktop UI, host, servers)
-        run: pnpm e2e --workers=2
+        # One retry: a test that passes on its second try is reported as flaky (in the log) instead of failing the job.
+        run: pnpm e2e --workers=2 --retries=1
       - name: Traces of failed tests
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

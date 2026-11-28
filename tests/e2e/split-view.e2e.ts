@@ -4,7 +4,7 @@
  * conflict), the separator moved from the keyboard, the same layout after a restart, a tab of the right pane moved to a
  * new window, and axe in light and dark.
  *
- * Pictures (light and dark) go to `.tmp/split-shots/` in the main checkout (THOTH_SPLIT_SHOTS overrides it).
+ * Pictures (light and dark) go to `.tmp/split-shots/` in this checkout (THOTH_SPLIT_SHOTS overrides it).
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -14,9 +14,10 @@ import { axe } from "./assistant.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
+import { REPO } from "../ports/harness.ts";
 import { pickSpace } from "./pick-space.ts";
 
-const SHOTS = process.env["THOTH_SPLIT_SHOTS"] ?? "/Users/user/Desktop/Creaml4tt3/thoth/.tmp/split-shots";
+const SHOTS = process.env["THOTH_SPLIT_SHOTS"] ?? join(REPO, ".tmp", "split-shots");
 let built: { dist: string; bridgeDir: string; binary: string };
 let scratch: string;
 let vault: string;
