@@ -5,7 +5,7 @@ import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { NotificationBell } from "@thoth/app-ui/notifications/NotificationBell.tsx";
 import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
 import { IconButton } from "@thoth/app-ui/ui/IconButton.tsx";
-import { useAcrossDropZone } from "@thoth/app-ui/order/dnd.ts";
+import { useAcrossDropZone, useDropReady } from "@thoth/app-ui/order/dnd.ts";
 import { requestNewFolder, requestNewPage } from "@thoth/app-ui/order/new-folder-request.ts";
 import { onSpaceDrop, useSpaceHoverAt } from "@thoth/app-ui/order/space-drag.ts";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
@@ -221,6 +221,7 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
   // The header is where a workspace page goes to the Private Space's top level (ADR-0006, amendment of 2026-10-26).
   const rootDrop = useAcrossDropZone((drag, move) => privateAcross(servers, drag, "", null, move, ttree.across));
   const rootLit = useSpaceHoverAt((to) => to.kind === "private" && to.folder === "");
+  const rootReady = useDropReady((drag) => privateAcross(servers, drag, "", null, true, ttree.across));
 
   const privateSection: SidebarSection = {
     id: PRIVATE_SECTION,
@@ -235,6 +236,7 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
     ],
     drop: rootDrop,
     dropLit: rootLit,
+    dropReady: rootReady,
     actions: (
       <>
         {pages.length > 0 && (

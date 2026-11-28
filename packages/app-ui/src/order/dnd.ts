@@ -17,8 +17,8 @@
  * A row can also be dragged onto the other space's tree (`carry` in the source tree, `across` in the target; see
  * `space-drag.ts`). That only asks for the transfer dialog; within one tree everything works as described above.
  */
-import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type HTMLAttributes } from "react";
-import { SPACE_DRAG_TYPE, beginSpaceDrag, clearSpaceHover, currentSpaceDrag, currentSpaceHover, dropAcrossSpaces, encodeSpaceDrag, endSpaceDrag, modeAtDrop, setSpaceHover, useSpaceHoverOwner, type SpaceDestination, type SpaceDrag } from "./space-drag.ts";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type HTMLAttributes } from "react";
+import { SPACE_DRAG_TYPE, beginSpaceDrag, clearSpaceHover, currentSpaceDrag, currentSpaceHover, dropAcrossSpaces, encodeSpaceDrag, endSpaceDrag, modeAtDrop, setSpaceHover, useSpaceDrag, useSpaceHoverOwner, type SpaceDestination, type SpaceDrag } from "./space-drag.ts";
 
 /** Where a drag from the other space would land over a row, and what the pointer says. */
 export interface AcrossTarget {
@@ -345,4 +345,22 @@ export function useAcrossDropZone(resolve: (drag: SpaceDrag, move: boolean) => A
       dropAcrossSpaces({ drag: found.drag, to: found.to.to, mode: modeAtDrop(event) });
     },
   };
+}
+
+/** What a place says about the drag under way: it takes it ("yes"), it refuses it (with why), or nothing. */
+export type DropReady = { "data-drop-ready"?: "yes" | "refused"; title?: string };
+
+/**
+ * While pages are dragged in the sidebar, whether this place takes them, so it can light up before the pointer gets
+ * there (0.12.4). `resolve` is the place's own drop rule (as for `useAcrossDropZone`), asked once per drag as a move.
+ */
+export function useDropReady(resolve: (drag: SpaceDrag) => AcrossTarget | null): DropReady {
+  const drag = useSpaceDrag();
+  const latest = useRef(resolve);
+  latest.current = resolve;
+  return useMemo(() => {
+    const found = drag ? latest.current(drag) : null;
+    if (!found) return {};
+    return found.to ? { "data-drop-ready": "yes" } : { "data-drop-ready": "refused", title: found.text };
+  }, [drag]);
 }

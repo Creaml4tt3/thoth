@@ -481,3 +481,7 @@ html[data-os-effect] .sidebar { background-color: var(--thoth-sidebar-glass); --
 }
 /* !important: the night and system-dark grain rules above are more specific than these opt-outs. */
 @media (forced-colors: active), print { :is(.shell, .sidebar, .tabstrip, .main) { background-image: none !important; } }
+
+/* While pages are dragged in the sidebar, the places that take them (0.12.4). No transition: it just appears. */
+[data-drop-ready="yes"] { outline: 2px dashed var(--thoth-drop-indicator); outline-offset: -2px; }
+[data-drop-ready="refused"] { opacity: .5; }

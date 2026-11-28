@@ -195,6 +195,38 @@ describe("Private Space → workspace by drag and drop", () => {
   });
 });
 
+describe("places light up when a drag starts (0.12.4)", () => {
+  it("a Private Space drag outlines the workspace that takes it, and the outline goes when the drag ends", async () => {
+    const { local, list } = await start();
+    const data = dataTransfer();
+    fireEvent.dragStart(row(local, "Plan"), { dataTransfer: data });
+    expect(row(list, /^Studio/).getAttribute("data-drop-ready")).toBe("yes");
+    expect(header().hasAttribute("data-drop-ready")).toBe(false);
+    fireEvent.dragEnd(row(local, "Plan"), { dataTransfer: data });
+    expect(document.querySelector("[data-drop-ready]")).toBeNull();
+  });
+
+  it("a workspace that would refuse is marked refused, with the reason, never outlined as taking it", async () => {
+    const { local, list } = await start({ role: "viewer" });
+    const data = dataTransfer();
+    fireEvent.dragStart(row(local, "Plan"), { dataTransfer: data });
+    expect(row(list, /^Studio/).getAttribute("data-drop-ready")).toBe("refused");
+    expect(row(list, /^Studio/).getAttribute("title")).toContain("viewer");
+    fireEvent.dragEnd(row(local, "Plan"), { dataTransfer: data });
+    expect(document.querySelector("[data-drop-ready]")).toBeNull();
+  });
+
+  it("a workspace drag outlines the Private Space header, not its own workspace", async () => {
+    const { app, list } = await start();
+    const group = await expand(app, list);
+    const data = dataTransfer();
+    fireEvent.dragStart(row(group, "Roadmap"), { dataTransfer: data });
+    expect(header().getAttribute("data-drop-ready")).toBe("yes");
+    expect(row(list, /^Studio/).hasAttribute("data-drop-ready")).toBe(false);
+    fireEvent.dragEnd(row(group, "Roadmap"), { dataTransfer: data });
+  });
+});
+
 describe("workspace → Private Space by drag and drop", () => {
   it("a workspace page dropped on the Private Space header opens the dialog for its top level", async () => {
     const { app, roadmap, local, list } = await start();
