@@ -2,6 +2,7 @@
 import { cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useTreeDnd, type DropZone } from "../src/order/dnd.ts";
+import { currentSpaceHover, endSpaceDrag } from "../src/order/space-drag.ts";
 
 afterEach(() => {
   cleanup();
@@ -13,6 +14,7 @@ const TOP = "top";
 function Tree({ drops, open = true }: { drops: [string, string, DropZone][]; open?: boolean }) {
   const dnd = useTreeDnd({
     enabled: true,
+    hint: (id, zone) => `${zone}:${id}`,
     canContain: (id) => id === "dir",
     canOrder: true,
     onlyInside: (id) => id === TOP,
@@ -42,6 +44,16 @@ function at(target: HTMLElement, type: "dragOver" | "dragEnter" | "drop" | "drag
 }
 
 describe("useTreeDnd", () => {
+  it("a move within the tree shows a Move chip saying where, gone when the drag ends", () => {
+    render(<Tree drops={[]} />);
+    fireEvent.dragStart(screen.getByTestId("b"), { dataTransfer: data });
+    at(screen.getByTestId("dir"), "dragOver", 0.5);
+    expect(currentSpaceHover()).toMatchObject({ kind: "move", text: "inside:dir", to: null });
+    fireEvent.dragEnd(screen.getByTestId("b"), { dataTransfer: data });
+    expect(currentSpaceHover()).toBeNull();
+    endSpaceDrag();
+  });
+
   it("accepts a drop on dragenter as well as dragover (it cancels both)", () => {
     render(<Tree drops={[]} />);
     fireEvent.dragStart(screen.getByTestId("b"), { dataTransfer: data });

@@ -331,6 +331,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     enabled: !selection.active,
     canContain: (id) => id !== TOP && find(id)?.kind === "folder",
     onlyInside: (id) => id === TOP,
+    hint: (over, zone) => (over === TOP ? tt.across.moveInto(tt.moveDialog.topLevel) : zone === "inside" ? tt.across.moveInto(label(over)) : tt.across.moveHere),
     firstChild: (id) => {
       const node = id === TOP ? undefined : find(id);
       return node?.kind === "folder" && open.has(node.path) ? (node.children[0]?.path ?? null) : null;

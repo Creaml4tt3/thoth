@@ -18,7 +18,7 @@
  * `space-drag.ts`). That only asks for the transfer dialog; within one tree everything works as described above.
  */
 import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type HTMLAttributes } from "react";
-import { SPACE_DRAG_TYPE, beginSpaceDrag, clearSpaceHover, currentSpaceDrag, dropAcrossSpaces, encodeSpaceDrag, endSpaceDrag, modeAtDrop, setSpaceHover, useSpaceHoverOwner, type SpaceDestination, type SpaceDrag } from "./space-drag.ts";
+import { SPACE_DRAG_TYPE, beginSpaceDrag, clearSpaceHover, currentSpaceDrag, currentSpaceHover, dropAcrossSpaces, encodeSpaceDrag, endSpaceDrag, modeAtDrop, setSpaceHover, useSpaceHoverOwner, type SpaceDestination, type SpaceDrag } from "./space-drag.ts";
 
 /** Where a drag from the other space would land over a row, and what the pointer says. */
 export interface AcrossTarget {
@@ -74,6 +74,8 @@ export interface TreeDndOptions {
   carry?(id: string): SpaceDrag | null;
   /** A drag from another tree is over row `id`: where it would land, or null when this row is no place for it at all. */
   across?(drag: SpaceDrag, id: string, move: boolean): AcrossTarget | null;
+  /** The words of the Move chip for a drop at `over` within this tree ("Move into Projects"); none without it. */
+  hint?(over: string, zone: DropZone): string;
 }
 
 export interface TreeDnd {
@@ -140,13 +142,15 @@ export function useTreeDnd(options: TreeDndOptions): TreeDnd {
 
   const reset = useCallback(() => {
     if (drag.current !== null && currentSpaceDrag()?.row === drag.current) endSpaceDrag();
+    // A Move chip of this tree's own drag (`hint`).
+    if (currentSpaceHover()?.owner.startsWith(`${owner}\n`)) clearSpaceHover();
     drag.current = null;
     via.current = null;
     clearHover();
     clearActive();
     setDragging(null);
     setDrop(null);
-  }, [clearHover, clearActive]);
+  }, [clearHover, clearActive, owner]);
 
   /** Where a drop on the row `id` would go, or null when it would not be allowed. */
   const target = (event: DragEvent<HTMLElement>, id: string): DropState | null => {
@@ -205,16 +209,20 @@ export function useTreeDnd(options: TreeDndOptions): TreeDnd {
   const hoverOn = (event: DragEvent<HTMLElement>, id: string) => {
     if (drag.current === null) return hoverAcross(event, id);
     const to = target(event, id);
+    const key = `${owner}\n${id}`;
     if (to === null) {
       // Nothing may be dropped here: no row shows an indicator.
       clearHover();
       via.current = null;
       setDrop(null);
+      clearSpaceHover(key);
       return;
     }
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     via.current = id;
+    const words = opts.current.hint?.(to.id, to.zone);
+    if (words !== undefined) setSpaceHover({ owner: key, x: event.clientX, y: event.clientY, text: words, to: null, kind: "move" });
     setDrop((d) => (d?.id === to.id && d.zone === to.zone ? d : to));
     if (to.zone === "inside" && opts.current.onHoverOpen) {
       if (hover.current?.id !== id) {

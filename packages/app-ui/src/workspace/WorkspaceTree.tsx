@@ -583,6 +583,7 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
     enabled: canWrite && expanded,
     canContain: () => true,
     onlyInside: (id) => id === TOP,
+    hint: (over, zone) => (over === TOP ? tt.across.moveInto(workspace.name) : zone === "inside" ? tt.across.moveInto(titleOf(over)) : tt.across.moveHere),
     firstChild: (id) => (id !== TOP && open.has(id) && nodes ? (childrenOf(nodes, id, ordered)[0]?.id ?? null) : null),
     canOrder: ordered,
     canDrop: (dragId, overId, zone) => {

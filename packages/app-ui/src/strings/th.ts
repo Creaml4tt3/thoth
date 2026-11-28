@@ -325,6 +325,8 @@ export const th: Strings = {
       exportRestricted: (workspace) => `${workspace} ไม่อนุญาตให้คัดลอกหรือย้ายหน้าออกไป`,
       signedOut: (server) => `เข้าสู่ระบบ ${server} ก่อน`,
       copyKey: (mac) => (mac ? "⌥ คัดลอก" : "Alt คัดลอก"), // REVIEW
+      moveInto: (name) => `ย้ายเข้า ${name}`, // REVIEW
+      moveHere: "ย้ายมาที่นี่", // REVIEW
     },
   },
 

@@ -377,6 +377,9 @@ export const en = {
       signedOut: (server: string) => `Sign in to ${server} first.`,
       /** The key hint on a Move chip: holding it copies instead. */
       copyKey: (mac: boolean): string => (mac ? "⌥ copy" : "Alt copy"),
+      /** A move within one Space, by the pointer. */
+      moveInto: (name: string) => `Move into ${name}`,
+      moveHere: "Move here",
     },
   },
 
