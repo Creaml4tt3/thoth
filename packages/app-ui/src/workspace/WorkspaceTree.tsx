@@ -599,7 +599,9 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
     onDrop: drop,
     // The workspace row itself opens only for a drag from the Private Space (a drag within needs it open already).
     onHoverOpen: (id) => (id === TOP ? !expanded && directory.expand(server, workspace.id) : toggle(id, true)),
-    // A viewer's rows stay undraggable, as before; they copy out with the page's "Copy to Private Space…".
+    // Dropped on a pane, a page opens there (0.12.4), also for a viewer; a folder does not.
+    opens: (id) => (id === TOP || directory.getState().trees[key]?.kinds[id]?.folder || !fresh()?.some((n) => n.id === id) ? null : { kind: "workspace", server, workspace: workspace.id, page: id }),
+    // A viewer's rows only open; they copy out with the page's "Copy to Private Space…".
     ...(spaceDrops ? { across, ...(canWrite ? { carry } : {}) } : {}),
   });
 

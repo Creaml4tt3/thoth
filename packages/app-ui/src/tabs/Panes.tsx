@@ -11,7 +11,9 @@
  * - The separator follows the `SidebarResizer` pattern; the left pane's width is `--thoth-pane-ratio` of the panes, clamped
  *   in CSS so each pane keeps 320px while there is room for both.
  */
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { OPEN_OWNER, currentOpenDrag } from "../order/open-drag.ts";
+import { clearSpaceHover, setSpaceHover } from "../order/space-drag.ts";
 import { useStrings } from "../strings/index.ts";
 import { tip } from "../ui/Tooltip.tsx";
 import type { MenuItem } from "../order/ContextMenu.tsx";
@@ -123,6 +125,38 @@ export function Panes({ tabs, bar, content, notices }: Props) {
     tabs.moveToPane(id, to, index);
   };
 
+  /**
+   * A page dragged from the sidebar (`open-drag.ts`) over the pane `index`: on its tab bar it opens in a new tab, on the
+   * page area in place. Capture phase, so the editor never takes the drop as text.
+   */
+  const openDrop = (index: number) => {
+    const owner = `${OPEN_OWNER}${index}`;
+    const where = (event: DragEvent<HTMLElement>) => (event.target as Element | null)?.closest?.(".tabstrip") != null;
+    const over = (event: DragEvent<HTMLElement>) => {
+      if (currentOpenDrag() === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = "copy";
+      setSpaceHover({ owner, x: event.clientX, y: event.clientY, text: where(event) ? t.dropOpenNewTab : t.dropOpenHere, to: null, kind: "window" });
+    };
+    return {
+      onDragEnterCapture: over,
+      onDragOverCapture: over,
+      onDragLeave: (event: DragEvent<HTMLElement>) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) clearSpaceHover(owner);
+      },
+      onDropCapture: (event: DragEvent<HTMLElement>) => {
+        const target = currentOpenDrag();
+        if (target === null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        clearSpaceHover(owner);
+        tabs.focusPane(index);
+        tabs.open(target, where(event) ? { newTab: true } : {});
+      },
+    };
+  };
+
   const partsFor = (index: number, state: TabsState): PaneParts => ({
     index,
     state,
@@ -160,6 +194,7 @@ export function Panes({ tabs, bar, content, notices }: Props) {
             data-active-pane={split && active ? "" : undefined}
             onFocus={() => tabs.focusPane(index)}
             onPointerDownCapture={() => tabs.focusPane(index)}
+            {...openDrop(index)}
           >
             {bar(partsFor(index, state))}
             {index === 0 && notices}

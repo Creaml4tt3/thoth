@@ -948,6 +948,9 @@ export const en = {
     /** On a tab dragged over the other pane. */
     dropHere: "Release to move to this pane",
     dropSplit: "Release to split right",
+    /** A page dragged from the sidebar onto a tab bar, or onto the page area (0.12.4). */
+    dropOpenNewTab: "Open in new tab",
+    dropOpenHere: "Open here",
     movedToPane: (label: string, right: boolean) => `${label} moved to the ${right ? "right" : "left"} pane`,
     resizePanes: "Resize panes",
     resizePanesHint: "Drag, or use the arrow keys. Enter or a double-click makes them equal.",

@@ -472,9 +472,9 @@ export function TabBar({ tabs, active, onActivate, onClose, onNew, onMove, onDet
       {(drag?.detach || drag?.zone) && (
         // Out of the bar, a picture of the tab follows the pointer and says what letting go will do. The list clips
         // anything outside it, so this is fixed to the window.
-        <div className="tab-drag-image" aria-hidden="true" style={{ left: drag.x + 12, top: drag.y + 16 }}>
+        <div className="tab-drag-image" aria-hidden="true" style={{ transform: `translate3d(${drag.x + 12}px, ${drag.y + 16}px, 0)` }}>
           <span className="tab-drag-label">{labelOf(drag.id)}</span>
-          <DragChip kind={drag.zone && paneDrop ? (drag.zone === "split" ? "split" : "move") : "window"} text={drag.zone && paneDrop ? paneDrop.label(drag.zone) : t.releaseForWindow} x={0} y={0} />
+          <DragChip kind={drag.zone && paneDrop ? (drag.zone === "split" ? "split" : "move") : "window"} text={drag.zone && paneDrop ? paneDrop.label(drag.zone) : t.releaseForWindow} />
         </div>
       )}
       <div className="sr-only" aria-live="polite" aria-atomic="true" data-tabs-said="">

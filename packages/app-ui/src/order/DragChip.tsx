@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { currentPlatform } from "../keyboard/shortcuts.ts";
 import { useStrings } from "../strings/index.ts";
 import { Icon, type IconName } from "../ui/Icon.tsx";
@@ -10,10 +11,10 @@ const ICON: Record<DragHintKind, IconName> = { move: "move-in", copy: "copy", wi
  * signal; screen readers hear the words through the live region of whoever draws the chip. `copyKey` shows the Alt/Option
  * hint on a Move chip, only where holding it really copies (a drag across Spaces).
  */
-export function DragChip({ kind, text, x, y, copyKey = false }: { kind: DragHintKind; text: string; x: number; y: number; copyKey?: boolean }) {
+export function DragChip({ kind, text, at, copyKey = false, ref }: { kind: DragHintKind; text: string; at?: { x: number; y: number }; copyKey?: boolean; ref?: Ref<HTMLDivElement> }) {
   const t = useStrings().tree.across;
   return (
-    <div className="drag-chip" data-kind={kind} style={{ left: x + 14, top: y + 22 }} aria-hidden="true">
+    <div ref={ref} className="drag-chip" data-kind={kind} style={at ? { transform: chipTransform(at.x, at.y) } : undefined} aria-hidden="true">
       <span className="drag-chip-icon">
         <Icon name={ICON[kind]} size={12} />
       </span>
@@ -22,3 +23,6 @@ export function DragChip({ kind, text, x, y, copyKey = false }: { kind: DragHint
     </div>
   );
 }
+
+/** Where the chip sits for the pointer at (x, y): below and to the right of it, moved on the GPU (no layout). */
+export const chipTransform = (x: number, y: number): string => `translate3d(${x + 14}px, ${y + 22}px, 0)`;

@@ -354,6 +354,8 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
       void arrange(drag, folder, index);
     },
     onHoverOpen: (id) => id !== TOP && setFolder(id, true),
+    // Dropped on a pane, a page opens there (0.12.4); a board as a Board tab.
+    opens: (path) => (find(path)?.kind !== "page" ? null : extname(path) === ".canvas" ? { kind: "board", path } : { kind: "page", path }),
     // Across spaces (ADR-0006, amendment of 2026-10-26): a page (or the selection it is in) or a folder's pages go
     // to a workspace; a workspace page lands in the folder under the pointer, or the folder of the page under it.
     carry: (path): SpaceDrag | null => {
