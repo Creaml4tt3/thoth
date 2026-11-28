@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
 import { PAGE_TITLE_MAX, WORKSPACE_NAME_MAX, roleCan, type TreeNode, type Workspace } from "@thoth/workspace-protocol";
 import { ContextMenu, type MenuItem } from "../order/ContextMenu.tsx";
-import { useTreeDnd, type AcrossTarget, type DropZone, type TreeDnd } from "../order/dnd.ts";
+import { useDropReady, useTreeDnd, type AcrossTarget, type DropZone, type TreeDnd } from "../order/dnd.ts";
 import { betweenRefusal, crossDirection, refusalText, spaceDropRefusal, workspaceAccess, type SpaceDrag } from "../order/space-drag.ts";
 import { Disclosure, FolderColorName, FolderIcon, PageIcon } from "../order/icons.tsx";
 import { MoveToDialog, type Destination } from "../order/MoveToDialog.tsx";
@@ -583,6 +583,7 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
     enabled: canWrite && expanded,
     canContain: () => true,
     onlyInside: (id) => id === TOP,
+    hint: (over, zone) => (over === TOP ? tt.across.moveInto(workspace.name) : zone === "inside" ? tt.across.moveInto(titleOf(over)) : tt.across.moveHere),
     firstChild: (id) => (id !== TOP && open.has(id) && nodes ? (childrenOf(nodes, id, ordered)[0]?.id ?? null) : null),
     canOrder: ordered,
     canDrop: (dragId, overId, zone) => {
@@ -739,6 +740,7 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
 
   // The workspace row takes drops ("to the top level") but is not itself draggable.
   const { draggable: _draggable, onDragStart: _onDragStart, ...topDrop } = dnd.rowProps(TOP);
+  const ready = useDropReady((drag) => (spaceDrops ? across(drag, TOP, true) : null));
   const movingNode = moving ? nodes?.find((n) => n.id === moving) : undefined;
   /** The workspace row's own menu: Members…, for owners Rename… and Delete…, and for writers New page and New folder. */
   const rowItems: MenuItem[] = [
@@ -788,6 +790,7 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
           title={t.onServer(workspace.name, serverLabel)}
           {...tipIfClipped(workspace.name)}
           {...topDrop}
+          {...ready}
         >
           <Disclosure open={expanded} />
           <span className="tree-label">{workspace.name}</span>

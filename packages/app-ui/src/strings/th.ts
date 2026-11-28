@@ -324,6 +324,9 @@ export const th: Strings = {
       noTransfers: (server) => `${server} ไม่รับการโอนย้าย`,
       exportRestricted: (workspace) => `${workspace} ไม่อนุญาตให้คัดลอกหรือย้ายหน้าออกไป`,
       signedOut: (server) => `เข้าสู่ระบบ ${server} ก่อน`,
+      copyKey: (mac) => (mac ? "⌥ คัดลอก" : "Alt คัดลอก"), // REVIEW
+      moveInto: (name) => `ย้ายเข้า ${name}`, // REVIEW
+      moveHere: "ย้ายมาที่นี่", // REVIEW
     },
   },
 
@@ -1125,6 +1128,9 @@ export const th: Strings = {
     switcher: "บอร์ด", // REVIEW
     filterTag: "แท็ก", // REVIEW
     filterFolder: "โฟลเดอร์", // REVIEW
+    searchTags: "ค้นหาแท็ก", // REVIEW
+    searchFolders: "ค้นหาโฟลเดอร์", // REVIEW
+    noMatch: "ไม่พบรายการที่ตรงกัน", // REVIEW
     create: "สร้าง", // REVIEW
     cancel: "ยกเลิก", // REVIEW
     addNoteFilter: "ค้นหาหน้า", // REVIEW

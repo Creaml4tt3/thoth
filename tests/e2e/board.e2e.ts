@@ -156,3 +156,31 @@ test("the Board shows the Overview, builds a board, draws string into a link, an
   // Nothing else was written: only Ideas.md got its link line.
   for (const [path, text] of Object.entries(FILES)) if (path !== "Ideas.md") expect(await readFile(join(vault, path), "utf8"), path).toBe(text);
 });
+
+test("the Overview's tag filter takes typing: a search narrows the list, no match changes nothing (0.12.4)", async ({ page }) => {
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Board", exact: true }).click();
+  const overview = page.getByRole("application", { name: "Overview" });
+  await expect(overview.getByRole("button", { name: /^Plan,/ })).toBeVisible();
+  const tag = page.getByRole("combobox", { name: "Tag" }).first();
+  await tag.click();
+  const search = page.getByRole("combobox", { name: "Search tags" });
+  await expect(search).toBeFocused();
+  await search.fill("#ID");
+  const list = page.locator(`[id="${await tag.getAttribute("aria-controls")}"]`);
+  await expect(list.getByRole("option")).toHaveText(["All tags", "#idea"]);
+  await search.press("Enter");
+  await expect(list).toHaveCount(0);
+  await expect(tag).toBeFocused();
+  await expect(tag).toHaveText(/#idea/);
+  await expect(overview.getByRole("button", { name: /^Ideas,/ })).toBeVisible();
+  await expect(overview.getByRole("button", { name: /^Plan,/ })).toHaveCount(0);
+  if (process.env["THOTH_SHOTS"]) await page.screenshot({ path: join(process.env["THOTH_SHOTS"], "board-tag-filter.png") });
+  expect(await axe(page, ".board-tab")).toEqual([]);
+
+  // A letter on the closed filter opens it searching; a search with no match leaves the filter as it was.
+  await tag.press("z");
+  await expect(search).toHaveValue("z");
+  await expect(page.locator(".select-list .select-empty")).toHaveText("No matches");
+  await search.press("Enter");
+  await expect(tag).toHaveText(/#idea/);
+});

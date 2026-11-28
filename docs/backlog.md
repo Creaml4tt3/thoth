@@ -33,6 +33,12 @@ something ("later", "no", "yes, next"), write it on the line. New ideas go in th
 ## Ideas not decided yet
 
 **Writing and editing**
+- **Drop a `.md` file from Finder or File Explorer on a window to open it (S–M).** Planned for 0.12.4 (drag hints
+  spec, item 3) and held back: it needs Tauri's native drag-drop (`dragDropEnabled: true`). With it on, wry 0.57 hands
+  every file drag to Tauri and never to the page on macOS (`wkwebview/drag_drop.rs`: Tauri's handler always returns
+  true), so images dropped into a page (ADR-0028) would stop working; on Windows WebView2 it also stops the app's own
+  HTML drags. A way through: take image drops natively too and pass their paths to the page's image insert, or wait
+  for a per-drop "not mine" answer in Tauri. Dock and Open With already open `.md` files (0.12.3).
 - Thai word-by-word cursor moves and deletion in both editors with `Intl.Segmenter` (S–M). Check CodeMirror #686 first.
 - Remember each page's Blocks/Plain choice after a restart (S); today it is kept in memory only (`editor/mode.ts`).
 - Editing one list item or table cell rewrites the whole list or table in canonical form (M), `packages/editor/src/serialize.ts`.

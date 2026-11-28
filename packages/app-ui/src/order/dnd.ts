@@ -17,8 +17,8 @@
  * A row can also be dragged onto the other space's tree (`carry` in the source tree, `across` in the target; see
  * `space-drag.ts`). That only asks for the transfer dialog; within one tree everything works as described above.
  */
-import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type HTMLAttributes } from "react";
-import { SPACE_DRAG_TYPE, beginSpaceDrag, clearSpaceHover, currentSpaceDrag, dropAcrossSpaces, encodeSpaceDrag, endSpaceDrag, modeAtDrop, setSpaceHover, useSpaceHoverOwner, type SpaceDestination, type SpaceDrag } from "./space-drag.ts";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type HTMLAttributes } from "react";
+import { SPACE_DRAG_TYPE, beginSpaceDrag, clearSpaceHover, currentSpaceDrag, currentSpaceHover, dropAcrossSpaces, encodeSpaceDrag, endSpaceDrag, modeAtDrop, setSpaceHover, useSpaceDrag, useSpaceHoverOwner, type SpaceDestination, type SpaceDrag } from "./space-drag.ts";
 
 /** Where a drag from the other space would land over a row, and what the pointer says. */
 export interface AcrossTarget {
@@ -74,6 +74,8 @@ export interface TreeDndOptions {
   carry?(id: string): SpaceDrag | null;
   /** A drag from another tree is over row `id`: where it would land, or null when this row is no place for it at all. */
   across?(drag: SpaceDrag, id: string, move: boolean): AcrossTarget | null;
+  /** The words of the Move chip for a drop at `over` within this tree ("Move into Projects"); none without it. */
+  hint?(over: string, zone: DropZone): string;
 }
 
 export interface TreeDnd {
@@ -140,13 +142,15 @@ export function useTreeDnd(options: TreeDndOptions): TreeDnd {
 
   const reset = useCallback(() => {
     if (drag.current !== null && currentSpaceDrag()?.row === drag.current) endSpaceDrag();
+    // A Move chip of this tree's own drag (`hint`).
+    if (currentSpaceHover()?.owner.startsWith(`${owner}\n`)) clearSpaceHover();
     drag.current = null;
     via.current = null;
     clearHover();
     clearActive();
     setDragging(null);
     setDrop(null);
-  }, [clearHover, clearActive]);
+  }, [clearHover, clearActive, owner]);
 
   /** Where a drop on the row `id` would go, or null when it would not be allowed. */
   const target = (event: DragEvent<HTMLElement>, id: string): DropState | null => {
@@ -183,7 +187,7 @@ export function useTreeDnd(options: TreeDndOptions): TreeDnd {
       clearHover();
       if (via.current === id) via.current = null;
       setDrop(null);
-      if (found) setSpaceHover({ owner: key, x: event.clientX, y: event.clientY, text: found.to.text, to: null });
+      if (found) setSpaceHover({ owner: key, x: event.clientX, y: event.clientY, text: found.to.text, to: null, kind: "refused" });
       else clearSpaceHover(key);
       return;
     }
@@ -192,7 +196,7 @@ export function useTreeDnd(options: TreeDndOptions): TreeDnd {
     event.dataTransfer.dropEffect = modeAtDrop(event);
     via.current = id;
     setDrop((d) => (highlight === null ? null : d?.id === highlight && d.zone === "inside" ? d : { id: highlight, zone: "inside" }));
-    setSpaceHover({ owner: key, x: event.clientX, y: event.clientY, text, to });
+    setSpaceHover({ owner: key, x: event.clientX, y: event.clientY, text, to, kind: modeAtDrop(event) });
     if (highlight === id && opts.current.onHoverOpen) {
       if (hover.current?.id !== id) {
         clearHover();
@@ -205,16 +209,20 @@ export function useTreeDnd(options: TreeDndOptions): TreeDnd {
   const hoverOn = (event: DragEvent<HTMLElement>, id: string) => {
     if (drag.current === null) return hoverAcross(event, id);
     const to = target(event, id);
+    const key = `${owner}\n${id}`;
     if (to === null) {
       // Nothing may be dropped here: no row shows an indicator.
       clearHover();
       via.current = null;
       setDrop(null);
+      clearSpaceHover(key);
       return;
     }
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     via.current = id;
+    const words = opts.current.hint?.(to.id, to.zone);
+    if (words !== undefined) setSpaceHover({ owner: key, x: event.clientX, y: event.clientY, text: words, to: null, kind: "move" });
     setDrop((d) => (d?.id === to.id && d.zone === to.zone ? d : to));
     if (to.zone === "inside" && opts.current.onHoverOpen) {
       if (hover.current?.id !== id) {
@@ -244,6 +252,12 @@ export function useTreeDnd(options: TreeDndOptions): TreeDnd {
         if (carried) {
           event.dataTransfer.setData(SPACE_DRAG_TYPE, encodeSpaceDrag(carried));
           beginSpaceDrag(carried);
+        } else {
+          // The row can be gone before its dragend (its tree re-rendered): any drop or dragend in the window clears
+          // this tree's Move chip. A carried drag gets the same from `beginSpaceDrag`.
+          const end = () => setTimeout(() => currentSpaceHover()?.owner.startsWith(`${owner}\n`) && clearSpaceHover(), 0);
+          window.addEventListener("drop", end, { capture: true, once: true });
+          window.addEventListener("dragend", end, { capture: true, once: true });
         }
         const picture = dragImage(event.currentTarget);
         if (picture) {
@@ -314,7 +328,7 @@ export function useAcrossDropZone(resolve: (drag: SpaceDrag, move: boolean) => A
   const over = (event: DragEvent<HTMLElement>) => {
     const found = find(event);
     if (found === null) return clearSpaceHover(owner);
-    setSpaceHover({ owner, x: event.clientX, y: event.clientY, text: found.to.text, to: found.to.to });
+    setSpaceHover({ owner, x: event.clientX, y: event.clientY, text: found.to.text, to: found.to.to, kind: found.to.to === null ? "refused" : modeAtDrop(event) });
     if (found.to.to === null) return; // refused: the pointer shows "no drop"
     event.preventDefault();
     event.dataTransfer.dropEffect = modeAtDrop(event);
@@ -337,4 +351,22 @@ export function useAcrossDropZone(resolve: (drag: SpaceDrag, move: boolean) => A
       dropAcrossSpaces({ drag: found.drag, to: found.to.to, mode: modeAtDrop(event) });
     },
   };
+}
+
+/** What a place says about the drag under way: it takes it ("yes"), it refuses it (with why), or nothing. */
+export type DropReady = { "data-drop-ready"?: "yes" | "refused"; title?: string };
+
+/**
+ * While pages are dragged in the sidebar, whether this place takes them, so it can light up before the pointer gets
+ * there (0.12.4). `resolve` is the place's own drop rule (as for `useAcrossDropZone`), asked once per drag as a move.
+ */
+export function useDropReady(resolve: (drag: SpaceDrag) => AcrossTarget | null): DropReady {
+  const drag = useSpaceDrag();
+  const latest = useRef(resolve);
+  latest.current = resolve;
+  return useMemo(() => {
+    const found = drag ? latest.current(drag) : null;
+    if (!found) return {};
+    return found.to ? { "data-drop-ready": "yes" } : { "data-drop-ready": "refused", title: found.text };
+  }, [drag]);
 }

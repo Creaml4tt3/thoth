@@ -25,6 +25,7 @@ import { loadSidebarLayout, saveSectionCollapsed, saveSectionOrder, subscribeSid
 import { useDesktopStrings } from "../../strings/index.ts";
 import { arrangeSections, moveSection } from "./sections.ts";
 import { useListDrag } from "@thoth/app-ui/order/list-drag.ts";
+import type { DropReady } from "@thoth/app-ui/order/dnd.ts";
 
 export interface SidebarSection {
   /** `private`, `server:<id>` or `agents` (sections.ts). */
@@ -41,6 +42,8 @@ export interface SidebarSection {
   drop?: Pick<HTMLAttributes<HTMLElement>, "onDragEnter" | "onDragOver" | "onDragLeave" | "onDrop">;
   /** The header is lit as the place a drop would land. */
   dropLit?: boolean;
+  /** While a drag is under way: whether the header takes it (0.12.4). */
+  dropReady?: DropReady;
   /** Put first in the header's menu, before moving the section (0.2.6: New page and New folder). */
   items?: MenuItem[];
   children: ReactNode;
@@ -188,6 +191,7 @@ export function SidebarSections({ root, sections }: { root: string; sections: re
             <div
               className={s.drop ? "sec sec-drop" : "sec"}
               data-drop={s.dropLit ? "inside" : undefined}
+              {...s.dropReady}
               {...s.drop}
               onPointerDown={(event) => onPointerDown(event, id)}
               onKeyDown={(event) => onKeyDown(event, id)}

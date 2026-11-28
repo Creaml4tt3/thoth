@@ -86,6 +86,26 @@ function at(target: HTMLElement, type: "dragOver" | "dragEnter" | "drop" | "drag
 }
 
 describe("useTreeDnd across spaces", () => {
+  it("the chip turns from Move to Copy while Alt is held over the same row, and back", () => {
+    render(<Trees drops={[]} />);
+    const data = transfer();
+    fireEvent.dragStart(screen.getByTestId("a"), { dataTransfer: data });
+    at(screen.getByTestId("p"), "dragOver", data);
+    expect(currentSpaceHover()).toMatchObject({ kind: "move", text: "Move to W…" });
+    at(screen.getByTestId("p"), "dragOver", data, { altKey: true });
+    expect(currentSpaceHover()).toMatchObject({ kind: "copy", text: "Copy to W…" });
+    at(screen.getByTestId("p"), "dragOver", data);
+    expect(currentSpaceHover()?.kind).toBe("move");
+  });
+
+  it("a refused row gives the refused chip", () => {
+    render(<Trees drops={[]} />);
+    const data = transfer();
+    fireEvent.dragStart(screen.getByTestId("a"), { dataTransfer: data });
+    at(screen.getByTestId("refuse"), "dragOver", data);
+    expect(currentSpaceHover()).toMatchObject({ kind: "refused", to: null, text: "You are a viewer in W" });
+  });
+
   it("dragstart publishes what the row carries, as shared state and as drag data, allowing copy or move", () => {
     render(<Trees drops={[]} />);
     const data = transfer();

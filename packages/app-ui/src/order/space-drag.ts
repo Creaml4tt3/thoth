@@ -206,6 +206,9 @@ export function useSpaceDrag(): SpaceDrag | null {
 
 // ------------------------------------------------------------------ what the pointer is over
 
+/** What letting go does, for the chip by the pointer: each has its own icon, colour and words. */
+export type DragHintKind = "move" | "copy" | "window" | "split" | "refused";
+
 export interface SpaceHover {
   /** Who set it (a row of a tree, the Private Space header): only its own leave clears it. */
   owner: string;
@@ -214,8 +217,9 @@ export interface SpaceHover {
   y: number;
   /** "Copy to Studio…", or why not ("You are a viewer in Studio"). */
   text: string;
-  /** Null when the drop is refused. */
+  /** Null when the drop is refused, or when the drag stays in its own tree. */
   to: SpaceDestination | null;
+  kind: DragHintKind;
 }
 
 let hover: SpaceHover | null = null;
@@ -225,7 +229,7 @@ const emitHover = () => {
 };
 
 export function setSpaceHover(next: SpaceHover): void {
-  if (hover && hover.owner === next.owner && hover.x === next.x && hover.y === next.y && hover.text === next.text && sameDestination(hover.to, next.to)) return;
+  if (hover && hover.owner === next.owner && hover.x === next.x && hover.y === next.y && hover.text === next.text && hover.kind === next.kind && sameDestination(hover.to, next.to)) return;
   hover = next;
   emitHover();
 }

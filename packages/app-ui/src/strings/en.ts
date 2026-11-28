@@ -375,6 +375,11 @@ export const en = {
       noTransfers: (server: string) => `${server} does not accept transfers.`,
       exportRestricted: (workspace: string) => `${workspace} does not allow copying or moving its pages out.`,
       signedOut: (server: string) => `Sign in to ${server} first.`,
+      /** The key hint on a Move chip: holding it copies instead. */
+      copyKey: (mac: boolean): string => (mac ? "⌥ copy" : "Alt copy"),
+      /** A move within one Space, by the pointer. */
+      moveInto: (name: string) => `Move into ${name}`,
+      moveHere: "Move here",
     },
   },
 
@@ -1239,6 +1244,10 @@ export const en = {
     switcher: "Board",
     filterTag: "Tag",
     filterFolder: "Folder",
+    /** The search field at the top of the open tag and folder filters. */
+    searchTags: "Search tags",
+    searchFolders: "Search folders",
+    noMatch: "No matches",
     create: "Create",
     cancel: "Cancel",
     addNoteFilter: "Find a page",

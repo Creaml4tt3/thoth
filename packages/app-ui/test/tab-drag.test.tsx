@@ -295,6 +295,7 @@ describe("dragging a tab out of the bar (desktop)", () => {
     expect(shifts()).toEqual({ A: 0, B: 0, C: 0, D: 0 }); // the dragged tab waits in its place, the picture follows the pointer
     expect(tabEl("B").dataset["detach"]).toBe("");
     expect(screen.getByText("Release to open in a new window")).toBeTruthy();
+    expect(document.querySelector('.drag-chip[data-kind="window"]')?.textContent).toContain("Release to open in a new window");
     drag.move(360);
     expect(shifts()).toEqual({ A: 0, B: 200, C: -100, D: -100 });
     expect(screen.queryByText("Release to open in a new window")).toBeNull();
@@ -473,6 +474,7 @@ describe("dragging a tab to a pane (ADR-0030)", () => {
     drag.move(drag.from + 10);
     drag.move(800, 300);
     expect(screen.getByText("Release to split right")).toBeTruthy();
+    expect(document.querySelector('.drag-chip[data-kind="split"]')?.textContent).toContain("Release to split right");
     expect(shifts()).toEqual({ A: 0, B: 0, C: 0 });
     expect(spies.show).toHaveBeenLastCalledWith(true, "split");
     drag.up(800, 300);

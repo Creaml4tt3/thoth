@@ -351,3 +351,142 @@ describe("Select", () => {
     expect(document.getElementById(option.getAttribute("aria-describedby")!)?.textContent).toBe("The letter");
   });
 });
+
+describe("Select with a filter (Board's tag and folder filters, 0.12.4)", () => {
+  const TAGS: SelectOption<string>[] = [
+    { value: "", label: "All tags" },
+    { value: "autocad", label: "#autocad" },
+    { value: "automation", label: "#automation" },
+    { value: "bot", label: "#bot" },
+    { value: "โครงการ", label: "#โครงการ" },
+  ];
+  function Filtered({ onChange }: { onChange?: (v: string) => void }) {
+    const [value, setValue] = useState("");
+    return (
+      <Select
+        value={value}
+        options={TAGS}
+        aria-label="Tag"
+        filter={{ placeholder: "Search tags", empty: "No matches" }}
+        onChange={(v) => {
+          setValue(v);
+          onChange?.(v);
+        }}
+      />
+    );
+  }
+  const button = () => screen.getByRole("combobox", { name: "Tag" });
+  const field = () => screen.getByRole("combobox", { name: "Search tags" }) as HTMLInputElement;
+  const shown = () => within(screen.getByRole("listbox")).queryAllByRole("option").map((o) => o.textContent);
+  const activeText = () => {
+    const id = field().getAttribute("aria-activedescendant");
+    return id ? document.getElementById(id)?.textContent : null;
+  };
+  const type = (text: string) => fireEvent.change(field(), { target: { value: text } });
+
+  it("opening puts focus in the search field", () => {
+    render(<Filtered />);
+    fireEvent.click(button());
+    expect(document.activeElement).toBe(field());
+    expect(shown()).toHaveLength(5);
+  });
+
+  it("typing narrows the list, keeps All first, and makes the first match active", () => {
+    render(<Filtered />);
+    fireEvent.click(button());
+    type("auto");
+    expect(shown()).toEqual(["All tags", "#autocad", "#automation"]);
+    expect(activeText()).toBe("#autocad");
+  });
+
+  it("matches with or without the #, in any case, and in Thai", () => {
+    render(<Filtered />);
+    fireEvent.click(button());
+    type("#AUTO");
+    expect(shown()).toEqual(["All tags", "#autocad", "#automation"]);
+    type("โครง");
+    expect(shown()).toEqual(["All tags", "#โครงการ"]);
+  });
+
+  it("Down then Enter chooses, closes, and gives focus back to the button", () => {
+    const onChange = vi.fn();
+    render(<Filtered onChange={onChange} />);
+    fireEvent.click(button());
+    type("auto");
+    fireEvent.keyDown(field(), { key: "ArrowDown" });
+    expect(activeText()).toBe("#automation");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith("automation");
+    expect(list()).toBeNull();
+    expect(document.activeElement).toBe(button());
+  });
+
+  it("no match says so, and Enter changes nothing", () => {
+    const onChange = vi.fn();
+    render(<Filtered onChange={onChange} />);
+    fireEvent.click(button());
+    type("zzz");
+    expect(shown()).toEqual(["All tags"]);
+    expect(document.querySelector(".select-list")?.textContent).toContain("No matches");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(list()).toBeNull();
+    expect(document.activeElement).toBe(button());
+  });
+
+  it("Tab with no match changes nothing either, and no option is announced as active", () => {
+    const onChange = vi.fn();
+    render(<Filtered onChange={onChange} />);
+    fireEvent.click(button());
+    type("zzz");
+    expect(field().hasAttribute("aria-activedescendant")).toBe(false);
+    fireEvent.keyDown(field(), { key: "Tab" });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(list()).toBeNull();
+  });
+
+  it("clearing the search goes back to the chosen option, so Enter keeps it", () => {
+    const onChange = vi.fn();
+    render(<Filtered onChange={onChange} />);
+    fireEvent.click(button());
+    type("bot");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onChange).toHaveBeenLastCalledWith("bot");
+    fireEvent.click(button());
+    type("zzz");
+    type("");
+    expect(activeText()).toBe("#bot");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("a press outside while typing closes the list and gives focus back to the button, not the page", () => {
+    render(<Filtered />);
+    fireEvent.click(button());
+    type("a");
+    fireEvent.pointerDown(document.body);
+    expect(list()).toBeNull();
+    expect(document.activeElement).toBe(button());
+  });
+
+  it("Escape closes without a change and gives focus back", () => {
+    const onChange = vi.fn();
+    render(<Filtered onChange={onChange} />);
+    fireEvent.click(button());
+    type("bot");
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(list()).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(button());
+    fireEvent.click(button());
+    expect(field().value).toBe(""); // the search starts afresh
+  });
+
+  it("a letter typed on the closed button opens it with that letter searched", () => {
+    render(<Filtered />);
+    button().focus();
+    fireEvent.keyDown(button(), { key: "b" });
+    expect(field().value).toBe("b");
+    expect(activeText()).toBe("#bot");
+  });
+});
