@@ -19,6 +19,8 @@
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type HTMLAttributes } from "react";
 import { SPACE_DRAG_TYPE, beginSpaceDrag, clearSpaceHover, currentSpaceDrag, currentSpaceHover, dropAcrossSpaces, encodeSpaceDrag, endSpaceDrag, modeAtDrop, setSpaceHover, useSpaceDrag, useSpaceHoverOwner, type SpaceDestination, type SpaceDrag } from "./space-drag.ts";
+import { beginOpenDrag } from "./open-drag.ts";
+import type { TabTarget } from "../tabs/model.ts";
 
 /** Where a drag from the other space would land over a row, and what the pointer says. */
 export interface AcrossTarget {
@@ -76,6 +78,8 @@ export interface TreeDndOptions {
   across?(drag: SpaceDrag, id: string, move: boolean): AcrossTarget | null;
   /** The words of the Move chip for a drop at `over` within this tree ("Move into Projects"); none without it. */
   hint?(over: string, zone: DropZone): string;
+  /** What the row opens when dropped on a pane (a page; null for a folder): `open-drag.ts`. */
+  opens?(id: string): TabTarget | null;
 }
 
 export interface TreeDnd {
@@ -233,17 +237,19 @@ export function useTreeDnd(options: TreeDndOptions): TreeDnd {
   };
 
   const rowProps: TreeDnd["rowProps"] = (id) => {
-    if (!options.enabled && !options.carry && !options.across) return {};
+    if (!options.enabled && !options.carry && !options.across && !options.opens) return {};
     return {
-      ...(options.enabled || options.carry ? { draggable: true } : {}),
+      ...(options.enabled || options.carry || options.opens ? { draggable: true } : {}),
       "data-drop": drop?.id === id ? drop.zone : undefined,
       onDragStart(event) {
         event.stopPropagation();
         const carried = opts.current.carry?.(id) ?? null;
-        if (!opts.current.enabled && carried === null) {
-          event.preventDefault(); // nothing to reorder, nothing to carry
+        const opened = opts.current.opens?.(id) ?? null;
+        if (!opts.current.enabled && carried === null && opened === null) {
+          event.preventDefault(); // nothing to reorder, carry or open
           return;
         }
+        if (opened) beginOpenDrag(opened);
         drag.current = id;
         setDragging(id);
         event.dataTransfer.effectAllowed = carried ? "copyMove" : "move";

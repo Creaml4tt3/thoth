@@ -15,6 +15,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - Dragging shows what letting go will do: a small label by the pointer says Move, Copy, Open in a new window or Split, each with its own icon and colour, or why a drop is refused. Hold ⌥ Option (Alt on Windows) to see Move turn into Copy.
 - When you pick up a page in the sidebar, every workspace that will take it is outlined at once, and ones that won't are greyed out.
 - The Board's tag and folder filters take typing: start typing to find a tag or folder in a long list.
+- Drag a page from the sidebar onto the tab bar to open it in a new tab, or onto the page to open it there.
 
 ## [0.12.3] - 2026-11-28
 

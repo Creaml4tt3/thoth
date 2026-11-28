@@ -846,6 +846,8 @@ export const th: Strings = {
     listRight: "หน้าที่เปิดอยู่ ฝั่งขวา", // REVIEW
     dropHere: "ปล่อยเพื่อย้ายมาฝั่งนี้", // REVIEW
     dropSplit: "ปล่อยเพื่อแยกไปทางขวา", // REVIEW
+    dropOpenNewTab: "เปิดในแท็บใหม่",
+    dropOpenHere: "เปิดที่นี่", // REVIEW
     movedToPane: (label: string, right: boolean) => `ย้าย ${label} ไปฝั่ง${right ? "ขวา" : "ซ้าย"}แล้ว`, // REVIEW
     resizePanes: "ปรับขนาดสองฝั่ง", // REVIEW
     resizePanesHint: "ลาก หรือใช้ปุ่มลูกศร กด Enter หรือดับเบิลคลิกเพื่อให้เท่ากัน", // REVIEW

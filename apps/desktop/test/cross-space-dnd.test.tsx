@@ -280,11 +280,13 @@ describe("workspace → Private Space by drag and drop", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("a viewer's pages stay undraggable, as within the tree (they copy out with the page's own button)", async () => {
+  it("a viewer's pages drag only to open (0.12.4): the Private Space takes nothing (they copy out with the page's own button)", async () => {
     const { app, list } = await start({ role: "viewer" });
     const group = await expand(app, list);
-    expect(row(group, "Roadmap").getAttribute("draggable")).toBeNull();
-    hold(row(group, "Roadmap"), header()).drop();
+    expect(row(group, "Roadmap").getAttribute("draggable")).toBe("true");
+    const drag = hold(row(group, "Roadmap"), header());
+    expect(drag.accepted).toBe(false);
+    drag.drop();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -365,5 +367,39 @@ describe("within one tree", () => {
     await waitFor(() => expect(servers.calls.some((c) => c.method === "POST" && c.path.endsWith("/move"))).toBe(true));
     await waitFor(() => expect(roadmap.parentId).toBe(board.id));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("a page dragged from the sidebar onto a pane opens there (0.12.4)", () => {
+  const tabNames = () => screen.queryAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent);
+  const pane = () => document.querySelector<HTMLElement>('[data-pane="0"]')!;
+
+  it("on the tab bar in a new tab, on the page area in place; a workspace page too, even for a viewer; a folder does not", async () => {
+    const { app, local, list } = await start({ role: "viewer" });
+    await app.user.click(row(local, "Diary"));
+    await waitFor(() => expect(tabNames()).toEqual(["Diary"]));
+
+    // The tab bar: a new tab, and the chip says so.
+    const onBar = hold(row(local, "Plan"), screen.getByRole("tablist"));
+    expect(onBar.accepted).toBe(true);
+    expect(badge()?.textContent).toBe("Open in new tab");
+    onBar.drop();
+    await waitFor(() => expect(tabNames()).toEqual(["Diary", "Plan"]));
+    expect(badge()).toBeNull();
+
+    // The page area: in place of what it shows.
+    const area = pane().querySelector<HTMLElement>(".tab-panel")!;
+    const onPage = hold(row(local, "Diary"), area);
+    expect(badge()?.textContent).toBe("Open here");
+    onPage.drop();
+    await waitFor(() => expect(tabNames()).toEqual(["Diary", "Diary"]));
+
+    // A workspace page a viewer can only read still opens.
+    const pages = await expand(app, list);
+    hold(row(pages, "Roadmap"), screen.getByRole("tablist")).drop();
+    await waitFor(() => expect(tabNames()).toContain("Roadmap"));
+
+    // A folder is no page: the pane does not take it.
+    expect(hold(row(local, "Projects"), screen.getByRole("tablist")).accepted).toBe(false);
   });
 });
