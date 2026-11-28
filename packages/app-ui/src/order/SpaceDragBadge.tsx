@@ -10,7 +10,7 @@ export function SpaceDragBadge() {
   const hover = useSpaceHover();
   return (
     <>
-      {hover && <DragChip kind={hover.kind} text={hover.text} x={hover.x} y={hover.y} />}
+      {hover && <DragChip kind={hover.kind} text={hover.text} x={hover.x} y={hover.y} copyKey={hover.to !== null} />}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {hover?.text ?? ""}
       </div>

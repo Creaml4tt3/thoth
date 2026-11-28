@@ -12,11 +12,16 @@ afterEach(() => {
 });
 
 describe("DragChip", () => {
-  it("a move says where and offers the copy key", () => {
-    const { container } = render(<DragChip kind="move" text="Move to Studio…" x={0} y={0} />);
+  it("a move across Spaces says where and offers the copy key", () => {
+    const { container } = render(<DragChip kind="move" text="Move to Studio…" x={0} y={0} copyKey />);
     const chip = container.querySelector('.drag-chip[data-kind="move"]');
     expect(chip?.textContent).toContain("Move to Studio…");
     expect(chip?.querySelector("kbd")).not.toBeNull();
+  });
+
+  it("a move that cannot copy (within one Space, a tab) has no key hint", () => {
+    const { container } = render(<DragChip kind="move" text="Move here" x={0} y={0} />);
+    expect(container.querySelector(".drag-chip kbd")).toBeNull();
   });
 
   it("a copy has no key hint", () => {
