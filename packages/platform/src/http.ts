@@ -11,13 +11,29 @@ import { HostCallError, createRemotePlatform, decodeBase64, encodeBase64, isHost
 export class HttpTransport implements Transport {
   private readonly base: string;
   private readonly token: string;
+  private readonly on: BridgeEvents;
+  /**
+   * This page's `sql.*` calls, one at a time, as the host runs them anyway (one connection per window). Chromium opens
+   * at most 6 connections to one host across all pages: a window's statements queued behind its own `BEGIN IMMEDIATE`,
+   * which waits for another window's transaction (ADR-0019), took them all, so the other window's next statement could
+   * not get out until SQLite gave up after 5 s. The desktop shell has no such limit.
+   */
+  private lane: Promise<unknown> = Promise.resolve();
 
-  constructor(base: string, token: string) {
+  constructor(base: string, token: string, on: BridgeEvents) {
     this.base = base;
     this.token = token;
+    this.on = on;
   }
 
-  async call<C extends CommandName>(command: C, args: Commands[C]["args"], bytes?: Uint8Array): Promise<Commands[C]["result"]> {
+  call<C extends CommandName>(command: C, args: Commands[C]["args"], bytes?: Uint8Array): Promise<Commands[C]["result"]> {
+    if (!command.startsWith("sql.")) return this.send(command, args, bytes);
+    const next = this.lane.then(() => this.send(command, args, bytes));
+    this.lane = next.catch(() => undefined);
+    return next;
+  }
+
+  private async send<C extends CommandName>(command: C, args: Commands[C]["args"], bytes?: Uint8Array): Promise<Commands[C]["result"]> {
     const response = await fetch(`${this.base}/call`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-thoth-bridge": this.token },
@@ -30,10 +46,9 @@ export class HttpTransport implements Transport {
     throw new HostCallError("INTERNAL", "Malformed bridge response");
   }
 
-  async listen(_event: "vault.changed", handler: (payload: VaultChangedEvent) => void): Promise<() => void> {
-    const source = new EventSource(`${this.base}/events?token=${encodeURIComponent(this.token)}`);
-    source.onmessage = (event: { data: string }) => handler(JSON.parse(event.data) as VaultChangedEvent);
-    return () => source.close();
+  /** On the page's one event stream: its unnamed events are `vault.changed`. */
+  listen(_event: "vault.changed", handler: (payload: VaultChangedEvent) => void): Promise<() => void> {
+    return this.on<VaultChangedEvent>("message", handler);
   }
 }
 
@@ -107,8 +122,8 @@ function bridgeConnectedApps(transport: HttpTransport, on: BridgeEvents): Connec
 }
 
 export function createHttpPlatform(base: string, token: string): Platform {
-  const transport = new HttpTransport(base, token);
   const on = bridgeEvents(base, token);
+  const transport = new HttpTransport(base, token, on);
   return {
     ...createRemotePlatform(transport, "bridge"),
     // In-app updates (ADR-0034): the host's `update.progress`.
