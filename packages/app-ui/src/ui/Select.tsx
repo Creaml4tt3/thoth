@@ -73,6 +73,8 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
     setOpen(true);
   };
   const close = () => {
+    // The search field goes with the list: focus must not fall to the page.
+    if (field.current && document.activeElement === field.current) button.current?.focus();
     setOpen(false);
     setPlace(null);
     setQuery("");
@@ -90,7 +92,7 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
   /** The search changed: the first match is active (the chosen option when the search is empty). */
   const filterTo = (text: string) => {
     setQuery(text);
-    if (text.trim() === "") return setActive(enabled(chosen) ? chosen : 0);
+    if (text.trim() === "") return setActive(chosen >= 0 && !options[chosen]!.disabled ? chosen : 0);
     const label = (i: number) => options[i]!.label;
     const hit = options.findIndex((o, i) => i > 0 && !o.disabled && (matchesQuery(label(i), text) || matchesQuery(label(i).replace(/^#/, ""), text.replace(/^#/, ""))));
     setActive(hit === -1 ? 0 : hit);
@@ -164,6 +166,8 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
     }
   };
 
+  /** A search that finds nothing: Enter and Tab change nothing, and no option is active. */
+  const noMatch = filter !== undefined && query.trim() !== "" && !options.some((_, i) => i > 0 && enabled(i));
   const onFieldKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const key = event.key;
     if (key === "Escape") {
@@ -173,11 +177,10 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
     } else if (key === "Enter") {
       event.preventDefault();
       // Nothing matches: leave the filter as it was.
-      const none = query.trim() !== "" && !options.some((_, i) => i > 0 && enabled(i));
-      closeToButton(none ? null : active);
+      closeToButton(noMatch ? null : active);
     } else if (key === "Tab") {
       // Not prevented: focus is back on the button first, so Tab moves on from there.
-      closeToButton(active);
+      closeToButton(noMatch ? null : active);
     } else if (key === "ArrowDown" || key === "ArrowUp" || key === "PageDown" || key === "PageUp") {
       event.preventDefault();
       const to = { ArrowDown: step(active, 1), ArrowUp: step(active, -1), PageDown: Math.min(last(), step(Math.min(active + 9, options.length), -1)), PageUp: Math.max(first(), step(Math.max(active - 9, -1), 1)) }[key];
@@ -274,7 +277,7 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
         aria-describedby={o.description ? `${optionId(i)}-d` : undefined}
         className="select-option"
         lang={o.lang}
-        data-active={i === active || undefined}
+        data-active={(i === active && !noMatch) || undefined}
         onPointerMove={() => enabled(i) && i !== active && setActive(i)}
         onClick={() => enabled(i) && (filter ? closeToButton(i) : choose(i))}
       >
@@ -342,7 +345,7 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
                 aria-autocomplete="list"
                 aria-expanded="true"
                 aria-controls={listId}
-                aria-activedescendant={options[active] && visible(active) ? optionId(active) : undefined}
+                aria-activedescendant={!noMatch && options[active] && visible(active) ? optionId(active) : undefined}
                 aria-label={filter.placeholder}
                 placeholder={filter.placeholder}
                 autoComplete="off"
@@ -353,10 +356,10 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
               />
             )}
             {filter ? <div {...listboxProps}>{rows}</div> : rows}
-            {filter && query.trim() !== "" && !options.some((_, i) => i > 0 && enabled(i)) && <p className="select-empty">{filter.empty}</p>}
+            {noMatch && <p className="select-empty">{filter.empty}</p>}
             {filter && (
               <span className="sr-only" role="status">
-                {query.trim() === "" ? "" : options.some((_, i) => i > 0 && enabled(i)) ? "" : filter.empty}
+                {noMatch ? filter.empty : ""}
               </span>
             )}
           </div>,

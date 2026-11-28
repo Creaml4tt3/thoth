@@ -44,6 +44,17 @@ function at(target: HTMLElement, type: "dragOver" | "dragEnter" | "drop" | "drag
 }
 
 describe("useTreeDnd", () => {
+  it("the Move chip goes even when the dragged row is gone before its dragend (any drop in the window ends it)", async () => {
+    const { unmount } = render(<Tree drops={[]} />);
+    fireEvent.dragStart(screen.getByTestId("b"), { dataTransfer: data });
+    at(screen.getByTestId("dir"), "dragOver", 0.5);
+    expect(currentSpaceHover()).not.toBeNull();
+    unmount();
+    window.dispatchEvent(new Event("dragend"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(currentSpaceHover()).toBeNull();
+  });
+
   it("a move within the tree shows a Move chip saying where, gone when the drag ends", () => {
     render(<Tree drops={[]} />);
     fireEvent.dragStart(screen.getByTestId("b"), { dataTransfer: data });

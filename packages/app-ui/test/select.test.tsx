@@ -434,6 +434,41 @@ describe("Select with a filter (Board's tag and folder filters, 0.12.4)", () => 
     expect(document.activeElement).toBe(button());
   });
 
+  it("Tab with no match changes nothing either, and no option is announced as active", () => {
+    const onChange = vi.fn();
+    render(<Filtered onChange={onChange} />);
+    fireEvent.click(button());
+    type("zzz");
+    expect(field().hasAttribute("aria-activedescendant")).toBe(false);
+    fireEvent.keyDown(field(), { key: "Tab" });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(list()).toBeNull();
+  });
+
+  it("clearing the search goes back to the chosen option, so Enter keeps it", () => {
+    const onChange = vi.fn();
+    render(<Filtered onChange={onChange} />);
+    fireEvent.click(button());
+    type("bot");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onChange).toHaveBeenLastCalledWith("bot");
+    fireEvent.click(button());
+    type("zzz");
+    type("");
+    expect(activeText()).toBe("#bot");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("a press outside while typing closes the list and gives focus back to the button, not the page", () => {
+    render(<Filtered />);
+    fireEvent.click(button());
+    type("a");
+    fireEvent.pointerDown(document.body);
+    expect(list()).toBeNull();
+    expect(document.activeElement).toBe(button());
+  });
+
   it("Escape closes without a change and gives focus back", () => {
     const onChange = vi.fn();
     render(<Filtered onChange={onChange} />);

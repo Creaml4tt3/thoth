@@ -252,6 +252,12 @@ export function useTreeDnd(options: TreeDndOptions): TreeDnd {
         if (carried) {
           event.dataTransfer.setData(SPACE_DRAG_TYPE, encodeSpaceDrag(carried));
           beginSpaceDrag(carried);
+        } else {
+          // The row can be gone before its dragend (its tree re-rendered): any drop or dragend in the window clears
+          // this tree's Move chip. A carried drag gets the same from `beginSpaceDrag`.
+          const end = () => setTimeout(() => currentSpaceHover()?.owner.startsWith(`${owner}\n`) && clearSpaceHover(), 0);
+          window.addEventListener("drop", end, { capture: true, once: true });
+          window.addEventListener("dragend", end, { capture: true, once: true });
         }
         const picture = dragImage(event.currentTarget);
         if (picture) {
