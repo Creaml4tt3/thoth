@@ -33,7 +33,10 @@ impl Watcher {
         let root_buf = root.to_path_buf();
         let handler = move |result: DebounceEventResult| {
             let (paths, rescan) = match result {
-                Ok(events) => collect(&root_buf, events.iter().filter(|e| changes(&e.event.kind)).flat_map(|e| e.event.paths.iter().map(move |p| (p, e.event.need_rescan())))),
+                Ok(events) => collect(
+                    &root_buf,
+                    events.iter().filter(|e| changes(&e.event.kind)).flat_map(|e| e.event.paths.iter().map(move |p| (p, e.event.need_rescan()))),
+                ),
                 Err(_) => (Vec::new(), true),
             };
             if rescan || !paths.is_empty() {
