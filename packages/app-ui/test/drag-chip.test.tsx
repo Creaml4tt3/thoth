@@ -13,24 +13,24 @@ afterEach(() => {
 
 describe("DragChip", () => {
   it("a move across Spaces says where and offers the copy key", () => {
-    const { container } = render(<DragChip kind="move" text="Move to Studio…" x={0} y={0} copyKey />);
+    const { container } = render(<DragChip kind="move" text="Move to Studio…" copyKey />);
     const chip = container.querySelector('.drag-chip[data-kind="move"]');
     expect(chip?.textContent).toContain("Move to Studio…");
     expect(chip?.querySelector("kbd")).not.toBeNull();
   });
 
   it("a move that cannot copy (within one Space, a tab) has no key hint", () => {
-    const { container } = render(<DragChip kind="move" text="Move here" x={0} y={0} />);
+    const { container } = render(<DragChip kind="move" text="Move here" />);
     expect(container.querySelector(".drag-chip kbd")).toBeNull();
   });
 
   it("a copy has no key hint", () => {
-    const { container } = render(<DragChip kind="copy" text="Copy to Studio…" x={0} y={0} />);
+    const { container } = render(<DragChip kind="copy" text="Copy to Studio…" />);
     expect(container.querySelector('.drag-chip[data-kind="copy"] kbd')).toBeNull();
   });
 
   it("a refused drop is marked refused", () => {
-    const { container } = render(<DragChip kind="refused" text="Can't" x={0} y={0} />);
+    const { container } = render(<DragChip kind="refused" text="Can't" />);
     expect(container.querySelector('.drag-chip[data-kind="refused"]')).not.toBeNull();
   });
 });

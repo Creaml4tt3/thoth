@@ -229,7 +229,12 @@ const emitHover = () => {
 };
 
 export function setSpaceHover(next: SpaceHover): void {
-  if (hover && hover.owner === next.owner && hover.x === next.x && hover.y === next.y && hover.text === next.text && hover.kind === next.kind && sameDestination(hover.to, next.to)) return;
+  if (hover && hover.owner === next.owner && hover.text === next.text && hover.kind === next.kind && sameDestination(hover.to, next.to)) {
+    // Only the pointer moved (every dragover): no render. The chip follows the pointer by itself (`SpaceDragBadge`).
+    hover.x = next.x;
+    hover.y = next.y;
+    return;
+  }
   hover = next;
   emitHover();
 }

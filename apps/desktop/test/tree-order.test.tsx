@@ -214,7 +214,8 @@ describe("workspace tree: order", () => {
   it("a viewer can neither rename nor move; their row menu only stars the page (ADR-0027) and copies it to the Private Space", async () => {
     const { app, servers, group } = await workspace(trio, { role: "viewer" });
     const beta = item(group, "Beta");
-    expect(beta.getAttribute("draggable")).toBeNull();
+    // Draggable only to open it on a pane (0.12.4); no row of the tree takes it.
+    expect(beta.getAttribute("draggable")).toBe("true");
     beta.focus();
     await app.user.keyboard("{F2}");
     await app.user.keyboard(ALT_SHIFT("ArrowUp"));
