@@ -115,6 +115,10 @@ h1, h2, h3, p { margin: 0; }
 .select-check { flex: none; width: 16px; height: 1lh; display: grid; place-items: center; color: var(--thoth-ink-primary); }
 .select-text { display: grid; gap: 1px; min-width: 0; }
 .select-desc { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
+/* A list with a search field (the Board's tags and folders): the field stays at the top while the options scroll. */
+.select-list-filtered > [role="listbox"] { display: grid; gap: 1px; }
+.select-filter { position: sticky; top: -4px; z-index: 1; width: 100%; margin-bottom: 4px; box-shadow: 0 -4px 0 var(--thoth-bg-container); }
+.select-empty { margin: 0; padding: 6px 10px; color: var(--thoth-ink-secondary); font: var(--thoth-text-ui); }
 @media (forced-colors: active) {
   .select-list { border-color: CanvasText; }
   .select-option[data-active] { outline: 2px solid Highlight; outline-offset: -2px; }

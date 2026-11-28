@@ -1244,6 +1244,10 @@ export const en = {
     switcher: "Board",
     filterTag: "Tag",
     filterFolder: "Folder",
+    /** The search field at the top of the open tag and folder filters. */
+    searchTags: "Search tags",
+    searchFolders: "Search folders",
+    noMatch: "No matches",
     create: "Create",
     cancel: "Cancel",
     addNoteFilter: "Find a page",

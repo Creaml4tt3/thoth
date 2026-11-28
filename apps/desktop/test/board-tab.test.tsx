@@ -132,6 +132,20 @@ describe("BoardTab", () => {
     expect(screen.getAllByRole("button", { name: /links?$/ }).map((b) => b.getAttribute("aria-label")!.split(",")[0])).toEqual(["New"]);
   });
 
+  it("the tag filter takes typing: part of a tag finds it, and Enter shows only its notes", async () => {
+    const { rerender } = setup();
+    await waitFor(() => expect(note(/^Deep,/)).toBeTruthy());
+    await put("New.md", "# New\n\n#idea\n");
+    await vault.reconcile();
+    rerender(2);
+    await waitFor(() => expect(note(/^New,/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("combobox", { name: "Tag" }));
+    const search = screen.getByRole("combobox", { name: "Search tags" });
+    fireEvent.change(search, { target: { value: "ide" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getAllByRole("button", { name: /links?$/ }).map((b) => b.getAttribute("aria-label")!.split(",")[0])).toEqual(["New"]);
+  });
+
   it("Add note pins a page found by its title, saved 500 ms later", async () => {
     const { user } = setup("Zeta.canvas");
     await user.click(await screen.findByRole("button", { name: "Add note" }));

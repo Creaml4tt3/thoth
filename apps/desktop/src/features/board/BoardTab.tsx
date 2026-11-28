@@ -342,8 +342,8 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
         )}
         {path === undefined && (
           <>
-            <Select aria-label={t.filterTag} value={tag} onChange={setTag} options={[{ value: "", label: t.allTags }, ...tags.map((x) => ({ value: x, label: `#${x}` }))]} />
-            <Select aria-label={t.filterFolder} value={folder} onChange={setFolder} options={[{ value: "", label: t.allFolders }, ...folders.map((x) => ({ value: x, label: x }))]} />
+            <Select aria-label={t.filterTag} filter={{ placeholder: t.searchTags, empty: t.noMatch }} value={tag} onChange={setTag} options={[{ value: "", label: t.allTags }, ...tags.map((x) => ({ value: x, label: `#${x}` }))]} />
+            <Select aria-label={t.filterFolder} filter={{ placeholder: t.searchFolders, empty: t.noMatch }} value={folder} onChange={setFolder} options={[{ value: "", label: t.allFolders }, ...folders.map((x) => ({ value: x, label: x }))]} />
           </>
         )}
         <span className="board-message" role="status">

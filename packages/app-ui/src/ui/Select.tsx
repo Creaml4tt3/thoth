@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { createPortal } from "react-dom";
 import { shellRoot } from "../order/ContextMenu.tsx";
 import { Icon } from "./Icon.tsx";
-import { searchable } from "./SettingsLayout.tsx";
+import { matchesQuery, searchable } from "./SettingsLayout.tsx";
 
 export interface SelectOption<V extends string> {
   value: V;
@@ -27,6 +27,11 @@ export interface SelectProps<V extends string> {
   "data-testid"?: string;
   /** The Modal focuses the element marked `data-autofocus` first. */
   "data-autofocus"?: boolean;
+  /**
+   * A search field at the top of the open list, for long lists (the Board's tags and folders): typing narrows the
+   * list, and the first option (the "All …" one) always stays.
+   */
+  filter?: { placeholder: string; empty: string };
 }
 
 const MARGIN = 8;
@@ -43,7 +48,7 @@ const TYPE_AHEAD_MS = 500;
  * stays open); a click elsewhere closes. Inside a dialog the list is put in the dialog, so it stays in its theme and in
  * what a screen reader reads of a modal dialog.
  */
-export function Select<V extends string>({ value, onChange, options, id, name, disabled, className, ...aria }: SelectProps<V>) {
+export function Select<V extends string>({ value, onChange, options, id, name, disabled, className, filter, ...aria }: SelectProps<V>) {
   const listId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -51,8 +56,16 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
   const [active, setActive] = useState(0);
   const [place, setPlace] = useState<{ top: number; left: number; minWidth: number; maxHeight: number | undefined; side: "top" | "bottom" } | null>(null);
   const typed = useRef({ text: "", at: 0 });
+  const field = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
   const chosen = options.findIndex((o) => o.value === value);
-  const enabled = (i: number) => options[i] !== undefined && !options[i]!.disabled;
+  /** With a filter: the first option always, the others when they match the search (a leading # is optional). */
+  const visible = (i: number) => {
+    if (!filter || i === 0 || query.trim() === "") return true;
+    const label = options[i]!.label;
+    return matchesQuery(label, query) || matchesQuery(label.replace(/^#/, ""), query.replace(/^#/, ""));
+  };
+  const enabled = (i: number) => options[i] !== undefined && !options[i]!.disabled && visible(i);
   const optionId = (i: number) => `${listId}-${i}`;
 
   const show = (at: number) => {
@@ -62,10 +75,25 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
   const close = () => {
     setOpen(false);
     setPlace(null);
+    setQuery("");
   };
   const choose = (i: number) => {
     close();
     if (enabled(i) && options[i]!.value !== value) onChange(options[i]!.value);
+  };
+  /** Closes from the search field, back to the button. */
+  const closeToButton = (i: number | null) => {
+    if (i === null) close();
+    else choose(i);
+    button.current?.focus();
+  };
+  /** The search changed: the first match is active (the chosen option when the search is empty). */
+  const filterTo = (text: string) => {
+    setQuery(text);
+    if (text.trim() === "") return setActive(enabled(chosen) ? chosen : 0);
+    const label = (i: number) => options[i]!.label;
+    const hit = options.findIndex((o, i) => i > 0 && !o.disabled && (matchesQuery(label(i), text) || matchesQuery(label(i).replace(/^#/, ""), text.replace(/^#/, ""))));
+    setActive(hit === -1 ? 0 : hit);
   };
   /** The nearest enabled option from `from` in direction `step`, or `from` itself when there is none. */
   const step = (from: number, by: 1 | -1): number => {
@@ -101,7 +129,10 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
       if (key === "Enter" || key === " " || key === "ArrowDown" || key === "ArrowUp") show(start());
       else if (key === "Home") show(first());
       else if (key === "End") show(last());
-      else if (letter) {
+      else if (letter && filter) {
+        show(start());
+        filterTo(key);
+      } else if (letter) {
         const hit = search(key, start());
         show(hit ?? start());
       } else return;
@@ -133,6 +164,32 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
     }
   };
 
+  const onFieldKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const key = event.key;
+    if (key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeToButton(null);
+    } else if (key === "Enter") {
+      event.preventDefault();
+      // Nothing matches: leave the filter as it was.
+      const none = query.trim() !== "" && !options.some((_, i) => i > 0 && enabled(i));
+      closeToButton(none ? null : active);
+    } else if (key === "Tab") {
+      // Not prevented: focus is back on the button first, so Tab moves on from there.
+      closeToButton(active);
+    } else if (key === "ArrowDown" || key === "ArrowUp" || key === "PageDown" || key === "PageUp") {
+      event.preventDefault();
+      const to = { ArrowDown: step(active, 1), ArrowUp: step(active, -1), PageDown: Math.min(last(), step(Math.min(active + 9, options.length), -1)), PageUp: Math.max(first(), step(Math.max(active - 9, -1), 1)) }[key];
+      setActive(to);
+    }
+  };
+
+  // The search field takes focus when the list opens.
+  useLayoutEffect(() => {
+    if (open && filter) field.current?.focus();
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Before paint: below the button when it fits, otherwise on the side with more room, clamped to the window. Then it
   // follows the button each frame while open: the dialog around it can still be animating in or move (the bubble moves
   // when its content grows), and a list left where the button was would be clicked in the wrong place. When the button
@@ -145,7 +202,8 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
       if (!button.current || !list.current) return;
       const anchor = button.current.getBoundingClientRect();
       // Layout height (offsetHeight ignores the open animation's scale), measured once, before a max-height can cap it.
-      natural ||= list.current.offsetHeight || list.current.getBoundingClientRect().height;
+      // A filtered list changes height as one types: its whole height, every frame.
+      natural = filter ? list.current.scrollHeight : natural || list.current.offsetHeight || list.current.getBoundingClientRect().height;
       const area = button.current.closest(".page-scroll, .modal, .mascot-bubble")?.getBoundingClientRect();
       if (area && area.height > 0 && (anchor.bottom <= area.top || anchor.top >= area.bottom)) {
         close();
@@ -182,7 +240,8 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
     const box = list.current;
     const row = open ? document.getElementById(optionId(active)) : null;
     if (!box || !row) return;
-    if (row.offsetTop < box.scrollTop) box.scrollTop = row.offsetTop;
+    const top = box.scrollTop + (field.current?.offsetHeight ?? 0);
+    if (row.offsetTop < top) box.scrollTop = row.offsetTop - (field.current?.offsetHeight ?? 0);
     else if (row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight;
   }, [open, active]);
 
@@ -202,6 +261,35 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
     ? { top: place.top, left: place.left, minWidth: place.minWidth, maxHeight: place.maxHeight }
     : { top: 0, left: 0, visibility: "hidden" }; // measured, then placed before paint
   const host = button.current?.closest<HTMLElement>('[role="dialog"]') ?? shellRoot();
+  const listboxProps = { id: listId, role: "listbox", "aria-labelledby": aria["aria-labelledby"], "aria-label": aria["aria-label"] } as const;
+  const rows = options.map((o, i) =>
+    !visible(i) ? null : (
+      <div
+        key={o.value}
+        id={optionId(i)}
+        role="option"
+        aria-selected={i === chosen}
+        aria-disabled={o.disabled || undefined}
+        aria-labelledby={`${optionId(i)}-l`}
+        aria-describedby={o.description ? `${optionId(i)}-d` : undefined}
+        className="select-option"
+        lang={o.lang}
+        data-active={i === active || undefined}
+        onPointerMove={() => enabled(i) && i !== active && setActive(i)}
+        onClick={() => enabled(i) && (filter ? closeToButton(i) : choose(i))}
+      >
+        <span className="select-check">{i === chosen && <Icon name="done" size={14} />}</span>
+        <span className="select-text">
+          <span id={`${optionId(i)}-l`}>{o.label}</span>
+          {o.description && (
+            <span id={`${optionId(i)}-d`} className="select-desc">
+              {o.description}
+            </span>
+          )}
+        </span>
+      </div>
+    ),
+  );
 
   return (
     <>
@@ -213,7 +301,7 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        aria-activedescendant={open && options[active] ? optionId(active) : undefined}
+        aria-activedescendant={open && !filter && options[active] ? optionId(active) : undefined}
         {...aria}
         disabled={disabled}
         className={`input select${className ? ` ${className}` : ""}`}
@@ -237,42 +325,40 @@ export function Select<V extends string>({ value, onChange, options, id, name, d
         createPortal(
           <div
             ref={list}
-            id={listId}
-            role="listbox"
-            aria-labelledby={aria["aria-labelledby"]}
-            aria-label={aria["aria-label"]}
-            className="select-list"
+            className={`select-list${filter ? " select-list-filtered" : ""}`}
             data-side={place?.side}
             style={style}
-            // Keeps focus on the button: a press on the list's padding, a gap or its scrollbar must not move it.
-            onMouseDown={(event) => event.preventDefault()}
+            // Keeps focus where it is (the button, or the search field): a press on the list's padding, a gap or its
+            // scrollbar must not move it. The field itself takes its presses (to put the caret).
+            onMouseDown={(event) => event.target !== field.current && event.preventDefault()}
+            {...(filter ? {} : listboxProps)}
           >
-            {options.map((o, i) => (
-              <div
-                key={o.value}
-                id={optionId(i)}
-                role="option"
-                aria-selected={i === chosen}
-                aria-disabled={o.disabled || undefined}
-                aria-labelledby={`${optionId(i)}-l`}
-                aria-describedby={o.description ? `${optionId(i)}-d` : undefined}
-                className="select-option"
-                lang={o.lang}
-                data-active={i === active || undefined}
-                onPointerMove={() => enabled(i) && i !== active && setActive(i)}
-                onClick={() => enabled(i) && choose(i)}
-              >
-                <span className="select-check">{i === chosen && <Icon name="done" size={14} />}</span>
-                <span className="select-text">
-                  <span id={`${optionId(i)}-l`}>{o.label}</span>
-                  {o.description && (
-                    <span id={`${optionId(i)}-d`} className="select-desc">
-                      {o.description}
-                    </span>
-                  )}
-                </span>
-              </div>
-            ))}
+            {filter && (
+              <input
+                ref={field}
+                className="input select-filter"
+                type="text"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="true"
+                aria-controls={listId}
+                aria-activedescendant={options[active] && visible(active) ? optionId(active) : undefined}
+                aria-label={filter.placeholder}
+                placeholder={filter.placeholder}
+                autoComplete="off"
+                spellCheck={false}
+                value={query}
+                onChange={(event) => filterTo(event.target.value)}
+                onKeyDown={onFieldKeyDown}
+              />
+            )}
+            {filter ? <div {...listboxProps}>{rows}</div> : rows}
+            {filter && query.trim() !== "" && !options.some((_, i) => i > 0 && enabled(i)) && <p className="select-empty">{filter.empty}</p>}
+            {filter && (
+              <span className="sr-only" role="status">
+                {query.trim() === "" ? "" : options.some((_, i) => i > 0 && enabled(i)) ? "" : filter.empty}
+              </span>
+            )}
           </div>,
           host,
         )}

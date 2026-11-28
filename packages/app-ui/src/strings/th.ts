@@ -1128,6 +1128,9 @@ export const th: Strings = {
     switcher: "บอร์ด", // REVIEW
     filterTag: "แท็ก", // REVIEW
     filterFolder: "โฟลเดอร์", // REVIEW
+    searchTags: "ค้นหาแท็ก", // REVIEW
+    searchFolders: "ค้นหาโฟลเดอร์", // REVIEW
+    noMatch: "ไม่พบรายการที่ตรงกัน", // REVIEW
     create: "สร้าง", // REVIEW
     cancel: "ยกเลิก", // REVIEW
     addNoteFilter: "ค้นหาหน้า", // REVIEW
