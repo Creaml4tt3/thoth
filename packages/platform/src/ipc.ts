@@ -526,11 +526,14 @@ export type SetupApp = "claude-code" | "codex" | "claude-desktop" | "cursor";
 /**
  * What an app already has (`mcp.setupStatus`). `server`: `unavailable` (the app is not on this computer), `none`, `this`
  * (exactly this Thoth), `other` (another thoth server, e.g. an older copy), `edited` (written by hand in a form Thoth never replaces) or `unknown` (its file cannot be read).
- * `instructions`, for Claude Code and Codex: `outdated` is an older version Thoth replaces, `edited` was changed by hand.
+ * `instructions`, for Claude Code and Codex: `outdated` is a block Thoth shipped before (it replaces it), `edited` was
+ * changed by hand. `memories`, for Claude Code and Codex: how many memories the app keeps in its own folder, counted by
+ * name (never read); null when none or no folder, "999+" above 999, "unknown" when its folder could not be listed.
  */
 export interface SetupState {
   server: "unavailable" | "none" | "this" | "other" | "edited" | "unknown";
   instructions?: "unavailable" | "none" | "this" | "outdated" | "edited" | "unknown";
+  memories?: number | "999+" | "unknown" | null;
 }
 
 /** What `opened.stat` says about an opened file: its name, its folder's name (not the path), when it changed and its size. */

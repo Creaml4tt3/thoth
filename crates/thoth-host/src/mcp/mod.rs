@@ -16,6 +16,7 @@
 pub mod closed;
 pub mod install;
 pub mod log;
+pub mod memories;
 pub mod memory;
 #[cfg(windows)]
 pub mod pipe;
@@ -458,7 +459,12 @@ impl Relay {
     /// anything and without any file's contents.
     pub fn setup_status(&self, home: Option<&Path>) -> HostResult<Value> {
         let (setup, home) = self.install_setup(home)?;
-        Ok(install::status(&setup, home))
+        let mut status = install::status(&setup, home);
+        let codex_home = std::env::var_os("CODEX_HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
+        for app in ["claude-code", "codex"] {
+            status[app]["memories"] = memories::count(app, home, codex_home.as_deref()).json();
+        }
+        Ok(status)
     }
 
     fn install_setup<'a>(&self, home: Option<&'a Path>) -> HostResult<(install::Setup, &'a Path)> {
