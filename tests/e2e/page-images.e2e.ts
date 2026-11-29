@@ -15,6 +15,7 @@ import { startBridge, type Bridge } from "./bridge.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
 import { pickSpace } from "./pick-space.ts";
+import { clickInEditor } from "./editor-click.ts";
 
 const SHOTS = join(REPO, "tests", ".tmp", "page-images");
 
@@ -170,7 +171,7 @@ test("an Obsidian folder: the note before it opens, then ![[…]] pictures show 
   await expectAccessible(fresh, ".ProseMirror");
 
   // An edit elsewhere on the page: the embeds are written back as they were, and .obsidian is untouched.
-  await box.getByText("Last line.").click();
+  await clickInEditor(box, "Last line.");
   await fresh.keyboard.press("End");
   await fresh.keyboard.type(" Typed.");
   await fresh.keyboard.press("ControlOrMeta+s");
@@ -218,7 +219,7 @@ test("images next to the page show; a missing one names its file; a web one is a
 
 test("/ Image and a dropped file add an image, and the file appears next to the page", async ({ page }) => {
   const box = await openBirds(page);
-  await box.getByText("Last line.").click();
+  await clickInEditor(box, "Last line.");
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await page.keyboard.type("/image");

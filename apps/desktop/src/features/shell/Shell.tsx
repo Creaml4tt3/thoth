@@ -399,13 +399,16 @@ export function Shell() {
     ...(assistant ? { "assistant.ask": () => assistant.ask(), "assistant.size": () => assistant.toggleSize() } : {}),
   });
 
-  // The first page when nothing is open at start. Once: closing every tab leaves a new tab.
+  // The first page when nothing is open at start. Once: closing every tab leaves a new tab. Never over what the user
+  // opened while the page list was still loading (Settings, say).
   const startedEmpty = useRef(tabs.layout.panes.length === 1 && tabs.state.tabs.length === 1 && tabs.active.target.kind === "blank");
+  const stillBlank = tabs.state.tabs.length === 1 && tabs.active.target.kind === "blank";
   useEffect(() => {
+    if (startedEmpty.current && !stillBlank) startedEmpty.current = false;
     if (!startedEmpty.current || !pages || pages.length === 0) return;
     startedEmpty.current = false;
     openPage(pages[0]!.path);
-  }, [pages, openPage]);
+  }, [pages, openPage, stillBlank]);
 
   // Background tabs whose page is gone (moved out, deleted, renamed) close; the current tab says "not found" itself.
   const { prune } = tabs;

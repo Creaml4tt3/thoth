@@ -56,6 +56,52 @@ jobs:
       - name: TypeScript (types, schemas, OpenAPI, Vitest)
         run: pnpm check
 
+  e2e:
+    # The desktop UI in Chromium against the real Rust host (tests/e2e), and the server against PostgreSQL in Podman
+    # (apps/server/test-db). Slower than Check, so it runs beside it. Ubuntu runners come with Podman.
+    name: End-to-end
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # stable, 2026-10-01
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: e2e
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: pnpm install --frozen-lockfile
+      - name: Chromium for Playwright
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Podman and the PostgreSQL image
+        run: |
+          podman --version
+          podman pull docker.io/library/postgres:18-alpine
+      - name: Server against PostgreSQL
+        run: pnpm test:server
+      - name: End-to-end (desktop UI, host, servers)
+        # One retry: a test that passes on its second try is reported as flaky (in the log) instead of failing the job.
+        run: pnpm e2e --workers=2 --retries=1
+      - name: Traces of failed tests
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: e2e-results
+          path: tests/.tmp/e2e-results
+          retention-days: 7
+
   ocr:
     # The OCR program (crates/thoth-ocr) has its own workspace, so the Check job's cargo commands don't reach it.
     name: OCR program

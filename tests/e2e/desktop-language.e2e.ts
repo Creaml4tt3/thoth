@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
-import { START } from "./pick-space.ts";
+import { START, pickSpace } from "./pick-space.ts";
 import { choose } from "./select.ts";
 
 let built: { dist: string; bridgeDir: string; binary: string };
@@ -89,7 +89,7 @@ test("a Thai system gets the Thai UI with the bundled fonts, and Settings change
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await page.reload();
-  await page.getByRole("button", { name: START }).click();
+  await pickSpace(page);
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Appearance" }).click();
   await choose(page.getByRole("combobox", { name: "Language" }), "System");

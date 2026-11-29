@@ -2,7 +2,8 @@
 // Tabs (ADR-0016 rule 5, Phase 3b AC 7) in the desktop app.
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Vault } from "@thoth/local-store";
 import { fireEvent } from "@testing-library/react";
 import { cleanup, caretAtEnd, editorBox, openApp, paragraph, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { tempDirs } from "./support/node-platform.ts";
@@ -40,6 +41,29 @@ async function start(): Promise<Harness> {
 }
 
 describe("opening pages in tabs", () => {
+  it("the first page does not replace what was opened while the page list loaded", async () => {
+    // The shell's list (after the opening's own) waits until Settings is open, as on a slow machine.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const list = Vault.prototype.listPages;
+    let calls = 0;
+    const spy = vi.spyOn(Vault.prototype, "listPages").mockImplementation(async function (this: Vault) {
+      if (++calls === 2) await gate;
+      return list.call(this);
+    });
+    try {
+      const app = await openApp(root);
+      await app.user.click(await screen.findByRole("button", { name: "Settings" }));
+      await waitFor(() => expect(current()).toBe("Settings"));
+      release();
+      await screen.findByRole("tree", { name: "Pages in this Private Space" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(current()).toBe("Settings");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("starts with one tab holding the first page", async () => {
     await start();
     expect(current()).toBe("Alpha");

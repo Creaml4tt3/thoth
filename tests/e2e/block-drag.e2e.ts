@@ -13,6 +13,7 @@ import { startBridge, type Bridge } from "./bridge.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
 import { pickSpace } from "./pick-space.ts";
+import { clickInEditor } from "./editor-click.ts";
 
 const SHOTS = join(REPO, "tests", ".tmp", "block-drag");
 const LONG = "Birds excrete nitrogen as uric acid, a white paste that saves water, which matters for animals that fly far.";
@@ -198,7 +199,7 @@ test("an image's card says Image with its picture; Escape cancels and leaves not
 
 test("keyboard moves are unchanged: Alt+Shift+ArrowDown moves the block down", async ({ page }) => {
   const box = await openBirds(page);
-  await box.getByText("Middle line.").click();
+  await clickInEditor(box, "Middle line.");
   await page.keyboard.press("Alt+Shift+ArrowDown");
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(() => readFile(join(vault, "Birds.md"), "utf8")).toBe(`# Birds\n\n${LONG}\n\n![Heron](heron.svg)\n\nLast line.\n\nMiddle line.\n`);

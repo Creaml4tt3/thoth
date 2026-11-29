@@ -2,6 +2,7 @@
 //! source of truth. notify-debouncer-full at ~200 ms on the vault root, with no
 //! file-id cache (that cache walks the tree following symlinks) and symlink
 //! following off. Paths are vault-relative POSIX, NFC, with `.thoth/` dropped.
+use notify::event::{AccessKind, AccessMode, EventKind};
 use notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{DebounceEventResult, Debouncer, NoCache, new_debouncer_opt};
 use std::collections::BTreeSet;
@@ -32,7 +33,10 @@ impl Watcher {
         let root_buf = root.to_path_buf();
         let handler = move |result: DebounceEventResult| {
             let (paths, rescan) = match result {
-                Ok(events) => collect(&root_buf, events.iter().flat_map(|e| e.event.paths.iter().map(move |p| (p, e.event.need_rescan())))),
+                Ok(events) => collect(
+                    &root_buf,
+                    events.iter().filter(|e| changes(&e.event.kind)).flat_map(|e| e.event.paths.iter().map(move |p| (p, e.event.need_rescan()))),
+                ),
                 Err(_) => (Vec::new(), true),
             };
             if rescan || !paths.is_empty() {
@@ -45,6 +49,12 @@ impl Watcher {
         debouncer.watch(root, RecursiveMode::Recursive).map_err(|e| HostError::internal(format!("Could not watch the vault: {e}")))?;
         Ok(Self { _debouncer: debouncer })
     }
+}
+
+/// Whether an event can mean a change. Linux's inotify also reports opens and reads: the reconcile's own walk opens the
+/// root, which would ask for another full reconcile, and so on for ever. A file closed after writing still counts.
+fn changes(kind: &EventKind) -> bool {
+    !matches!(kind, EventKind::Access(access) if *access != AccessKind::Close(AccessMode::Write))
 }
 
 fn collect<'a>(root: &Path, events: impl Iterator<Item = (&'a PathBuf, bool)>) -> (Vec<String>, bool) {
@@ -103,5 +113,15 @@ mod tests {
         assert!(!rescan);
         let root_event = [PathBuf::from("/v")];
         assert!(collect(root, root_event.iter().map(|p| (p, false))).1);
+    }
+
+    #[test]
+    fn opens_and_reads_are_not_changes() {
+        assert!(!changes(&EventKind::Access(AccessKind::Open(AccessMode::Any))));
+        assert!(!changes(&EventKind::Access(AccessKind::Close(AccessMode::Read))));
+        assert!(!changes(&EventKind::Access(AccessKind::Read)));
+        assert!(changes(&EventKind::Access(AccessKind::Close(AccessMode::Write))));
+        assert!(changes(&EventKind::Modify(notify::event::ModifyKind::Any)));
+        assert!(changes(&EventKind::Any));
     }
 }

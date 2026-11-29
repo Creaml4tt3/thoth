@@ -19,6 +19,7 @@ import { REPO } from "../ports/harness.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
 import { pickSpace } from "./pick-space.ts";
+import { clickInEditor } from "./editor-click.ts";
 
 const SHOTS = join(REPO, "tests", ".tmp", "links");
 /** A 240×160 PNG: a dusk gradient with a moon, so the card's picture is a real image. */
@@ -139,7 +140,7 @@ async function openNotes(page: Page) {
 
 test("a pasted address becomes a link with its preview card, and the card comes from the cache after a reload", async ({ page }) => {
   const box = await openNotes(page);
-  await box.getByText("Intro line.").click();
+  await clickInEditor(box, "Intro line.");
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   const url = `${origin}/article`;

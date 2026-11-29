@@ -12,7 +12,7 @@
  * Pictures of each state, light and dark, go under tests/.tmp/in-app-updates/ (git-ignored).
  */
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -32,6 +32,7 @@ let built: { dist: string; bridgeDir: string; binary: string };
 let scratch: string;
 let vault: string;
 let bridge: Bridge | undefined;
+let context: BrowserContext | undefined;
 let latest: Server;
 let latestUrl: string;
 let events: string[];
@@ -60,6 +61,8 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
+  await context?.close().catch(() => undefined);
+  context = undefined;
   await bridge?.close();
   bridge = undefined;
   await new Promise((resolve) => latest.close(resolve));
@@ -84,8 +87,10 @@ async function launch(browser: Browser, installer: StdioTransportOptions["update
       },
     },
   });
-  const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
-  await context.route((url) => !url.href.startsWith(bridge!.url), (route) => route.abort());
+  // Closed after the test: a page left open would go on calling a bridge that is gone, in the next test's time.
+  context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  const base = bridge.url;
+  await context.route((url) => !url.href.startsWith(base), (route) => route.abort());
   await context.addInitScript(bridge.initScript);
   const page = await context.newPage();
   await page.goto(bridge.url);

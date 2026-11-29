@@ -76,9 +76,11 @@ function setup(path?: string, options: { tabId?: string } = {}) {
   };
 }
 
-/** Lets the file system and promise chains run without timers (they may be fake). */
+/** Lets the file system and promise chains run without timers (they may be fake), for up to 5 s of real time: a count of
+ * turns ran out on a busy CI runner before a real file write finished. */
 async function until(check: () => Promise<boolean> | boolean) {
-  for (let i = 0; i < 400; i++) {
+  const end = performance.now() + 5000;
+  while (performance.now() < end) {
     if (await check()) return;
     await act(() => new Promise((r) => setImmediate(r)));
   }
