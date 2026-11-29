@@ -8,6 +8,13 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [0.12.5] - 2026-11-29
+
+### Fixed
+
+- On Linux, a Private Space that was open no longer re-indexes itself over and over, which kept the computer busy and could leave backlinks empty.
+- Opening Settings while Thoth is still loading your pages no longer gets replaced by the first page.
+
 ## [0.12.4] - 2026-11-28
 
 ### Added
@@ -433,6 +440,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
+[0.12.5]: https://github.com/Creaml4tt3/thoth/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/Creaml4tt3/thoth/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/Creaml4tt3/thoth/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/Creaml4tt3/thoth/compare/v0.12.1...v0.12.2
