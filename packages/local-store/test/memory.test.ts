@@ -17,6 +17,7 @@ import {
   isStale,
   listMemories,
   loadMemories,
+  loadMemoriesAt,
   memorySlug,
   parseMemory,
   planForget,
@@ -348,5 +349,24 @@ describe("loadMemories reads", () => {
     expect(calls).toHaveLength(1);
     expect(memories).toHaveLength(29);
     expect(memories.some((m) => m.path.endsWith("05.md"))).toBe(false);
+  });
+});
+
+describe("loadMemoriesAt", () => {
+  it("reads only the paths asked for: a memory, or null for one gone, About me, the README or outside the folder", async () => {
+    const kept = await save(await remember("Blockers first.", { topic: "updates" }));
+    await save(await remember("Tea after lunch.", { topic: "tea" }));
+    await put("Plan.md", "# Plan\n");
+    await vault.reconcile();
+    const found = await loadMemoriesAt(vault, [kept.path, "Memory/gone.md", ABOUT_ME_PATH, MEMORY_README_PATH, "Plan.md"]);
+    expect(found.map((f) => [f.path, f.memory?.text ?? null])).toEqual([
+      [kept.path, "Blockers first."],
+      ["Memory/gone.md", null],
+      [ABOUT_ME_PATH, null],
+      [MEMORY_README_PATH, null],
+      ["Plan.md", null],
+    ]);
+    // Matches what a full read gives for the same memory.
+    expect(found[0]!.memory).toEqual((await loadMemories(vault)).memories.find((m) => m.path === kept.path));
   });
 });

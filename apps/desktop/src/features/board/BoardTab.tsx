@@ -26,7 +26,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { basename, dirname, stripExtension } from "@thoth/domain";
-import { ageDays, canUndoMemory, ConflictError, inMemoryFolder, isStale, loadMemories, MEMORY_FOLDER, NotFoundError, readOrder, safePageName, undoMemory, type Memory } from "@thoth/local-store";
+import { ageDays, canUndoMemory, ConflictError, inMemoryFolder, isStale, loadMemories, loadMemoriesAt, MEMORY_FOLDER, NotFoundError, readOrder, safePageName, undoMemory, type Memory } from "@thoth/local-store";
 import { LinkResolver } from "@thoth/content";
 import { linkMention } from "@thoth/app-ui/connections/mentions.ts";
 import { linkText } from "../editor/PrivateConnections.tsx";
@@ -84,7 +84,7 @@ const slotKey = (root: string, tab: string, path: string | undefined) => `${root
 type Loaded = { kind: "loading" } | { kind: "ready"; canvas: CanvasFile } | { kind: "gone" } | { kind: "invalid" };
 
 export function BoardTab({ tabId, path }: { tabId: string; path?: string | undefined }) {
-  const { platform, vault, connection, revision, refresh, flushAll, registerFlush, openPage, openFolder, tabs } = useSession();
+  const { platform, vault, connection, revision, changedPaths, refresh, flushAll, registerFlush, openPage, openFolder, tabs } = useSession();
   const strings = useStrings();
   const t = strings.board;
   const tm = t.memory;
@@ -95,8 +95,23 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   const [message, setMessage] = useState("");
   const [dialog, setDialog] = useState<"new" | "add" | null>(null);
 
+  // The memory folder: known once the host says (below). Here so a revision that only changed memories is cheap.
+  const memoryFolderRef = useRef<string | null>(null);
+  const graphRef = useRef<Graph | null>(null);
+  graphRef.current = graph;
   useEffect(() => {
     let live = true;
+    // Only memory files changed (an agent saved one): patch them into the graph instead of reading all of it again
+    // (5,000 pages took seconds). Pages, tags, folders and boards are as they were.
+    const folder = memoryFolderRef.current;
+    const old = graphRef.current;
+    if (old && folder && changedPaths?.length && changedPaths.every((p) => inMemoryFolder(p, folder))) {
+      void patchMemories(vault, old, changedPaths).then(
+        (g) => live && setGraph(g),
+        () => undefined,
+      );
+      return () => void (live = false);
+    }
     void Promise.all([vault.graph(), readOrder(vault), store.list()]).then(
       ([g, order, list]) => {
         if (!live) return;
@@ -113,27 +128,46 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
 
   // ---------------------------------------------------------------- the Overview's memories
   /** The memory folder (the host's choice for this Space), or null until known. */
-  const [memoryFolder, setMemoryFolder] = useState<string | null>(platform?.connectedApps ? null : MEMORY_FOLDER);
+  const [memoryFolder, setMemoryFolder] = useState<string | null>(() => {
+    const known = platform?.connectedApps ? null : MEMORY_FOLDER;
+    memoryFolderRef.current = known;
+    return known;
+  });
   useEffect(() => {
     let live = true;
     void platform?.connectedApps?.settings().then(
-      (s) => live && setMemoryFolder(s.memoryFolders?.[connection.root] ?? MEMORY_FOLDER),
-      () => live && setMemoryFolder(MEMORY_FOLDER),
+      (s) => live && setMemoryFolder((memoryFolderRef.current = s.memoryFolders?.[connection.root] ?? MEMORY_FOLDER)),
+      () => live && setMemoryFolder((memoryFolderRef.current = MEMORY_FOLDER)),
     );
     return () => void (live = false);
   }, [platform, connection.root]);
   const [memories, setMemories] = useState<Memory[]>([]);
+  /** The memories last read in full or patched, which a memory-only revision updates in place. */
+  const memoriesRead = useRef<Memory[] | null>(null);
   // Read once the pages are laid out: the pages draw first, and the memories' reads never hold up the graph's.
   const [laidOut, setLaidOut] = useState(false);
   useEffect(() => {
     if (path !== undefined || memoryFolder === null || !laidOut) return;
     let live = true;
-    void loadMemories(vault, memoryFolder).then(
-      (folder) => live && setMemories(folder.memories),
+    // Only some memories changed: read just those (listing every page of a big Space takes seconds).
+    const only = changedPaths?.length && changedPaths.every((p) => inMemoryFolder(p, memoryFolder)) && memoriesRead.current ? changedPaths : null;
+    const read = only
+      ? loadMemoriesAt(vault, only, memoryFolder).then((found) => {
+          const next = new Map(memoriesRead.current!.map((m) => [m.path, m]));
+          for (const { path: p, memory } of found) memory ? next.set(p, memory) : next.delete(p);
+          return [...next.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+        })
+      : loadMemories(vault, memoryFolder).then((folder) => folder.memories);
+    void read.then(
+      (list) => {
+        if (!live) return;
+        memoriesRead.current = list;
+        setMemories(list);
+      },
       () => undefined,
     );
     return () => void (live = false);
-  }, [vault, memoryFolder, path, revision, laidOut]);
+  }, [vault, memoryFolder, path, revision, laidOut]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showMemories, setShowMemories] = useState(() => memoriesShown.get(connection.root) ?? true);
   const toggleMemories = () => {
     memoriesShown.set(connection.root, !showMemories);
@@ -632,6 +666,31 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
       {dialog === "add" && graph && <AddNoteDialog pages={graph.pages.filter((p) => !pinned.has(p.path))} onChoose={addNote} onClose={() => setDialog(null)} />}
     </div>
   );
+}
+
+/**
+ * `graph` with the pages at `paths` (all in the memory folder) read again from the index: each one's entry, and the
+ * links from it; a page gone is dropped with every link to or from it. Pages keep their order (the layout's key).
+ * shortcut: a page whose link to a new memory only now resolves keeps no string until the next full read (any change
+ * to a page); upgrade if memories linked from pages become common.
+ */
+async function patchMemories(vault: Pick<import("@thoth/local-store").Vault, "pageByPath" | "outgoingLinks">, graph: Graph, paths: readonly string[]): Promise<Graph> {
+  const changed = new Set(paths);
+  const pages = new Map(graph.pages.map((p) => [p.path, p]));
+  for (const path of changed) {
+    const page = await vault.pageByPath(path);
+    // A memory is never drawn as a note, so it needs no excerpt.
+    if (page) pages.set(path, { id: page.id, path, title: page.title, tags: page.tags, excerpt: "" });
+    else pages.delete(path);
+  }
+  const links = graph.links.filter((l) => !changed.has(l.from) && pages.has(l.to));
+  for (const path of changed) {
+    if (!pages.has(path)) continue;
+    for (const l of await vault.outgoingLinks(path).catch(() => []))
+      if (l.resolution === "resolved" && l.targetPath && l.targetPath !== path && pages.has(l.targetPath)) links.push({ from: path, to: l.targetPath });
+  }
+  const seen = new Set<string>();
+  return { pages: [...pages.values()], links: links.filter((l) => !seen.has(`${l.from}\n${l.to}`) && (seen.add(`${l.from}\n${l.to}`), true)) };
 }
 
 /** New board: a name, created in the sidebar's selected folder. */

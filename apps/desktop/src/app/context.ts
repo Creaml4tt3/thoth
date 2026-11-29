@@ -52,6 +52,11 @@ export interface Session {
   /** Bumped after any change to the index (save, reconcile, import) so views re-query. */
   revision: number;
   /**
+   * The paths the latest `revision` changed (added, updated or removed), or null when it could be anything (a rescan,
+   * an import). A view that only cares about some files can skip a re-read when none of these is one of them.
+   */
+  changedPaths?: readonly string[] | null;
+  /**
    * Call after mutating the vault outside the shell (e.g. an import) to refresh views. `changed` names the only paths
    * touched, so an index that already has them (a save reindexes itself) is not checked against the whole vault again.
    */

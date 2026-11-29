@@ -93,7 +93,7 @@ test("pages only: the first Overview, then live page edits (the baseline)", asyn
       const long = await longTasks(
         p,
         () => writeFile(file, `# ${title(0)}\n\nEdit ${i}.\n`),
-        () => expect(p.getByRole("application", { name: "Overview" })).toBeAttached(),
+        () => p.waitForTimeout(5000),
       );
       console.log(`[bench] live page edit ${i}: long tasks ${long} ms`);
     }
@@ -105,13 +105,16 @@ test("pages and memories: the first Overview, then live memories", async ({ page
   const ms = await run(page, true, async (vault, p) => {
     // UI-thread work per live memory: long tasks (>50 ms) and total script time while one card appears.
     for (let i = 0; i < 5; i++) {
+      // Nothing polls the page while long tasks are counted: counting 5,500 squares from the test is itself a long task
+      // in the page (Playwright's query runs there). The card is checked once the window has closed.
       const squares = p.locator(".board-squares rect[data-kind], .board-memory");
       const before = await squares.count();
       const long = await longTasks(
         p,
         () => writeFile(join(vault, `Memory/live${i}.md`), `---\nkind: note\ntitle: Live ${i}\nsource: Codex\n---\nAbout ${title(i)}.\n`),
-        () => expect.poll(() => squares.count(), { timeout: 60_000 }).toBe(before + 1),
+        () => p.waitForTimeout(5000),
       );
+      await expect.poll(() => squares.count(), { timeout: 60_000 }).toBe(before + 1);
       console.log(`[bench] live memory ${i}: long tasks ${long} ms`);
     }
   });

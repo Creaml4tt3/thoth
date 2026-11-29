@@ -276,6 +276,26 @@ export async function loadMemories(vault: Reader, folder: string = MEMORY_FOLDER
 }
 
 /**
+ * The memories at `paths` as they are now, for a view that already has the rest (`loadMemories` lists every page of
+ * the Space, which a big one makes slow): a memory, or null when it is gone, About me, the README or not in `folder`.
+ */
+export async function loadMemoriesAt(vault: Pick<Vault, "pageByPath" | "readPage">, paths: readonly string[], folder: string = MEMORY_FOLDER): Promise<{ path: string; memory: Memory | null }[]> {
+  return Promise.all(
+    paths.map(async (path) => {
+      if (!inMemoryFolder(path, folder) || isReadme(path, folder) || isAboutMe(path, folder)) return { path, memory: null };
+      const page = await vault.pageByPath(path);
+      if (!page) return { path, memory: null };
+      try {
+        const read = await vault.readPage(page.path);
+        return { path, memory: parseMemory(read.path, read.source, read.hash, { id: page.id, fileTime: localIso(new Date(page.mtimeMs)) }, folder) };
+      } catch {
+        return { path, memory: null }; // gone since the index listed it
+      }
+    }),
+  );
+}
+
+/**
  * What is in `folder` now: its pages other than the README, and whether Thoth set it up (its README is Thoth's).
  * A folder with pages Thoth did not set up is the user's own: the host asks before agents may change it.
  */

@@ -57,6 +57,7 @@ interface Props {
 /** Owns the live Session of one open Private Space: revision counter, watcher, import service. */
 export function VaultHost({ platform, connection, vault, options, intro, switchVault, windowId = MAIN_WINDOW, startTabs = null, startPage = null, onStarted, flushOnClose }: Props) {
   const [revision, setRevision] = useState(0);
+  const changedPaths = useRef<readonly string[] | null>(null);
   const [reveal, setReveal] = useState<Session["reveal"]>(null);
   const [watchError, setWatchError] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(intro);
@@ -71,7 +72,11 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   /** A failed flush (for example the vault closed underneath it) counts as "not saved": stay where you are. */
   const flushAll = useCallback(async () => (await Promise.all([...flushers.current].map((f) => f().catch(() => false)))).every(Boolean), []);
 
-  const bump = useCallback(() => setRevision((r) => r + 1), []);
+  /** A new revision; `paths` when only those changed. */
+  const bump = useCallback((paths: readonly string[] | null = null) => {
+    changedPaths.current = paths;
+    setRevision((r) => r + 1);
+  }, []);
   useEffect(() => {
     if (!flushOnClose) return;
     flushOnClose.current = flushAll;
@@ -174,7 +179,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
     const reconciler = createReconciler(vault, {
       debounceMs: options.reconcileDebounceMs,
       // The echo of this window's own write: the index and the views already have it.
-      onReconciled: (report) => report.echo || bump(),
+      onReconciled: (report) => report.echo || bump([...report.added, ...report.updated, ...report.removed]),
       onError: (error) => setWatchError(error instanceof Error ? error.message : String(error)),
     });
     connection
@@ -262,7 +267,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
     () =>
       createTransferService(vault, servers, {
         now: options.now,
-        onChanged: bump,
+        onChanged: () => bump(),
         onSettled: (record, interrupted) => {
           const event = transferEvent(record, interrupted);
           if (event) notifications.push(event);
@@ -384,9 +389,10 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
       importService,
       revision,
       refresh: async (changed) => {
-        await vault.reconcile(changed ? { changed } : {});
-        bump();
+        const report = await vault.reconcile(changed ? { changed } : {});
+        bump(changed ? [...new Set([...changed, ...report.added, ...report.updated, ...report.removed])] : null);
       },
+      changedPaths: changedPaths.current,
       openPage: (path, options) => {
         if (!options?.newWindow || !windows) return tabs.open({ kind: "page", path }, options);
         // A page link opened with Shift (0.2.7): a window of its own, as a browser does.
