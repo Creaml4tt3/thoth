@@ -150,6 +150,9 @@ export interface Backlink {
   syntax: string;
 }
 
+/** Paths per `readFiles` call (the host takes at most 256). */
+const READ_MANY = 256;
+
 export interface ReadResult {
   path: string;
   source: string;
@@ -769,6 +772,26 @@ export class Vault {
     const bytes = await this.fs.readFile(normalized);
     const { text: source, editable } = decodeText(bytes);
     return { path: normalized, source, hash: sha256Hex(bytes), document: parsePage(normalized, source), editable, mtimeMs: stat.mtimeMs };
+  }
+
+  /**
+   * The source and hash of many pages, in order; null for one that cannot be read. One host call per 256 paths where the
+   * port reads many at once, else `readPage` each. No `document`: callers that want it parse what they keep.
+   */
+  async readSources(paths: readonly string[]): Promise<({ path: string; source: string; hash: string } | null)[]> {
+    const normalized = paths.map((p) => normalizeVaultPath(p));
+    const readFiles = this.fs.readFiles?.bind(this.fs);
+    if (!readFiles) return Promise.all(normalized.map((p) => this.readPage(p).then(({ path, source, hash }) => ({ path, source, hash }), () => null)));
+    const out: ({ path: string; source: string; hash: string } | null)[] = [];
+    for (let i = 0; i < normalized.length; i += READ_MANY) {
+      const chunk = normalized.slice(i, i + READ_MANY);
+      const bytes = await readFiles(chunk);
+      chunk.forEach((path, j) => {
+        const b = bytes[j];
+        out.push(b ? { path, source: decodeText(b).text, hash: sha256Hex(b) } : null);
+      });
+    }
+    return out;
   }
 
   async search(query: string, limit = 20): Promise<SearchHit[]> {

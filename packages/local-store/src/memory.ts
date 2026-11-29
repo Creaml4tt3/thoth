@@ -230,7 +230,7 @@ export interface MemoryFolder {
   memories: Memory[];
 }
 
-type Reader = Pick<Vault, "listPages" | "readPage">;
+type Reader = Pick<Vault, "listPages" | "readPage"> & Partial<Pick<Vault, "readSources">>;
 
 /** About me and every memory in `folder`, as the index lists them. */
 export async function loadMemories(vault: Reader, folder: string = MEMORY_FOLDER): Promise<MemoryFolder> {
@@ -241,20 +241,28 @@ export async function loadMemories(vault: Reader, folder: string = MEMORY_FOLDER
   if (!known) folders.set(folder, (known = new Map()));
   const seen = new Set(pages.map((p) => p.path));
   const read: (Memory | undefined)[] = pages.map((p) => (known.get(p.path)?.hash === p.contentHash ? known.get(p.path)!.memory : undefined));
-  // What changed is read at most READ_AT_ONCE at a time: a first Overview of 500 memories never opens 500 files at once.
+  // What changed is read in one host call (`readSources`), or at most READ_AT_ONCE at a time where the vault reads one by one.
   const todo = pages.flatMap((p, i) => (read[i] ? [] : [i]));
-  const worker = async () => {
-    for (let i = todo.shift(); i !== undefined; i = todo.shift()) {
-      const page = pages[i]!;
-      try {
-        read[i] = await readMemory(vault, page, folder);
-        known.set(page.path, { hash: page.contentHash, memory: read[i]! });
-      } catch {
-        // gone since the index listed it
-      }
-    }
+  const keep = (i: number, got: { path: string; source: string; hash: string }) => {
+    const page = pages[i]!;
+    read[i] = parseMemory(got.path, got.source, got.hash, { id: page.id, fileTime: localIso(new Date(page.mtimeMs)) }, folder);
+    known.set(page.path, { hash: page.contentHash, memory: read[i]! });
   };
-  await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, todo.length) }, worker));
+  if (vault.readSources) {
+    const got = await vault.readSources(todo.map((i) => pages[i]!.path));
+    todo.forEach((i, j) => got[j] && keep(i, got[j]!)); // null: gone since the index listed it
+  } else {
+    const worker = async () => {
+      for (let i = todo.shift(); i !== undefined; i = todo.shift()) {
+        try {
+          keep(i, await vault.readPage(pages[i]!.path));
+        } catch {
+          // gone since the index listed it
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, todo.length) }, worker));
+  }
   let about: Memory | null = null;
   const memories: Memory[] = [];
   pages.forEach((page, i) => {
@@ -265,11 +273,6 @@ export async function loadMemories(vault: Reader, folder: string = MEMORY_FOLDER
   });
   for (const path of known.keys()) if (!seen.has(path)) known.delete(path);
   return { about, memories };
-}
-
-async function readMemory(vault: Pick<Vault, "readPage">, page: Pick<PageSummary, "path" | "id" | "mtimeMs">, folder: string): Promise<Memory> {
-  const read = await vault.readPage(page.path);
-  return parseMemory(read.path, read.source, read.hash, { id: page.id, fileTime: localIso(new Date(page.mtimeMs)) }, folder);
 }
 
 /**

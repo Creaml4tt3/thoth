@@ -37,6 +37,11 @@ export interface VaultFs {
   scan?(skipDirs: readonly string[], stats: boolean): Promise<ScanEntry[]>;
   stat(path: string): Promise<FileStat | undefined>;
   readFile(path: string): Promise<Uint8Array>;
+  /**
+   * Many files in one call, each as `readFile` reads it, or null when it cannot be read (gone, a folder, a symlink).
+   * Optional: on desktop it saves a round trip per file; at most 256 paths a call.
+   */
+  readFiles?(paths: readonly string[]): Promise<(Uint8Array | null)[]>;
   list(dir: string): Promise<DirEntry[]>;
   mkdirp(dir: string): Promise<void>;
   /** Writes and fsyncs. Fails if the file exists when `exclusive` is set. */

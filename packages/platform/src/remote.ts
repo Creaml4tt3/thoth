@@ -87,6 +87,11 @@ export class RemoteVaultFs implements VaultFs {
     return this.transport.call("fs.read", { vault: this.vault, path });
   }
 
+  async readFiles(paths: readonly string[]): Promise<(Uint8Array | null)[]> {
+    const read = await this.transport.call("fs.readMany", { vault: this.vault, paths: [...paths] });
+    return read.map((b64) => (b64 === null ? null : decodeBase64(b64)));
+  }
+
   list(dir: string): Promise<DirEntry[]> {
     return this.transport.call("fs.list", { vault: this.vault, dir });
   }

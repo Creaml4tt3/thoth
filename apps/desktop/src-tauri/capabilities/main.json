@@ -26,6 +26,7 @@
     "allow-window-close",
     "allow-fs-stat",
     "allow-fs-read",
+    "allow-fs-readMany",
     "allow-fs-list",
     "allow-fs-scan",
     "allow-fs-mkdirp",

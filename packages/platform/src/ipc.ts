@@ -111,6 +111,8 @@ export interface Commands {
 
   "fs.stat": { args: { vault: string; path: string }; result: FileStat | null };
   "fs.read": { args: { vault: string; path: string }; result: Bytes };
+  /** Each file as `fs.read` reads it, base64, or null when it cannot be read; at most 256 paths and 32 MiB a call. */
+  "fs.readMany": { args: { vault: string; paths: string[] }; result: (string | null)[] };
   "fs.list": { args: { vault: string; dir: string }; result: DirEntry[] };
   "fs.scan": { args: { vault: string; skipDirs: string[]; stats: boolean }; result: ScanEntry[] };
   "fs.mkdirp": { args: { vault: string; dir: string }; result: null };

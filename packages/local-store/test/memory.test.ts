@@ -317,4 +317,23 @@ describe("loadMemories reads", () => {
     expect(memories.map((m) => m.path)).toEqual(pages.map((p) => p.path));
     expect(most).toBe(8);
   });
+
+  it("in one call where the vault reads many at once, skipping one that is gone", async () => {
+    const pages = Array.from({ length: 30 }, (_, i) => ({ path: `Memory/m${String(i).padStart(2, "0")}.md`, id: `i${i}`, mtimeMs: 0, contentHash: `h${i}` }));
+    const calls: string[][] = [];
+    const reader = {
+      listPages: async () => pages,
+      readPage: async () => {
+        throw new Error("read one by one");
+      },
+      readSources: async (paths: readonly string[]) => {
+        calls.push([...paths]);
+        return paths.map((path) => (path.endsWith("05.md") ? null : { path, source: `---\nkind: note\n---\n${path}\n`, hash: path }));
+      },
+    } as unknown as Pick<Vault, "listPages" | "readPage" | "readSources">;
+    const { memories } = await loadMemories(reader);
+    expect(calls).toHaveLength(1);
+    expect(memories).toHaveLength(29);
+    expect(memories.some((m) => m.path.endsWith("05.md"))).toBe(false);
+  });
 });
