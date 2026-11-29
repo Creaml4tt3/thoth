@@ -106,3 +106,56 @@ export function layoutOverviewAsync(pages: Pages, links: Links, seed = 1): Promi
     }
   });
 }
+
+type Point = { x: number; y: number };
+/** Room a placed card keeps around it: a note (160×120) plus air. */
+const PLACE_W = 180;
+const PLACE_H = 140;
+
+/**
+ * Places cards one at a time near their neighbours without running the layout again (spec 2026-11-25 §3: one new
+ * memory never moves the pages). `taken` are top-left corners already on the board; each placed card is added to them.
+ * A card with no neighbour on the board goes to `fallback` (or the right edge of what is there), and the nearest free
+ * spot around it on a spiral.
+ */
+export function placeNear(taken: ReadonlyMap<string, Point>): (neighbours: readonly string[], fallback?: string) => Point {
+  const at = new Map(taken);
+  const grid = new Map<string, Point[]>();
+  const cell = (x: number, y: number) => `${Math.floor(x / PLACE_W)},${Math.floor(y / PLACE_H)}`;
+  const add = (p: Point) => (grid.get(cell(p.x, p.y)) ?? grid.set(cell(p.x, p.y), []).get(cell(p.x, p.y))!).push(p);
+  for (const p of at.values()) add(p);
+  const free = (p: Point) => {
+    const [cx, cy] = [Math.floor(p.x / PLACE_W), Math.floor(p.y / PLACE_H)];
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (const q of grid.get(`${cx + dx},${cy + dy}`) ?? []) if (Math.abs(q.x - p.x) < PLACE_W && Math.abs(q.y - p.y) < PLACE_H) return false;
+    return true;
+  };
+  const edge = () => {
+    if (!at.size) return { x: 0, y: 0 };
+    const xs = [...at.values()];
+    return { x: Math.max(...xs.map((p) => p.x)) + PLACE_W * 2, y: Math.min(...xs.map((p) => p.y)) };
+  };
+  let right: Point | null = null;
+  return (neighbours, fallback) => {
+    const near = neighbours.flatMap((n) => (at.has(n) ? [at.get(n)!] : []));
+    const target = near.length
+      ? { x: near.reduce((s, p) => s + p.x, 0) / near.length, y: near.reduce((s, p) => s + p.y, 0) / near.length }
+      : (fallback !== undefined && at.get(fallback)) || (right ??= edge());
+    // Rings of 12·k spots k steps out: the first free one, the target itself first.
+    let spot: Point = { x: Math.round(target.x), y: Math.round(target.y) };
+    search: for (let k = 0; k < 400; k++) {
+      const n = Math.max(1, 12 * k);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 2 * Math.PI;
+        const p = { x: Math.round(target.x + Math.cos(a) * k * PLACE_W * 0.9), y: Math.round(target.y + Math.sin(a) * k * PLACE_H * 0.9) };
+        if (free(p)) {
+          spot = p;
+          break search;
+        }
+      }
+    }
+    add(spot);
+    return spot;
+  };
+}

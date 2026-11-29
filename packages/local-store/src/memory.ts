@@ -53,6 +53,8 @@ const MAX_TAGS = 20;
 const MAX_TAG = 64;
 const MAX_SLUG = 80;
 const ATTEMPTS = 4;
+/** Memory files read at once. */
+const READ_AT_ONCE = 8;
 const DAY_MS = 86_400_000;
 
 /** A failure an agent is told about by its code (the host passes these codes through). */
@@ -237,23 +239,30 @@ export async function loadMemories(vault: Reader, folder: string = MEMORY_FOLDER
   if (!folders) cache.set(vault, (folders = new Map()));
   let known = folders.get(folder);
   if (!known) folders.set(folder, (known = new Map()));
-  const seen = new Set<string>();
+  const seen = new Set(pages.map((p) => p.path));
+  const read: (Memory | undefined)[] = pages.map((p) => (known.get(p.path)?.hash === p.contentHash ? known.get(p.path)!.memory : undefined));
+  // What changed is read at most READ_AT_ONCE at a time: a first Overview of 500 memories never opens 500 files at once.
+  const todo = pages.flatMap((p, i) => (read[i] ? [] : [i]));
+  const worker = async () => {
+    for (let i = todo.shift(); i !== undefined; i = todo.shift()) {
+      const page = pages[i]!;
+      try {
+        read[i] = await readMemory(vault, page, folder);
+        known.set(page.path, { hash: page.contentHash, memory: read[i]! });
+      } catch {
+        // gone since the index listed it
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, todo.length) }, worker));
   let about: Memory | null = null;
   const memories: Memory[] = [];
-  for (const page of pages) {
-    seen.add(page.path);
-    let memory = known.get(page.path)?.hash === page.contentHash ? known.get(page.path)!.memory : undefined;
-    if (!memory) {
-      try {
-        memory = await readMemory(vault, page, folder);
-      } catch {
-        continue; // gone since the index listed it
-      }
-      known.set(page.path, { hash: page.contentHash, memory });
-    }
+  pages.forEach((page, i) => {
+    const memory = read[i];
+    if (!memory) return;
     if (isAboutMe(page.path, folder)) about = memory;
     else memories.push(memory);
-  }
+  });
   for (const path of known.keys()) if (!seen.has(path)) known.delete(path);
   return { about, memories };
 }

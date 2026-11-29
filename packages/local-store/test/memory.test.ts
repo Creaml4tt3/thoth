@@ -298,3 +298,23 @@ describe("recall and list", () => {
     expect((await listMemories(vault, { source: "claude code", limit: 10 })).total).toBe(4);
   });
 });
+
+describe("loadMemories reads", () => {
+  it("at most 8 files at once, in the index's order", async () => {
+    const pages = Array.from({ length: 30 }, (_, i) => ({ path: `Memory/m${String(i).padStart(2, "0")}.md`, id: `i${i}`, mtimeMs: 0, contentHash: `h${i}` }));
+    let open = 0;
+    let most = 0;
+    const reader = {
+      listPages: async () => pages,
+      readPage: async (path: string) => {
+        most = Math.max(most, ++open);
+        await new Promise((r) => setTimeout(r, 1));
+        open--;
+        return { path, source: `---\nkind: note\n---\n${path}\n`, hash: path };
+      },
+    } as unknown as Pick<Vault, "listPages" | "readPage">;
+    const { memories } = await loadMemories(reader);
+    expect(memories.map((m) => m.path)).toEqual(pages.map((p) => p.path));
+    expect(most).toBe(8);
+  });
+});
