@@ -41,6 +41,8 @@ pub const TAURI_COMMANDS: &[&str] = &[
     // Setting up an app (ADR-0052 rule 10): the host adds thoth-mcp to that app's own MCP settings, and says what each
     // app already has (read only, never a file's contents).
     "mcp_install", "mcp_setupStatus",
+    // The name agents use for this window's Private Space, for the import prompt (read only).
+    "mcp_spaceLabel",
     // Problem reports (ADR-0040): the webview reports its uncaught errors to the host's local log and reads the redacted
     // log back; no log plugin permission.
     "diag_report", "diag_collect", "diag_settings",

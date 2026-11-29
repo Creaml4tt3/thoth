@@ -418,6 +418,28 @@ export const th: DesktopStrings = {
         "ถามคำถามสั้น ๆ 5 ข้อว่าฉันเป็นใคร ทำงานแบบไหน และกำลังทำอะไรอยู่ แล้วบันทึกคำตอบลงใน Thoth",
       ], // REVIEW
       copy: "คัดลอก", // REVIEW
+      memories: {
+        label: "ความจำเดิมของคุณ", // REVIEW
+        found: (count) => (count === "999+" ? "พบมากกว่า 999 รายการ" : `พบ ${count.toLocaleString("th")} รายการ`), // REVIEW
+        importFound: "นำเข้า", // REVIEW
+        importQuiet: "นำเข้าความจำ", // REVIEW
+        shareAndImport: "แชร์ Private Space นี้แล้วนำเข้า", // REVIEW
+        prompt: "Import my memories into Thoth",
+        promptIn: (space) => `Import my memories into Thoth, into the Private Space ${space}`,
+        paste: (name) => `คัดลอกแล้ว วางใน ${name} ได้เลย เอเจนต์จะถามก่อนอ่านอะไรก็ตาม และไม่ลบความจำเดิมของคุณ`, // REVIEW
+        orType: (command) => `หรือพิมพ์ ${command}`, // REVIEW
+        manyDays: "อาจใช้เวลามากกว่าหนึ่งวัน เพราะเอเจนต์บันทึกความจำได้ไม่เกินวันละ 100 รายการ", // REVIEW
+        imported: (count, name) => `✓ ความจำ ${count.toLocaleString("th")} รายการจาก ${name}`, // REVIEW
+        failed: (message) => `เริ่มนำเข้าไม่ได้: ${message}`, // REVIEW
+      },
+      skillsWhat: (count) =>
+        count === 0 ? "จะเพิ่มสกิลของ Thoth และลิงก์ไปยัง Claude Code และ Codex ด้วย" : `จะเพิ่มสกิลของ Thoth และลิงก์สกิลของคุณ ${count.toLocaleString("th")} รายการไปยัง Claude Code และ Codex ด้วย`, // REVIEW
+      skillsAdded: (names) => `เพิ่มสกิล ${names.length} รายการ: ${names.join(", ")}`, // REVIEW
+      skillsLinked: (count) => `ลิงก์สกิล ${count.toLocaleString("th")} รายการแล้ว`, // REVIEW
+      skillsNewer: (count) => `สกิลของ Thoth ${count} รายการมีเวอร์ชันใหม่กว่า`, // REVIEW
+      skillsUpdate: "อัปเดต", // REVIEW
+      skillsUpdated: (names) => `อัปเดต ${names.join(", ")} แล้ว`, // REVIEW
+      skillsKept: (names) => `คุณแก้ ${names.join(", ")} ไว้ Thoth จึงไม่เปลี่ยน`, // REVIEW
     },
     // REVIEW
     setupMoved: {

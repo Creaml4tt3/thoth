@@ -106,6 +106,7 @@
     "allow-mcp-skillLinks",
     "allow-mcp-install",
     "allow-mcp-setupStatus",
+    "allow-mcp-spaceLabel",
     "allow-diag-report",
     "allow-diag-collect",
     "allow-diag-settings"

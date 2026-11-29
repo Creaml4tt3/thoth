@@ -476,6 +476,23 @@ impl Relay {
         Ok((install::Setup { command: command.to_owned(), args }, home))
     }
 
+    /// `mcp.spaceLabel { root }` from the window `owner`, which must have that Private Space open: the name agents use for
+    /// it now (`space`), and how many Private Spaces they see. `NOT_FOUND` when it is not shared or not open.
+    pub fn space_label(&self, owner: &str, root: &str) -> HostResult<Value> {
+        if !(self.inner.spaces)().iter().any(|s| s.owner == owner && s.root.to_string_lossy() == root) {
+            return Err(HostError::not_allowed("Only a window with this Private Space open can ask for its name"));
+        }
+        // As `list_pages` sees them: every shared Private Space open in a window, labelled as agents name them.
+        let every = Call::ListPages { folder: String::new(), limit: 1, space: None };
+        let targets = match self.inner.targets(&every) {
+            Err(e) if e.code == "NO_SPACE" => vec![],
+            other => other?,
+        };
+        let target =
+            targets.iter().find(|t| t.root == root).ok_or_else(|| HostError::new("NOT_FOUND", "This Private Space is not shared with connected apps"))?;
+        Ok(json!({ "label": target.label, "shared": targets.len() }))
+    }
+
     /// `mcp.install { app, instructions: true }`: adds the instructions to the app's own instruction file instead.
     pub fn instruct(&self, app: &str, home: Option<&Path>) -> HostResult<Value> {
         if self.setup().is_null() {

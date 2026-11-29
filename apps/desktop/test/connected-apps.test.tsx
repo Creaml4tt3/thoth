@@ -295,7 +295,7 @@ describe("Set up an app (ADR-0052 rule 10)", () => {
     await app.user.click(card("Codex and the ChatGPT app").getByRole("button", { name: /^Set up/ }));
     expect(await card("Codex and the ChatGPT app").findByText(/already has a server called thoth/)).toBeTruthy();
     await app.user.click(card("Codex and the ChatGPT app").getByRole("button", { name: "Replace it" }));
-    expect(await card("Codex and the ChatGPT app").findByText("Replaced the thoth server in Codex and the ChatGPT app.")).toBeTruthy();
+    expect(await card("Codex and the ChatGPT app").findByText(/^Replaced the thoth server in Codex and the ChatGPT app\. /)).toBeTruthy();
     expect(apps.calls).toContainEqual(["install", "codex", true]);
 
     await app.user.click(card("Claude Code").getByRole("button", { name: "Copy the command" }));
@@ -342,7 +342,7 @@ describe("Set up an app (ADR-0052 rule 10)", () => {
     expect(await claude.findByText("Instructions added")).toBeTruthy();
     // Set up again when it is exactly this one: already, no replace offered.
     await app.user.click(claude.getByRole("button", { name: "Set up again" }));
-    expect(await claude.findByText("Claude Code is already set up.")).toBeTruthy();
+    expect(await claude.findByText(/^Claude Code is already set up\. /)).toBeTruthy();
     expect(claude.queryByRole("button", { name: "Replace it" })).toBeNull();
   });
 

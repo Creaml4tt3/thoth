@@ -1227,3 +1227,19 @@ fn a_shared_workspaces_team_memory_is_reached_through_a_window_and_never_forgott
     assert_eq!(error_code(&ask(&socket(&f), "Claude", "search", json!({ "space": "Studio", "query": "x" }))), "NO_SPACE");
     assert_eq!(error_code(&ask(&socket(&f), "Claude", "recall", json!({ "space": "Elsewhere" }))), "NO_SPACE");
 }
+
+#[test]
+fn a_window_learns_the_name_agents_use_for_its_private_space() {
+    let f = fixture(fast());
+    // Not shared yet.
+    assert_eq!(f.relay.space_label("main", NOTES).unwrap_err().code, "NOT_FOUND");
+    f.relay.configure(&json!({ "enabled": true, "spaces": [NOTES] }), &[NOTES.to_owned()]).unwrap();
+    assert_eq!(f.relay.space_label("main", NOTES).unwrap(), json!({ "label": "Notes", "shared": 1 }));
+    // Another Space with the same folder name, shared and open in another window: agents see "Notes (2)".
+    let other = "/Users/someone/Archive/Notes";
+    f.open.lock().unwrap().push(OpenSpace { root: other.into(), owner: "space-b".into() });
+    f.relay.configure(&json!({ "spaces": [NOTES, other] }), &[NOTES.to_owned(), other.to_owned()]).unwrap();
+    assert_eq!(f.relay.space_label("space-b", other).unwrap(), json!({ "label": "Notes (2)", "shared": 2 }));
+    // Only the window with that Space open may ask.
+    assert_eq!(f.relay.space_label("space-b", NOTES).unwrap_err().code, "NOT_ALLOWED");
+}

@@ -379,6 +379,7 @@ export function remoteConnectedApps(transport: Transport, events: Pick<Connected
     instruct: (app) => transport.call("mcp.install", { app, instructions: true }),
     setupStatus: () => transport.call("mcp.setupStatus", {}),
     skillLinks: (root, on) => transport.call("mcp.skillLinks", on === undefined ? { root } : { root, on }),
+    spaceLabel: (root) => transport.call("mcp.spaceLabel", { root }),
     memoryHistory: async () => ((await transport.call("mcp.memoryHistory", {})) as { changes: MemoryHistoryChange[] }).changes,
     memoryChange: async (id) => (await transport.call("mcp.memoryHistory", { id })) as MemoryHistoryText,
     proposals: () => transport.call("mcp.proposals", {}),

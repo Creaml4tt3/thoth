@@ -156,6 +156,8 @@ export interface ConnectedApps {
   setupStatus(): Promise<Record<SetupApp, SetupState>>;
   /** Links this window's Private Space's skills into the home folder (`on`), or only brings the links up to date. */
   skillLinks(root: string, on?: boolean): Promise<SkillLinksReport>;
+  /** The name agents use for this window's shared Private Space, and how many Spaces they see. */
+  spaceLabel(root: string): Promise<{ label: string; shared: number }>;
   /** Memory writes without review in this window's Private Spaces, newest first (ADR-0052). */
   memoryHistory(): Promise<MemoryHistoryChange[]>;
   /** One of them with the file before and after, for Undo. */

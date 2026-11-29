@@ -148,6 +148,13 @@ export class FakeConnectedApps implements ConnectedApps {
     const linked = (this.state.skillLinks ?? []).includes(root);
     return { on: linked, ...(linked ? this.linkReport : { linked: [], skipped: [] , folders: [] }) };
   }
+  /** The name agents use for a shared Space, as the host labels it (folder name, then "(2)"…). */
+  labels: Record<string, string> = {};
+  async spaceLabel(root: string) {
+    this.calls.push(["spaceLabel", root]);
+    if (!this.state.spaces.includes(root)) throw Object.assign(new Error("This Private Space is not shared with connected apps"), { code: "NOT_FOUND" });
+    return { label: this.labels[root] ?? root.split(/[\\/]/).pop()!, shared: this.state.spaces.length };
+  }
   async memoryHistory() {
     return this.history.map(({ before: _b, after: _a, ...change }) => change);
   }

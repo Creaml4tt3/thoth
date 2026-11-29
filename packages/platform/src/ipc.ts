@@ -317,6 +317,8 @@ export interface Commands {
   /** What each app already has of this Thoth's setup, read without changing anything and without any file's contents. */
   "mcp.setupStatus": { args: Record<string, never>; result: Record<SetupApp, SetupState> };
   "mcp.skillLinks": { args: { root: string; on?: boolean }; result: SkillLinksReport };
+  /** The name agents use for this window's shared Private Space now, and how many they see. `NOT_FOUND` when not shared. */
+  "mcp.spaceLabel": { args: { root: string }; result: { label: string; shared: number } };
   "mcp.memoryHistory": { args: { id?: string }; result: { changes: MemoryHistoryChange[] } | MemoryHistoryText };
   /** Every proposed change remembered (no page text), oldest first, and how many wait for review. */
   "mcp.proposals": { args: Record<string, never>; result: { proposals: ConnectedAppProposal[]; open: number } };
