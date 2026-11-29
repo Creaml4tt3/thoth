@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openNodeVault } from "@thoth/local-store/node";
 import type { Vault } from "@thoth/local-store";
 import * as layout from "@thoth/app-ui/board/layout.ts";
+import { takeCaretRequest } from "@thoth/app-ui/editor/caret-request.ts";
 import { sha256Hex } from "@thoth/domain";
 import { SessionContext, type Session } from "../src/app/context.ts";
 import { FakeConnectedApps } from "./support/connected-apps.ts";
@@ -60,13 +61,13 @@ function setup(options: { live?: boolean } = {}) {
     await rm(join(root, p));
   };
   const tabs = { open: vi.fn(), layout: { panes: [{ tabs: [{ id: "t1", target: { kind: "board" } }] }] } };
-  const session = (revision: number) =>
-    ({ platform: apps ? { connectedApps: apps } : {}, vault, connection: { root, trash }, revision, refresh, flushAll: async () => true, registerFlush: () => () => undefined, openPage: vi.fn(), openFolder: vi.fn(), tabs }) as unknown as Session;
-  const ui = (revision: number, mounted = true) => <SessionContext value={session(revision)}>{mounted && <BoardTab tabId="t1" />}</SessionContext>;
+  const session = (revision: number, changedPaths?: readonly string[]) =>
+    ({ platform: apps ? { connectedApps: apps } : {}, vault, connection: { root, trash }, revision, changedPaths, refresh, flushAll: async () => true, registerFlush: () => () => undefined, openPage: vi.fn(), openFolder: vi.fn(), tabs }) as unknown as Session;
+  const ui = (revision: number, mounted = true, changed?: readonly string[]) => <SessionContext value={session(revision, changed)}>{mounted && <BoardTab tabId="t1" />}</SessionContext>;
   const view = render(ui(1));
   return {
     tabs,
-    rerender: (revision: number) => view.rerender(ui(revision)),
+    rerender: (revision: number, changed?: readonly string[]) => view.rerender(ui(revision, true, changed)),
     unmount: () => view.rerender(ui(1, false)),
     remount: () => view.rerender(ui(1)),
     user: userEvent.setup({ delay: null }),
@@ -93,6 +94,26 @@ describe("The Overview's memories", () => {
     remount();
     await waitFor(() => expect(screen.getByRole("button", { name: "Memories" }).getAttribute("aria-pressed")).toBe("false"));
     expect(card("Blockers first")).toBeNull();
+  });
+
+  it("a revision that changed only memories patches them in without reading the whole graph or every memory again", async () => {
+    const view = setup();
+    await waitFor(() => expect(card("Blockers first")).toBeTruthy());
+    const graph = vi.spyOn(vault, "graph");
+    const listing = vi.spyOn(vault, "readSources");
+    await put("Memory/new.md", memory("note", "New one", "About the [[Roadmap]]."));
+    await vault.reconcile({ changed: ["Memory/new.md"] });
+    view.rerender(2, ["Memory/new.md"]);
+    await waitFor(() => expect(card("New one")).toBeTruthy());
+    expect(document.querySelector('.board-strings path[data-from="Memory/new.md"][data-to="Roadmap.md"]')).toBeTruthy();
+    expect(card("Blockers first")).toBeTruthy();
+    expect(graph).not.toHaveBeenCalled();
+    expect(listing).not.toHaveBeenCalled();
+    await rm(join(root, "Memory/new.md"));
+    await vault.reconcile({ changed: ["Memory/new.md"] });
+    view.rerender(3, ["Memory/new.md"]);
+    await waitFor(() => expect(card("New one")).toBeNull());
+    expect(graph).not.toHaveBeenCalled();
   });
 
   it("has no toggle without memories", async () => {
@@ -249,6 +270,7 @@ describe("The Overview's memories", () => {
       expect(page).toMatch(/^---\nthoth_id: .+\n---\n# thoth\n\n## In my words\n\n\n\n## From memories\n\n/);
       for (const i of [1, 2, 3, 4, 5]) expect(page).toContain(`- [[Memory/${i}|Point ${i}]]`);
       expect(view.tabs.open).toHaveBeenCalledWith({ kind: "page", path: "thoth.md" }, { newTab: true });
+      expect(takeCaretRequest("thoth.md")).toBe("In my words");
       await view.user.click(screen.getAllByRole("button", { name: "Turn thoth into a page" })[0]!);
       await waitFor(async () => expect(await readFile(join(root, "thoth 2.md"), "utf8").catch(() => "")).not.toBe(""));
       const memoriesAfter = await Promise.all([1, 2, 3, 4, 5].map((i) => readFile(join(root, `Memory/${i}.md`), "utf8")));

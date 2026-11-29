@@ -29,6 +29,7 @@ import { basename, dirname, stripExtension } from "@thoth/domain";
 import { ageDays, canUndoMemory, ConflictError, inMemoryFolder, isStale, loadMemories, loadMemoriesAt, MEMORY_FOLDER, NotFoundError, readOrder, safePageName, undoMemory, type Memory } from "@thoth/local-store";
 import { LinkResolver } from "@thoth/content";
 import { linkMention } from "@thoth/app-ui/connections/mentions.ts";
+import { requestCaretUnder } from "@thoth/app-ui/editor/caret-request.ts";
 import { linkText } from "../editor/PrivateConnections.tsx";
 import { BoardView, NOTE_H, NOTE_W, type BoardActions } from "@thoth/app-ui/board/BoardView.tsx";
 import { applyChanges, CanvasError, newNodeId, pinnedPaths, type BoardChange, type CanvasFile, type CanvasNode } from "@thoth/app-ui/board/canvas.ts";
@@ -281,6 +282,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     try {
       const made = await vault.createUniquePage("", safePageName(area, tm.group), () => `# ${area}\n\n## ${tm.inMyWords}\n\n\n\n## ${tm.fromMemories}\n\n${from}\n`);
       await refresh([made]);
+      requestCaretUnder(made, tm.inMyWords);
       tabs.open({ kind: "page", path: made }, { newTab: true });
       setLiveNote({ text: tm.turnedIntoPage(stem(made)) });
     } catch (error) {
