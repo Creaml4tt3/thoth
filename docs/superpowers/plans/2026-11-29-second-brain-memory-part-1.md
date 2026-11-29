@@ -52,6 +52,48 @@ the toggle, the live queue and "Turn into a page".
 5. **"Turn into a page" for a topic area named with characters a file name cannot hold (`/`, `:`), or twice from two
    windows** → one page, safe name, the second click gets `<Area> 2.md`. (Task 11 test.)
 
+## Changes from the Codex review (2026-11-29)
+
+GPT 6.2 Sol (high) reviewed this plan after Tasks 1-5. What changed, by task; the task text below is amended to match.
+
+- **Task 5 (done, fixed in e23ac5e):** Import shares the Space with `configure({ share: root })`, added under the host's
+  settings lock, so two imports at once cannot unshare a Space; labels count every shared Space (open or not), as
+  `closed.rs` does, so "Notes (2)" keeps naming the same folder when a window closes.
+- **Task 6:** the listing carries metadata and digests only; files are read one at a time, as bytes (UTF-8 text or
+  base64 blob), not through the window's 1 MB answers. All three methods pass the app's Allow, the shared-Space check
+  and, with Thoth closed, the closed-access switch; reads go through `VaultFs` (no link followed). Tests: each method
+  with an app not allowed, a Space not shared, a link out of the skill folder, a binary file, a file above 2 MiB.
+  Skills left out for size are named in the result log; the card's report of them moves to Task 12's docs (the card
+  stays as Task 5 built it). The version-aware `/thoth:` hint stays out (Task 5 ruling: Thoth cannot tell the Claude
+  Code version); the docs name both forms.
+- **Task 7:** `memory-model.ts` takes plain data built by the desktop (`MemoryInput` with `kind`, `agent`, `stated`,
+  `stale`, `ageDays`, `area`, `text`, `hash`), not `@thoth/local-store` types, which app-ui cannot import. Mentions
+  come in precomputed: `memoryLayer(graph, memories, mentions: Map<path, MentionString[]>)`. The matcher is a pure
+  function `matchMentions(request) -> result` with a typed request `{ id, titles: {path,title,degree}[], memories:
+  {path,hash,text}[] }` and result `{ id, byPath }`, so Task 9 can run it in a worker. The cache is keyed by memory
+  path + hash and by the candidate-title set, kept across revisions that change only memories, and a result whose
+  `id` is older than the last request is dropped.
+- **Task 8:** the renderer gains memory endpoints for strings (a memory card is a string end like a note); `MemoryCard`
+  carries `ageDays`. Tests add real and dotted strings under tag + folder + agent filters and below 40 % zoom.
+- **Task 9:** memory positions are kept apart from page positions: the first layout places the memories it has;
+  memories read after it, or after a cached layout is reused, go through `placeNear`. Reads at most 8 at once, written
+  into `loadMemories`' caller. The benchmark runs in Chromium (Playwright, `tests/e2e`), not jsdom: added first-render
+  time and main-thread time per live memory, skipped in CI, numbers in the commit message.
+- **Task 10:** Undo of a created memory is bound to the history entry shown and done by the host in one step: a new
+  `vault.trashIfUnchanged { path, hash }` that hashes and moves to the Trash under the vault's write lock (`CONFLICT`
+  otherwise), so an edit in another window between the check and the move is never lost. The queue keys on path +
+  `afterHash`, not `has(path)`: a create waits until the index has that hash; an update changes the card in place; a
+  forget cancels a pending create or removes a shown card, and needs no index entry. Tests cover index-first and
+  event-first orders, and that a create then forget within 300 ms shows no card and announces nothing.
+- **Task 11:** Link goes through the Connections adapter (`PrivateConnections`' store: it flushes an open editor and
+  resolves the link spelling, path-based when the title is shared), and for this action a conflict writes nothing and
+  says so (one read, one compare-and-swap; no retry). "Turn into a page" uses a shared exclusive-create helper
+  extracted from New Page's "Untitled" loop (`createUniquePage(vault, folder, base)`), with the name made safe first;
+  the tab opens with a caret target (`{ caret: "end-of-section" }` added to the tab open options, applied when the
+  editor is ready). Fixture `a:b/child` (its area `a:b` is not a safe file name), and two handles creating at once.
+- **Task 12:** the e2e test also uses the list view's agent filter, Link, Undo, focus after a forget, and checks
+  computed reduced motion (no animation on the fly-in or glow).
+
 ---
 
 ## File Structure
