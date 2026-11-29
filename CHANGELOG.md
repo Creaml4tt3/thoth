@@ -8,6 +8,12 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [0.12.6] - 2026-11-29
+
+### Fixed
+
+- On the Board, a Private Space too big to fit on screen (about 1,000 pages or more) now opens its Overview on the first note, instead of on an empty corner where no note showed until you zoomed out.
+
 ## [0.12.5] - 2026-11-29
 
 ### Fixed
@@ -440,6 +446,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
+[0.12.6]: https://github.com/Creaml4tt3/thoth/compare/v0.12.5...v0.12.6
 [0.12.5]: https://github.com/Creaml4tt3/thoth/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/Creaml4tt3/thoth/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/Creaml4tt3/thoth/compare/v0.12.2...v0.12.3
