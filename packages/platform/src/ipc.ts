@@ -283,7 +283,7 @@ export interface Commands {
    * Switches Connected apps on or off (the host starts or stops listening), and/or replaces the shared Private Spaces
    * (canonical roots; each must be one the user opened). `UNAVAILABLE` or `BUSY` when it cannot listen.
    */
-  "mcp.configure": { args: { enabled?: boolean; spaces?: string[]; memories?: boolean; closed?: boolean; workspaces?: { server: string; workspace: string; name: string }[] }; result: ConnectedAppsSettings };
+  "mcp.configure": { args: { enabled?: boolean; spaces?: string[]; share?: string; memories?: boolean; closed?: boolean; workspaces?: { server: string; workspace: string; name: string }[] }; result: ConnectedAppsSettings };
   /** The user's Allow or Deny for an app that asked (or a change of mind later). */
   "mcp.decide": { args: { app: string; allow: boolean }; result: ConnectedAppsSettings };
   /** Removes an app: it is asked about again the next time it connects. */

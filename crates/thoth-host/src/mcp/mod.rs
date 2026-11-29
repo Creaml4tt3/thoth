@@ -287,6 +287,22 @@ impl Relay {
     /// `mcp.configure { enabled?, spaces?, memories?, closed?, workspaces? }`. `spaces` replaces the shared list; each must be in `opened` (the
     /// Private Spaces the user opened: the host's recent list and the open ones).
     pub fn configure(&self, args: &Value, opened: &[String]) -> HostResult<Value> {
+        // `share`: one more Space, added to the list as it is now (under the lock), so a share from another window at the
+        // same moment is never undone.
+        if let Some(root) = args.get("share").filter(|v| !v.is_null()) {
+            let root = root.as_str().ok_or_else(|| HostError::bad_argument("share must be a Private Space folder"))?;
+            if !opened.iter().any(|o| o == root) {
+                return Err(HostError::not_allowed("Only a Private Space you opened in Thoth can be shared"));
+            }
+            let mut state = self.inner.state();
+            if !state.settings.spaces.iter().any(|s| s == root) {
+                if state.settings.spaces.len() >= MAX_SPACES {
+                    return Err(HostError::bad_argument("Too many Private Spaces"));
+                }
+                state.settings.spaces.push(root.to_owned());
+                self.inner.save(&state.settings)?;
+            }
+        }
         if let Some(spaces) = args.get("spaces").filter(|v| !v.is_null()) {
             let spaces = spaces.as_array().ok_or_else(|| HostError::bad_argument("spaces must be a list of Private Space folders"))?;
             let mut chosen: Vec<String> = Vec::new();
@@ -998,17 +1014,21 @@ impl Inner {
         let shared = self.state().settings.spaces.clone();
         let open = (self.spaces)();
         let mut targets: Vec<Target> = Vec::new();
+        // Labels count every shared Space, open or not, as `closed.rs` does: a label an agent was given ("Notes (2)")
+        // keeps naming the same folder when another window closes.
+        let mut labels: Vec<String> = Vec::new();
         for root in shared {
-            let mut owners: Vec<&str> = open.iter().filter(|o| o.root.to_string_lossy() == root.as_str()).map(|o| o.owner.as_str()).collect();
-            owners.sort_unstable();
-            let Some(owner) = owners.iter().find(|o| **o == "main").or(owners.first()).map(|o| (*o).to_owned()) else { continue };
             let name = Path::new(&root).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.clone());
             let mut label = name.clone();
             let mut n = 2;
-            while targets.iter().any(|t| t.label == label) {
+            while labels.contains(&label) {
                 label = format!("{name} ({n})");
                 n += 1;
             }
+            labels.push(label.clone());
+            let mut owners: Vec<&str> = open.iter().filter(|o| o.root.to_string_lossy() == root.as_str()).map(|o| o.owner.as_str()).collect();
+            owners.sort_unstable();
+            let Some(owner) = owners.iter().find(|o| **o == "main").or(owners.first()).map(|o| (*o).to_owned()) else { continue };
             targets.push(Target { label, root, owner, workspace: None });
         }
         // A memory call naming a shared workspace (and no Private Space of that name) goes to its Team memory, through

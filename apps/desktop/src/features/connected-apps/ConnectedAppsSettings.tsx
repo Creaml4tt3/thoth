@@ -496,8 +496,7 @@ function SetupCards({
     setBusy(app);
     try {
       if (!shared) {
-        const now = await connectedApps.settings();
-        await connectedApps.configure({ spaces: [...now.spaces.filter((s) => s !== root), root] });
+        await connectedApps.configure({ share: root });
         onSettings();
       }
       const done = await installThothSkills(vault);

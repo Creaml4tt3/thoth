@@ -39,12 +39,13 @@ export class FakeConnectedApps implements ConnectedApps {
   async settings() {
     return this.copy();
   }
-  async configure(change: { enabled?: boolean; spaces?: string[]; memories?: boolean; closed?: boolean }) {
+  async configure(change: { enabled?: boolean; spaces?: string[]; share?: string; memories?: boolean; closed?: boolean }) {
     this.calls.push(["configure", change]);
     if (change.memories !== undefined) this.state.memories = change.memories;
     if (change.closed !== undefined) this.state.closed = change.closed;
     if (change.enabled !== undefined) Object.assign(this.state, { enabled: change.enabled, listening: change.enabled });
     if (change.spaces) this.state.spaces = change.spaces;
+    if (change.share && !this.state.spaces.includes(change.share)) this.state.spaces = [...this.state.spaces, change.share];
     return this.copy();
   }
   async decide(app: string, allow: boolean) {

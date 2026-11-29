@@ -91,7 +91,8 @@ describe("Your old memories", () => {
     const { app, shown, card } = await open();
     const row = memories(card("Claude Code"), "claude-code");
     await app.user.click(await row.findByRole("button", { name: "Share this Private Space and import" }));
-    await waitFor(() => expect(apps.calls).toContainEqual(["configure", { spaces: ["/Users/someone/Other", shown] }]));
+    await waitFor(() => expect(apps.calls).toContainEqual(["configure", { share: shown }]));
+    expect(apps.state.spaces).toEqual(["/Users/someone/Other", shown]);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^Import my memories into Thoth/)));
   });
 
