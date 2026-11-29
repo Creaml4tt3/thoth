@@ -63,6 +63,14 @@ describe("BoardView", () => {
     expect(screen.getAllByRole("button", { name: /links?$/ }).map((b) => b.getAttribute("aria-label")!.split(",")[0])).toEqual(["Left", "Right", "Low"]);
   });
 
+  it("a board too big to fit opens at 100 % on its first note, never on the empty corner of a round layout", () => {
+    // A ring of notes 10,000 wide: the box's top-left corner has no note in it.
+    const ring = Array.from({ length: 60 }, (_, i) => note(`R${i}.md`, Math.round(5000 + 5000 * Math.cos((i / 60) * 2 * Math.PI)), Math.round(5000 + 5000 * Math.sin((i / 60) * 2 * Math.PI))));
+    setup({ notes: ring });
+    expect(screen.getByRole("group", { name: "Zoom" }).textContent).toContain("100%");
+    expect(screen.getByRole("button", { name: /^R45,/ })).toBeTruthy(); // the top of the ring
+  });
+
   it("a click selects a note and turns its strings Moon; empty paper and Escape clear it", async () => {
     const { region, user } = setup();
     await user.click(noteButton(/^B,/));

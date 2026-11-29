@@ -83,7 +83,9 @@ function fit(points: readonly Point[], w: number, h: number): View {
 function opening(points: readonly Point[], w: number, h: number): View {
   const fitted = fit(points, w, h);
   if (fitted.z >= SQUARES_BELOW) return fitted;
-  return { z: 1, x: FIT_PAD - Math.min(...points.map((p) => p.x)), y: FIT_PAD - Math.min(...points.map((p) => p.y)) };
+  // The first note in Tab order (top row first), not the corner of the notes' box: in a round layout that is empty.
+  const first = points.reduce((a, b) => (b.y < a.y || (b.y === a.y && b.x < a.x) ? b : a));
+  return { z: 1, x: FIT_PAD - first.x, y: FIT_PAD - first.y };
 }
 
 /** A string from centre to centre, sagging a little under its own weight. */
