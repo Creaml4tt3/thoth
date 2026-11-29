@@ -56,8 +56,8 @@ interface Props {
 
 /** Owns the live Session of one open Private Space: revision counter, watcher, import service. */
 export function VaultHost({ platform, connection, vault, options, intro, switchVault, windowId = MAIN_WINDOW, startTabs = null, startPage = null, onStarted, flushOnClose }: Props) {
-  const [revision, setRevision] = useState(0);
-  const changedPaths = useRef<readonly string[] | null>(null);
+  // The revision and what it changed, in one state: bumps React renders together add their paths up (null wins).
+  const [{ revision, changedPaths }, setRevision] = useState<{ revision: number; changedPaths: readonly string[] | null }>({ revision: 0, changedPaths: null });
   const [reveal, setReveal] = useState<Session["reveal"]>(null);
   const [watchError, setWatchError] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(intro);
@@ -72,10 +72,16 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   /** A failed flush (for example the vault closed underneath it) counts as "not saved": stay where you are. */
   const flushAll = useCallback(async () => (await Promise.all([...flushers.current].map((f) => f().catch(() => false)))).every(Boolean), []);
 
-  /** A new revision; `paths` when only those changed. */
+  /** The revision views last rendered: bumps after it and before the next render are one batch. */
+  const rendered = useRef(0);
+  rendered.current = revision;
+  /** A new revision; `paths` when only those changed. Bumps in one batch add their paths up (null, "anything", wins). */
   const bump = useCallback((paths: readonly string[] | null = null) => {
-    changedPaths.current = paths;
-    setRevision((r) => r + 1);
+    setRevision((r) => {
+      const batched = r.revision !== rendered.current;
+      const merged = paths && (!batched ? paths : r.changedPaths ? [...new Set([...r.changedPaths, ...paths])] : null);
+      return { revision: r.revision + 1, changedPaths: merged };
+    });
   }, []);
   useEffect(() => {
     if (!flushOnClose) return;
@@ -392,7 +398,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
         const report = await vault.reconcile(changed ? { changed } : {});
         bump(changed ? [...new Set([...changed, ...report.added, ...report.updated, ...report.removed])] : null);
       },
-      changedPaths: changedPaths.current,
+      changedPaths,
       openPage: (path, options) => {
         if (!options?.newWindow || !windows) return tabs.open({ kind: "page", path }, options);
         // A page link opened with Shift (0.2.7): a window of its own, as a browser does.
@@ -442,7 +448,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
       watchError,
       windowId,
     }),
-    [platform, connection, vault, options, importService, revision, reveal, registerFlush, flushAll, recent, switchVault, watchError, bump, servers, transfers, agents, assistant, tabs, openFolder, notifications, notificationPrefs, openNotification, updates, windowId, alone, windows],
+    [platform, connection, vault, options, importService, revision, changedPaths, reveal, registerFlush, flushAll, recent, switchVault, watchError, bump, servers, transfers, agents, assistant, tabs, openFolder, notifications, notificationPrefs, openNotification, updates, windowId, alone, windows],
   );
 
   return (

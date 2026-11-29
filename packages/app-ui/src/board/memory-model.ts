@@ -75,6 +75,31 @@ export function agentOf(m: { tags: readonly string[]; source: string | null | un
 }
 
 /** The part of a topic before its first "/", or null. */
+/**
+ * A short mark for each agent name, distinct among `names` (Claude Code and Codex must not both be "C"): the initials
+ * of a name of several words ("CC"), else its first two letters ("Co"); one more letter while two marks are the same.
+ */
+export function agentMarks(names: readonly string[]): Map<string, string> {
+  const base = (name: string) => {
+    const words = name.trim().split(/\s+/).filter(Boolean);
+    return words.length > 1 ? words.map((w) => [...w][0]!).join("") : [...name.trim()].slice(0, 2).join("");
+  };
+  const marks = new Map(names.map((n) => [n, base(n)]));
+  for (let extra = 1; extra <= 3; extra++) {
+    const seen = new Map<string, number>();
+    for (const m of marks.values()) seen.set(m.toLocaleLowerCase(), (seen.get(m.toLocaleLowerCase()) ?? 0) + 1);
+    let clash = false;
+    for (const [n, m] of marks)
+      if (seen.get(m.toLocaleLowerCase())! > 1) {
+        clash = true;
+        marks.set(n, [...n.replace(/\s+/g, "")].slice(0, base(n).length + extra).join(""));
+      }
+    if (!clash) break;
+  }
+  for (const [n, m] of marks) marks.set(n, [...m].map((ch, i) => (i === 0 ? ch.toLocaleUpperCase() : ch)).join(""));
+  return marks;
+}
+
 export function areaOf(topic: string | null | undefined): string | null {
   return topic?.split("/")[0]!.trim() || null;
 }

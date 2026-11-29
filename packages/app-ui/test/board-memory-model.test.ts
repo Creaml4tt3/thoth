@@ -1,7 +1,7 @@
 // The Board's Memory layer as data (spec 2026-11-25 §3): which agent, topic areas, real and dotted strings, badges.
 import { describe, expect, it } from "vitest";
 import { findMentions, findMentionsCompiled, compileMentionPatterns } from "../src/connections/mentions.ts";
-import { agentOf, areaOf, matchMentions, memoryLayer, mentionCandidates, mentionMatcher, type MemoryInput } from "../src/board/memory-model.ts";
+import { agentMarks, agentOf, areaOf, matchMentions, memoryLayer, mentionCandidates, mentionMatcher, type MemoryInput } from "../src/board/memory-model.ts";
 import type { Graph } from "../src/board/model.ts";
 
 const page = (path: string) => ({ id: path, path, title: path.replace(/^.*\//, "").replace(/\.md$/, ""), tags: [], excerpt: "" });
@@ -126,5 +126,23 @@ describe("memoryLayer", () => {
   it("carries kind, stale and age on each card", () => {
     const [card] = memoryLayer({ pages: [], links: [] }, [memory("M/s.md", { kind: "work", stale: true, ageDays: 40, stated: true })], new Map()).cards;
     expect(card).toMatchObject({ kind: "work", stale: true, ageDays: 40, stated: true, x: 0, y: 0 });
+  });
+});
+
+describe("agentMarks", () => {
+  it("gives Claude Code and Codex different marks, and every agent a short one", () => {
+    const marks = agentMarks(["Claude Code", "Codex", "Cursor", "You", "Claude Desktop"]);
+    expect(marks.get("Claude Code")).toBe("CC");
+    expect(marks.get("Codex")).toBe("Co");
+    expect(marks.get("Cursor")).toBe("Cu");
+    expect(marks.get("You")).toBe("Yo");
+    expect(marks.get("Claude Desktop")).toBe("CD");
+    expect(new Set(marks.values()).size).toBe(5);
+  });
+
+  it("takes one more letter while two marks are the same, and keeps a lone agent's mark", () => {
+    const marks = agentMarks(["Coda", "Codex"]);
+    expect(marks.get("Coda")).not.toBe(marks.get("Codex"));
+    expect(agentMarks(["Codex"]).get("Codex")).toBe("Co");
   });
 });

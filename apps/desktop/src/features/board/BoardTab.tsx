@@ -100,15 +100,22 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   const memoryFolderRef = useRef<string | null>(null);
   const graphRef = useRef<Graph | null>(null);
   graphRef.current = graph;
+  /** Memory paths changed since the graph was last read or patched; null when a full read is owed. */
+  const graphOwed = useRef<Set<string> | null>(null);
   useEffect(() => {
     let live = true;
     // Only memory files changed (an agent saved one): patch them into the graph instead of reading all of it again
-    // (5,000 pages took seconds). Pages, tags, folders and boards are as they were.
-    const folder = memoryFolderRef.current;
+    // (5,000 pages took seconds). Pages, tags, folders and boards are as they were. One save comes as several quick
+    // revisions, each cancelling the last: what a cancelled one owed is patched with the next.
+    const owed = owing(graphOwed, changedPaths, graphRef.current ? memoryFolderRef.current : null);
     const old = graphRef.current;
-    if (old && folder && changedPaths?.length && changedPaths.every((p) => inMemoryFolder(p, folder))) {
-      void patchMemories(vault, old, changedPaths).then(
-        (g) => live && setGraph(g),
+    if (owed && old) {
+      void patchMemories(vault, old, [...owed]).then(
+        (g) => {
+          if (!live) return;
+          graphOwed.current = new Set();
+          setGraph(g);
+        },
         () => undefined,
       );
       return () => void (live = false);
@@ -116,6 +123,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     void Promise.all([vault.graph(), readOrder(vault), store.list()]).then(
       ([g, order, list]) => {
         if (!live) return;
+        graphOwed.current = new Set();
         setGraph(g);
         setColors(order.colors ?? {});
         setBoards(list);
@@ -145,15 +153,17 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   const [memories, setMemories] = useState<Memory[]>([]);
   /** The memories last read in full or patched, which a memory-only revision updates in place. */
   const memoriesRead = useRef<Memory[] | null>(null);
+  /** As `graphOwed`, for the memories. */
+  const memoriesOwed = useRef<Set<string> | null>(null);
   // Read once the pages are laid out: the pages draw first, and the memories' reads never hold up the graph's.
   const [laidOut, setLaidOut] = useState(false);
   useEffect(() => {
     if (path !== undefined || memoryFolder === null || !laidOut) return;
     let live = true;
     // Only some memories changed: read just those (listing every page of a big Space takes seconds).
-    const only = changedPaths?.length && changedPaths.every((p) => inMemoryFolder(p, memoryFolder)) && memoriesRead.current ? changedPaths : null;
+    const only = owing(memoriesOwed, changedPaths, memoriesRead.current ? memoryFolder : null);
     const read = only
-      ? loadMemoriesAt(vault, only, memoryFolder).then((found) => {
+      ? loadMemoriesAt(vault, [...only], memoryFolder).then((found) => {
           const next = new Map(memoriesRead.current!.map((m) => [m.path, m]));
           for (const { path: p, memory } of found) memory ? next.set(p, memory) : next.delete(p);
           return [...next.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -162,6 +172,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     void read.then(
       (list) => {
         if (!live) return;
+        memoriesOwed.current = new Set();
         memoriesRead.current = list;
         setMemories(list);
       },
@@ -668,6 +679,17 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
       {dialog === "add" && graph && <AddNoteDialog pages={graph.pages.filter((p) => !pinned.has(p.path))} onChoose={addNote} onClose={() => setDialog(null)} />}
     </div>
   );
+}
+
+/**
+ * What a view that patches memories owes after a revision that changed `changed`: the memory paths not yet applied, or
+ * null when it must read everything (something else changed, or `folder` is null: nothing to patch yet). Kept in `owed`.
+ */
+function owing(owed: { current: Set<string> | null }, changed: readonly string[] | null | undefined, folder: string | null): Set<string> | null {
+  if (!folder || !changed?.length || !changed.every((p) => inMemoryFolder(p, folder))) return (owed.current = null);
+  if (!owed.current) return null; // a full read is still owed
+  for (const p of changed) owed.current.add(p);
+  return owed.current;
 }
 
 /**

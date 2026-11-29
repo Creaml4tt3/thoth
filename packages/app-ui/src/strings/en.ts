@@ -1281,7 +1281,7 @@ export const en = {
       allAgents: "All agents",
       area: (area: string, count: number) => `${area} · ${plural(count, "memory", "memories")}`,
       turnIntoPage: "Turn into a page",
-      turnIntoPageOf: (area: string) => `Turn ${area} into a page`,
+      turnIntoPageOf: (area: string) => `Turn into a page: ${area}`,
       group: "Memories",
       groupOf: (kind: string) => `${kind} memories`,
       mentionsOf: (title: string) => `Pages ${title} mentions`,

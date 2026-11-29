@@ -1160,7 +1160,7 @@ export const th: Strings = {
       allAgents: "ทุกเอเจนต์", // REVIEW
       area: (area, n) => `${area} · ความจำ ${count(n)} รายการ`, // REVIEW
       turnIntoPage: "ทำเป็นหน้า", // REVIEW
-      turnIntoPageOf: (area) => `ทำ ${area} เป็นหน้า`, // REVIEW
+      turnIntoPageOf: (area) => `ทำเป็นหน้า: ${area}`, // REVIEW
       group: "ความจำ", // REVIEW
       groupOf: (kind) => `ความจำประเภท${kind}`, // REVIEW
       mentionsOf: (title) => `หน้าที่ ${title} พูดถึง`, // REVIEW

@@ -576,7 +576,9 @@ describe("BoardView with memories", () => {
     const { region } = withMemories();
     const tabs = screen.getByRole("button", { name: "Preference memory: tabs, from Claude Code, 3 days old" });
     expect(tabs.getAttribute("data-kind")).toBe("preference");
-    expect(tabs.textContent).toMatch(/Preference/);
+    // The kind is drawn as a word (from CSS), and the visible text is the title only: the label holds the rest (WCAG 2.5.3).
+    expect(tabs.querySelector(".board-memory-kind")?.getAttribute("data-text")).toBe("Preference");
+    expect(tabs.textContent).toBe("tabs");
     expect(tabs.querySelector(".board-memory-stated")).toBeTruthy();
     const old = screen.getByRole("button", { name: "Work memory: old, from Codex, 40 days old, older than its check age" });
     expect(old.hasAttribute("data-stale")).toBe(true);
@@ -623,7 +625,7 @@ describe("BoardView with memories", () => {
 
   it("a topic that glows offers Turn into a page", async () => {
     const { props, user } = withMemories();
-    await user.click(screen.getByRole("button", { name: "Turn thoth into a page" }));
+    await user.click(screen.getByRole("button", { name: "Turn into a page: thoth" }));
     expect(props.onTurnIntoPage).toHaveBeenCalledWith("thoth");
   });
 
@@ -643,10 +645,22 @@ describe("BoardView with memories", () => {
     await user.click(within(screen.getByRole("list", { name: "Pages tabs mentions" })).getByRole("button", { name: "Link B" }));
     expect(props.onLink).toHaveBeenCalledWith(dotted[0]);
     expect(screen.getByText(/40 days old, older than its check age/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Turn thoth into a page" }));
+    await user.click(screen.getByRole("button", { name: "Turn into a page: thoth" }));
     expect(props.onTurnIntoPage).toHaveBeenCalledWith("thoth");
     // The agent filter is there too, as buttons.
     expect(screen.getByRole("button", { name: "Show only memories from Claude Code" })).toBeTruthy();
+  });
+
+  it("in the list view, hovering an agent leaves the list as it is; choosing one lists only its memories", async () => {
+    const { user } = withMemories();
+    await user.click(screen.getByRole("button", { name: "List view" }));
+    await user.hover(screen.getByRole("button", { name: "Show only memories from Codex" }));
+    expect(screen.getByRole("list", { name: "Preference memories" })).toBeTruthy(); // tabs, Claude Code's, still listed
+    cleanup();
+    withMemories({ agent: "Codex" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "List view" }));
+    expect(screen.queryByRole("list", { name: "Preference memories" })).toBeNull();
+    expect(screen.getByRole("list", { name: "Work memories" })).toBeTruthy();
   });
 
   it("the glow has no animation with reduced motion", () => {

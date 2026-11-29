@@ -31,7 +31,7 @@ import { motionOff } from "../ui/presence.ts";
 import { Modal } from "../ui/Modal.tsx";
 import { tip } from "../ui/Tooltip.tsx";
 import type { BoardExtra, BoardNote, BoardString } from "./model.ts";
-import type { AgentBadge, MemoryCard, MentionString, TopicArea } from "./memory-model.ts";
+import { agentMarks, OTHERS, type AgentBadge, type MemoryCard, type MentionString, type TopicArea } from "./memory-model.ts";
 
 /** The Memory layer, as `memoryLayer` gives it plus what the Board does with it. */
 export interface MemoryLayerProps {
@@ -276,6 +276,13 @@ export function BoardView({
   useEffect(() => {
     if (squares && document.activeElement === document.body) region.current?.focus();
   }, [squares]);
+  // A note or memory that goes while focused (forgotten, deleted, filtered out) leaves focus on the board, not the page.
+  useEffect(() => {
+    if (document.activeElement === document.body && focused !== null && !notes.some((n) => n.path === focused)) {
+      setFocused(null);
+      region.current?.focus();
+    }
+  }, [notes, focused]);
 
   // Wheel needs a non-passive listener so Ctrl/Cmd+scroll zooms the board, not the window.
   useEffect(() => {
@@ -473,6 +480,8 @@ export function BoardView({
   // reorder the DOM: React would move the focused button, and Chromium blurs a moved element.
   const ordered = [...notes].sort((a, b) => a.y - b.y || a.x - b.x);
   const kindWord = (c: MemoryCard) => tm.kind[c.kind];
+  const marks = useMemo(() => agentMarks([...new Set([...(memories?.badges ?? []).flatMap((b) => [b.name, ...b.agents]), ...(cards ?? []).map((c) => c.agent)])]), [memories?.badges, cards]);
+  const mark = (name: string) => (name === OTHERS ? [...tm.others][0]!.toLocaleUpperCase() : (marks.get(name) ?? [...name][0]!.toLocaleUpperCase()));
   const cardLabel = (c: MemoryCard) => tm.cardLabel(kindWord(c), c.title, c.agent, c.ageDays, c.stale);
   const agentButtons = memories && memories.badges.length > 0 && (
     <div className="board-agents" role="group" aria-label={tm.allAgents}>
@@ -490,8 +499,8 @@ export function BoardView({
           onFocus={() => setHoverAgent(b.name)}
           onBlur={() => setHoverAgent(null)}
         >
-          <span aria-hidden="true">{(b.name === "Others" ? tm.others : b.name).slice(0, 1).toLocaleUpperCase()}</span>
-          <span className="board-agent-count" aria-hidden="true">{b.count}</span>
+          <span aria-hidden="true" data-text={mark(b.name)} />
+          <span className="board-agent-count" aria-hidden="true" data-text={b.count} />
         </button>
       ))}
     </div>
@@ -574,7 +583,9 @@ export function BoardView({
               </p>
             ))}
             {(Object.keys(KIND_COLOR) as MemoryCard["kind"][]).map((kind) => {
-              const ofKind = memories.cards.filter((c) => c.kind === kind && !dimmed(c.path));
+              // The chosen agent only, never a hovered one: a hover would reflow the list under the pointer.
+              const chosen = badgeOf(memories.agent)?.agents;
+              const ofKind = memories.cards.filter((c) => c.kind === kind && (!chosen || chosen.includes(c.agent)));
               if (!ofKind.length) return null;
               return (
                 <ul key={kind} className="board-list" aria-label={tm.groupOf(tm.kind[kind])}>
@@ -660,7 +671,8 @@ export function BoardView({
               const [x1, y1] = [Math.max(...ps.map((q) => q.x)) + NOTE_W, Math.max(...ps.map((q) => q.y)) + NOTE_H];
               return (
                 <div key={a.area} className="board-area" style={{ left: x0 - AREA_PAD, top: y0 - AREA_PAD, width: x1 - x0 + 2 * AREA_PAD, height: y1 - y0 + 2 * AREA_PAD }}>
-                  <span className="board-area-chip">
+                  {/* The paper captures the pointer to pan: a press on the chip's button must stay its own click. */}
+                  <span className="board-area-chip" onPointerDown={(e) => e.stopPropagation()}>
                     {tm.area(a.area, a.count)} {areaButton(a)}
                   </span>
                 </div>
@@ -729,11 +741,13 @@ export function BoardView({
                       setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY } });
                     }}
                   >
-                    <span className="board-memory-kind">{kindWord(c)}</span>{" "}
-                    <span className="board-title">{c.title}</span>{" "}
-                    <span className="board-memory-agent" aria-hidden="true">{c.agent.slice(0, 1).toLocaleUpperCase()}</span>
+                    {/* The kind, the agent's initial and "check" are drawn by CSS from data-text: they are in the label already,
+                        and as text they would make the visible words differ from the label (WCAG 2.5.3, Label in Name). */}
+                    <span className="board-memory-kind" aria-hidden="true" data-text={kindWord(c)} />
+                    <span className="board-title">{c.title}</span>
+                    <span className="board-memory-agent" aria-hidden="true" data-text={mark(c.agent)} />
                     {c.stated && <span className="board-memory-stated" aria-hidden="true" {...tip(tm.stated)} />}
-                    {c.stale && <span className="board-memory-check" aria-hidden="true">{tm.check}</span>}
+                    {c.stale && <span className="board-memory-check" aria-hidden="true" data-text={tm.check} />}
                   </button>
                 );
               return (

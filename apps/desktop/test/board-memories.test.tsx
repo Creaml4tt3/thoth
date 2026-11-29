@@ -262,16 +262,16 @@ describe("The Overview's memories", () => {
     it("Turn into a page makes <Area>.md with a title, an empty In my words and links to each memory, then <Area> 2.md", async () => {
       await areaMemories("thoth");
       const view = setup();
-      await waitFor(() => expect(screen.getAllByRole("button", { name: "Turn thoth into a page" }).length).toBeGreaterThan(0));
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Turn into a page: thoth" }).length).toBeGreaterThan(0));
       const memoriesBefore = await Promise.all([1, 2, 3, 4, 5].map((i) => readFile(join(root, `Memory/${i}.md`), "utf8")));
-      await view.user.click(screen.getAllByRole("button", { name: "Turn thoth into a page" })[0]!);
+      await view.user.click(screen.getAllByRole("button", { name: "Turn into a page: thoth" })[0]!);
       await waitFor(async () => expect(await readFile(join(root, "thoth.md"), "utf8").catch(() => "")).not.toBe(""));
       const page = await readFile(join(root, "thoth.md"), "utf8");
       expect(page).toMatch(/^---\nthoth_id: .+\n---\n# thoth\n\n## In my words\n\n\n\n## From memories\n\n/);
       for (const i of [1, 2, 3, 4, 5]) expect(page).toContain(`- [[Memory/${i}|Point ${i}]]`);
       expect(view.tabs.open).toHaveBeenCalledWith({ kind: "page", path: "thoth.md" }, { newTab: true });
       expect(takeCaretRequest("thoth.md")).toBe("In my words");
-      await view.user.click(screen.getAllByRole("button", { name: "Turn thoth into a page" })[0]!);
+      await view.user.click(screen.getAllByRole("button", { name: "Turn into a page: thoth" })[0]!);
       await waitFor(async () => expect(await readFile(join(root, "thoth 2.md"), "utf8").catch(() => "")).not.toBe(""));
       const memoriesAfter = await Promise.all([1, 2, 3, 4, 5].map((i) => readFile(join(root, `Memory/${i}.md`), "utf8")));
       expect(memoriesAfter).toEqual(memoriesBefore);
@@ -280,8 +280,8 @@ describe("The Overview's memories", () => {
     it("an area a file name cannot hold still makes one page with a safe name", async () => {
       await areaMemories("a:b*c");
       const view = setup();
-      await waitFor(() => expect(screen.getAllByRole("button", { name: "Turn a:b*c into a page" }).length).toBeGreaterThan(0));
-      await view.user.click(screen.getAllByRole("button", { name: "Turn a:b*c into a page" })[0]!);
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Turn into a page: a:b*c" }).length).toBeGreaterThan(0));
+      await view.user.click(screen.getAllByRole("button", { name: "Turn into a page: a:b*c" })[0]!);
       await waitFor(async () => expect(await readFile(join(root, "a-b-c.md"), "utf8").catch(() => "")).toContain("# a:b*c"));
     });
   });
