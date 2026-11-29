@@ -21,6 +21,7 @@ pub mod memory;
 #[cfg(windows)]
 pub mod pipe;
 pub mod proposals;
+pub mod skill_resources;
 pub mod skills;
 mod socket;
 pub mod tools;

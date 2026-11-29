@@ -12,6 +12,9 @@
 //! - 2026-07-28 (current): every request carries its protocol version and client in `_meta`; `server/discover`.
 //! - 2025-11-25 and earlier: the `initialize` handshake, then requests without that metadata.
 //!
+//! It also serves the Space's skills over the MCP Skills extension (`skills/list`, `skills/get`, `resources/read` of
+//! `skill://` URIs), reading them itself, open or closed (`thoth_host::mcp::skill_resources`).
+//!
 //! Usage: `thoth-mcp [--socket PATH]`. Without `--socket` the app's usual socket is used (`<app data>/mcp/thoth.sock`).
 mod relay;
 mod tools;
@@ -39,6 +42,8 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+/// The Skills extension (SEP-2640), without `directoryRead`.
+const SKILLS_EXTENSION: &str = "io.modelcontextprotocol/skills";
 
 /// What every client reads first (ADR-0052 rule 6): under 4,096 characters, the first 512 enough alone.
 const INSTRUCTIONS: &str = "Thoth is the user's second brain and the one memory all their agents share: use it instead of \
@@ -270,6 +275,8 @@ impl Server {
                 }
                 era.finish(result)
             }),
+            // Read from disk here, not relayed: the app's answers stop at 1 MB, a skill may have 16 MiB.
+            "skills/list" | "skills/get" | "resources/read" => self.era(params).and_then(|era| self.skills(&era, method, params)),
             "tools/call" => match self.era(params).and_then(|era| tools::check(params).map(|call| (era, call))) {
                 Ok((era, (name, arguments))) => return self.call(id, era, name, arguments),
                 Err(error) => Err(error),
@@ -288,7 +295,7 @@ impl Server {
         let version = LEGACY.iter().find(|v| **v == asked).copied().unwrap_or(LEGACY[0]);
         let app = params.get("clientInfo").and_then(|c| c.get("name")).and_then(Value::as_str).map(str::to_owned);
         *self.session.lock().unwrap_or_else(|p| p.into_inner()) = Some(app);
-        json!({ "protocolVersion": version, "capabilities": { "tools": {} }, "serverInfo": server_info(), "instructions": INSTRUCTIONS })
+        json!({ "protocolVersion": version, "capabilities": capabilities(), "serverInfo": server_info(), "instructions": INSTRUCTIONS })
     }
 
     fn discover(&self, params: &Value) -> Result<Value, Rpc> {
@@ -297,7 +304,7 @@ impl Server {
             None => Era::Modern { app: None },
         };
         Ok(Era::Modern { app: era.app() }.finish(
-            json!({ "supportedVersions": [MODERN], "capabilities": { "tools": {} }, "instructions": INSTRUCTIONS, "ttlMs": 3_600_000, "cacheScope": "public" }),
+            json!({ "supportedVersions": [MODERN], "capabilities": capabilities(), "instructions": INSTRUCTIONS, "ttlMs": 3_600_000, "cacheScope": "public" }),
         ))
     }
 
@@ -318,6 +325,35 @@ impl Server {
             Some(app) => Ok(Era::Legacy { app: app.clone() }),
             None => Err(Rpc::new(INVALID_PARAMS, format!("No protocol version: put {VERSION_KEY} ({MODERN}) in _meta, or send initialize first"))),
         }
+    }
+
+    /// A Skills extension request (SEP-2640), from the files themselves, open or closed.
+    fn skills(&self, era: &Era, method: &str, params: &Value) -> Result<Value, Rpc> {
+        use thoth_host::mcp::skill_resources;
+        let dir = self.socket.as_deref().and_then(std::path::Path::parent);
+        let running = relay::running(self.socket.as_deref());
+        let app = era.app();
+        let mut result = if method == "skills/list" {
+            json!({ "skills": dir.map(|d| skill_resources::list(d, app.as_deref(), running)).unwrap_or_default() })
+        } else {
+            let uri = params.get("uri").and_then(Value::as_str).ok_or_else(|| Rpc::new(INVALID_PARAMS, "uri must be a string"))?;
+            let dir = dir.ok_or_else(|| Rpc::new(INVALID_PARAMS, format!("No skill file {uri} is served here")))?;
+            let answer = if method == "skills/get" {
+                skill_resources::get(dir, app.as_deref(), running, uri).map(|skill| json!({ "skill": skill }))
+            } else {
+                skill_resources::read(dir, app.as_deref(), running, uri)
+            };
+            answer.map_err(|e| Rpc::new(INVALID_PARAMS, e.message))?
+        };
+        if method != "resources/read" {
+            result["resultType"] = json!("complete");
+        }
+        if let (Era::Modern { .. }, false) = (era, method == "skills/get") {
+            // CacheableResult: the skills are this user's, and an edit shows within a minute.
+            result["ttlMs"] = json!(60_000);
+            result["cacheScope"] = json!("private");
+        }
+        Ok(era.finish(result))
     }
 
     /// Runs a tool call on its own thread (the app may be waiting for the user's Allow), answering unless cancelled.
@@ -355,6 +391,10 @@ impl Server {
 
 fn requested_version(params: &Value) -> Option<&str> {
     params.get("_meta").and_then(|m| m.get(VERSION_KEY)).and_then(Value::as_str)
+}
+
+fn capabilities() -> Value {
+    json!({ "tools": {}, "resources": {}, "extensions": { SKILLS_EXTENSION: {} } })
 }
 
 fn server_info() -> Value {

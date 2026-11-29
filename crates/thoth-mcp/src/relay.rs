@@ -56,6 +56,11 @@ pub fn default_socket() -> Option<PathBuf> {
     data.map(|d| d.join(APP).join("mcp").join("thoth.sock"))
 }
 
+/// Whether the app listens at `socket` now: a connection opened and closed at once, which the app takes as no request.
+pub fn running(socket: Option<&Path>) -> bool {
+    socket.is_some_and(|s| connect(s).is_ok())
+}
+
 /// One tool call, relayed.
 pub fn call(socket: Option<&Path>, app: Option<&str>, tool: &str, arguments: &Value) -> Result<Value, Failure> {
     let socket = socket.ok_or_else(Failure::not_running)?;
@@ -69,19 +74,23 @@ pub fn call(socket: Option<&Path>, app: Option<&str>, tool: &str, arguments: &Va
     }
 }
 
+/// Only a socket of this user, at this very path (not a link to one somewhere else).
 #[cfg(unix)]
-fn exchange(socket: &Path, line: &str) -> Result<String, Failure> {
-    use std::io::{BufRead, BufReader, Read, Write};
+fn connect(socket: &Path) -> Result<std::os::unix::net::UnixStream, Failure> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
-    use std::os::unix::net::UnixStream;
-    use std::time::Duration;
-
-    // Only a socket of this user, at this very path (not a link to one somewhere else).
     let meta = std::fs::symlink_metadata(socket).map_err(|_| Failure::not_running())?;
     if !meta.file_type().is_socket() || meta.uid() != rustix::process::geteuid().as_raw() {
         return Err(Failure::new(format!("{} is not Thoth's socket for this user", socket.display())));
     }
-    let mut stream = UnixStream::connect(socket).map_err(|_| Failure::not_running())?;
+    std::os::unix::net::UnixStream::connect(socket).map_err(|_| Failure::not_running())
+}
+
+#[cfg(unix)]
+fn exchange(socket: &Path, line: &str) -> Result<String, Failure> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::time::Duration;
+
+    let mut stream = connect(socket)?;
     // The app may wait up to a minute for the user's Allow, then up to 15 s for its windows.
     let _ = stream.set_read_timeout(Some(Duration::from_secs(90)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
@@ -97,17 +106,22 @@ fn exchange(socket: &Path, line: &str) -> Result<String, Failure> {
     }
 }
 
+/// Only this user's pipe (pipe.rs): another user's is refused, as a socket of another user is on Unix.
+#[cfg(windows)]
+fn connect(socket: &Path) -> Result<thoth_host::mcp::pipe::PipeStream, Failure> {
+    use thoth_host::mcp::pipe::{self, ConnectError};
+    pipe::connect(socket).map_err(|e| match e {
+        ConnectError::NotRunning => Failure::not_running(),
+        ConnectError::NotOurs => Failure::new(format!("The pipe for {} is not Thoth's for this user", socket.display())),
+    })
+}
+
 #[cfg(windows)]
 fn exchange(socket: &Path, line: &str) -> Result<String, Failure> {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::time::{Duration, Instant};
-    use thoth_host::mcp::pipe::{self, ConnectError};
 
-    // Only this user's pipe (pipe.rs): another user's is refused, as a socket of another user is on Unix.
-    let stream = pipe::connect(socket).map_err(|e| match e {
-        ConnectError::NotRunning => Failure::not_running(),
-        ConnectError::NotOurs => Failure::new(format!("The pipe for {} is not Thoth's for this user", socket.display())),
-    })?;
+    let stream = connect(socket)?;
     stream.set_deadline(Some(Instant::now() + Duration::from_secs(10)));
     let mut out = &stream;
     out.write_all(line.as_bytes()).and_then(|()| out.write_all(b"\n")).map_err(|_| Failure::new(NOT_RUNNING))?;

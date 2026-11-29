@@ -4415,8 +4415,10 @@ dependencies = [
 name = "thoth-mcp"
 version = "0.1.3"
 dependencies = [
+ "base64 0.22.1",
  "rustix",
  "serde_json",
+ "sha2",
  "tempfile",
  "thoth-host",
 ]
