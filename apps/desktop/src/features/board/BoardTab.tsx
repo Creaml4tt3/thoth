@@ -15,6 +15,10 @@
  * - Live: what an agent saves or forgets while the Overview is open comes through `memoryEventQueue` once the index has
  *   it. A new memory flies in, and the status says so with Undo while that save is still the newest change to it (the
  *   host trashes it only while it is unchanged). A forgotten one fades out, and focus moves on if it was there.
+ * - Link (a dotted string's button): the mention in the memory becomes a link, through the same code as Connections'
+ *   Link, in one read and one compare-and-swap write: a memory changed since writes nothing and says so. "Turn into a
+ *   page": `<Area>.md` at the top (`<Area> 2.md` when taken, a safe name for any topic), with a title, an empty "In my
+ *   words" and a "From memories" list linking each memory by its path; opened in a new tab. Memories are not changed.
  * - Undo/redo covers moves, pins, removals and drawn links for the tab's life: the history lives outside the component
  *   (only the current tab is mounted), per tab and board. After a drawn link is written or undone the session is
  *   refreshed, so an open editor of the source page is not left stale.
@@ -22,7 +26,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { basename, dirname, stripExtension } from "@thoth/domain";
-import { ageDays, canUndoMemory, inMemoryFolder, isStale, loadMemories, MEMORY_FOLDER, NotFoundError, readOrder, undoMemory, type Memory } from "@thoth/local-store";
+import { ageDays, canUndoMemory, ConflictError, inMemoryFolder, isStale, loadMemories, MEMORY_FOLDER, NotFoundError, readOrder, safePageName, undoMemory, type Memory } from "@thoth/local-store";
+import { LinkResolver } from "@thoth/content";
+import { linkMention } from "@thoth/app-ui/connections/mentions.ts";
+import { linkText } from "../editor/PrivateConnections.tsx";
 import { BoardView, NOTE_H, NOTE_W, type BoardActions } from "@thoth/app-ui/board/BoardView.tsx";
 import { applyChanges, CanvasError, newNodeId, pinnedPaths, type BoardChange, type CanvasFile, type CanvasNode } from "@thoth/app-ui/board/canvas.ts";
 import { createHistory } from "@thoth/app-ui/board/history.ts";
@@ -209,6 +216,43 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     );
     return () => void (current = false);
   }, [liveNote, connectedApps, connection.root, vault]);
+  /** A dotted string's Link: one read and one compare-and-swap write, no retry (a memory changed since is left alone). */
+  const linkFromMemory = async (d: MentionString) => {
+    try {
+      if (!(await flushAll())) return setLiveNote({ text: t.linkChanged });
+      const [scan, pages, folders] = await Promise.all([vault.scanFiles(), vault.listPages(), vault.listFolders()]);
+      const resolver = new LinkResolver(scan.files, pages.map((p) => ({ path: p.path, aliases: p.aliases })), folders);
+      const outcome = await linkMention(
+        {
+          read: () => vault.readPage(d.from).then((r) => (r.editable ? { source: r.source, hash: r.hash } : null), (e) => (e instanceof NotFoundError ? null : Promise.reject(e))),
+          write: (source, expected) => vault.writePage(d.from, source, { expectedHash: expected }),
+          isConflict: (e) => e instanceof ConflictError,
+        },
+        d.name,
+        d.mention,
+        (found) => linkText(resolver, d.from, d.to, found),
+        1,
+      );
+      if (outcome === "linked") await refresh([d.from]);
+      setLiveNote({ text: { linked: t.linked, changed: t.linkChanged, gone: tm.mentionGone }[outcome] });
+    } catch {
+      setLiveNote({ text: t.linkFailed });
+    }
+  };
+  /** "Turn into a page": the area's own page, for the user's words, with the memories it came from. */
+  const turnIntoPage = async (area: string) => {
+    const paths = layer?.areas.find((a) => a.area === area)?.paths ?? [];
+    const titles = new Map(memories.map((m) => [m.path, m.title]));
+    const from = paths.map((p) => `- [[${p.replace(/\.md$/i, "")}|${(titles.get(p) ?? p).replace(/[[\]|]/g, " ")}]]`).join("\n");
+    try {
+      const made = await vault.createUniquePage("", safePageName(area, tm.group), () => `# ${area}\n\n## ${tm.inMyWords}\n\n\n\n## ${tm.fromMemories}\n\n${from}\n`);
+      await refresh([made]);
+      tabs.open({ kind: "page", path: made }, { newTab: true });
+      setLiveNote({ text: tm.turnedIntoPage(stem(made)) });
+    } catch (error) {
+      setLiveNote({ text: tm.turnFailed(error instanceof Error ? error.message : String(error)) });
+    }
+  };
   const undoLive = async () => {
     const e = liveNote?.undo;
     const apps = connectedApps;
@@ -454,9 +498,8 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
       onAgent: setAgent,
       fresh,
       fading,
-      // shortcut: Link and Turn into a page are wired in the next change (Task 11); until then they do nothing.
-      onLink: () => undefined,
-      onTurnIntoPage: () => undefined,
+      onLink: (d: MentionString) => void linkFromMemory(d),
+      onTurnIntoPage: (area: string) => void turnIntoPage(area),
     };
   }, [layer, showMemories, memories, tag, folder, agent, fresh, fading]); // eslint-disable-line react-hooks/exhaustive-deps
   const extras = useMemo(() => (path !== undefined && loaded.kind === "ready" ? boardExtras(loaded.canvas) : []), [path, loaded]);

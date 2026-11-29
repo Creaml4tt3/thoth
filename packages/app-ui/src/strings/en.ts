@@ -1292,6 +1292,13 @@ export const en = {
       undo: "Undo",
       undone: (title: string) => `Undone: ${title} is in the Trash.`,
       undoFailed: (message: string) => `Could not undo: ${message}`,
+      /** Link on a dotted string: the memory no longer has those words. */
+      mentionGone: "That memory no longer mentions it; nothing was written.",
+      /** The page "Turn into a page" makes: its two headings, and what the status says. */
+      inMyWords: "In my words",
+      fromMemories: "From memories",
+      turnedIntoPage: (page: string) => `Made ${page}: write it in your own words.`,
+      turnFailed: (message: string) => `Could not make the page: ${message}`,
     },
   },
 };

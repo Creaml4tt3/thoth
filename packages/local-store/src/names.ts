@@ -19,6 +19,18 @@ const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 export const MAX_NAME_BYTES = 255;
 
 /**
+ * A page file name (without `.md`) for any text, such as a topic: characters a volume refuses and separators become
+ * "-", spaces and dots are trimmed from the ends, cut to fit, `fallback` when nothing is left. It always passes
+ * `entryNameProblem(name + ".md", "file")`.
+ */
+export function safePageName(text: string, fallback: string): string {
+  let name = text.normalize("NFC").replace(/[\\/<>:"|?*\u0000-\u001f\u007f]+/g, "-").replace(/^[\s.-]+|[\s.]+$/g, "").replace(/-+$/, "");
+  while (new TextEncoder().encode(`${name}.md`).length > MAX_NAME_BYTES) name = [...name].slice(0, -1).join("").replace(/[\s.]+$/, "");
+  if (name === "" || entryNameProblem(`${name}.md`, "file")) return fallback;
+  return name;
+}
+
+/**
  * Checks the name an entry will have on disk (`Plan.md` for a page, `Archive` for a folder). Returns the first
  * problem, or null. `folder` also refuses the names the vault does not scan.
  */

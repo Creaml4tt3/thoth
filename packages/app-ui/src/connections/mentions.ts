@@ -183,8 +183,8 @@ export interface MentionStore {
  * its characters, written with compare-and-swap on what was read. One conflict reads again and retries; a second, or
  * a mention no longer there, writes nothing.
  */
-export async function linkMention(store: MentionStore, names: string | readonly string[], mention: Pick<Mention, "start" | "text" | "occurrence">, linkText: (found: Mention) => string): Promise<LinkOutcome> {
-  for (let attempt = 0; attempt < 2; attempt++) {
+export async function linkMention(store: MentionStore, names: string | readonly string[], mention: Pick<Mention, "start" | "text" | "occurrence">, linkText: (found: Mention) => string, attempts = 2): Promise<LinkOutcome> {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const page = await store.read();
     if (!page) return "gone";
     const found = relocate(page.source, names, mention);

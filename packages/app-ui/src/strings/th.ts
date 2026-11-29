@@ -1171,6 +1171,11 @@ export const th: Strings = {
       undo: "เลิกทำ", // REVIEW
       undone: (title) => `เลิกทำแล้ว: ${title} อยู่ในถังขยะ`, // REVIEW
       undoFailed: (message) => `เลิกทำไม่ได้: ${message}`, // REVIEW
+      mentionGone: "ความจำนี้ไม่ได้พูดถึงแล้ว จึงไม่ได้เขียนอะไร", // REVIEW
+      inMyWords: "ในแบบของฉัน", // REVIEW
+      fromMemories: "จากความจำ", // REVIEW
+      turnedIntoPage: (page) => `สร้าง ${page} แล้ว เขียนด้วยคำของคุณเองได้เลย`, // REVIEW
+      turnFailed: (message) => `สร้างหน้าไม่ได้: ${message}`, // REVIEW
     },
   },
 };

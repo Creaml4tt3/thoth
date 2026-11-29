@@ -1368,6 +1368,24 @@ export class Vault {
     return this.writeFileAtomic(normalized, encodeText(source), options);
   }
 
+  /**
+   * Creates `<folder>/<name>.md`, else `<name> 2.md`, `<name> 3.md`…: the first name no file has, taken exclusively, so
+   * two windows never both get one. `body` gets the chosen name. Returns the path.
+   */
+  async createUniquePage(folder: string, name: string, body: (name: string) => string): Promise<string> {
+    const base = folder === "" ? "" : `${normalizeVaultPath(folder)}/`;
+    for (let n = 1; n < 1000; n++) {
+      const candidate = n === 1 ? name : `${name} ${n}`;
+      try {
+        await this.createPage(`${base}${candidate}.md`, body(candidate));
+        return `${base}${candidate}.md`;
+      } catch (error) {
+        if (!(error instanceof ConflictError)) throw error;
+      }
+    }
+    throw new Error(`No free page name like "${name}" in "${folder}"`);
+  }
+
   /** Creates a new page with a stable `thoth_id`. Refuses to replace an existing file. */
   async createPage(path: string, body: string, frontmatter: Record<string, unknown> = {}): Promise<{ id: string; hash: string }> {
     const id = newStableId(this.now());

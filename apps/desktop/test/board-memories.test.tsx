@@ -65,6 +65,7 @@ function setup(options: { live?: boolean } = {}) {
   const ui = (revision: number, mounted = true) => <SessionContext value={session(revision)}>{mounted && <BoardTab tabId="t1" />}</SessionContext>;
   const view = render(ui(1));
   return {
+    tabs,
     rerender: (revision: number) => view.rerender(ui(revision)),
     unmount: () => view.rerender(ui(1, false)),
     remount: () => view.rerender(ui(1)),
@@ -201,6 +202,65 @@ describe("The Overview's memories", () => {
       view.rerender(2);
       await new Promise((r) => setTimeout(r, 500));
       expect(message()).toBe("");
+    });
+  });
+
+  describe("Link and Turn into a page", () => {
+    it("Link on a dotted string writes the link into the memory's text only, its frontmatter byte for byte", async () => {
+      await put("Memory/plain.md", memory("note", "Plain one", "We talked about the Roadmap today."));
+      await vault.reconcile();
+      const before = await readFile(join(root, "Memory/plain.md"), "utf8");
+      const view = setup();
+      await waitFor(() => expect(card("Plain one")).toBeTruthy());
+      await view.user.click(screen.getByRole("button", { name: "List view" }));
+      await view.user.click(await screen.findByRole("button", { name: "Link Roadmap" }));
+      await waitFor(async () => expect(await readFile(join(root, "Memory/plain.md"), "utf8")).toContain("[[Roadmap]]"));
+      const after = await readFile(join(root, "Memory/plain.md"), "utf8");
+      expect(after.slice(0, after.indexOf("---", 4) + 3)).toBe(before.slice(0, before.indexOf("---", 4) + 3));
+      expect(after.replace("[[Roadmap]]", "Roadmap")).toBe(before);
+    });
+
+    it("a memory changed since writes nothing and says so", async () => {
+      await put("Memory/plain.md", memory("note", "Plain one", "We talked about the Roadmap today."));
+      await vault.reconcile();
+      const view = setup();
+      await waitFor(() => expect(card("Plain one")).toBeTruthy());
+      await view.user.click(screen.getByRole("button", { name: "List view" }));
+      const link = await screen.findByRole("button", { name: "Link Roadmap" });
+      await put("Memory/plain.md", memory("note", "Plain one", "Rewritten without the word."));
+      await view.user.click(link);
+      await waitFor(() => expect(message()).toBe("That memory no longer mentions it; nothing was written."));
+      expect(await readFile(join(root, "Memory/plain.md"), "utf8")).not.toContain("[[");
+    });
+
+    const areaMemories = async (area: string) => {
+      for (const i of [1, 2, 3, 4, 5]) await put(`Memory/${i}.md`, memory("work", `Point ${i}`, `Note ${i}.`, `topic: ${area}/x\n`));
+      await vault.reconcile();
+    };
+
+    it("Turn into a page makes <Area>.md with a title, an empty In my words and links to each memory, then <Area> 2.md", async () => {
+      await areaMemories("thoth");
+      const view = setup();
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Turn thoth into a page" }).length).toBeGreaterThan(0));
+      const memoriesBefore = await Promise.all([1, 2, 3, 4, 5].map((i) => readFile(join(root, `Memory/${i}.md`), "utf8")));
+      await view.user.click(screen.getAllByRole("button", { name: "Turn thoth into a page" })[0]!);
+      await waitFor(async () => expect(await readFile(join(root, "thoth.md"), "utf8").catch(() => "")).not.toBe(""));
+      const page = await readFile(join(root, "thoth.md"), "utf8");
+      expect(page).toMatch(/^---\nthoth_id: .+\n---\n# thoth\n\n## In my words\n\n\n\n## From memories\n\n/);
+      for (const i of [1, 2, 3, 4, 5]) expect(page).toContain(`- [[Memory/${i}|Point ${i}]]`);
+      expect(view.tabs.open).toHaveBeenCalledWith({ kind: "page", path: "thoth.md" }, { newTab: true });
+      await view.user.click(screen.getAllByRole("button", { name: "Turn thoth into a page" })[0]!);
+      await waitFor(async () => expect(await readFile(join(root, "thoth 2.md"), "utf8").catch(() => "")).not.toBe(""));
+      const memoriesAfter = await Promise.all([1, 2, 3, 4, 5].map((i) => readFile(join(root, `Memory/${i}.md`), "utf8")));
+      expect(memoriesAfter).toEqual(memoriesBefore);
+    });
+
+    it("an area a file name cannot hold still makes one page with a safe name", async () => {
+      await areaMemories("a:b*c");
+      const view = setup();
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Turn a:b*c into a page" }).length).toBeGreaterThan(0));
+      await view.user.click(screen.getAllByRole("button", { name: "Turn a:b*c into a page" })[0]!);
+      await waitFor(async () => expect(await readFile(join(root, "a-b-c.md"), "utf8").catch(() => "")).toContain("# a:b*c"));
     });
   });
 });
