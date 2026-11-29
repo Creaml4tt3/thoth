@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BoardView, type BoardActions } from "../src/board/BoardView.tsx";
+import { BoardView, type BoardActions, type MemoryLayerProps } from "../src/board/BoardView.tsx";
+import type { MemoryCard, MentionString } from "../src/board/memory-model.ts";
 import type { BoardExtra, BoardNote, BoardString } from "../src/board/model.ts";
 
 const note = (path: string, x: number, y: number, extra: Partial<BoardNote> = {}): BoardNote => ({
@@ -537,3 +538,97 @@ function translate(el: HTMLElement): [number, number] {
 function zoom(el: HTMLElement): number {
   return Number(/scale\(([\d.e-]+)\)/.exec(el.style.transform)![1]);
 }
+
+describe("BoardView with memories", () => {
+  const card = (path: string, over: Partial<MemoryCard> = {}): MemoryCard => ({
+    path, title: path.replace(/^.*\//, "").replace(/\.md$/, ""), kind: "preference", agent: "Claude Code", stated: false, stale: false, ageDays: 3, area: null, x: 600, y: 0, ...over,
+  });
+  const cards = [card("M/tabs.md", { stated: true }), card("M/old.md", { kind: "work", agent: "Codex", stale: true, ageDays: 40, x: 600, y: 200 })];
+  const dotted: MentionString[] = [{ from: "M/tabs.md", to: "B.md", name: "B", mention: { start: 0, text: "B", occurrence: 0 } }];
+  function withMemories(over: Partial<MemoryLayerProps> = {}) {
+    const props: MemoryLayerProps = {
+      cards,
+      links: [{ from: "A.md", to: "M/tabs.md" }],
+      dotted,
+      badges: [{ name: "Claude Code", count: 1, agents: ["Claude Code"] }, { name: "Codex", count: 1, agents: ["Codex"] }],
+      areas: [{ area: "thoth", count: 5, paths: ["M/tabs.md"] }],
+      agent: null,
+      onAgent: vi.fn(),
+      onLink: vi.fn(),
+      onTurnIntoPage: vi.fn(),
+      ...over,
+    };
+    const actions: BoardActions = { open: vi.fn() };
+    render(<BoardView label="Overview" notes={notes} strings={strings} actions={actions} memories={props} />);
+    const region = screen.getByRole("application", { name: "Overview" });
+    return { props, actions, region, user: userEvent.setup() };
+  }
+
+  it("draws a memory card with its kind in words, its agent and age, stated and stale marks", () => {
+    const { region } = withMemories();
+    const tabs = screen.getByRole("button", { name: "Preference memory: tabs, from Claude Code, 3 days old" });
+    expect(tabs.getAttribute("data-kind")).toBe("preference");
+    expect(tabs.textContent).toMatch(/Preference/);
+    expect(tabs.querySelector(".board-memory-stated")).toBeTruthy();
+    const old = screen.getByRole("button", { name: "Work memory: old, from Codex, 40 days old, older than its check age" });
+    expect(old.hasAttribute("data-stale")).toBe(true);
+    // A real string to a page, and a dotted one for a mention.
+    expect(region.querySelector('svg.board-strings path[data-from="A.md"][data-to="M/tabs.md"]')).toBeTruthy();
+    expect(region.querySelector('svg.board-strings path.board-string-dotted[data-from="M/tabs.md"][data-to="B.md"]')).toBeTruthy();
+  });
+
+  it("opens a memory like a note, and a dotted string's Link is in the card's menu", async () => {
+    const { actions, props, user } = withMemories();
+    const tabs = screen.getByRole("button", { name: /^Preference memory: tabs/ });
+    await user.dblClick(tabs);
+    expect(actions.open).toHaveBeenCalledWith("M/tabs.md");
+    fireEvent.contextMenu(tabs);
+    await user.click(await screen.findByRole("menuitem", { name: "Link B" }));
+    expect(props.onLink).toHaveBeenCalledWith(dotted[0]);
+  });
+
+  it("badges filter by agent, and the filter dims the other agents' cards", async () => {
+    const { props, user } = withMemories();
+    await user.click(screen.getByRole("button", { name: "Show only memories from Codex" }));
+    expect(props.onAgent).toHaveBeenCalledWith("Codex");
+    cleanup();
+    withMemories({ agent: "Codex" });
+    expect(screen.getByRole("button", { name: /^Preference memory: tabs/ }).hasAttribute("data-dimmed")).toBe(true);
+    expect(screen.getByRole("button", { name: /^Work memory: old/ }).hasAttribute("data-dimmed")).toBe(false);
+    expect(screen.getByRole("button", { name: "Show only memories from Codex" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a topic that glows offers Turn into a page", async () => {
+    const { props, user } = withMemories();
+    await user.click(screen.getByRole("button", { name: "Turn thoth into a page" }));
+    expect(props.onTurnIntoPage).toHaveBeenCalledWith("thoth");
+  });
+
+  it("below 40 % memory cards are squares in the page squares' SVG", async () => {
+    const { region } = withMemories();
+    for (let i = 0; i < 6; i++) fireEvent.keyDown(region, { key: "-" });
+    await waitFor(() => expect(region.querySelector("svg.board-squares")).toBeTruthy());
+    expect(region.querySelectorAll('svg.board-squares rect[data-kind="preference"], svg.board-squares rect[data-kind="work"]')).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /memory:/ })).toBeNull();
+  });
+
+  it("the list view lists memories by kind, with their mentions to link and Turn into a page", async () => {
+    const { props, user } = withMemories();
+    await user.click(screen.getByRole("button", { name: "List view" }));
+    const group = screen.getByRole("list", { name: "Preference memories" });
+    expect(within(group).getByRole("button", { name: "tabs" })).toBeTruthy();
+    await user.click(within(screen.getByRole("list", { name: "Pages tabs mentions" })).getByRole("button", { name: "Link B" }));
+    expect(props.onLink).toHaveBeenCalledWith(dotted[0]);
+    expect(screen.getByText(/40 days old, older than its check age/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Turn thoth into a page" }));
+    expect(props.onTurnIntoPage).toHaveBeenCalledWith("thoth");
+    // The agent filter is there too, as buttons.
+    expect(screen.getByRole("button", { name: "Show only memories from Claude Code" })).toBeTruthy();
+  });
+
+  it("the glow has no animation with reduced motion", () => {
+    const css = readFileSync(fileURLToPath(import.meta.url).replace(/test[\\/][^\\/]+$/, "src/board/board.css"), "utf8");
+    const reducedBlock = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reducedBlock).toMatch(/\.board-area[^{]*\{[^}]*animation: none/);
+  });
+});

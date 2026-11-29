@@ -1263,6 +1263,29 @@ export const en = {
     addNoteList: "Pages not on this board",
     deleteBoard: (trash: string) => `This board moves to the ${trash}. The pages on it stay. You can put it back from there.`,
     alsoOnBoard: "Also on this board",
+    /** The Memory layer of the Overview (spec 2026-11-25 §3). */
+    memory: {
+      kind: { profile: "Profile", preference: "Preference", work: "Work", people: "People", reference: "Reference", note: "Note" },
+      /** A memory card's name: kind, title, agent, age, and when it is past its check age. */
+      cardLabel: (kind: string, title: string, agent: string, days: number, stale: boolean) =>
+        [`${kind} memory: ${title}`, `from ${agent}`, days < 1 ? "today" : days === 1 ? "1 day old" : `${days.toLocaleString()} days old`, ...(stale ? ["older than its check age"] : [])].join(", "),
+      stated: "Stated",
+      check: "Check",
+      /** A dotted string: a page a memory names without linking it. */
+      mentions: (memory: string, page: string) => `${memory} mentions ${page}, not linked`,
+      link: "Link",
+      linkMention: (page: string) => `Link ${page}`,
+      badge: (agent: string, count: number) => `${agent}, ${plural(count, "memory", "memories")}`,
+      others: "Others",
+      showAgent: (agent: string) => `Show only memories from ${agent}`,
+      allAgents: "All agents",
+      area: (area: string, count: number) => `${area} · ${plural(count, "memory", "memories")}`,
+      turnIntoPage: "Turn into a page",
+      turnIntoPageOf: (area: string) => `Turn ${area} into a page`,
+      group: "Memories",
+      groupOf: (kind: string) => `${kind} memories`,
+      mentionsOf: (title: string) => `Pages ${title} mentions`,
+    },
   },
 };
 

@@ -15,6 +15,10 @@
  *   The List view shows every note and its links as a plain list, so keyboard and screen-reader users always reach them.
  * - `extras` (Obsidian's text and link cards, groups, other files) are drawn plainly under the notes, read-only and out of
  *   the Tab order; the List view names them under "Also on this board".
+ * - `memories` (the Overview's Memory layer, spec 2026-11-25 §3): memory cards are notes to everything above (select,
+ *   open, move for the session, strings, squares), drawn smaller and centred in a note's place so strings meet them in
+ *   the middle. Dotted strings are mentions; the card's menu and the List view offer Link for each. Agent badges filter;
+ *   topic areas with enough memories glow with a "Turn into a page" button.
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -27,6 +31,25 @@ import { motionOff } from "../ui/presence.ts";
 import { Modal } from "../ui/Modal.tsx";
 import { tip } from "../ui/Tooltip.tsx";
 import type { BoardExtra, BoardNote, BoardString } from "./model.ts";
+import type { AgentBadge, MemoryCard, MentionString, TopicArea } from "./memory-model.ts";
+
+/** The Memory layer, as `memoryLayer` gives it plus what the Board does with it. */
+export interface MemoryLayerProps {
+  cards: MemoryCard[];
+  /** Real strings between memories and pages. */
+  links: BoardString[];
+  dotted: MentionString[];
+  badges: AgentBadge[];
+  areas: TopicArea[];
+  /** The badge filtered on, or null. */
+  agent: string | null;
+  onAgent(agent: string | null): void;
+  onLink(mention: MentionString): void;
+  onTurnIntoPage(area: string): void;
+}
+
+/** Paper by kind, from the notes' own colours. */
+const KIND_COLOR = { profile: "purple", preference: "blue", work: "orange", people: "green", reference: "gray", note: "yellow" } as const;
 
 export interface BoardActions {
   open(path: string, options?: OpenOptions): void;
@@ -54,6 +77,11 @@ const WOBBLE_MS = 300;
 const ANNOUNCE_MS = 100;
 const FIT_PAD = 48;
 const FOCUS_MARGIN = 16;
+/** A memory card (120×80) sits centred in a note's place, so strings meet it in the middle. */
+const MEMORY_INSET_X = 20;
+const MEMORY_INSET_Y = 20;
+/** Room around a glowing topic area's cards. */
+const AREA_PAD = 24;
 /** jsdom and a region not laid out yet measure 0×0. */
 const FALLBACK = { w: 1200, h: 800 };
 
@@ -119,8 +147,36 @@ function track(start: ReactPointerEvent, onMove: (dx: number, dy: number) => voi
   el.addEventListener("lostpointercapture", up);
 }
 
-export function BoardView({ label, notes, strings, actions, extras = [] }: { label: string; notes: BoardNote[]; strings: BoardString[]; actions: BoardActions; extras?: BoardExtra[] }) {
+export function BoardView({
+  label,
+  notes: pageNotes,
+  strings: pageStrings,
+  actions,
+  extras = [],
+  memories,
+}: {
+  label: string;
+  notes: BoardNote[];
+  strings: BoardString[];
+  actions: BoardActions;
+  extras?: BoardExtra[];
+  memories?: MemoryLayerProps;
+}) {
   const t = useStrings().board;
+  const tm = t.memory;
+  const cards = memories?.cards;
+  // A memory card is a note to everything that moves, selects or strings notes; `memoryOf` says which notes are cards.
+  const memoryOf = useMemo(() => new Map((cards ?? []).map((c) => [c.path, c])), [cards]);
+  const notes = useMemo(
+    () => (cards?.length ? [...pageNotes, ...cards.map((c): BoardNote => ({ path: c.path, title: c.title, excerpt: "", tags: [], color: null, x: c.x, y: c.y, state: "free", links: 0 }))] : pageNotes),
+    [pageNotes, cards],
+  );
+  const memoryLinks = memories?.links;
+  const strings = useMemo(() => (memoryLinks?.length ? [...pageStrings, ...memoryLinks] : pageStrings), [pageStrings, memoryLinks]);
+  const [hoverAgent, setHoverAgent] = useState<string | null>(null);
+  const badgeOf = (name: string | null) => (name === null ? undefined : memories?.badges.find((b) => b.name === name));
+  const shownAgents = badgeOf(hoverAgent ?? memories?.agent ?? null)?.agents;
+  const dimmed = (path: string) => shownAgents !== undefined && !shownAgents.includes(memoryOf.get(path)?.agent ?? "");
   const help = useId();
   const region = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(FALLBACK);
@@ -391,6 +447,8 @@ export function BoardView({ label, notes, strings, actions, extras = [] }: { lab
         focusNote(n.path); // the dialog gives focus back to what had it: the note
         setLinkFrom(n.path);
       } });
+    for (const d of memories && memoryOf.has(n.path) ? memories.dotted.filter((m) => m.from === n.path) : [])
+      items.push({ id: `mention:${d.to}`, label: tm.linkMention(byPath.get(d.to)?.title ?? d.name), onSelect: () => memories!.onLink(d) });
     const { unpin, reveal } = actions;
     if (unpin && (n.state === "pinned" || gone)) items.push({ id: "unpin", label: t.unpin, separator: true, onSelect: () => unpin(n.path) });
     if (reveal && !gone) items.push({ id: "reveal", label: t.reveal, onSelect: () => reveal(n.path) });
@@ -400,6 +458,35 @@ export function BoardView({ label, notes, strings, actions, extras = [] }: { lab
   // Reading order: top to bottom, then left to right, by the stored positions only. A live drag or arrow move must not
   // reorder the DOM: React would move the focused button, and Chromium blurs a moved element.
   const ordered = [...notes].sort((a, b) => a.y - b.y || a.x - b.x);
+  const kindWord = (c: MemoryCard) => tm.kind[c.kind];
+  const cardLabel = (c: MemoryCard) => tm.cardLabel(kindWord(c), c.title, c.agent, c.ageDays, c.stale);
+  const agentButtons = memories && memories.badges.length > 0 && (
+    <div className="board-agents" role="group" aria-label={tm.allAgents}>
+      {memories.badges.map((b) => (
+        <button
+          key={b.name}
+          type="button"
+          className="board-agent"
+          aria-pressed={memories.agent === b.name}
+          aria-label={tm.showAgent(b.name === "Others" ? tm.others : b.name)}
+          {...tip(tm.badge(b.name === "Others" ? tm.others : b.name, b.count))}
+          onClick={() => memories.onAgent(memories.agent === b.name ? null : b.name)}
+          onPointerEnter={() => setHoverAgent(b.name)}
+          onPointerLeave={() => setHoverAgent(null)}
+          onFocus={() => setHoverAgent(b.name)}
+          onBlur={() => setHoverAgent(null)}
+        >
+          <span aria-hidden="true">{(b.name === "Others" ? tm.others : b.name).slice(0, 1).toLocaleUpperCase()}</span>
+          <span className="board-agent-count" aria-hidden="true">{b.count}</span>
+        </button>
+      ))}
+    </div>
+  );
+  const areaButton = (a: TopicArea) => (
+    <button type="button" className="board-tool" aria-label={tm.turnIntoPageOf(a.area)} onClick={() => memories?.onTurnIntoPage(a.area)}>
+      {tm.turnIntoPage}
+    </button>
+  );
   const neighbours = useMemo(() => {
     const map = new Map<string, string[]>();
     const add = (a: string, b: string) => (map.get(a) ?? map.set(a, []).get(a)!).push(b);
@@ -427,6 +514,7 @@ export function BoardView({ label, notes, strings, actions, extras = [] }: { lab
           <button type="button" className="board-tool" onClick={zoomFit}>{t.zoomFit}</button>
         </div>
       )}
+      {!list && agentButtons}
       <span className="board-status" role="status">{status}</span>
       <button type="button" className="board-tool" aria-pressed={list} onClick={() => setList(!list)}>
         {t.listView}
@@ -439,7 +527,7 @@ export function BoardView({ label, notes, strings, actions, extras = [] }: { lab
       <div className="board">
         {toolbar}
         <ul className="board-list" aria-label={label}>
-          {ordered.map((n) => {
+          {ordered.filter((n) => !memoryOf.has(n.path)).map((n) => {
             const links = linked(n.path).map((p) => byPath.get(p)?.title ?? p);
             return (
               <li key={n.path}>
@@ -462,6 +550,48 @@ export function BoardView({ label, notes, strings, actions, extras = [] }: { lab
             );
           })}
         </ul>
+        {memories && memories.cards.length > 0 && (
+          <div className="board-list-memories">
+            <p id={`${help}-memories`} className="board-list-heading">{tm.group}</p>
+            {agentButtons}
+            {memories.areas.map((a) => (
+              <p key={a.area} className="board-list-area">
+                {tm.area(a.area, a.count)} {areaButton(a)}
+              </p>
+            ))}
+            {(Object.keys(KIND_COLOR) as MemoryCard["kind"][]).map((kind) => {
+              const ofKind = memories.cards.filter((c) => c.kind === kind && !dimmed(c.path));
+              if (!ofKind.length) return null;
+              return (
+                <ul key={kind} className="board-list" aria-label={tm.groupOf(tm.kind[kind])}>
+                  {ofKind.map((c) => {
+                    const found = memories.dotted.filter((d) => d.from === c.path);
+                    return (
+                      <li key={c.path}>
+                        <button type="button" className="board-list-open" onClick={(e) => actions.open(c.path, ...(clickOpens(e) ? [{ newTab: true }] : []))}>
+                          {c.title}
+                        </button>
+                        <span className="board-list-state"> {cardLabel(c).slice(cardLabel(c).indexOf(", ") + 2)}</span>
+                        {found.length > 0 && (
+                          <ul aria-label={tm.mentionsOf(c.title)}>
+                            {found.map((d) => (
+                              <li key={d.to}>
+                                {byPath.get(d.to)?.title ?? d.name}
+                                <button type="button" className="board-tool" onClick={() => memories.onLink(d)}>
+                                  {tm.linkMention(byPath.get(d.to)?.title ?? d.name)}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              );
+            })}
+          </div>
+        )}
         {listedExtras.length > 0 && (
           <div className="board-list-extras">
             <p id={`${help}-extras`} className="board-list-heading">{t.alsoOnBoard}</p>
@@ -508,6 +638,20 @@ export function BoardView({ label, notes, strings, actions, extras = [] }: { lab
                 </div>
               ) : null,
             )}
+          {!squares &&
+            memories?.areas.map((a) => {
+              const ps = a.paths.flatMap((path) => (byPath.has(path) ? [at(byPath.get(path)!)] : []));
+              if (!ps.length) return null;
+              const [x0, y0] = [Math.min(...ps.map((q) => q.x)), Math.min(...ps.map((q) => q.y))];
+              const [x1, y1] = [Math.max(...ps.map((q) => q.x)) + NOTE_W, Math.max(...ps.map((q) => q.y)) + NOTE_H];
+              return (
+                <div key={a.area} className="board-area" style={{ left: x0 - AREA_PAD, top: y0 - AREA_PAD, width: x1 - x0 + 2 * AREA_PAD, height: y1 - y0 + 2 * AREA_PAD }}>
+                  <span className="board-area-chip">
+                    {tm.area(a.area, a.count)} {areaButton(a)}
+                  </span>
+                </div>
+              );
+            })}
           <svg className="board-strings" aria-hidden="true" width="1" height="1">
             {strings.map((s) => {
               const a = byPath.get(s.from);
@@ -515,6 +659,12 @@ export function BoardView({ label, notes, strings, actions, extras = [] }: { lab
               if (!a || !b) return null;
               const active = selected !== null && (s.from === selected || s.to === selected);
               return <path key={`${s.from}\n${s.to}`} d={stringPath(at(a), at(b))} data-from={s.from} data-to={s.to} data-active={active || undefined} />;
+            })}
+            {memories?.dotted.map((d) => {
+              const a = byPath.get(d.from);
+              const b = byPath.get(d.to);
+              if (!a || !b) return null;
+              return <path key={`dotted\n${d.from}\n${d.to}`} className="board-string-dotted" d={stringPath(at(a), at(b))} data-from={d.from} data-to={d.to} data-dimmed={dimmed(d.from) || undefined} />;
             })}
             {snapA && snapB && <path className="board-string-snap" d={stringPath(at(snapA), at(snapB))} />}
             {draft && <path className="board-string-draft" d={`M${draft.from.x} ${draft.from.y}L${draft.to.x} ${draft.to.y}`} />}
@@ -524,6 +674,9 @@ export function BoardView({ label, notes, strings, actions, extras = [] }: { lab
               {extras.map((x) => x.kind === "group" && <rect key={x.id} className="board-square-group" x={x.x} y={x.y} width={x.width} height={x.height} rx={8} />)}
               {notes.map((n) => {
                 const p = at(n);
+                const c = memoryOf.get(n.path);
+                if (c)
+                  return <rect key={n.path} x={p.x + MEMORY_INSET_X} y={p.y + MEMORY_INSET_Y} width={NOTE_W - 2 * MEMORY_INSET_X} height={NOTE_H - 2 * MEMORY_INSET_Y} rx={4} style={{ fill: `var(--thoth-note-${KIND_COLOR[c.kind]})` }} data-kind={c.kind} data-dimmed={dimmed(n.path) || undefined} />;
                 return <rect key={n.path} x={p.x} y={p.y} width={NOTE_W} height={NOTE_H} rx={4} style={{ fill: paper(n) }} data-state={n.state} />;
               })}
             </svg>
@@ -531,6 +684,42 @@ export function BoardView({ label, notes, strings, actions, extras = [] }: { lab
             ordered.map((n) => {
               const p = at(n);
               if (!inView(p) && n.path !== selected && n.path !== focused) return null; // a focused or selected note stays when panned away
+              const c = memoryOf.get(n.path);
+              if (c)
+                return (
+                  <button
+                    key={n.path}
+                    type="button"
+                    className="board-note board-memory"
+                    data-path={n.path}
+                    data-kind={c.kind}
+                    data-color={KIND_COLOR[c.kind]}
+                    data-stale={c.stale || undefined}
+                    data-dimmed={dimmed(n.path) || undefined}
+                    data-lifted={drag?.path === n.path || undefined}
+                    data-wobble={wobble === n.path || undefined}
+                    aria-pressed={selected === n.path}
+                    aria-label={cardLabel(c)}
+                    style={{ left: p.x + MEMORY_INSET_X, top: p.y + MEMORY_INSET_Y }}
+                    onPointerDown={(e) => onNoteDown(e, n)}
+                    onClick={(e) => onNoteClick(e, n)}
+                    onDoubleClick={() => actions.open(n.path)}
+                    onKeyDown={(e) => onNoteKeyDown(e, n)}
+                    onFocus={() => onNoteFocus(n)}
+                    onBlur={() => setFocused((f) => (f === n.path ? null : f))}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setSelected(n.path);
+                      setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY } });
+                    }}
+                  >
+                    <span className="board-memory-kind">{kindWord(c)}</span>{" "}
+                    <span className="board-title">{c.title}</span>{" "}
+                    <span className="board-memory-agent" aria-hidden="true">{c.agent.slice(0, 1).toLocaleUpperCase()}</span>
+                    {c.stated && <span className="board-memory-stated" aria-hidden="true" {...tip(tm.stated)} />}
+                    {c.stale && <span className="board-memory-check" aria-hidden="true">{tm.check}</span>}
+                  </button>
+                );
               return (
                 <button
                   key={n.path}
@@ -587,7 +776,7 @@ export function BoardView({ label, notes, strings, actions, extras = [] }: { lab
       {linkNote && (
         <LinkToDialog
           title={t.linkToTitle(linkNote.title)}
-          notes={notes.filter((o) => o.path !== linkNote.path && o.state !== "missing")}
+          notes={notes.filter((o) => o.path !== linkNote.path && o.state !== "missing" && !memoryOf.has(o.path))}
           onChoose={(to) => {
             setLinkFrom(null);
             link(linkNote.path, to);
