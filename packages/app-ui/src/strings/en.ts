@@ -1285,6 +1285,13 @@ export const en = {
       group: "Memories",
       groupOf: (kind: string) => `${kind} memories`,
       mentionsOf: (title: string) => `Pages ${title} mentions`,
+      saved: (agent: string, title: string) => `${agent} saved a memory: ${title}`,
+      savedMany: (count: number) => `Agents saved ${plural(count, "memory", "memories")}`,
+      updated: (agent: string, title: string) => `${agent} updated a memory: ${title}`,
+      forgot: (agent: string, title: string) => `${agent} forgot a memory: ${title}`,
+      undo: "Undo",
+      undone: (title: string) => `Undone: ${title} is in the Trash.`,
+      undoFailed: (message: string) => `Could not undo: ${message}`,
     },
   },
 };

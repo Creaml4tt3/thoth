@@ -138,6 +138,12 @@
 .board-list-memories { flex: 0 1 auto; max-height: 50%; overflow: auto; padding: 0 var(--thoth-space-6) var(--thoth-space-4); border-top: 1px solid var(--thoth-border); font: var(--thoth-text-ui); }
 .board-list-memories .board-list { padding: 0; flex: none; overflow: visible; }
 .board-list-area { margin: var(--thoth-space-1) 0; color: var(--thoth-ink-secondary); }
+.board-memory[data-fresh] { box-shadow: 0 0 0 2px var(--thoth-moon); }
+.board-memory[data-fresh="fly"] { animation: board-fly-in 600ms var(--thoth-ease-out) 1; }
+@keyframes board-fly-in { 0% { transform: translateY(-40px) rotate(-6deg) scale(0.9); opacity: 0; } 70% { transform: translateY(4px) rotate(1deg); opacity: 1; } 100% { transform: none; } }
+.board-memory[data-fading] { opacity: 0; transition: opacity 400ms var(--thoth-ease-out); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
   .board-area { animation: none; }
+  .board-memory[data-fresh="fly"] { animation: none; }
+  .board-memory[data-fading] { transition: none; }
 }

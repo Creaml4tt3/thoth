@@ -12,6 +12,9 @@
  *   Memories toggle (on by default, kept for the session per Space). They never take part in the page layout (its key
  *   leaves them out): each is placed once near the pages it links or mentions (`placeNear`), and keeps that place for
  *   the session. Mentions are matched by `mentionRunner` (a worker above 300 pages).
+ * - Live: what an agent saves or forgets while the Overview is open comes through `memoryEventQueue` once the index has
+ *   it. A new memory flies in, and the status says so with Undo while that save is still the newest change to it (the
+ *   host trashes it only while it is unchanged). A forgotten one fades out, and focus moves on if it was there.
  * - Undo/redo covers moves, pins, removals and drawn links for the tab's life: the history lives outside the component
  *   (only the current tab is mounted), per tab and board. After a drawn link is written or undone the session is
  *   refreshed, so an open editor of the source page is not left stale.
@@ -19,13 +22,14 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { basename, dirname, stripExtension } from "@thoth/domain";
-import { ageDays, inMemoryFolder, isStale, loadMemories, MEMORY_FOLDER, NotFoundError, readOrder, type Memory } from "@thoth/local-store";
+import { ageDays, canUndoMemory, inMemoryFolder, isStale, loadMemories, MEMORY_FOLDER, NotFoundError, readOrder, undoMemory, type Memory } from "@thoth/local-store";
 import { BoardView, NOTE_H, NOTE_W, type BoardActions } from "@thoth/app-ui/board/BoardView.tsx";
 import { applyChanges, CanvasError, newNodeId, pinnedPaths, type BoardChange, type CanvasFile, type CanvasNode } from "@thoth/app-ui/board/canvas.ts";
 import { createHistory } from "@thoth/app-ui/board/history.ts";
 import { layoutOverviewAsync, placeNear } from "@thoth/app-ui/board/layout.ts";
 import { agentOf, areaOf, memoryLayer, mentionCandidates, type MemoryInput, type MentionString } from "@thoth/app-ui/board/memory-model.ts";
 import { mentionRunner } from "@thoth/app-ui/board/mention-runner.ts";
+import { memoryEventQueue, type MemoryEvent } from "@thoth/app-ui/board/memory-events.ts";
 import { boardExtras, boardNotes, overviewNotes, type Graph } from "@thoth/app-ui/board/model.ts";
 import { shellRoot } from "@thoth/app-ui/order/ContextMenu.tsx";
 import { focusTreeItem } from "@thoth/app-ui/order/tree-keys.ts";
@@ -41,6 +45,8 @@ import { boardStore, type Board } from "./board-store.ts";
 import { drawLink } from "./draw-link.ts";
 
 const SAVE_MS = 500;
+/** How long a memory an agent just saved stays highlighted. */
+const FRESH_MS = 4000;
 type Point = { x: number; y: number };
 
 /**
@@ -74,6 +80,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   const { platform, vault, connection, revision, refresh, flushAll, registerFlush, openPage, openFolder, tabs } = useSession();
   const strings = useStrings();
   const t = strings.board;
+  const tm = t.memory;
   const store = useMemo(() => boardStore(vault), [vault]);
   const [graph, setGraph] = useState<Graph | null>(null);
   const [colors, setColors] = useState<Record<string, string>>({});
@@ -126,6 +133,98 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     setShowMemories(!showMemories);
   };
   const [agent, setAgent] = useState<string | null>(null);
+
+  // ---------------------------------------------------------------- live: memories agents save while it is open
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const [fading, setFading] = useState<ReadonlySet<string>>(new Set());
+  const [liveNote, setLiveNote] = useState<{ text: string; undo?: MemoryEvent } | null>(null);
+  const indexedHash = useRef(new Map<string, string>());
+  const memoryQueue = useRef<ReturnType<typeof memoryEventQueue> | null>(null);
+  const applyLive = useRef<(batch: MemoryEvent[]) => void>(() => undefined);
+  const freshTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(freshTimer.current), []);
+  /** Saves shown in a row (one status for several, "Agents saved 5 memories"). */
+  const savedRun = useRef({ n: 0, at: 0 });
+  applyLive.current = (batch) => {
+    const created = batch.filter((e) => e.action === "created");
+    const forgot = batch.filter((e) => e.action === "forgot");
+    // Fresh cards add up while saves keep coming; the highlight goes FRESH_MS after the last one.
+    if (created.length) {
+      setFresh((f) => new Set([...f, ...created.map((e) => e.path)]));
+      clearTimeout(freshTimer.current);
+      freshTimer.current = setTimeout(() => setFresh(new Set()), FRESH_MS);
+    }
+    if (forgot.length) {
+      setFading(new Set(forgot.map((e) => e.path)));
+      // Focus never stays on a card that is going: the next memory in the List view's order, else the board.
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.dataset.path && forgot.some((e) => e.path === active.dataset.path)) {
+        const rows = [...document.querySelectorAll<HTMLElement>(".board-memory[data-path]")].filter((el) => !forgot.some((e) => e.path === el.dataset.path));
+        (rows[0] ?? document.querySelector<HTMLElement>(".board-paper"))?.focus();
+      }
+    }
+    const last = batch[batch.length - 1]!;
+    savedRun.current = created.length && savedRun.current.at > Date.now() - FRESH_MS ? { n: savedRun.current.n + created.length, at: Date.now() } : { n: created.length, at: Date.now() };
+    const many = Math.max(batch.length, savedRun.current.n);
+    const said = many > 1 ? tm.savedMany(many) : last.action === "created" ? tm.saved(last.app, last.title) : last.action === "updated" ? tm.updated(last.app, last.title) : tm.forgot(last.app, last.title);
+    setLiveNote({ text: said, ...(many === 1 && last.action === "created" ? { undo: last } : {}) });
+    void refresh(batch.map((e) => e.path)).catch(() => undefined);
+  };
+  const connectedApps = platform?.connectedApps;
+  useEffect(() => {
+    const apps = connectedApps;
+    if (path !== undefined || !apps) return;
+    const q = memoryEventQueue({ root: connection.root, hashOf: (p) => indexedHash.current.get(p) ?? null, apply: (b) => applyLive.current(b) });
+    memoryQueue.current = q;
+    let stop: (() => void) | undefined;
+    let mounted = true;
+    void apps.onMemories((e) => q.push(e)).then((remove) => (mounted ? (stop = remove) : remove()));
+    return () => {
+      mounted = false;
+      stop?.();
+      q.dispose();
+      memoryQueue.current = null;
+    };
+  }, [connectedApps, connection.root, path]);
+  // The queue waits for the index: tell it each time the memories are read again.
+  useEffect(() => {
+    indexedHash.current = new Map(memories.map((m) => [m.path, m.hash]));
+    memoryQueue.current?.indexed();
+    // A faded card is gone once the index no longer has it.
+    setFading((f) => (f.size && [...f].some((p) => !indexedHash.current.has(p)) ? new Set([...f].filter((p) => indexedHash.current.has(p))) : f));
+  }, [memories]);
+  // Undo only while that save is still the newest change to the file, and the host moves it only while it is unchanged.
+  const [canUndo, setCanUndo] = useState(false);
+  useEffect(() => {
+    const e = liveNote?.undo;
+    setCanUndo(false);
+    if (!e || !connectedApps) return;
+    let current = true;
+    void connectedApps.memoryHistory().then(
+      async (history) => {
+        const newest = history.find((c) => c.root === connection.root && c.path === e.path);
+        if (current && newest?.action === "created" && (await canUndoMemory(vault, newest))) setCanUndo(true);
+      },
+      () => undefined,
+    );
+    return () => void (current = false);
+  }, [liveNote, connectedApps, connection.root, vault]);
+  const undoLive = async () => {
+    const e = liveNote?.undo;
+    const apps = connectedApps;
+    if (!e || !apps) return;
+    setCanUndo(false);
+    try {
+      const newest = (await apps.memoryHistory()).find((c) => c.root === connection.root && c.path === e.path);
+      if (!newest || newest.action !== "created") throw new Error(tm.undoFailed(""));
+      const trash = connection.trash?.bind(connection);
+      await undoMemory(vault, trash, await apps.memoryChange(newest.id), memoryFolder ?? MEMORY_FOLDER);
+      await refresh([e.path]);
+      setLiveNote({ text: tm.undone(e.title) });
+    } catch (error) {
+      setLiveNote({ text: tm.undoFailed(error instanceof Error ? error.message : String(error)) });
+    }
+  };
 
   // ---------------------------------------------------------------- a board: its file, the save queue, history
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
@@ -353,11 +452,13 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
       areas: layer.areas.map((a) => ({ ...a, paths: a.paths.filter((p) => kept.has(p)) })).filter((a) => a.paths.length > 0),
       agent,
       onAgent: setAgent,
+      fresh,
+      fading,
       // shortcut: Link and Turn into a page are wired in the next change (Task 11); until then they do nothing.
       onLink: () => undefined,
       onTurnIntoPage: () => undefined,
     };
-  }, [layer, showMemories, memories, tag, folder, agent]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [layer, showMemories, memories, tag, folder, agent, fresh, fading]); // eslint-disable-line react-hooks/exhaustive-deps
   const extras = useMemo(() => (path !== undefined && loaded.kind === "ready" ? boardExtras(loaded.canvas) : []), [path, loaded]);
 
   // ---------------------------------------------------------------- actions
@@ -466,8 +567,13 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
           </>
         )}
         <span className="board-message" role="status">
-          {message}
+          {message || liveNote?.text}
         </span>
+        {!message && canUndo && liveNote?.undo && (
+          <Button small onClick={() => void undoLive()}>
+            {tm.undo}
+          </Button>
+        )}
       </div>
       {loaded.kind === "gone" && path !== undefined ? (
         <p className="board-empty">{t.gone}</p>

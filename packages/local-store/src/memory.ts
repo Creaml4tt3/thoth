@@ -575,7 +575,8 @@ export async function canUndoMemory(vault: Pick<Vault, "readPage">, change: Pick
  */
 export async function undoMemory(
   vault: Pick<Vault, "readPage" | "writePage" | "readRecordText" | "writeRecordIfUnchanged" | "reconcile">,
-  trash: ((path: string) => Promise<void>) | undefined,
+  /** Moves to the Trash only while the file still has `expectedHash` (one step, `CONFLICT` otherwise). */
+  trash: ((path: string, options: { expectedHash: string }) => Promise<void>) | undefined,
   change: WrittenMemory,
   folder: string = MEMORY_FOLDER,
 ): Promise<void> {
@@ -583,8 +584,13 @@ export async function undoMemory(
   const changed = () => new MemoryError("CONFLICT", `${change.path} changed since: open it to edit it`);
   if (change.action === "created") {
     if (!trash) throw new Error("This window cannot move files to the Trash");
-    if (!(await canUndoMemory(vault, change))) throw changed();
-    await trash(change.path);
+    if (change.afterHash === null || !(await canUndoMemory(vault, change))) throw changed();
+    try {
+      await trash(change.path, { expectedHash: change.afterHash });
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "CONFLICT") throw changed();
+      throw error;
+    }
     await vault.reconcile({ changed: [change.path] }).catch(() => undefined);
     return;
   }

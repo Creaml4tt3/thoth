@@ -585,6 +585,21 @@ describe("BoardView with memories", () => {
     expect(region.querySelector('svg.board-strings path.board-string-dotted[data-from="M/tabs.md"][data-to="B.md"]')).toBeTruthy();
   });
 
+  it("of the memories just saved, at most 3 fly in; the rest, and a forgotten one, are drawn still", () => {
+    const five = [1, 2, 3, 4, 5].map((i) => card(`M/n${i}.md`, { x: 0, y: 200 + i * 10 }));
+    withMemories({ cards: [...five, ...cards], fresh: new Set(five.map((c) => c.path)), fading: new Set(["M/old.md"]) });
+    const states = five.map((c) => screen.getByRole("button", { name: new RegExp(`memory: ${c.title},`) }).getAttribute("data-fresh"));
+    expect(states).toEqual(["fly", "fly", "fly", "still", "still"]);
+    expect(screen.getByRole("button", { name: /memory: old,/ }).hasAttribute("data-fading")).toBe(true);
+  });
+
+  it("the fly-in and the fade have no motion with reduced motion", () => {
+    const css = readFileSync(fileURLToPath(import.meta.url).replace(/test[\\/][^\\/]+$/, "src/board/board.css"), "utf8");
+    const reduced = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reduced).toMatch(/\.board-memory\[data-fresh="fly"\][^{]*\{[^}]*animation: none/);
+    expect(reduced).toMatch(/\.board-memory\[data-fading\][^{]*\{[^}]*transition: none/);
+  });
+
   it("opens a memory like a note, and a dotted string's Link is in the card's menu", async () => {
     const { actions, props, user } = withMemories();
     const tabs = screen.getByRole("button", { name: /^Preference memory: tabs/ });

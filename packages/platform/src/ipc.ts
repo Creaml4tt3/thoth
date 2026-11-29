@@ -105,7 +105,8 @@ export interface Commands {
    */
   "vault.reveal": { args: { vault: string; path?: string }; result: null };
   /** Moves a page or folder of the open vault (`path`, vault-relative, checked as for `vault.reveal`) to the system Trash. */
-  "vault.trash": { args: { vault: string; path: string }; result: null };
+  /** With `expectedHash`, only while the file still has that SHA-256 (else `CONFLICT`), checked and moved as one step. */
+  "vault.trash": { args: { vault: string; path: string; expectedHash?: string }; result: null };
   /** True while another handle (another window) has this vault's folder open (ADR-0019). */
   "vault.shared": { args: { vault: string }; result: boolean };
 
@@ -589,6 +590,8 @@ export interface MemoryWritten {
   space: string;
   path: string;
   title: string;
+  /** The file's version after the write (null: forgotten); absent from a host before 0.13.0. */
+  afterHash?: string | null;
 }
 
 /** The host asks a window to answer an app's tool call from its open Vault (event `mcp.request`). */

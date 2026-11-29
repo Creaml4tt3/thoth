@@ -46,6 +46,10 @@ export interface MemoryLayerProps {
   onAgent(agent: string | null): void;
   onLink(mention: MentionString): void;
   onTurnIntoPage(area: string): void;
+  /** Memories an agent saved while the Board was open: they fly in (the first 3) or are highlighted still. */
+  fresh?: ReadonlySet<string>;
+  /** Memories an agent forgot: drawn fading out for a moment, then gone. */
+  fading?: ReadonlySet<string>;
 }
 
 /** Paper by kind, from the notes' own colours. */
@@ -82,6 +86,8 @@ const MEMORY_INSET_X = 20;
 const MEMORY_INSET_Y = 20;
 /** Room around a glowing topic area's cards. */
 const AREA_PAD = 24;
+/** Memory cards that fly in at once; more are highlighted still. */
+const MAX_FLYING = 3;
 /** jsdom and a region not laid out yet measure 0×0. */
 const FALLBACK = { w: 1200, h: 800 };
 
@@ -179,6 +185,12 @@ export function BoardView({
   const badgeOf = (name: string | null) => (name === null ? undefined : memories?.badges.find((b) => b.name === name));
   const shownAgents = badgeOf(hoverAgent ?? memories?.agent ?? null)?.agents;
   const dimmed = (path: string) => shownAgents !== undefined && !shownAgents.includes(memoryOf.get(path)?.agent ?? "");
+  // At most 3 cards fly in at once (the first in Tab order); the rest are highlighted still. Reduced motion: CSS stills them.
+  const flying = useMemo(() => {
+    const fresh = memories?.fresh;
+    if (!fresh?.size) return new Set<string>();
+    return new Set((cards ?? []).filter((c) => fresh.has(c.path)).sort((a, b) => a.y - b.y || a.x - b.x).slice(0, MAX_FLYING).map((c) => c.path));
+  }, [memories?.fresh, cards]);
   const help = useId();
   const region = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(FALLBACK);
@@ -698,6 +710,8 @@ export function BoardView({
                     data-color={KIND_COLOR[c.kind]}
                     data-stale={c.stale || undefined}
                     data-dimmed={dimmed(n.path) || undefined}
+                    data-fresh={memories?.fresh?.has(n.path) ? (flying.has(n.path) ? "fly" : "still") : undefined}
+                    data-fading={memories?.fading?.has(n.path) || undefined}
                     data-lifted={drag?.path === n.path || undefined}
                     data-wobble={wobble === n.path || undefined}
                     aria-pressed={selected === n.path}

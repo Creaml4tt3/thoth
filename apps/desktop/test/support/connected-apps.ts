@@ -171,7 +171,7 @@ export class FakeConnectedApps implements ConnectedApps {
   /** An app wrote a memory without review: the host keeps it and tells the windows. */
   wrote(change: MemoryHistoryText) {
     this.history.unshift(change);
-    for (const l of [...this.memoryListeners]) l({ app: change.app, action: change.action, root: change.root, space: change.space, path: change.path, title: change.title });
+    for (const l of [...this.memoryListeners]) l({ app: change.app, action: change.action, root: change.root, space: change.space, path: change.path, title: change.title, afterHash: change.afterHash });
   }
   async onRequest(listener: (r: McpRequest) => void) {
     this.requests.add(listener);

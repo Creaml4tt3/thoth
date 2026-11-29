@@ -866,7 +866,7 @@ fn an_allowed_app_saves_a_memory_without_review_and_the_host_keeps_its_history()
     assert_eq!(std::fs::metadata(file).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(
         memories_heard(&f, 1)[0],
-        json!({ "app": "Claude", "action": "created", "root": NOTES, "space": "Notes", "path": "Memory/blockers-first.md", "title": "Blockers first" })
+        json!({ "app": "Claude", "action": "created", "root": NOTES, "space": "Notes", "path": "Memory/blockers-first.md", "title": "Blockers first", "afterHash": "h2" })
     );
     assert_eq!(f.relay.proposals()["open"], 0, "no proposal, and no “May propose changes” question");
 

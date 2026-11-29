@@ -374,8 +374,22 @@ impl Host {
             // handle, with the same checks as `vault.reveal`.
             "vault.trash" => {
                 let entry = self.vault(args)?;
-                let target = revealable(&entry, str_arg(args, "path")?)?;
-                self.config.file_manager.trash(&entry.root, &target)?;
+                let path = str_arg(args, "path")?;
+                let target = revealable(&entry, path)?;
+                match args.get("expectedHash") {
+                    None | Some(Value::Null) => self.config.file_manager.trash(&entry.root, &target)?,
+                    // Undo of a memory an agent saved: trashed only while it is still what was saved, checked and moved
+                    // under the lock every compare-and-swap of this host takes, so an edit in another window is never lost.
+                    Some(Value::String(expected)) => {
+                        let _one_at_a_time = lock(&self.replace);
+                        let current = entry.fs.read(path).map(|bytes| hex_digest(&bytes)).ok();
+                        if current.as_deref() != Some(expected.as_str()) {
+                            return Err(HostError::new("CONFLICT", format!("\"{path}\" changed since: open it to edit it")));
+                        }
+                        self.config.file_manager.trash(&entry.root, &target)?;
+                    }
+                    Some(_) => return Err(HostError::bad_argument("expectedHash must be a string")),
+                }
                 null()
             }
             "fs.stat" => json(self.vault(args)?.fs.stat(str_arg(args, "path")?)?),

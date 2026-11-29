@@ -265,3 +265,27 @@ fn read_many_reads_in_order_and_keeps_its_limits() {
     let err = host.call("fs.readMany", &json!({ "vault": handle, "paths": ["b1.md", "b2.md", "b3.md"] }), None).unwrap_err();
     assert_eq!(err.code, "TOO_LARGE");
 }
+
+/// Undo of a memory an agent saved: `vault.trash` with `expectedHash` moves the file only while it still has that hash.
+#[test]
+fn trash_with_an_expected_hash_moves_only_an_unchanged_file() {
+    use sha2::{Digest, Sha256};
+    let base = tempfile::tempdir().unwrap();
+    let vault = base.path().join("Notes");
+    std::fs::create_dir_all(vault.join("Memory")).unwrap();
+    std::fs::write(vault.join("Memory/a.md"), "saved").unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let recorder = Arc::new(Recorder::default());
+    let host = host(&vault, data.path(), recorder.clone());
+    let handle = host.call("vault.open", &json!({ "root": vault.to_string_lossy() }), None).unwrap().0["vault"].as_str().unwrap().to_owned();
+    let saved: String = Sha256::digest(b"saved").iter().map(|b| format!("{b:02x}")).collect();
+
+    std::fs::write(vault.join("Memory/a.md"), "edited").unwrap();
+    let err = host.call("vault.trash", &json!({ "vault": handle, "path": "Memory/a.md", "expectedHash": saved }), None).unwrap_err();
+    assert_eq!(err.code, "CONFLICT");
+    assert!(recorder.1.lock().unwrap().is_empty());
+
+    std::fs::write(vault.join("Memory/a.md"), "saved").unwrap();
+    host.call("vault.trash", &json!({ "vault": handle, "path": "Memory/a.md", "expectedHash": saved }), None).unwrap();
+    assert_eq!(recorder.1.lock().unwrap().len(), 1);
+}

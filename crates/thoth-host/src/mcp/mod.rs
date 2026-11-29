@@ -1229,7 +1229,7 @@ impl Inner {
         });
         (self.events)(
             MEMORIES_EVENT,
-            json!({ "app": app, "action": action, "root": target.root, "space": target.label, "path": change.path, "title": change.title }),
+            json!({ "app": app, "action": action, "root": target.root, "space": target.label, "path": change.path, "title": change.title, "afterHash": after_hash }),
         );
         let (status, said) = match action {
             memory::Action::Created => ("saved", "Saved"),

@@ -1164,6 +1164,13 @@ export const th: Strings = {
       group: "ความจำ", // REVIEW
       groupOf: (kind) => `ความจำประเภท${kind}`, // REVIEW
       mentionsOf: (title) => `หน้าที่ ${title} พูดถึง`, // REVIEW
+      saved: (agent, title) => `${agent} บันทึกความจำ: ${title}`, // REVIEW
+      savedMany: (n) => `เอเจนต์บันทึกความจำ ${count(n)} รายการ`, // REVIEW
+      updated: (agent, title) => `${agent} อัปเดตความจำ: ${title}`, // REVIEW
+      forgot: (agent, title) => `${agent} ลืมความจำ: ${title}`, // REVIEW
+      undo: "เลิกทำ", // REVIEW
+      undone: (title) => `เลิกทำแล้ว: ${title} อยู่ในถังขยะ`, // REVIEW
+      undoFailed: (message) => `เลิกทำไม่ได้: ${message}`, // REVIEW
     },
   },
 };

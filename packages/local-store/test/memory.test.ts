@@ -228,6 +228,19 @@ describe("remember, update and forget", () => {
     expect(await code(undoMemory(vault, trash, { ...forgot, path: "Notes/x.md" }))).toBe("BAD_ARGUMENT");
   });
 
+  it("undoing a save never trashes a memory edited after the check: the move is checked again where it happens", async () => {
+    const made = await save(await remember("Prefers tea.", { topic: "drink" }));
+    const created = { action: "created" as const, path: made.path, afterHash: (await vault.readPage(made.path)).hash, before: null };
+    // Another window edits it after undoMemory's own check, before the move: the host's check refuses.
+    const trash = async (p: string, options: { expectedHash: string }) => {
+      await put(p, "edited in another window\n");
+      if ((await vault.readPage(p)).hash !== options.expectedHash) throw Object.assign(new Error("changed"), { code: "CONFLICT" });
+      await rm(join(root, p));
+    };
+    expect(await code(undoMemory(vault, trash, created))).toBe("CONFLICT");
+    expect(await readFile(join(root, made.path), "utf8")).toBe("edited in another window\n");
+  });
+
   it("refuses to write outside the folder, or over a file that appeared meanwhile", async () => {
     expect(await code(commitMemory(vault, "Notes/x.md", "x", null, now))).toBe("BAD_ARGUMENT");
     expect(await code(commitMemory(vault, MEMORY_README_PATH, "x", null, now))).toBe("BAD_ARGUMENT");
