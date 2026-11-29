@@ -114,10 +114,24 @@ export const allTooShort = (names: readonly string[]) => names.every(isTooShort)
  * over "Bangkok"), so the same words are never listed twice.
  */
 export function findMentions(source: string, names: string | readonly string[], limit = Number.POSITIVE_INFINITY): Mention[] {
-  const patterns = (typeof names === "string" ? [names] : names).flatMap((name) => {
+  return findMentionsCompiled(source, compileMentionPatterns(typeof names === "string" ? [names] : names), limit);
+}
+
+export interface CompiledName {
+  name: string;
+  pattern: RegExp;
+}
+
+/** The patterns for `names`, compiled once to look in many texts (names too short to look for are left out). */
+export function compileMentionPatterns(names: readonly string[]): CompiledName[] {
+  return names.flatMap((name) => {
     const pattern = mentionPattern(name);
     return pattern ? [{ name, pattern }] : [];
   });
+}
+
+/** `findMentions` with patterns compiled by `compileMentionPatterns`. */
+export function findMentionsCompiled(source: string, patterns: readonly CompiledName[], limit = Number.POSITIVE_INFINITY): Mention[] {
   if (patterns.length === 0) return [];
   const found: { start: number; end: number; text: string; name: string; inTable: boolean }[] = [];
   for (const run of textRuns(source)) {
