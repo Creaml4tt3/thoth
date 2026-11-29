@@ -73,7 +73,7 @@ pub fn instruct(app: &str, home: &Path) -> HostResult<Value> {
         let backup = write(&path, (!before.is_empty()).then_some(before.as_str()), &body)?;
         return Ok(json!({ "status": status, "file": path, "backup": backup }));
     }
-    Err(HostError::new("EEXIST", format!("{} changed while Thoth was adding its instructions: try again", path.display())))
+    Err(HostError::new("CONFLICT", format!("{} changed while Thoth was adding its instructions: try again", path.display())))
 }
 
 fn instruction_file(app: &str, home: &Path) -> HostResult<PathBuf> {

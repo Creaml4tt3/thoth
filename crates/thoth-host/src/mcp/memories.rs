@@ -74,9 +74,9 @@ impl Walk {
 
     fn codex(&mut self, codex: &Path) -> Result<(), Stop> {
         let v2 = codex.join("memories_v2");
-        let root = if is_real_dir(&v2) { v2 } else { codex.join("memories") };
+        let root = if kind(&v2)? == Kind::Dir { v2 } else { codex.join("memories") };
         self.markdown(&root.join("extensions").join("ad_hoc").join("notes"), &[])?;
-        if std::fs::symlink_metadata(root.join("memory_summary.md")).is_ok_and(|m| m.is_file()) {
+        if kind(&root.join("memory_summary.md"))? == Kind::File {
             self.add()?;
         }
         Ok(())
@@ -99,7 +99,7 @@ impl Walk {
 
     /// The entries of `dir`, by type without following links; a missing folder (or a link) is empty.
     fn list(&mut self, dir: &Path) -> Result<Vec<Entry>, Stop> {
-        if !is_real_dir(dir) {
+        if kind(dir)? != Kind::Dir {
             return Ok(vec![]);
         }
         let mut entries = vec![];
@@ -123,8 +123,24 @@ struct Entry {
     is_file: bool,
 }
 
-fn is_real_dir(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+#[derive(PartialEq)]
+enum Kind {
+    /// Missing, a link (never followed) or something else.
+    None,
+    Dir,
+    File,
+}
+
+/// What is at `path`, without following a link. Only "not there" is `None`: a path that cannot be checked (no
+/// permission) is `Unknown`, never counted as empty.
+fn kind(path: &Path) -> Result<Kind, Stop> {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_dir() => Ok(Kind::Dir),
+        Ok(m) if m.is_file() => Ok(Kind::File),
+        Ok(_) => Ok(Kind::None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Kind::None),
+        Err(_) => Err(Stop::Unknown),
+    }
 }
 
 #[cfg(test)]
@@ -214,6 +230,23 @@ mod tests {
         let listable = fs::read_dir(&memory).is_ok();
         fs::set_permissions(&memory, fs::Permissions::from_mode(0o755)).unwrap();
         if !listable {
+            assert_eq!(counted, Count::Unknown);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_folder_that_cannot_be_searched_is_unknown_not_fewer() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        files(&home.path().join(".claude/projects/a/memory"), &["a.md"]);
+        files(&home.path().join(".claude/projects/b/memory"), &["b.md"]);
+        let b = home.path().join(".claude/projects/b");
+        fs::set_permissions(&b, fs::Permissions::from_mode(0o600)).unwrap();
+        let counted = count("claude-code", home.path(), None);
+        let checkable = fs::symlink_metadata(b.join("memory")).is_ok();
+        fs::set_permissions(&b, fs::Permissions::from_mode(0o755)).unwrap();
+        if !checkable {
             assert_eq!(counted, Count::Unknown);
         }
     }
