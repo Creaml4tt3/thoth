@@ -78,6 +78,41 @@ is empty until something is saved.
 Each app may save up to 100 memories a day without review. The person sees what was saved under **Show memories**
 in Settings → Connected apps, and can undo any change from the last 30 days.
 
+## Bring your old memories
+
+Claude Code and Codex keep memories of their own. Thoth can bring them in, so every agent shares them:
+
+1. In **Settings → Connected apps**, the Claude Code and Codex cards show **Your old memories** with how many each
+   keeps. Thoth counts the files by name only; **it never opens or reads them**.
+2. The person chooses **Import**. Thoth adds its skill `thoth-import-memories` to the Private Space (if that Space is
+   not shared yet, the button shares it first) and copies a line to paste.
+3. The person pastes the line into the agent. **Agent:** ask the person before you read your own memory files. Save
+   each lasting fact with `remember`, tagged `from-claude-code` or `from-codex`, and never replace a topic that is
+   already there without asking. Skip secrets, code, project facts and old progress.
+
+The originals stay exactly as they were: nothing is deleted, changed or turned off. Turning the old memory off is the
+person's choice. What the agent reads goes to its model like anything else in that chat.
+
+Agents save at most 100 memories a day; a bigger import continues the next day and skips what it already saved.
+
+The skill is a page under `Skills/`. In Claude Code it can also be typed: `/thoth:thoth-import-memories` when Claude
+Code reads skills over MCP (a newer Claude Code, signed in), or `/thoth-import-memories` when **Use this Private
+Space's skills in Claude Code and Codex** is on. In Codex: `$thoth-import-memories`. A skill over 512 files or 16 MiB is not offered
+over MCP.
+
+## See your memories on the Board
+
+On the Board's **Overview**, memories are small cards among the pages they are about, tinted by kind. The
+**Memories** button in the Board's header shows or hides them.
+
+- A memory that links a page (`[[Page title]]`) is joined to it by string. One that only mentions a page's title is
+  joined by a **dotted** string: choose it, then **Link**, to add the link to the memory.
+- A round badge for each agent shows only its memories. An old memory, past its check age, is drawn faded.
+- Five or more memories on one topic glow together. **Turn into a page** makes a page for that topic with an empty
+  **In my words** section for the person to write in, and links to the memories. Thoth never writes that part.
+- A memory an agent saves while the Board is open appears at once, with **Undo**.
+- **List view** in the Board's header shows all of this as a list, for the keyboard and screen readers.
+
 ## While Thoth is closed
 
 The tools answer only while Thoth is running, unless the person turns on **Let agents use my memory folder while

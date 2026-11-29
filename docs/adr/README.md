@@ -61,12 +61,13 @@ trade-off.
 | [0049](0049-at-links-to-pages-folders-and-people.md) | "@" to link pages, folders and people | Proposed 2026-11-01 |
 | [0050](0050-connections-and-today.md) | Connections and Today | Proposed 2026-11-03 |
 | [0051](0051-timeline-folders-you-use-and-daily-notes.md) | Timeline, a folder you already use, and daily notes your way | Proposed 2026-11-04 |
-| [0052](0052-agent-memory-and-skills.md) | Agent memory and skills in Thoth | Accepted 2026-11-07 |
+| [0052](0052-agent-memory-and-skills.md) | Agent memory and skills in Thoth | Accepted 2026-11-07; import and skills over MCP by 0058 |
 | [0053](0053-papyrus-black.md) | Papyrus Black, the colour system for the app and the site | Accepted 2026-11-15 |
 | [0054](0054-hooded-ibis-mascot.md) | The hooded ibis replaces Moon Crown as the mascot | Accepted 2026-11-18 |
 | [0055](0055-ocr-module.md) | The OCR module: engine, models, PDF renderer and the broken-text check | Accepted 2026-11-19 |
-| [0056](0056-board.md) | Board, sticky notes for pages and string for their links (amends 0045's "no graph view") | Proposed 2026-11-20 |
+| [0056](0056-board.md) | Board, sticky notes for pages and string for their links (amends 0045's "no graph view") | Proposed 2026-11-20; memories on the Overview by 0058 |
 | [0057](0057-opening-markdown-files-from-the-system.md) | Opening Markdown files from the system (Open With) | Accepted 2026-11-26 |
+| [0058](0058-second-brain.md) | Second brain: agents use Thoth, import, and memories on the Board (amends 0052, 0056) | Accepted 2026-11-30 |
 
 Template: [0000-template.md](0000-template.md).
 
