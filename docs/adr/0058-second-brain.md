@@ -47,7 +47,7 @@ notes, with nothing to say which agent saved them or what they are about.
 5. **Memories on the Board (Overview only).** A **Memories** toggle, on by default and kept per Space for the session,
    draws memories as smaller cards tinted by kind, with the kind as a word, the agent's initial and a "stated" dot.
    The agent is the `from-` tag, else the memory's `source`, else "You". A memory past its check age is drawn faded with
-   a "check" mark. Toggle off: memories and their strings are hidden.
+   a "check" mark. About me is a card too once it has text (owner, 2026-11-30); an empty one is not. Toggle off: memories and their strings are hidden.
    - **Strings:** a `[[link]]` is real string. A page title the memory only mentions (titles of 4+ characters, the 300
      most-linked pages, 5 per memory, titles shared by two pages left out) is a **dotted** string: a hint, never a link
      until the person clicks **Link**, which writes `[[…]]` into the memory's text with one compare-and-swap (a

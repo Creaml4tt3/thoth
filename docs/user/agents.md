@@ -107,6 +107,7 @@ On the Board's **Overview**, memories are small cards among the pages they are a
 
 - A memory that links a page (`[[Page title]]`) is joined to it by string. One that only mentions a page's title is
   joined by a **dotted** string: choose it, then **Link**, to add the link to the memory.
+- **About me**, the summary agents read first, is a card too once it has text.
 - A round badge for each agent shows only its memories. An old memory, past its check age, is drawn faded.
 - Five or more memories on one topic glow together. **Turn into a page** makes a page for that topic with an empty
   **In my words** section for the person to write in, and links to the memories. Thoth never writes that part.

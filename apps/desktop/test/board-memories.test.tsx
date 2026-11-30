@@ -116,6 +116,18 @@ describe("The Overview's memories", () => {
     expect(graph).not.toHaveBeenCalled();
   });
 
+  it("About me is a card once it has text, and not while it is empty", async () => {
+    await put("Memory/About me.md", "---\nkind: profile\ntitle: About me\n---\n");
+    await vault.reconcile();
+    const view = setup();
+    await waitFor(() => expect(card("Blockers first")).toBeTruthy());
+    expect(card("About me")).toBeNull();
+    await put("Memory/About me.md", "---\nkind: profile\ntitle: About me\n---\nI write in short sentences.\n");
+    await vault.reconcile({ changed: ["Memory/About me.md"] });
+    view.rerender(2, ["Memory/About me.md"]); // the patch path, as a live update_memory gives it
+    await waitFor(() => expect(card("About me")).toBeTruthy());
+  });
+
   it("has no toggle without memories", async () => {
     await rm(join(root, "Memory"), { recursive: true });
     await vault.reconcile();

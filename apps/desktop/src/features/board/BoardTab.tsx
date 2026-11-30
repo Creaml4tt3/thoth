@@ -168,7 +168,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
           for (const { path: p, memory } of found) memory ? next.set(p, memory) : next.delete(p);
           return [...next.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
         })
-      : loadMemories(vault, memoryFolder).then((folder) => folder.memories);
+      : loadMemories(vault, memoryFolder).then(({ about, memories }) => (about?.text ? [about, ...memories] : memories)); // About me is a card once it has text
     void read.then(
       (list) => {
         if (!live) return;
