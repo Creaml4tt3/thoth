@@ -44,6 +44,7 @@ import { focusTreeItem } from "@thoth/app-ui/order/tree-keys.ts";
 import { allTabs } from "@thoth/app-ui/tabs/layout.ts";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
+import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
 import { Select } from "@thoth/app-ui/ui/Select.tsx";
 import { useSession } from "../../app/context.ts";
@@ -650,7 +651,8 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
             <Select aria-label={t.filterTag} filter={{ placeholder: t.searchTags, empty: t.noMatch }} value={tag} onChange={setTag} options={[{ value: "", label: t.allTags }, ...tags.map((x) => ({ value: x, label: `#${x}` }))]} />
             <Select aria-label={t.filterFolder} filter={{ placeholder: t.searchFolders, empty: t.noMatch }} value={folder} onChange={setFolder} options={[{ value: "", label: t.allFolders }, ...folders.map((x) => ({ value: x, label: x }))]} />
             {memories.length > 0 && (
-              <Button small aria-pressed={showMemories} onClick={toggleMemories}>
+              <Button small className="board-memories-toggle" aria-pressed={showMemories} onClick={toggleMemories}>
+                {showMemories && <Icon name="done" size={14} />}
                 {t.memory.group}
               </Button>
             )}
