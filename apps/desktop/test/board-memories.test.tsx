@@ -87,7 +87,9 @@ describe("The Overview's memories", () => {
     expect(plane.querySelector('.board-strings path[data-from="Memory/blockers.md"][data-to="Roadmap.md"]')).toBeTruthy();
     const toggle = screen.getByRole("button", { name: "Memories" });
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(toggle.querySelector("svg")).toBeTruthy(); // on shows a check; off does not
     await user.click(toggle);
+    expect(toggle.querySelector("svg")).toBeNull();
     expect(card("Blockers first")).toBeNull();
     expect(plane.querySelector('.board-strings path[data-from="Memory/blockers.md"]')).toBeNull();
     unmount();

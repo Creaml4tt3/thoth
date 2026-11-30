@@ -99,6 +99,11 @@
 .board-tab { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .board-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--thoth-space-2); padding: var(--thoth-space-2) var(--thoth-space-3); border-bottom: 1px solid var(--thoth-border); }
 .board-header .select { max-width: 16rem; }
+/* The Memories toggle reads on or off at a glance: on is filled with a check, off is an empty outline. */
+.board-memories-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.board-memories-toggle[aria-pressed="true"] { background: var(--thoth-moon-soft); color: var(--thoth-moon-ink); box-shadow: inset 0 0 0 1px var(--thoth-moon); }
+.board-memories-toggle[aria-pressed="true"]:hover:not(:disabled) { background: var(--thoth-moon-soft); opacity: 0.88; }
+.board-memories-toggle[aria-pressed="false"] { background: transparent; color: var(--thoth-ink-secondary); box-shadow: inset 0 0 0 1px var(--thoth-border-strong); }
 .board-message { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
 .board-tab > .board { flex: 1; min-height: 0; }
 .board-empty { margin: var(--thoth-space-3); color: var(--thoth-ink-secondary); }
