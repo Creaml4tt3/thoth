@@ -31,8 +31,9 @@ afterEach(async () => {
 
 /** The CodeMirror view behind the open Plain editor. jsdom cannot type into contenteditable for CodeMirror, so edits are dispatched as user input. */
 async function plainView(): Promise<EditorView> {
-  const box = await editorBox();
-  const view = EditorView.findFromDOM(box.closest(".cm-editor") as HTMLElement);
+  // Right after a switch the Blocks editor may still be the one on screen: wait for CodeMirror's.
+  const editor = await waitFor(async () => (await editorBox()).closest<HTMLElement>(".cm-editor") ?? Promise.reject(new Error("not Plain yet")));
+  const view = EditorView.findFromDOM(editor);
   if (!view) throw new Error("No CodeMirror view");
   view.focus();
   return view;

@@ -105,12 +105,15 @@ export interface Commands {
    */
   "vault.reveal": { args: { vault: string; path?: string }; result: null };
   /** Moves a page or folder of the open vault (`path`, vault-relative, checked as for `vault.reveal`) to the system Trash. */
-  "vault.trash": { args: { vault: string; path: string }; result: null };
+  /** With `expectedHash`, only while the file still has that SHA-256 (else `CONFLICT`), checked and moved as one step. */
+  "vault.trash": { args: { vault: string; path: string; expectedHash?: string }; result: null };
   /** True while another handle (another window) has this vault's folder open (ADR-0019). */
   "vault.shared": { args: { vault: string }; result: boolean };
 
   "fs.stat": { args: { vault: string; path: string }; result: FileStat | null };
   "fs.read": { args: { vault: string; path: string }; result: Bytes };
+  /** Each file as `fs.read` reads it, base64, or null when it cannot be read; at most 256 paths and 32 MiB a call. */
+  "fs.readMany": { args: { vault: string; paths: string[] }; result: (string | null)[] };
   "fs.list": { args: { vault: string; dir: string }; result: DirEntry[] };
   "fs.scan": { args: { vault: string; skipDirs: string[]; stats: boolean }; result: ScanEntry[] };
   "fs.mkdirp": { args: { vault: string; dir: string }; result: null };
@@ -283,7 +286,7 @@ export interface Commands {
    * Switches Connected apps on or off (the host starts or stops listening), and/or replaces the shared Private Spaces
    * (canonical roots; each must be one the user opened). `UNAVAILABLE` or `BUSY` when it cannot listen.
    */
-  "mcp.configure": { args: { enabled?: boolean; spaces?: string[]; memories?: boolean; closed?: boolean; workspaces?: { server: string; workspace: string; name: string }[] }; result: ConnectedAppsSettings };
+  "mcp.configure": { args: { enabled?: boolean; spaces?: string[]; share?: string; memories?: boolean; closed?: boolean; workspaces?: { server: string; workspace: string; name: string }[] }; result: ConnectedAppsSettings };
   /** The user's Allow or Deny for an app that asked (or a change of mind later). */
   "mcp.decide": { args: { app: string; allow: boolean }; result: ConnectedAppsSettings };
   /** Removes an app: it is asked about again the next time it connects. */
@@ -317,6 +320,8 @@ export interface Commands {
   /** What each app already has of this Thoth's setup, read without changing anything and without any file's contents. */
   "mcp.setupStatus": { args: Record<string, never>; result: Record<SetupApp, SetupState> };
   "mcp.skillLinks": { args: { root: string; on?: boolean }; result: SkillLinksReport };
+  /** The name agents use for this window's shared Private Space now, and how many they see. `NOT_FOUND` when not shared. */
+  "mcp.spaceLabel": { args: { root: string }; result: { label: string; shared: number } };
   "mcp.memoryHistory": { args: { id?: string }; result: { changes: MemoryHistoryChange[] } | MemoryHistoryText };
   /** Every proposed change remembered (no page text), oldest first, and how many wait for review. */
   "mcp.proposals": { args: Record<string, never>; result: { proposals: ConnectedAppProposal[]; open: number } };
@@ -526,11 +531,14 @@ export type SetupApp = "claude-code" | "codex" | "claude-desktop" | "cursor";
 /**
  * What an app already has (`mcp.setupStatus`). `server`: `unavailable` (the app is not on this computer), `none`, `this`
  * (exactly this Thoth), `other` (another thoth server, e.g. an older copy), `edited` (written by hand in a form Thoth never replaces) or `unknown` (its file cannot be read).
- * `instructions`, for Claude Code and Codex: `outdated` is an older version Thoth replaces, `edited` was changed by hand.
+ * `instructions`, for Claude Code and Codex: `outdated` is a block Thoth shipped before (it replaces it), `edited` was
+ * changed by hand. `memories`, for Claude Code and Codex: how many memories the app keeps in its own folder, counted by
+ * name (never read); null when none or no folder, "999+" above 999, "unknown" when its folder could not be listed.
  */
 export interface SetupState {
   server: "unavailable" | "none" | "this" | "other" | "edited" | "unknown";
   instructions?: "unavailable" | "none" | "this" | "outdated" | "edited" | "unknown";
+  memories?: number | "999+" | "unknown" | null;
 }
 
 /** What `opened.stat` says about an opened file: its name, its folder's name (not the path), when it changed and its size. */
@@ -582,6 +590,8 @@ export interface MemoryWritten {
   space: string;
   path: string;
   title: string;
+  /** The file's version after the write (null: forgotten); absent from a host before 0.13.0. */
+  afterHash?: string | null;
 }
 
 /** The host asks a window to answer an app's tool call from its open Vault (event `mcp.request`). */

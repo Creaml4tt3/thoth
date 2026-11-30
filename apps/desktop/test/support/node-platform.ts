@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConnectedApps, FolderContents, Links, Modules, Platform, Updates, VaultChangedEvent, VaultConnection, Windows } from "@thoth/platform";
+import { sha256Hex } from "@thoth/domain";
 import { NodeSqlDriver, NodeVaultFs } from "@thoth/local-store/node";
 import { openNodeSourceHost } from "@thoth/importer-core/node";
 import { NodeAgentHost } from "@thoth/agent-core/node";
@@ -144,7 +145,9 @@ export function createNodePlatform(options: { vault?: string | null; servers?: F
         isShared: async () => !closed && others() > 0,
         fs,
         sql,
-        async trash(path) {
+        async trash(path, options) {
+          if (options?.expectedHash !== undefined && sha256Hex(await fs.readFile(path).catch(() => new Uint8Array())) !== options.expectedHash)
+            throw Object.assign(new Error(`"${path}" changed since`), { code: "CONFLICT" });
           platform.trashed.push(path);
           await fs.remove(path);
         },

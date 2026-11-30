@@ -5,7 +5,7 @@
 #[rustfmt::skip] // grouped by family, one family per line
 pub const TAURI_COMMANDS: &[&str] = &[
     "vault_pick", "vault_recent", "vault_inspect", "vault_open", "vault_close", "vault_reveal", "vault_shared", "vault_trash",
-    "fs_stat", "fs_read", "fs_list", "fs_scan", "fs_mkdirp", "fs_write", "fs_rename", "fs_remove",
+    "fs_stat", "fs_read", "fs_readMany", "fs_list", "fs_scan", "fs_mkdirp", "fs_write", "fs_rename", "fs_remove",
     "sql_exec", "sql_run", "sql_all", "sql_get",
     "watch_start", "watch_stop",
     "source_pick", "source_open", "source_list", "source_file_open", "source_file_read", "source_file_close",
@@ -41,6 +41,8 @@ pub const TAURI_COMMANDS: &[&str] = &[
     // Setting up an app (ADR-0052 rule 10): the host adds thoth-mcp to that app's own MCP settings, and says what each
     // app already has (read only, never a file's contents).
     "mcp_install", "mcp_setupStatus",
+    // The name agents use for this window's Private Space, for the import prompt (read only).
+    "mcp_spaceLabel",
     // Problem reports (ADR-0040): the webview reports its uncaught errors to the host's local log and reads the redacted
     // log back; no log plugin permission.
     "diag_report", "diag_collect", "diag_settings",

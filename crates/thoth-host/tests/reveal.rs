@@ -236,3 +236,56 @@ fn inspects_a_folder_before_it_is_opened_and_writes_nothing() {
     let other = tempfile::tempdir().unwrap();
     assert_eq!(inspect(other.path()).unwrap_err().code, "NOT_ALLOWED");
 }
+
+/// `fs.readMany` (the memory folder's batched read): each file as `fs.read` reads it, never one outside the root, and
+/// limits on paths and bytes.
+#[test]
+fn read_many_reads_in_order_and_keeps_its_limits() {
+    use base64::Engine;
+    let base = tempfile::tempdir().unwrap();
+    let vault = base.path().join("Notes");
+    std::fs::create_dir(&vault).unwrap();
+    std::fs::write(vault.join("a.md"), "alpha").unwrap();
+    std::fs::write(base.path().join("outside.md"), "secret").unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let host = host(&vault, data.path(), Arc::new(Recorder::default()));
+    let handle = host.call("vault.open", &json!({ "root": vault.to_string_lossy() }), None).unwrap().0["vault"].as_str().unwrap().to_owned();
+
+    let got = host.call("fs.readMany", &json!({ "vault": handle, "paths": ["a.md", "../outside.md", "gone.md"] }), None).unwrap().0;
+    assert_eq!(got, json!([base64::engine::general_purpose::STANDARD.encode("alpha"), null, null]));
+
+    let many: Vec<String> = (0..257).map(|i| format!("{i}.md")).collect();
+    let err = host.call("fs.readMany", &json!({ "vault": handle, "paths": many }), None).unwrap_err();
+    assert_eq!(err.code, "BAD_ARGUMENT");
+
+    let big = vec![b'x'; 12 * 1024 * 1024];
+    for name in ["b1.md", "b2.md", "b3.md"] {
+        std::fs::write(vault.join(name), &big).unwrap();
+    }
+    let err = host.call("fs.readMany", &json!({ "vault": handle, "paths": ["b1.md", "b2.md", "b3.md"] }), None).unwrap_err();
+    assert_eq!(err.code, "TOO_LARGE");
+}
+
+/// Undo of a memory an agent saved: `vault.trash` with `expectedHash` moves the file only while it still has that hash.
+#[test]
+fn trash_with_an_expected_hash_moves_only_an_unchanged_file() {
+    use sha2::{Digest, Sha256};
+    let base = tempfile::tempdir().unwrap();
+    let vault = base.path().join("Notes");
+    std::fs::create_dir_all(vault.join("Memory")).unwrap();
+    std::fs::write(vault.join("Memory/a.md"), "saved").unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let recorder = Arc::new(Recorder::default());
+    let host = host(&vault, data.path(), recorder.clone());
+    let handle = host.call("vault.open", &json!({ "root": vault.to_string_lossy() }), None).unwrap().0["vault"].as_str().unwrap().to_owned();
+    let saved: String = Sha256::digest(b"saved").iter().map(|b| format!("{b:02x}")).collect();
+
+    std::fs::write(vault.join("Memory/a.md"), "edited").unwrap();
+    let err = host.call("vault.trash", &json!({ "vault": handle, "path": "Memory/a.md", "expectedHash": saved }), None).unwrap_err();
+    assert_eq!(err.code, "CONFLICT");
+    assert!(recorder.1.lock().unwrap().is_empty());
+
+    std::fs::write(vault.join("Memory/a.md"), "saved").unwrap();
+    host.call("vault.trash", &json!({ "vault": handle, "path": "Memory/a.md", "expectedHash": saved }), None).unwrap();
+    assert_eq!(recorder.1.lock().unwrap().len(), 1);
+}

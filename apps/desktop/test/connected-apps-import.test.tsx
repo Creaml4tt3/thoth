@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+/**
+ * Bringing the memories Claude Code and Codex keep into Thoth (spec 2026-11-25 §2): the card counts them by name (the
+ * host's count), Import writes Thoth's own skill into the Space and copies the line to paste, and Set up adds Thoth's
+ * skills and links the Space's skills.
+ */
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, openApp, openSettingsAt, screen, waitFor, within, type Harness } from "./support/render.tsx";
+import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
+import { FakeConnectedApps } from "./support/connected-apps.ts";
+import { THOTH_SKILLS } from "../src/features/connected-apps/thoth-skills.ts";
+
+const dirs = tempDirs();
+let root: string;
+let apps: FakeConnectedApps;
+let writeText: ReturnType<typeof vi.fn>;
+const SKILL = "Skills/thoth-import-memories/SKILL.md";
+
+beforeEach(async () => {
+  localStorage.clear();
+  root = await dirs.dir();
+  apps = new FakeConnectedApps();
+  await writeFile(join(root, "Plan.md"), "# Plan\n");
+});
+
+afterEach(async () => {
+  cleanup();
+  vi.restoreAllMocks();
+  await dirs.cleanup();
+});
+
+/** The root as the window shows it. */
+const shownRoot = async () => resolve(root);
+
+async function open(): Promise<{ app: Harness; shown: string; card: (name: string) => ReturnType<typeof within> }> {
+  const platform = createNodePlatform({ vault: root, connectedApps: apps });
+  const app = await openApp(root, {}, platform);
+  await screen.findByRole("tree");
+  // After the app opens: user-event puts its own clipboard in place when it is set up.
+  writeText = vi.fn(async (_text: string) => undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const shown = app.platform.connections[0]!.root;
+  await openSettingsAt(app, /^Connected apps$/);
+  const section = within(await screen.findByTestId("connected-apps-settings"));
+  return { app, shown, card: (name: string) => within(section.getByRole("listitem", { name })) };
+}
+
+const memories = (card: ReturnType<typeof within>, app: string) => within(card.getByTestId(`mcp-memories-${app}`));
+
+describe("Your old memories", () => {
+  it("says how many Claude Code keeps; Import writes Thoth's skill and copies the line to paste", async () => {
+    apps.setup["claude-code"].memories = 14;
+    apps.state.spaces = [await shownRoot()];
+    const { app, card } = await open();
+    const claude = card("Claude Code");
+    const row = memories(claude, "claude-code");
+    expect(await row.findByText("14 found")).toBeTruthy();
+    await app.user.click(row.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("Import my memories into Thoth"));
+    expect(await claude.findByText(/^Copied\. Paste it into Claude Code\. It asks before it reads anything, and never deletes your old memories\.$/)).toBeTruthy();
+    expect(await readFile(join(root, SKILL), "utf8")).toBe(THOTH_SKILLS[0]!.text);
+  });
+
+  it("with no count, or one it could not take, offers a quieter Import memories", async () => {
+    apps.setup["claude-code"].memories = "unknown";
+    apps.setup.codex.memories = null;
+    apps.state.spaces = [await shownRoot()];
+    const { card } = await open();
+    expect(await memories(card("Claude Code"), "claude-code").findByRole("button", { name: "Import memories" })).toBeTruthy();
+    expect(memories(card("Claude Code"), "claude-code").queryByText(/found/)).toBeNull();
+    expect(memories(card("Codex and the ChatGPT app"), "codex").queryByText(/found/)).toBeNull();
+    // Claude Desktop and Cursor keep no memory files: no row.
+    expect(card("Cursor").queryByTestId("mcp-memories-cursor")).toBeNull();
+  });
+
+  it("names the Private Space when more than one is shared", async () => {
+    apps.setup.codex.memories = 3;
+    const shown = await shownRoot();
+    apps.state.spaces = ["/Users/someone/Other", shown];
+    apps.labels[shown] = "Notes (2)";
+    const { app, card } = await open();
+    await app.user.click(await memories(card("Codex and the ChatGPT app"), "codex").findByRole("button", { name: "Import" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("Import my memories into Thoth, into the Private Space Notes (2)"));
+  });
+
+  it("shares the Private Space first when it is not shared, keeping the others", async () => {
+    apps.setup["claude-code"].memories = 5;
+    apps.state.spaces = ["/Users/someone/Other"];
+    const { app, shown, card } = await open();
+    const row = memories(card("Claude Code"), "claude-code");
+    await app.user.click(await row.findByRole("button", { name: "Share this Private Space and import" }));
+    await waitFor(() => expect(apps.calls).toContainEqual(["configure", { share: shown }]));
+    expect(apps.state.spaces).toEqual(["/Users/someone/Other", shown]);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^Import my memories into Thoth/)));
+  });
+
+  it("says it may take more than a day above 100", async () => {
+    apps.setup["claude-code"].memories = 250;
+    apps.state.spaces = [await shownRoot()];
+    const { app, card } = await open();
+    const claude = card("Claude Code");
+    await app.user.click(await memories(claude, "claude-code").findByRole("button", { name: "Import" }));
+    expect(await claude.findByText(/This may take more than one day: agents save at most 100 memories a day\./)).toBeTruthy();
+  });
+
+  it("offers the slash command only when the skill is linked where Claude Code looks", async () => {
+    apps.setup["claude-code"].memories = 2;
+    const shown = await shownRoot();
+    apps.state.spaces = [shown];
+    apps.state.skillLinks = [shown];
+    apps.linkReport = { linked: ["thoth-import-memories"], skipped: [], folders: ["/Users/someone/.agents/skills", "/Users/someone/.claude/skills"] };
+    const { app, card } = await open();
+    const claude = card("Claude Code");
+    await app.user.click(await memories(claude, "claude-code").findByRole("button", { name: "Import" }));
+    expect(await claude.findByText(/Or type \/thoth-import-memories\.$/)).toBeTruthy();
+  });
+
+  it("counts what was imported from Thoth's own memory folder", async () => {
+    await mkdir(join(root, "Memory"), { recursive: true });
+    for (const n of [1, 2, 3]) await writeFile(join(root, `Memory/m${n}.md`), `---\nkind: preference\ntags: [imported, from-claude-code]\n---\nFact ${n}\n`);
+    await writeFile(join(root, "Memory/c.md"), "---\nkind: note\ntags: [from-codex]\n---\nOne\n");
+    const { card } = await open();
+    expect(await card("Claude Code").findByText("✓ 3 memories from Claude Code")).toBeTruthy();
+    expect(await card("Codex and the ChatGPT app").findByText("✓ 1 memory from Codex and the ChatGPT app")).toBeTruthy();
+  });
+});
+
+describe("Set up adds Thoth's skills", () => {
+  it("writes them into the Space, links the Space's skills and says what it did", async () => {
+    await mkdir(join(root, "Skills/weekly-update"), { recursive: true });
+    await writeFile(join(root, "Skills/weekly-update/SKILL.md"), "---\nname: weekly-update\ndescription: x\n---\n");
+    const { app, shown, card } = await open();
+    apps.linkReport = { linked: ["thoth-import-memories", "weekly-update"], skipped: ["taken"], folders: [] };
+    const claude = card("Claude Code");
+    expect(await claude.findByText("Also adds Thoth's skills and links your 1 skill into Claude Code and Codex.")).toBeTruthy();
+    await app.user.click(claude.getByRole("button", { name: /^Set up/ }));
+    expect(await claude.findByText(/^Added Thoth to Claude Code\. .*Added 1 skill: thoth-import-memories\. Linked 2 skills\. Not linked, because something with the same name is already there: taken\.$/)).toBeTruthy();
+    expect(apps.calls).toContainEqual(["skillLinks", shown, true]);
+    expect(await readFile(join(root, SKILL), "utf8")).toBe(THOTH_SKILLS[0]!.text);
+    // Claude Desktop and Cursor: no skills.
+    await app.user.click(card("Cursor").getByRole("button", { name: /^Set up/ }));
+    expect(await card("Cursor").findByText("Added Thoth to Cursor.")).toBeTruthy();
+  });
+
+  it("never changes a skill page the user edited", async () => {
+    await mkdir(join(root, "Skills/thoth-import-memories"), { recursive: true });
+    await writeFile(join(root, SKILL), "My own version\n");
+    const { app, card } = await open();
+    const claude = card("Claude Code");
+    await app.user.click(await claude.findByRole("button", { name: /^Set up/ }));
+    expect(await claude.findByText(/You changed thoth-import-memories, so Thoth left it as it is\./)).toBeTruthy();
+    expect(await readFile(join(root, SKILL), "utf8")).toBe("My own version\n");
+  });
+});

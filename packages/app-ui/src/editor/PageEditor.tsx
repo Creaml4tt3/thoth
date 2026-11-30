@@ -11,6 +11,8 @@ import type { EditorContext } from "./context.ts";
 
 export interface PageEditorHandle extends EditorBridge {
   focus(): void;
+  /** Focuses the line under the first heading that reads `heading` (an empty one when there is none); false when no heading does. */
+  focusUnder?(heading: string): boolean;
   /** Blocks mode only: text is selected that can be styled. */
   canFormat?(): boolean;
   /** Blocks mode only: styles the selection (the command palette). */
@@ -95,6 +97,26 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
       },
       focus() {
         editor?.commands.focus();
+      },
+      focusUnder(heading) {
+        if (!editor) return false;
+        let after = -1;
+        editor.state.doc.forEach((node, offset) => {
+          if (after < 0 && node.type.name === "heading" && node.textContent === heading) after = offset + node.nodeSize;
+        });
+        if (after < 0) return false;
+        const next = editor.state.doc.nodeAt(after);
+        // An empty paragraph has no Markdown form, so the page as read has none: one is made, and it is not an edit.
+        const empty = next?.type.name === "paragraph" && next.content.size === 0;
+        const tr = empty ? editor.state.tr : editor.state.tr.insert(after, editor.schema.nodes["paragraph"]!.create());
+        loading.current = true;
+        try {
+          editor.view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(after + 1))).setMeta("addToHistory", false));
+        } finally {
+          loading.current = false;
+        }
+        editor.commands.focus(undefined, { scrollIntoView: true });
+        return true;
       },
       canFormat: () => (editor ? canFormat(editor) : false),
       format: (command) => (editor ? formatSelection(editor, command) : false),

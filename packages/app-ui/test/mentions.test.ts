@@ -163,3 +163,20 @@ describe("linkMention", () => {
     expect(gone.writes).toBe(0);
   });
 });
+
+describe("linkMention with one attempt (the Board's Link)", () => {
+  it("a conflict writes nothing and does not retry", async () => {
+    let reads = 0;
+    let writes = 0;
+    const store = {
+      read: async () => (reads++, { source: "About the Roadmap.", hash: "h" }),
+      write: async () => {
+        writes++;
+        throw Object.assign(new Error("changed"), { conflict: true });
+      },
+      isConflict: (e: unknown) => (e as { conflict?: boolean }).conflict === true,
+    };
+    expect(await linkMention(store, "Roadmap", { start: 10, text: "Roadmap", occurrence: 0 }, () => "[[Roadmap]]", 1)).toBe("changed");
+    expect([reads, writes]).toEqual([1, 1]);
+  });
+});

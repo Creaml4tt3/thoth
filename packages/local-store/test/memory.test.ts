@@ -17,6 +17,7 @@ import {
   isStale,
   listMemories,
   loadMemories,
+  loadMemoriesAt,
   memorySlug,
   parseMemory,
   planForget,
@@ -228,6 +229,19 @@ describe("remember, update and forget", () => {
     expect(await code(undoMemory(vault, trash, { ...forgot, path: "Notes/x.md" }))).toBe("BAD_ARGUMENT");
   });
 
+  it("undoing a save never trashes a memory edited after the check: the move is checked again where it happens", async () => {
+    const made = await save(await remember("Prefers tea.", { topic: "drink" }));
+    const created = { action: "created" as const, path: made.path, afterHash: (await vault.readPage(made.path)).hash, before: null };
+    // Another window edits it after undoMemory's own check, before the move: the host's check refuses.
+    const trash = async (p: string, options: { expectedHash: string }) => {
+      await put(p, "edited in another window\n");
+      if ((await vault.readPage(p)).hash !== options.expectedHash) throw Object.assign(new Error("changed"), { code: "CONFLICT" });
+      await rm(join(root, p));
+    };
+    expect(await code(undoMemory(vault, trash, created))).toBe("CONFLICT");
+    expect(await readFile(join(root, made.path), "utf8")).toBe("edited in another window\n");
+  });
+
   it("refuses to write outside the folder, or over a file that appeared meanwhile", async () => {
     expect(await code(commitMemory(vault, "Notes/x.md", "x", null, now))).toBe("BAD_ARGUMENT");
     expect(await code(commitMemory(vault, MEMORY_README_PATH, "x", null, now))).toBe("BAD_ARGUMENT");
@@ -296,5 +310,63 @@ describe("recall and list", () => {
     expect((await recallMemories(vault, { query: "Plan", limit: 10 }, now)).memories).toEqual([]); // pages outside Memory/ are not memories
     expect((await listMemories(vault, { limit: 2 })).memories.map((m) => m.topic)).toEqual(["w", "w2"]);
     expect((await listMemories(vault, { source: "claude code", limit: 10 })).total).toBe(4);
+  });
+});
+
+describe("loadMemories reads", () => {
+  it("at most 8 files at once, in the index's order", async () => {
+    const pages = Array.from({ length: 30 }, (_, i) => ({ path: `Memory/m${String(i).padStart(2, "0")}.md`, id: `i${i}`, mtimeMs: 0, contentHash: `h${i}` }));
+    let open = 0;
+    let most = 0;
+    const reader = {
+      listPages: async () => pages,
+      readPage: async (path: string) => {
+        most = Math.max(most, ++open);
+        await new Promise((r) => setTimeout(r, 1));
+        open--;
+        return { path, source: `---\nkind: note\n---\n${path}\n`, hash: path };
+      },
+    } as unknown as Pick<Vault, "listPages" | "readPage">;
+    const { memories } = await loadMemories(reader);
+    expect(memories.map((m) => m.path)).toEqual(pages.map((p) => p.path));
+    expect(most).toBe(8);
+  });
+
+  it("in one call where the vault reads many at once, skipping one that is gone", async () => {
+    const pages = Array.from({ length: 30 }, (_, i) => ({ path: `Memory/m${String(i).padStart(2, "0")}.md`, id: `i${i}`, mtimeMs: 0, contentHash: `h${i}` }));
+    const calls: string[][] = [];
+    const reader = {
+      listPages: async () => pages,
+      readPage: async () => {
+        throw new Error("read one by one");
+      },
+      readSources: async (paths: readonly string[]) => {
+        calls.push([...paths]);
+        return paths.map((path) => (path.endsWith("05.md") ? null : { path, source: `---\nkind: note\n---\n${path}\n`, hash: path }));
+      },
+    } as unknown as Pick<Vault, "listPages" | "readPage" | "readSources">;
+    const { memories } = await loadMemories(reader);
+    expect(calls).toHaveLength(1);
+    expect(memories).toHaveLength(29);
+    expect(memories.some((m) => m.path.endsWith("05.md"))).toBe(false);
+  });
+});
+
+describe("loadMemoriesAt", () => {
+  it("reads only the paths asked for: a memory, or null for one gone, About me, the README or outside the folder", async () => {
+    const kept = await save(await remember("Blockers first.", { topic: "updates" }));
+    await save(await remember("Tea after lunch.", { topic: "tea" }));
+    await put("Plan.md", "# Plan\n");
+    await vault.reconcile();
+    const found = await loadMemoriesAt(vault, [kept.path, "Memory/gone.md", ABOUT_ME_PATH, MEMORY_README_PATH, "Plan.md"]);
+    expect(found.map((f) => [f.path, f.memory?.text ?? null])).toEqual([
+      [kept.path, "Blockers first."],
+      ["Memory/gone.md", null],
+      [ABOUT_ME_PATH, null],
+      [MEMORY_README_PATH, null],
+      ["Plan.md", null],
+    ]);
+    // Matches what a full read gives for the same memory.
+    expect(found[0]!.memory).toEqual((await loadMemories(vault)).memories.find((m) => m.path === kept.path));
   });
 });

@@ -18,7 +18,9 @@ import { folderName } from "./names.ts";
  * answer closes it everywhere (the host tells them). The bell says what agents saved without review.
  */
 export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedApps }) {
-  const { vault, connection, windowId, notifications, notificationPrefs, revision, servers } = useSession();
+  const { vault, connection, windowId, notifications, notificationPrefs, revision, servers, refresh } = useSession();
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
   const trash = connection.trash?.bind(connection);
   const [pending, setPending] = useState<string[]>([]);
   const [proposers, setProposers] = useState<string[]>([]);
@@ -41,6 +43,8 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
           .then((answer) => {
             // The bell counts team memories waiting for review: one more may wait now.
             if (request.tool === "team_remember") window.dispatchEvent(new Event(TEAM_MEMORY_CHANGED));
+            // This window wrote the memory: the watcher's event for it is an echo and bumps nothing, so views are told here.
+            if (request.tool === "memory_commit") void refreshRef.current([request.args.path]).catch(() => undefined);
             return connectedApps.answer(request.id, answer);
           })
           .catch(() => undefined);

@@ -16,10 +16,12 @@
 pub mod closed;
 pub mod install;
 pub mod log;
+pub mod memories;
 pub mod memory;
 #[cfg(windows)]
 pub mod pipe;
 pub mod proposals;
+pub mod skill_resources;
 pub mod skills;
 mod socket;
 pub mod tools;
@@ -286,6 +288,22 @@ impl Relay {
     /// `mcp.configure { enabled?, spaces?, memories?, closed?, workspaces? }`. `spaces` replaces the shared list; each must be in `opened` (the
     /// Private Spaces the user opened: the host's recent list and the open ones).
     pub fn configure(&self, args: &Value, opened: &[String]) -> HostResult<Value> {
+        // `share`: one more Space, added to the list as it is now (under the lock), so a share from another window at the
+        // same moment is never undone.
+        if let Some(root) = args.get("share").filter(|v| !v.is_null()) {
+            let root = root.as_str().ok_or_else(|| HostError::bad_argument("share must be a Private Space folder"))?;
+            if !opened.iter().any(|o| o == root) {
+                return Err(HostError::not_allowed("Only a Private Space you opened in Thoth can be shared"));
+            }
+            let mut state = self.inner.state();
+            if !state.settings.spaces.iter().any(|s| s == root) {
+                if state.settings.spaces.len() >= MAX_SPACES {
+                    return Err(HostError::bad_argument("Too many Private Spaces"));
+                }
+                state.settings.spaces.push(root.to_owned());
+                self.inner.save(&state.settings)?;
+            }
+        }
         if let Some(spaces) = args.get("spaces").filter(|v| !v.is_null()) {
             let spaces = spaces.as_array().ok_or_else(|| HostError::bad_argument("spaces must be a list of Private Space folders"))?;
             let mut chosen: Vec<String> = Vec::new();
@@ -458,7 +476,12 @@ impl Relay {
     /// anything and without any file's contents.
     pub fn setup_status(&self, home: Option<&Path>) -> HostResult<Value> {
         let (setup, home) = self.install_setup(home)?;
-        Ok(install::status(&setup, home))
+        let mut status = install::status(&setup, home);
+        let codex_home = std::env::var_os("CODEX_HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
+        for app in ["claude-code", "codex"] {
+            status[app]["memories"] = memories::count(app, home, codex_home.as_deref()).json();
+        }
+        Ok(status)
     }
 
     fn install_setup<'a>(&self, home: Option<&'a Path>) -> HostResult<(install::Setup, &'a Path)> {
@@ -468,6 +491,23 @@ impl Relay {
         let args = setup.get("args").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
         let home = home.ok_or_else(|| HostError::new("UNAVAILABLE", "Thoth could not find your home folder"))?;
         Ok((install::Setup { command: command.to_owned(), args }, home))
+    }
+
+    /// `mcp.spaceLabel { root }` from the window `owner`, which must have that Private Space open: the name agents use for
+    /// it now (`space`), and how many Private Spaces they see. `NOT_FOUND` when it is not shared or not open.
+    pub fn space_label(&self, owner: &str, root: &str) -> HostResult<Value> {
+        if !(self.inner.spaces)().iter().any(|s| s.owner == owner && s.root.to_string_lossy() == root) {
+            return Err(HostError::not_allowed("Only a window with this Private Space open can ask for its name"));
+        }
+        // As `list_pages` sees them: every shared Private Space open in a window, labelled as agents name them.
+        let every = Call::ListPages { folder: String::new(), limit: 1, space: None };
+        let targets = match self.inner.targets(&every) {
+            Err(e) if e.code == "NO_SPACE" => vec![],
+            other => other?,
+        };
+        let target =
+            targets.iter().find(|t| t.root == root).ok_or_else(|| HostError::new("NOT_FOUND", "This Private Space is not shared with connected apps"))?;
+        Ok(json!({ "label": target.label, "shared": targets.len() }))
     }
 
     /// `mcp.install { app, instructions: true }`: adds the instructions to the app's own instruction file instead.
@@ -975,17 +1015,21 @@ impl Inner {
         let shared = self.state().settings.spaces.clone();
         let open = (self.spaces)();
         let mut targets: Vec<Target> = Vec::new();
+        // Labels count every shared Space, open or not, as `closed.rs` does: a label an agent was given ("Notes (2)")
+        // keeps naming the same folder when another window closes.
+        let mut labels: Vec<String> = Vec::new();
         for root in shared {
-            let mut owners: Vec<&str> = open.iter().filter(|o| o.root.to_string_lossy() == root.as_str()).map(|o| o.owner.as_str()).collect();
-            owners.sort_unstable();
-            let Some(owner) = owners.iter().find(|o| **o == "main").or(owners.first()).map(|o| (*o).to_owned()) else { continue };
             let name = Path::new(&root).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.clone());
             let mut label = name.clone();
             let mut n = 2;
-            while targets.iter().any(|t| t.label == label) {
+            while labels.contains(&label) {
                 label = format!("{name} ({n})");
                 n += 1;
             }
+            labels.push(label.clone());
+            let mut owners: Vec<&str> = open.iter().filter(|o| o.root.to_string_lossy() == root.as_str()).map(|o| o.owner.as_str()).collect();
+            owners.sort_unstable();
+            let Some(owner) = owners.iter().find(|o| **o == "main").or(owners.first()).map(|o| (*o).to_owned()) else { continue };
             targets.push(Target { label, root, owner, workspace: None });
         }
         // A memory call naming a shared workspace (and no Private Space of that name) goes to its Team memory, through
@@ -1185,7 +1229,7 @@ impl Inner {
         });
         (self.events)(
             MEMORIES_EVENT,
-            json!({ "app": app, "action": action, "root": target.root, "space": target.label, "path": change.path, "title": change.title }),
+            json!({ "app": app, "action": action, "root": target.root, "space": target.label, "path": change.path, "title": change.title, "afterHash": after_hash }),
         );
         let (status, said) = match action {
             memory::Action::Created => ("saved", "Saved"),

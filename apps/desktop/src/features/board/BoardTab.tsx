@@ -8,6 +8,17 @@
  * - Saving: moves, pins and removals show at once and are queued; 500 ms after the last one they are written in one
  *   `boardStore.save` (which merges once on a conflict). A failed save says so and reads the file again. The queue is
  *   registered with the session's `flushAll`, so switching or closing tabs, windows or the Private Space writes it first.
+ * - Memories (spec 2026-11-25 §3, Overview only): the memory folder's pages are memory cards, not notes, behind a
+ *   Memories toggle (on by default, kept for the session per Space). They never take part in the page layout (its key
+ *   leaves them out): each is placed once near the pages it links or mentions (`placeNear`), and keeps that place for
+ *   the session. Mentions are matched by `mentionRunner` (a worker above 300 pages).
+ * - Live: what an agent saves or forgets while the Overview is open comes through `memoryEventQueue` once the index has
+ *   it. A new memory flies in, and the status says so with Undo while that save is still the newest change to it (the
+ *   host trashes it only while it is unchanged). A forgotten one fades out, and focus moves on if it was there.
+ * - Link (a dotted string's button): the mention in the memory becomes a link, through the same code as Connections'
+ *   Link, in one read and one compare-and-swap write: a memory changed since writes nothing and says so. "Turn into a
+ *   page": `<Area>.md` at the top (`<Area> 2.md` when taken, a safe name for any topic), with a title, an empty "In my
+ *   words" and a "From memories" list linking each memory by its path; opened in a new tab. Memories are not changed.
  * - Undo/redo covers moves, pins, removals and drawn links for the tab's life: the history lives outside the component
  *   (only the current tab is mounted), per tab and board. After a drawn link is written or undone the session is
  *   refreshed, so an open editor of the source page is not left stale.
@@ -15,11 +26,18 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { basename, dirname, stripExtension } from "@thoth/domain";
-import { NotFoundError, readOrder } from "@thoth/local-store";
+import { ageDays, canUndoMemory, ConflictError, inMemoryFolder, isStale, loadMemories, loadMemoriesAt, MEMORY_FOLDER, NotFoundError, readOrder, safePageName, undoMemory, type Memory } from "@thoth/local-store";
+import { LinkResolver } from "@thoth/content";
+import { linkMention } from "@thoth/app-ui/connections/mentions.ts";
+import { requestCaretUnder } from "@thoth/app-ui/editor/caret-request.ts";
+import { linkText } from "../editor/PrivateConnections.tsx";
 import { BoardView, NOTE_H, NOTE_W, type BoardActions } from "@thoth/app-ui/board/BoardView.tsx";
 import { applyChanges, CanvasError, newNodeId, pinnedPaths, type BoardChange, type CanvasFile, type CanvasNode } from "@thoth/app-ui/board/canvas.ts";
 import { createHistory } from "@thoth/app-ui/board/history.ts";
-import { layoutOverviewAsync } from "@thoth/app-ui/board/layout.ts";
+import { layoutOverviewAsync, placeNear } from "@thoth/app-ui/board/layout.ts";
+import { agentOf, areaOf, memoryLayer, mentionCandidates, type MemoryInput, type MentionString } from "@thoth/app-ui/board/memory-model.ts";
+import { mentionRunner } from "@thoth/app-ui/board/mention-runner.ts";
+import { memoryEventQueue, type MemoryEvent } from "@thoth/app-ui/board/memory-events.ts";
 import { boardExtras, boardNotes, overviewNotes, type Graph } from "@thoth/app-ui/board/model.ts";
 import { shellRoot } from "@thoth/app-ui/order/ContextMenu.tsx";
 import { focusTreeItem } from "@thoth/app-ui/order/tree-keys.ts";
@@ -35,6 +53,8 @@ import { boardStore, type Board } from "./board-store.ts";
 import { drawLink } from "./draw-link.ts";
 
 const SAVE_MS = 500;
+/** How long a memory an agent just saved stays highlighted. */
+const FRESH_MS = 4000;
 type Point = { x: number; y: number };
 
 /**
@@ -42,6 +62,10 @@ type Point = { x: number; y: number };
  * changes, and then pages that had a place keep it.
  */
 const overviewCache = new Map<string, { key: string; positions: Map<string, Point> }>();
+/** Memory cards' places for the session, per Private Space: placed once, never moved by a new page or memory. */
+const memoryPlaces = new Map<string, Map<string, Point>>();
+/** The Memories toggle, per Private Space for the session (on by default). */
+const memoriesShown = new Map<string, boolean>();
 
 const stem = (path: string) => stripExtension(basename(path));
 
@@ -61,9 +85,10 @@ const slotKey = (root: string, tab: string, path: string | undefined) => `${root
 type Loaded = { kind: "loading" } | { kind: "ready"; canvas: CanvasFile } | { kind: "gone" } | { kind: "invalid" };
 
 export function BoardTab({ tabId, path }: { tabId: string; path?: string | undefined }) {
-  const { vault, connection, revision, refresh, flushAll, registerFlush, openPage, openFolder, tabs } = useSession();
+  const { platform, vault, connection, revision, changedPaths, refresh, flushAll, registerFlush, openPage, openFolder, tabs } = useSession();
   const strings = useStrings();
   const t = strings.board;
+  const tm = t.memory;
   const store = useMemo(() => boardStore(vault), [vault]);
   const [graph, setGraph] = useState<Graph | null>(null);
   const [colors, setColors] = useState<Record<string, string>>({});
@@ -71,11 +96,34 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   const [message, setMessage] = useState("");
   const [dialog, setDialog] = useState<"new" | "add" | null>(null);
 
+  // The memory folder: known once the host says (below). Here so a revision that only changed memories is cheap.
+  const memoryFolderRef = useRef<string | null>(null);
+  const graphRef = useRef<Graph | null>(null);
+  graphRef.current = graph;
+  /** Memory paths changed since the graph was last read or patched; null when a full read is owed. */
+  const graphOwed = useRef<Set<string> | null>(null);
   useEffect(() => {
     let live = true;
+    // Only memory files changed (an agent saved one): patch them into the graph instead of reading all of it again
+    // (5,000 pages took seconds). Pages, tags, folders and boards are as they were. One save comes as several quick
+    // revisions, each cancelling the last: what a cancelled one owed is patched with the next.
+    const owed = owing(graphOwed, changedPaths, graphRef.current ? memoryFolderRef.current : null);
+    const old = graphRef.current;
+    if (owed && old) {
+      void patchMemories(vault, old, [...owed]).then(
+        (g) => {
+          if (!live) return;
+          graphOwed.current = new Set();
+          setGraph(g);
+        },
+        () => undefined,
+      );
+      return () => void (live = false);
+    }
     void Promise.all([vault.graph(), readOrder(vault), store.list()]).then(
       ([g, order, list]) => {
         if (!live) return;
+        graphOwed.current = new Set();
         setGraph(g);
         setColors(order.colors ?? {});
         setBoards(list);
@@ -86,6 +134,188 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
       live = false;
     };
   }, [vault, store, revision]);
+
+  // ---------------------------------------------------------------- the Overview's memories
+  /** The memory folder (the host's choice for this Space), or null until known. */
+  const [memoryFolder, setMemoryFolder] = useState<string | null>(() => {
+    const known = platform?.connectedApps ? null : MEMORY_FOLDER;
+    memoryFolderRef.current = known;
+    return known;
+  });
+  useEffect(() => {
+    let live = true;
+    void platform?.connectedApps?.settings().then(
+      (s) => live && setMemoryFolder((memoryFolderRef.current = s.memoryFolders?.[connection.root] ?? MEMORY_FOLDER)),
+      () => live && setMemoryFolder((memoryFolderRef.current = MEMORY_FOLDER)),
+    );
+    return () => void (live = false);
+  }, [platform, connection.root]);
+  const [memories, setMemories] = useState<Memory[]>([]);
+  /** The memories last read in full or patched, which a memory-only revision updates in place. */
+  const memoriesRead = useRef<Memory[] | null>(null);
+  /** As `graphOwed`, for the memories. */
+  const memoriesOwed = useRef<Set<string> | null>(null);
+  // Read once the pages are laid out: the pages draw first, and the memories' reads never hold up the graph's.
+  const [laidOut, setLaidOut] = useState(false);
+  useEffect(() => {
+    if (path !== undefined || memoryFolder === null || !laidOut) return;
+    let live = true;
+    // Only some memories changed: read just those (listing every page of a big Space takes seconds).
+    const only = owing(memoriesOwed, changedPaths, memoriesRead.current ? memoryFolder : null);
+    const read = only
+      ? loadMemoriesAt(vault, [...only], memoryFolder).then((found) => {
+          const next = new Map(memoriesRead.current!.map((m) => [m.path, m]));
+          for (const { path: p, memory } of found) memory ? next.set(p, memory) : next.delete(p);
+          return [...next.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+        })
+      : loadMemories(vault, memoryFolder).then(({ about, memories }) => (about?.text ? [about, ...memories] : memories)); // About me is a card once it has text
+    void read.then(
+      (list) => {
+        if (!live) return;
+        memoriesOwed.current = new Set();
+        memoriesRead.current = list;
+        setMemories(list);
+      },
+      () => undefined,
+    );
+    return () => void (live = false);
+  }, [vault, memoryFolder, path, revision, laidOut]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [showMemories, setShowMemories] = useState(() => memoriesShown.get(connection.root) ?? true);
+  const toggleMemories = () => {
+    memoriesShown.set(connection.root, !showMemories);
+    setShowMemories(!showMemories);
+  };
+  const [agent, setAgent] = useState<string | null>(null);
+
+  // ---------------------------------------------------------------- live: memories agents save while it is open
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const [fading, setFading] = useState<ReadonlySet<string>>(new Set());
+  const [liveNote, setLiveNote] = useState<{ text: string; undo?: MemoryEvent } | null>(null);
+  const indexedHash = useRef(new Map<string, string>());
+  const memoryQueue = useRef<ReturnType<typeof memoryEventQueue> | null>(null);
+  const applyLive = useRef<(batch: MemoryEvent[]) => void>(() => undefined);
+  const freshTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(freshTimer.current), []);
+  /** Saves shown in a row (one status for several, "Agents saved 5 memories"). */
+  const savedRun = useRef({ n: 0, at: 0 });
+  applyLive.current = (batch) => {
+    const created = batch.filter((e) => e.action === "created");
+    const forgot = batch.filter((e) => e.action === "forgot");
+    // Fresh cards add up while saves keep coming; the highlight goes FRESH_MS after the last one.
+    if (created.length) {
+      setFresh((f) => new Set([...f, ...created.map((e) => e.path)]));
+      clearTimeout(freshTimer.current);
+      freshTimer.current = setTimeout(() => setFresh(new Set()), FRESH_MS);
+    }
+    if (forgot.length) {
+      setFading(new Set(forgot.map((e) => e.path)));
+      // Focus never stays on a card that is going: the next memory in the List view's order, else the board.
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.dataset.path && forgot.some((e) => e.path === active.dataset.path)) {
+        const rows = [...document.querySelectorAll<HTMLElement>(".board-memory[data-path]")].filter((el) => !forgot.some((e) => e.path === el.dataset.path));
+        (rows[0] ?? document.querySelector<HTMLElement>(".board-paper"))?.focus();
+      }
+    }
+    const last = batch[batch.length - 1]!;
+    savedRun.current = created.length && savedRun.current.at > Date.now() - FRESH_MS ? { n: savedRun.current.n + created.length, at: Date.now() } : { n: created.length, at: Date.now() };
+    const many = Math.max(batch.length, savedRun.current.n);
+    const said = many > 1 ? tm.savedMany(many) : last.action === "created" ? tm.saved(last.app, last.title) : last.action === "updated" ? tm.updated(last.app, last.title) : tm.forgot(last.app, last.title);
+    setLiveNote({ text: said, ...(many === 1 && last.action === "created" ? { undo: last } : {}) });
+    void refresh(batch.map((e) => e.path)).catch(() => undefined);
+  };
+  const connectedApps = platform?.connectedApps;
+  useEffect(() => {
+    const apps = connectedApps;
+    if (path !== undefined || !apps) return;
+    const q = memoryEventQueue({ root: connection.root, hashOf: (p) => indexedHash.current.get(p) ?? null, apply: (b) => applyLive.current(b) });
+    memoryQueue.current = q;
+    let stop: (() => void) | undefined;
+    let mounted = true;
+    void apps.onMemories((e) => q.push(e)).then((remove) => (mounted ? (stop = remove) : remove()));
+    return () => {
+      mounted = false;
+      stop?.();
+      q.dispose();
+      memoryQueue.current = null;
+    };
+  }, [connectedApps, connection.root, path]);
+  // The queue waits for the index: tell it each time the memories are read again.
+  useEffect(() => {
+    indexedHash.current = new Map(memories.map((m) => [m.path, m.hash]));
+    memoryQueue.current?.indexed();
+    // A faded card is gone once the index no longer has it.
+    setFading((f) => (f.size && [...f].some((p) => !indexedHash.current.has(p)) ? new Set([...f].filter((p) => indexedHash.current.has(p))) : f));
+  }, [memories]);
+  // Undo only while that save is still the newest change to the file, and the host moves it only while it is unchanged.
+  const [canUndo, setCanUndo] = useState(false);
+  useEffect(() => {
+    const e = liveNote?.undo;
+    setCanUndo(false);
+    if (!e || !connectedApps) return;
+    let current = true;
+    void connectedApps.memoryHistory().then(
+      async (history) => {
+        const newest = history.find((c) => c.root === connection.root && c.path === e.path);
+        if (current && newest?.action === "created" && (await canUndoMemory(vault, newest))) setCanUndo(true);
+      },
+      () => undefined,
+    );
+    return () => void (current = false);
+  }, [liveNote, connectedApps, connection.root, vault]);
+  /** A dotted string's Link: one read and one compare-and-swap write, no retry (a memory changed since is left alone). */
+  const linkFromMemory = async (d: MentionString) => {
+    try {
+      if (!(await flushAll())) return setLiveNote({ text: t.linkChanged });
+      const [scan, pages, folders] = await Promise.all([vault.scanFiles(), vault.listPages(), vault.listFolders()]);
+      const resolver = new LinkResolver(scan.files, pages.map((p) => ({ path: p.path, aliases: p.aliases })), folders);
+      const outcome = await linkMention(
+        {
+          read: () => vault.readPage(d.from).then((r) => (r.editable ? { source: r.source, hash: r.hash } : null), (e) => (e instanceof NotFoundError ? null : Promise.reject(e))),
+          write: (source, expected) => vault.writePage(d.from, source, { expectedHash: expected }),
+          isConflict: (e) => e instanceof ConflictError,
+        },
+        d.name,
+        d.mention,
+        (found) => linkText(resolver, d.from, d.to, found),
+        1,
+      );
+      if (outcome === "linked") await refresh([d.from]);
+      setLiveNote({ text: { linked: t.linked, changed: t.linkChanged, gone: tm.mentionGone }[outcome] });
+    } catch {
+      setLiveNote({ text: t.linkFailed });
+    }
+  };
+  /** "Turn into a page": the area's own page, for the user's words, with the memories it came from. */
+  const turnIntoPage = async (area: string) => {
+    const paths = layer?.areas.find((a) => a.area === area)?.paths ?? [];
+    const titles = new Map(memories.map((m) => [m.path, m.title]));
+    const from = paths.map((p) => `- [[${p.replace(/\.md$/i, "")}|${(titles.get(p) ?? p).replace(/[[\]|]/g, " ")}]]`).join("\n");
+    try {
+      const made = await vault.createUniquePage("", safePageName(area, tm.group), () => `# ${area}\n\n## ${tm.inMyWords}\n\n\n\n## ${tm.fromMemories}\n\n${from}\n`);
+      await refresh([made]);
+      requestCaretUnder(made, tm.inMyWords);
+      tabs.open({ kind: "page", path: made }, { newTab: true });
+      setLiveNote({ text: tm.turnedIntoPage(stem(made)) });
+    } catch (error) {
+      setLiveNote({ text: tm.turnFailed(error instanceof Error ? error.message : String(error)) });
+    }
+  };
+  const undoLive = async () => {
+    const e = liveNote?.undo;
+    const apps = connectedApps;
+    if (!e || !apps) return;
+    setCanUndo(false);
+    try {
+      const newest = (await apps.memoryHistory()).find((c) => c.root === connection.root && c.path === e.path);
+      if (!newest || newest.action !== "created") throw new Error(tm.undoFailed(""));
+      const trash = connection.trash?.bind(connection);
+      await undoMemory(vault, trash, await apps.memoryChange(newest.id), memoryFolder ?? MEMORY_FOLDER);
+      await refresh([e.path]);
+      setLiveNote({ text: tm.undone(e.title) });
+    } catch (error) {
+      setLiveNote({ text: tm.undoFailed(error instanceof Error ? error.message : String(error)) });
+    }
+  };
 
   // ---------------------------------------------------------------- a board: its file, the save queue, history
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
@@ -207,13 +437,16 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
 
   // ---------------------------------------------------------------- the Overview's layout
   const [positions, setPositions] = useState<Map<string, Point> | null>(null);
-  const pagesKey = useMemo(() => (graph ? graph.pages.map((p) => p.path).join("\n") : null), [graph]);
+  useEffect(() => void (positions && setLaidOut(true)), [positions]);
+  // The pages without the memory folder's: a memory saved or forgotten never lays the Overview out again.
+  const pages = useMemo(() => (graph && memoryFolder !== null ? graph.pages.filter((p) => !inMemoryFolder(p.path, memoryFolder)) : null), [graph, memoryFolder]);
+  const pagesKey = useMemo(() => (pages ? pages.map((p) => p.path).join("\n") : null), [pages]);
   useEffect(() => {
-    if (path !== undefined || !graph || pagesKey === null) return;
+    if (path !== undefined || !graph || !pages || pagesKey === null) return;
     const cached = overviewCache.get(connection.root);
     if (cached?.key === pagesKey) return setPositions(cached.positions);
     let current = true;
-    void layoutOverviewAsync(graph.pages, graph.links).then((centres) => {
+    void layoutOverviewAsync(pages, graph.links).then((centres) => {
       // The one place centres become top-left corners.
       const next = new Map<string, Point>();
       for (const [p, c] of centres) next.set(p, cached?.positions.get(p) ?? { x: c.x - NOTE_W / 2, y: c.y - NOTE_H / 2 });
@@ -235,15 +468,87 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     return [...all].sort((a, b) => a.localeCompare(b));
   }, [graph]);
 
+  const filtered = (p: { path: string; tags: readonly string[] }) => (tag === "" || p.tags.includes(tag)) && (folder === "" || p.path === folder || p.path.startsWith(`${folder}/`));
   const shown = useMemo(() => {
     if (!graph) return null;
     if (path === undefined) {
-      if (!positions) return null;
-      const pages = graph.pages.filter((p) => (tag === "" || p.tags.includes(tag)) && (folder === "" || p.path === folder || p.path.startsWith(`${folder}/`)));
-      return overviewNotes({ pages, links: graph.links }, colors, positions);
+      if (!positions || !pages) return null;
+      return overviewNotes({ pages: pages.filter(filtered), links: graph.links }, colors, positions);
     }
     return loaded.kind === "ready" ? boardNotes(graph, loaded.canvas, colors) : null;
-  }, [graph, path, positions, tag, folder, colors, loaded]);
+  }, [graph, pages, path, positions, tag, folder, colors, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Memories as the model wants them, and the pages they mention (matched off the UI thread in a big Space).
+  const inputs = useMemo((): MemoryInput[] => {
+    const now = new Date();
+    return memories.map((m) => ({
+      path: m.path,
+      title: m.title,
+      kind: m.kind,
+      agent: agentOf(m),
+      stated: m.certainty === "stated",
+      stale: isStale(m, now),
+      ageDays: ageDays(m, now),
+      area: areaOf(m.topic),
+      text: m.text,
+      hash: m.hash,
+    }));
+  }, [memories]);
+  const runner = useMemo(() => (path === undefined && pages ? mentionRunner(pages.length) : null), [path, pages && pages.length > 300]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => runner?.close(), [runner]);
+  const [mentions, setMentions] = useState<ReadonlyMap<string, readonly MentionString[]>>(new Map());
+  useEffect(() => {
+    if (!runner || !graph || !pages || !inputs.length) return setMentions(new Map());
+    let live = true;
+    void runner.run({ titles: mentionCandidates({ pages, links: graph.links }), memories: inputs.map(({ path: p, hash, text }) => ({ path: p, hash, text })) }).then((byPath) => {
+      // The matcher keeps each memory's list while its text is the same: unchanged lists mean no redraw.
+      if (live && byPath) setMentions((old) => (old.size === byPath.size && [...byPath].every(([k, v]) => old.get(k) === v) ? old : byPath));
+    });
+    return () => void (live = false);
+  }, [runner, graph, pages, inputs]);
+
+  const layer = useMemo(() => {
+    if (path !== undefined || !graph || !positions || !inputs.length) return null;
+    const all = memoryLayer(graph, inputs, mentions);
+    // Each memory gets a place once: near the pages it links or mentions, else by a memory of its topic area.
+    let places = memoryPlaces.get(connection.root);
+    if (!places) memoryPlaces.set(connection.root, (places = new Map()));
+    const missing = all.cards.filter((c) => !places.has(c.path));
+    if (missing.length) {
+      const place = placeNear(new Map([...positions, ...places]));
+      const near = new Map<string, string[]>();
+      const add = (a: string, b: string) => (near.get(a) ?? near.set(a, []).get(a)!).push(b);
+      for (const l of all.links) (add(l.from, l.to), add(l.to, l.from));
+      for (const d of all.dotted) add(d.from, d.to);
+      const byArea = new Map<string, string>();
+      for (const c of all.cards) if (c.area && places.has(c.path) && !byArea.has(c.area)) byArea.set(c.area, c.path);
+      for (const c of missing) {
+        places.set(c.path, place(near.get(c.path) ?? [], c.area ? byArea.get(c.area) : undefined));
+        if (c.area && !byArea.has(c.area)) byArea.set(c.area, c.path);
+      }
+    }
+    return { ...all, cards: all.cards.map((c) => ({ ...c, ...places.get(c.path)! })) };
+  }, [path, graph, positions, inputs, mentions, connection.root]);
+  // Tag and folder filters apply to memories too; the agent filter dims the rest (BoardView).
+  const memoryProps = useMemo(() => {
+    if (!layer || !showMemories) return undefined;
+    const byPath = new Map(memories.map((m) => [m.path, m]));
+    const cards = layer.cards.filter((c) => filtered({ path: c.path, tags: byPath.get(c.path)?.tags ?? [] }));
+    const kept = new Set(cards.map((c) => c.path));
+    return {
+      cards,
+      links: layer.links.filter((l) => kept.has(l.from) || kept.has(l.to)),
+      dotted: layer.dotted.filter((d) => kept.has(d.from)),
+      badges: layer.badges,
+      areas: layer.areas.map((a) => ({ ...a, paths: a.paths.filter((p) => kept.has(p)) })).filter((a) => a.paths.length > 0),
+      agent,
+      onAgent: setAgent,
+      fresh,
+      fading,
+      onLink: (d: MentionString) => void linkFromMemory(d),
+      onTurnIntoPage: (area: string) => void turnIntoPage(area),
+    };
+  }, [layer, showMemories, memories, tag, folder, agent, fresh, fading]); // eslint-disable-line react-hooks/exhaustive-deps
   const extras = useMemo(() => (path !== undefined && loaded.kind === "ready" ? boardExtras(loaded.canvas) : []), [path, loaded]);
 
   // ---------------------------------------------------------------- actions
@@ -344,11 +649,21 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
           <>
             <Select aria-label={t.filterTag} filter={{ placeholder: t.searchTags, empty: t.noMatch }} value={tag} onChange={setTag} options={[{ value: "", label: t.allTags }, ...tags.map((x) => ({ value: x, label: `#${x}` }))]} />
             <Select aria-label={t.filterFolder} filter={{ placeholder: t.searchFolders, empty: t.noMatch }} value={folder} onChange={setFolder} options={[{ value: "", label: t.allFolders }, ...folders.map((x) => ({ value: x, label: x }))]} />
+            {memories.length > 0 && (
+              <Button small aria-pressed={showMemories} onClick={toggleMemories}>
+                {t.memory.group}
+              </Button>
+            )}
           </>
         )}
         <span className="board-message" role="status">
-          {message}
+          {message || liveNote?.text}
         </span>
+        {!message && canUndo && liveNote?.undo && (
+          <Button small onClick={() => void undoLive()}>
+            {tm.undo}
+          </Button>
+        )}
       </div>
       {loaded.kind === "gone" && path !== undefined ? (
         <p className="board-empty">{t.gone}</p>
@@ -357,13 +672,49 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
       ) : (
         <>
           {shown && shown.notes.length === 0 && <p className="board-empty">{path === undefined ? t.emptyOverview : t.empty}</p>}
-          <BoardView label={label} notes={shown?.notes ?? []} strings={shown?.strings ?? []} extras={extras} actions={actions} />
+          <BoardView label={label} notes={shown?.notes ?? []} strings={shown?.strings ?? []} extras={extras} actions={actions} memories={memoryProps} />
         </>
       )}
       {dialog === "new" && <NewBoardDialog onCreate={createBoard} onClose={() => setDialog(null)} />}
       {dialog === "add" && graph && <AddNoteDialog pages={graph.pages.filter((p) => !pinned.has(p.path))} onChoose={addNote} onClose={() => setDialog(null)} />}
     </div>
   );
+}
+
+/**
+ * What a view that patches memories owes after a revision that changed `changed`: the memory paths not yet applied, or
+ * null when it must read everything (something else changed, or `folder` is null: nothing to patch yet). Kept in `owed`.
+ */
+function owing(owed: { current: Set<string> | null }, changed: readonly string[] | null | undefined, folder: string | null): Set<string> | null {
+  if (!folder || !changed?.length || !changed.every((p) => inMemoryFolder(p, folder))) return (owed.current = null);
+  if (!owed.current) return null; // a full read is still owed
+  for (const p of changed) owed.current.add(p);
+  return owed.current;
+}
+
+/**
+ * `graph` with the pages at `paths` (all in the memory folder) read again from the index: each one's entry, and the
+ * links from it; a page gone is dropped with every link to or from it. Pages keep their order (the layout's key).
+ * shortcut: a page whose link to a new memory only now resolves keeps no string until the next full read (any change
+ * to a page); upgrade if memories linked from pages become common.
+ */
+async function patchMemories(vault: Pick<import("@thoth/local-store").Vault, "pageByPath" | "outgoingLinks">, graph: Graph, paths: readonly string[]): Promise<Graph> {
+  const changed = new Set(paths);
+  const pages = new Map(graph.pages.map((p) => [p.path, p]));
+  for (const path of changed) {
+    const page = await vault.pageByPath(path);
+    // A memory is never drawn as a note, so it needs no excerpt.
+    if (page) pages.set(path, { id: page.id, path, title: page.title, tags: page.tags, excerpt: "" });
+    else pages.delete(path);
+  }
+  const links = graph.links.filter((l) => !changed.has(l.from) && pages.has(l.to));
+  for (const path of changed) {
+    if (!pages.has(path)) continue;
+    for (const l of await vault.outgoingLinks(path).catch(() => []))
+      if (l.resolution === "resolved" && l.targetPath && l.targetPath !== path && pages.has(l.targetPath)) links.push({ from: path, to: l.targetPath });
+  }
+  const seen = new Set<string>();
+  return { pages: [...pages.values()], links: links.filter((l) => !seen.has(`${l.from}\n${l.to}`) && (seen.add(`${l.from}\n${l.to}`), true)) };
 }
 
 /** New board: a name, created in the sidebar's selected folder. */

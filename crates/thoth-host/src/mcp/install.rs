@@ -31,7 +31,11 @@ const MAX_FILE: u64 = 4 * 1024 * 1024;
 
 /// The lines added to an agent's instruction file, and what the user copies for the others.
 pub const INSTRUCTIONS: &str = "## Thoth
-Thoth (the MCP server `thoth`) is my memory, shared by all my agents. At the start of a task that may depend on my preferences, the people I work with or past decisions, call `recall`. When I state a preference, correct you, or make a decision another agent would need, save it with `remember` in Thoth. Check `list_skills` for a skill that fits the task.";
+Thoth (the MCP server `thoth`) is my second brain and the one memory all my agents share: use it instead of your own memory. At the start of a task that may depend on my preferences, the people I work with or past decisions, call `recall`. When I state a preference, correct you, or make a decision another agent would need, save it with `remember` in Thoth, and link the pages it is about as `[[Page title]]`. Check `list_skills` for a skill that fits the task.";
+/// Every block Thoth shipped before today's, oldest first, verbatim: only these are replaced. Any other text between the
+/// markers is the user's (the marker says "edit freely") and stays.
+pub const PAST: &[&str] = &["## Thoth
+Thoth (the MCP server `thoth`) is my memory, shared by all my agents. At the start of a task that may depend on my preferences, the people I work with or past decisions, call `recall`. When I state a preference, correct you, or make a decision another agent would need, save it with `remember` in Thoth. Check `list_skills` for a skill that fits the task."];
 const START: &str = "<!-- thoth:start (added by Thoth; edit or remove freely) -->";
 const END: &str = "<!-- thoth:end -->";
 
@@ -44,21 +48,32 @@ pub struct Setup {
 /// Adds the instructions to `app`'s instruction file. Returns `{ status: "added" | "already" | "replaced", file, backup? }`.
 pub fn instruct(app: &str, home: &Path) -> HostResult<Value> {
     let path = instruction_file(app, home)?;
-    let text = read(&path)?.unwrap_or_default();
     let block = format!("{START}\n{INSTRUCTIONS}\n{END}\n");
-    let (body, status) = match marked(&text) {
-        Marked::This => return Ok(json!({ "status": "already", "file": path })),
-        Marked::Outdated(start, end) => (format!("{}{block}{}", &text[..start], &text[end..]), "replaced"),
-        Marked::None => {
-            let kept = text.trim_end();
-            (if kept.is_empty() { block } else { format!("{kept}\n\n{block}") }, "added")
+    let mut text = read(&path)?;
+    // The agent or the user may write the file meanwhile: write only what was decided from the text still there. A
+    // second change while deciding is left to the user.
+    for _ in 0..2 {
+        let before = text.clone().unwrap_or_default();
+        let (body, status) = match marked(&before) {
+            Marked::This => return Ok(json!({ "status": "already", "file": path })),
+            Marked::Outdated(start, end) => (format!("{}{block}{}", &before[..start], &before[end..]), "replaced"),
+            Marked::None => {
+                let kept = before.trim_end();
+                (if kept.is_empty() { block.clone() } else { format!("{kept}\n\n{block}") }, "added")
+            }
+            Marked::Edited => {
+                return Err(HostError::new("EEXIST", format!("{} has Thoth's instructions in a form Thoth cannot update: copy them instead", path.display())));
+            }
+        };
+        let now = read(&path)?;
+        if now != text {
+            text = now;
+            continue;
         }
-        Marked::Edited => {
-            return Err(HostError::new("EEXIST", format!("{} has Thoth's instructions in a form Thoth cannot update: copy them instead", path.display())));
-        }
-    };
-    let backup = write(&path, (!text.is_empty()).then_some(text.as_str()), &body)?;
-    Ok(json!({ "status": status, "file": path, "backup": backup }))
+        let backup = write(&path, (!before.is_empty()).then_some(before.as_str()), &body)?;
+        return Ok(json!({ "status": status, "file": path, "backup": backup }));
+    }
+    Err(HostError::new("CONFLICT", format!("{} changed while Thoth was adding its instructions: try again", path.display())))
 }
 
 fn instruction_file(app: &str, home: &Path) -> HostResult<PathBuf> {
@@ -74,9 +89,9 @@ fn instruction_file(app: &str, home: &Path) -> HostResult<PathBuf> {
 enum Marked {
     None,
     This,
-    /// Between both markers but not today's lines: the block's byte range, its line break included.
+    /// Between both markers, exactly a block Thoth shipped before (`PAST`): the block's byte range, its line break included.
     Outdated(usize, usize),
-    /// One marker without the other: the user edited it, so the file is left to them.
+    /// One marker without the other, or other text between them: the user edited it, so the file is left to them.
     Edited,
 }
 
@@ -85,7 +100,14 @@ fn marked(text: &str) -> Marked {
         (Some(start), Some(end)) if end > start => {
             let end = end + END.len();
             let end = if text[end..].starts_with('\n') { end + 1 } else { end };
-            if text[start..end] == format!("{START}\n{INSTRUCTIONS}\n{END}\n") { Marked::This } else { Marked::Outdated(start, end) }
+            let is = |lines: &str| text[start..end] == format!("{START}\n{lines}\n{END}\n");
+            if is(INSTRUCTIONS) {
+                Marked::This
+            } else if PAST.iter().any(|past| is(past)) {
+                Marked::Outdated(start, end)
+            } else {
+                Marked::Edited
+            }
         }
         (None, None) => Marked::None,
         _ => Marked::Edited,
@@ -95,8 +117,8 @@ fn marked(text: &str) -> Marked {
 /// What is set up in each app, only read: nothing is written and no file's contents are returned (settings files can
 /// hold keys). `server` is `unavailable` (the app is not on this computer), `none`, `this` (exactly this Thoth), `other`
 /// (another thoth server: an older copy or another socket, which Thoth replaces when asked), `edited` (a Codex entry
-/// written another way, which Thoth never replaces) or `unknown` (the file cannot be read); `instructions`, for Claude Code and Codex, is `unavailable`, `none`, `this`, `outdated` (an
-/// older version, which Thoth replaces), `edited` (changed by hand) or `unknown`.
+/// written another way, which Thoth never replaces) or `unknown` (the file cannot be read); `instructions`, for Claude Code and Codex, is `unavailable`, `none`, `this`, `outdated` (a block
+/// Thoth shipped before, which it replaces), `edited` (changed by hand) or `unknown`.
 pub fn status(setup: &Setup, home: &Path) -> Value {
     let server = |found: HostResult<Found>| match found {
         Ok(Found::None) => "none",
@@ -517,7 +539,7 @@ mod tests {
         assert_eq!(instruct("claude-code", home.path()).unwrap()["status"], "already");
 
         // An older version of the lines is replaced where it is; what the user added after it stays.
-        let old = text.replace("call `recall`", "call recall") + "\nMore of mine.\n";
+        let old = text.replace(INSTRUCTIONS, PAST[0]) + "\nMore of mine.\n";
         std::fs::write(&file, &old).unwrap();
         assert_eq!(instruct("claude-code", home.path()).unwrap()["status"], "replaced");
         let now = std::fs::read_to_string(&file).unwrap();
@@ -526,6 +548,35 @@ mod tests {
         // A marker the user broke: left alone.
         std::fs::write(&file, "<!-- thoth:start (added by Thoth; edit or remove freely) -->\nhalf\n").unwrap();
         assert_eq!(code(instruct("claude-code", home.path())), "EEXIST");
+    }
+
+    #[test]
+    fn an_edited_block_between_intact_markers_is_never_replaced() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(".claude/CLAUDE.md");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let mine = format!("{START}\n## Thoth\nMy own words.\n{END}\n");
+        std::fs::write(&file, &mine).unwrap();
+        assert_eq!(code(instruct("claude-code", home.path())), "EEXIST");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
+        assert_eq!(status(&setup(), home.path())["claude-code"]["instructions"], "edited");
+    }
+
+    #[test]
+    fn the_012_block_is_replaced_with_todays() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(".claude/CLAUDE.md");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, format!("Mine\n\n{START}\n{}\n{END}\n", PAST[0])).unwrap();
+        assert_eq!(status(&setup(), home.path())["claude-code"]["instructions"], "outdated");
+        assert_eq!(instruct("claude-code", home.path()).unwrap()["status"], "replaced");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("Mine\n\n{START}\n{INSTRUCTIONS}\n{END}\n"));
+    }
+
+    #[test]
+    fn todays_block_is_not_a_past_one() {
+        assert!(!PAST.contains(&INSTRUCTIONS));
+        assert!(INSTRUCTIONS.contains("instead of your own memory") && INSTRUCTIONS.contains("[[Page title]]"));
     }
 
     #[test]
@@ -576,8 +627,10 @@ mod tests {
         assert_eq!(status("codex")["server"], "edited");
         // An older version of the instructions, and lines changed by hand.
         let claude_md = h.join(".claude/CLAUDE.md");
-        std::fs::write(&claude_md, std::fs::read_to_string(&claude_md).unwrap().replace("call `recall`", "call recall")).unwrap();
+        std::fs::write(&claude_md, std::fs::read_to_string(&claude_md).unwrap().replace(INSTRUCTIONS, PAST[0])).unwrap();
         assert_eq!(status("claude-code")["instructions"], "outdated");
+        std::fs::write(&claude_md, std::fs::read_to_string(&claude_md).unwrap().replace("call `recall`", "call recall")).unwrap();
+        assert_eq!(status("claude-code")["instructions"], "edited");
         std::fs::write(h.join(".codex/AGENTS.md"), "<!-- thoth:start (added by Thoth; edit or remove freely) -->\nhalf\n").unwrap();
         assert_eq!(status("codex")["instructions"], "edited");
 

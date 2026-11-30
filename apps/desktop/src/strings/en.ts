@@ -456,6 +456,30 @@ export const en = {
         "Ask me 5 short questions about who I am, how I work and what I'm working on, then save my answers to Thoth.",
       ] as readonly string[],
       copy: "Copy",
+      /** Bringing the memories Claude Code and Codex keep into Thoth (counted by name; Thoth never reads them). */
+      memories: {
+        label: "Your old memories",
+        found: (count: number | "999+") => (count === "999+" ? "More than 999 found" : count === 1 ? "1 found" : `${count.toLocaleString("en")} found`),
+        importFound: "Import",
+        importQuiet: "Import memories",
+        shareAndImport: "Share this Private Space and import",
+        prompt: "Import my memories into Thoth",
+        promptIn: (space: string) => `Import my memories into Thoth, into the Private Space ${space}`,
+        paste: (name: string) => `Copied. Paste it into ${name}. It asks before it reads anything, and never deletes your old memories.`,
+        orType: (command: string) => `Or type ${command}.`,
+        manyDays: "This may take more than one day: agents save at most 100 memories a day.",
+        imported: (count: number, name: string) => `✓ ${count === 1 ? "1 memory" : `${count.toLocaleString("en")} memories`} from ${name}`,
+        failed: (message: string) => `Could not start the import: ${message}`,
+      },
+      /** Set up on Claude Code and Codex also adds Thoth's own skills and links the Space's skills. */
+      skillsWhat: (count: number) =>
+        count === 0 ? "Also adds Thoth's skills and links them into Claude Code and Codex." : `Also adds Thoth's skills and links your ${count === 1 ? "1 skill" : `${count.toLocaleString("en")} skills`} into Claude Code and Codex.`,
+      skillsAdded: (names: string[]) => (names.length === 1 ? `Added 1 skill: ${names[0]}.` : `Added ${names.length} skills: ${names.join(", ")}.`),
+      skillsLinked: (count: number) => (count === 1 ? "Linked 1 skill." : `Linked ${count.toLocaleString("en")} skills.`),
+      skillsNewer: (count: number) => (count === 1 ? "1 of Thoth's skills has a newer version." : `${count} of Thoth's skills have a newer version.`),
+      skillsUpdate: "Update",
+      skillsUpdated: (names: string[]) => `Updated ${names.join(", ")}.`,
+      skillsKept: (names: string[]) => `You changed ${names.join(", ")}, so Thoth left it as it is.`,
     },
     setupMoved: {
       title: "Copy the setup again",

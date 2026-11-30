@@ -866,7 +866,7 @@ fn an_allowed_app_saves_a_memory_without_review_and_the_host_keeps_its_history()
     assert_eq!(std::fs::metadata(file).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(
         memories_heard(&f, 1)[0],
-        json!({ "app": "Claude", "action": "created", "root": NOTES, "space": "Notes", "path": "Memory/blockers-first.md", "title": "Blockers first" })
+        json!({ "app": "Claude", "action": "created", "root": NOTES, "space": "Notes", "path": "Memory/blockers-first.md", "title": "Blockers first", "afterHash": "h2" })
     );
     assert_eq!(f.relay.proposals()["open"], 0, "no proposal, and no “May propose changes” question");
 
@@ -1226,4 +1226,35 @@ fn a_shared_workspaces_team_memory_is_reached_through_a_window_and_never_forgott
     // A workspace is only for the memory tools, and only by its name.
     assert_eq!(error_code(&ask(&socket(&f), "Claude", "search", json!({ "space": "Studio", "query": "x" }))), "NO_SPACE");
     assert_eq!(error_code(&ask(&socket(&f), "Claude", "recall", json!({ "space": "Elsewhere" }))), "NO_SPACE");
+}
+
+#[test]
+fn a_window_learns_the_name_agents_use_for_its_private_space() {
+    let f = fixture(fast());
+    // Not shared yet.
+    assert_eq!(f.relay.space_label("main", NOTES).unwrap_err().code, "NOT_FOUND");
+    f.relay.configure(&json!({ "enabled": true, "spaces": [NOTES] }), &[NOTES.to_owned()]).unwrap();
+    assert_eq!(f.relay.space_label("main", NOTES).unwrap(), json!({ "label": "Notes", "shared": 1 }));
+    // Another Space with the same folder name, shared and open in another window: agents see "Notes (2)".
+    let other = "/Users/someone/Archive/Notes";
+    f.open.lock().unwrap().push(OpenSpace { root: other.into(), owner: "space-b".into() });
+    f.relay.configure(&json!({ "spaces": [NOTES, other] }), &[NOTES.to_owned(), other.to_owned()]).unwrap();
+    assert_eq!(f.relay.space_label("space-b", other).unwrap(), json!({ "label": "Notes (2)", "shared": 2 }));
+    // Only the window with that Space open may ask.
+    assert_eq!(f.relay.space_label("space-b", NOTES).unwrap_err().code, "NOT_ALLOWED");
+    // The first Notes window closes: the second keeps its label, so a prompt that named it still goes there.
+    f.open.lock().unwrap().retain(|s| s.root.to_string_lossy() != NOTES);
+    assert_eq!(f.relay.space_label("space-b", other).unwrap(), json!({ "label": "Notes (2)", "shared": 1 }));
+}
+
+#[test]
+fn sharing_one_more_space_keeps_what_another_window_shared_meanwhile() {
+    let f = fixture(fast());
+    let opened = [NOTES.to_owned(), WORK.to_owned()];
+    f.relay.configure(&json!({ "enabled": true, "spaces": [WORK] }), &opened).unwrap();
+    // This window read [] before WORK was shared elsewhere; `share` adds to the list as it is now.
+    let settings = f.relay.configure(&json!({ "share": NOTES }), &opened).unwrap();
+    assert_eq!(settings["spaces"], json!([WORK, NOTES]));
+    assert_eq!(f.relay.configure(&json!({ "share": NOTES }), &opened).unwrap()["spaces"], json!([WORK, NOTES]));
+    assert_eq!(f.relay.configure(&json!({ "share": "/elsewhere" }), &opened).unwrap_err().code, "NOT_ALLOWED");
 }

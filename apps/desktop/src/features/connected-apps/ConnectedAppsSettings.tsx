@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import type { ConnectedApps, ConnectedAppsLogEntry, ConnectedAppsSettings as Settings, SetupApp, SetupState } from "@thoth/platform";
+import { listSkills, loadMemories, MEMORY_FOLDER, NotFoundError } from "@thoth/local-store";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { copyText } from "@thoth/app-ui/editor/link-cards.ts";
 import { useSession } from "../../app/context.ts";
@@ -7,6 +8,7 @@ import { useDesktopStrings } from "../../strings/index.ts";
 import { displayPath } from "../settings/path.ts";
 import { folderName } from "./names.ts";
 import { TeamMemorySettings } from "./TeamMemory.tsx";
+import { installThothSkills, skillPath, skillState, THOTH_SKILLS } from "./thoth-skills.ts";
 import "./connected-apps.css";
 
 /**
@@ -270,7 +272,7 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
       {setup && (
         <>
           <h3>{t.setup}</h3>
-          {settings.setup && <SetupCards connectedApps={connectedApps} setup={settings.setup} />}
+          {settings.setup && <SetupCards connectedApps={connectedApps} setup={settings.setup} settings={settings} onSettings={() => void reload()} />}
           <p className="muted small">{t.setupHint}</p>
           <pre className="mcp-setup mono" data-testid="mcp-setup" tabIndex={0}>
             {setup}
@@ -395,8 +397,45 @@ const shellWord = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${
  * only when the user says so. Any other agent gets a prompt to copy. Each card says what its app has now, checked by the
  * host when the section opens and after each button.
  */
-function SetupCards({ connectedApps, setup }: { connectedApps: ConnectedApps; setup: { command: string; args: string[]; instructions?: string } }) {
+function SetupCards({
+  connectedApps,
+  setup,
+  settings,
+  onSettings,
+}: {
+  connectedApps: ConnectedApps;
+  setup: { command: string; args: string[]; instructions?: string };
+  settings: Settings;
+  onSettings(): void;
+}) {
   const t = useDesktopStrings().connectedApps.cards;
+  const skillsT = useDesktopStrings().connectedApps.skills;
+  const { vault, connection, refresh, revision } = useSession();
+  const root = connection.root;
+  const memoryFolder = settings.memoryFolders?.[root] ?? MEMORY_FOLDER;
+  // This Space's skills (for "links your N skills"), Thoth's own skills with a newer version, and memories imported
+  // before, by agent (`from-claude-code`, `from-codex` tags in Thoth's own memory folder: never the other agent's files).
+  const [skillCount, setSkillCount] = useState(0);
+  const [outdated, setOutdated] = useState<string[]>([]);
+  const [imported, setImported] = useState<Partial<Record<"claude-code" | "codex", number>>>({});
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const skills = await listSkills(vault).catch(() => []);
+      const states = await Promise.all(
+        THOTH_SKILLS.map(async (s) => skillState(s, await vault.readPage(skillPath(s.name)).then((p) => p.source, (e: unknown) => (e instanceof NotFoundError ? null : s.text)))),
+      );
+      const { memories } = await loadMemories(vault, memoryFolder).catch(() => ({ memories: [] }));
+      if (!live) return;
+      setSkillCount(skills.filter((s) => !THOTH_SKILLS.some((b) => b.name === s.name)).length);
+      setOutdated(THOTH_SKILLS.filter((_, i) => states[i] === "outdated").map((s) => s.name));
+      const from = (tag: string) => memories.filter((m) => m.tags.includes(tag)).length;
+      setImported({ "claude-code": from("from-claude-code"), codex: from("from-codex") });
+    })();
+    return () => {
+      live = false;
+    };
+  }, [vault, memoryFolder, revision]);
   type Key = SetupApp | "other" | `starter-${number}`;
   const [said, setSaid] = useState<Partial<Record<Key, { text: string; alert?: boolean; replace?: boolean }>>>({});
   const [busy, setBusy] = useState<SetupApp | null>(null);
@@ -412,7 +451,10 @@ function SetupCards({ connectedApps, setup }: { connectedApps: ConnectedApps; se
     try {
       const done = await connectedApps.install(app, replace);
       const text = done.status === "already" ? t.already(name) : done.status === "replaced" ? t.replaced(name) : t.added(name);
-      say(app, done.backup ? `${text} ${t.backup(done.backup)}` : text);
+      const lines = [done.backup ? `${text} ${t.backup(done.backup)}` : text];
+      // Claude Code and Codex: Thoth's own skills go into the Space, and the Space's skills are linked for them.
+      if (app === "claude-code" || app === "codex") lines.push(...(await addSkills()));
+      say(app, lines.join(" "));
     } catch (error) {
       const code = (error as { code?: string }).code;
       // A refused replace, or an entry written by hand: replacing again cannot work.
@@ -423,6 +465,60 @@ function SetupCards({ connectedApps, setup }: { connectedApps: ConnectedApps; se
     } finally {
       setBusy(null);
       void check();
+    }
+  };
+  /** Writes Thoth's own skills and links the Space's skills; returns what to say. */
+  const addSkills = async (): Promise<string[]> => {
+    const lines: string[] = [];
+    const done = await installThothSkills(vault);
+    if (done.added.length > 0) lines.push(t.skillsAdded(done.added));
+    if (done.updated.length > 0) lines.push(t.skillsUpdated(done.updated));
+    if (done.kept.length > 0) lines.push(t.skillsKept(done.kept));
+    if (done.added.length + done.updated.length > 0) await refresh(THOTH_SKILLS.map((s) => skillPath(s.name)));
+    const report = await connectedApps.skillLinks(root, true);
+    lines.push(t.skillsLinked(report.linked.length));
+    if (report.skipped.length > 0) lines.push(skillsT.skipped(report.skipped));
+    onSettings();
+    return lines;
+  };
+  const updateSkills = async (app: SetupApp) => {
+    const done = await installThothSkills(vault);
+    if (done.updated.length > 0) await refresh(done.updated.map(skillPath));
+    say(app, [done.updated.length > 0 ? t.skillsUpdated(done.updated) : "", done.kept.length > 0 ? t.skillsKept(done.kept) : ""].filter(Boolean).join(" "));
+  };
+  const shared = settings.spaces.includes(root);
+  /**
+   * Import (spec §2): Thoth's import skill goes into the Space, the line to paste is copied, and the agent does the rest
+   * after asking the user. Not shared yet: the click shares this Space first (added to the host's current list).
+   */
+  const importMemories = async (app: "claude-code" | "codex") => {
+    const name = t.apps[app].name;
+    setBusy(app);
+    try {
+      if (!shared) {
+        await connectedApps.configure({ share: root });
+        onSettings();
+      }
+      const done = await installThothSkills(vault);
+      if (done.added.length + done.updated.length > 0) await refresh(THOTH_SKILLS.map((s) => skillPath(s.name)));
+      const space = await connectedApps.spaceLabel(root);
+      await copyText(space.shared > 1 ? t.memories.promptIn(space.label) : t.memories.prompt);
+      const lines = [t.memories.paste(name)];
+      // "/thoth-import-memories" only when that skill is linked where this agent looks.
+      if (settings.skillLinks?.includes(root)) {
+        const report = await connectedApps.skillLinks(root);
+        const folder = app === "codex" ? "/.agents/skills" : "/.claude/skills";
+        if (report.linked.includes("thoth-import-memories") && report.folders.some((f) => f.replaceAll("\\", "/").endsWith(folder))) {
+          lines.push(t.memories.orType(app === "codex" ? "$thoth-import-memories" : "/thoth-import-memories"));
+        }
+      }
+      const count = state[app]?.memories;
+      if (count === "999+" || (typeof count === "number" && count > 100)) lines.push(t.memories.manyDays);
+      say(app, lines.join(" "));
+    } catch (error) {
+      say(app, t.memories.failed(error instanceof Error ? error.message : String(error)), { alert: true });
+    } finally {
+      setBusy(null);
     }
   };
   // Claude Code and Codex read an instruction file Thoth can add to; Claude Desktop and Cursor keep theirs in settings.
@@ -484,6 +580,7 @@ function SetupCards({ connectedApps, setup }: { connectedApps: ConnectedApps; se
                 </p>
               )}
               <span className="muted small">{t.apps[app].what}</span>
+              {(app === "claude-code" || app === "codex") && <span className="muted small">{t.skillsWhat(skillCount)}</span>}
               <div className="set-actions">
                 <Button variant="primary" small disabled={busy !== null} onClick={() => void run(app)} aria-describedby={now ? `mcp-card-${app} mcp-card-${app}-state` : `mcp-card-${app}`}>
                   {now?.server === "this" ? t.setUpAgain : t.setUp}
@@ -509,6 +606,30 @@ function SetupCards({ connectedApps, setup }: { connectedApps: ConnectedApps; se
                     </Button>
                   ))}
               </div>
+              {(app === "claude-code" || app === "codex") && (
+                <div className="mcp-card-memories small" data-testid={`mcp-memories-${app}`}>
+                  <span id={`mcp-memories-${app}`}>{t.memories.label}</span>
+                  {(now?.memories === "999+" || (typeof now?.memories === "number" && now.memories > 0)) && <span className="muted">{t.memories.found(now.memories)}</span>}
+                  <Button
+                    variant={now?.memories === "999+" || (typeof now?.memories === "number" && now.memories > 0) ? "ghost" : "quiet"}
+                    small
+                    disabled={busy !== null}
+                    aria-describedby={`mcp-card-${app} mcp-memories-${app}`}
+                    onClick={() => void importMemories(app)}
+                  >
+                    {!shared ? t.memories.shareAndImport : now?.memories === "999+" || (typeof now?.memories === "number" && now.memories > 0) ? t.memories.importFound : t.memories.importQuiet}
+                  </Button>
+                  {(imported[app] ?? 0) > 0 && <span className="muted">{t.memories.imported(imported[app]!, t.apps[app].name)}</span>}
+                </div>
+              )}
+              {(app === "claude-code" || app === "codex") && outdated.length > 0 && (
+                <div className="mcp-card-memories small">
+                  <span>{t.skillsNewer(outdated.length)}</span>
+                  <Button variant="ghost" small disabled={busy !== null} onClick={() => void updateSkills(app)}>
+                    {t.skillsUpdate}
+                  </Button>
+                </div>
+              )}
               {result(app)}
             </li>
           );

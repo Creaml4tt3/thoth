@@ -70,7 +70,7 @@ use watch::Watcher;
 #[rustfmt::skip] // grouped by family, one family per line
 pub const COMMANDS: &[&str] = &[
     "vault.pick", "vault.recent", "vault.inspect", "vault.open", "vault.close", "vault.reveal", "vault.shared", "vault.trash",
-    "fs.stat", "fs.read", "fs.list", "fs.scan", "fs.mkdirp", "fs.write", "fs.rename", "fs.remove",
+    "fs.stat", "fs.read", "fs.readMany", "fs.list", "fs.scan", "fs.mkdirp", "fs.write", "fs.rename", "fs.remove",
     "sql.exec", "sql.run", "sql.all", "sql.get",
     "watch.start", "watch.stop",
     "source.pick", "source.open", "source.list", "source.file.open", "source.file.read", "source.file.close",
@@ -89,6 +89,7 @@ pub const COMMANDS: &[&str] = &[
     "mcp.settings", "mcp.configure", "mcp.decide", "mcp.forget", "mcp.answer", "mcp.log",
     "mcp.mayPropose", "mcp.proposals", "mcp.proposal", "mcp.settle",
     "mcp.mayRemember", "mcp.memoryFolder", "mcp.memoryHistory", "mcp.skillLinks", "mcp.install", "mcp.setupStatus",
+    "mcp.spaceLabel",
     "diag.report", "diag.collect", "diag.settings",
 ];
 
@@ -373,12 +374,27 @@ impl Host {
             // handle, with the same checks as `vault.reveal`.
             "vault.trash" => {
                 let entry = self.vault(args)?;
-                let target = revealable(&entry, str_arg(args, "path")?)?;
-                self.config.file_manager.trash(&entry.root, &target)?;
+                let path = str_arg(args, "path")?;
+                let target = revealable(&entry, path)?;
+                match args.get("expectedHash") {
+                    None | Some(Value::Null) => self.config.file_manager.trash(&entry.root, &target)?,
+                    // Undo of a memory an agent saved: trashed only while it is still what was saved, checked and moved
+                    // under the lock every compare-and-swap of this host takes, so an edit in another window is never lost.
+                    Some(Value::String(expected)) => {
+                        let _one_at_a_time = lock(&self.replace);
+                        let current = entry.fs.read(path).map(|bytes| hex_digest(&bytes)).ok();
+                        if current.as_deref() != Some(expected.as_str()) {
+                            return Err(HostError::new("CONFLICT", format!("\"{path}\" changed since: open it to edit it")));
+                        }
+                        self.config.file_manager.trash(&entry.root, &target)?;
+                    }
+                    Some(_) => return Err(HostError::bad_argument("expectedHash must be a string")),
+                }
                 null()
             }
             "fs.stat" => json(self.vault(args)?.fs.stat(str_arg(args, "path")?)?),
             "fs.read" => Ok((Value::Null, Some(self.vault(args)?.fs.read(str_arg(args, "path")?)?))),
+            "fs.readMany" => json(read_many(&self.vault(args)?.fs, args)?),
             "fs.list" => json(self.vault(args)?.fs.list(str_arg(args, "dir")?)?),
             "fs.scan" => {
                 let skip = match args.get("skipDirs") {
@@ -710,6 +726,7 @@ impl Host {
                 json(self.mcp.install(str_arg(args, "app")?, replace, self.home.as_deref(), &claude)?)
             }
             "mcp.setupStatus" => json(self.mcp.setup_status(self.home.as_deref())?),
+            "mcp.spaceLabel" => json(self.mcp.space_label(owner, str_arg(args, "root")?)?),
             "mcp.proposals" => json(self.mcp.proposals()),
             "mcp.proposal" => json(self.mcp.proposal(str_arg(args, "id")?)?),
             "mcp.settle" => json(self.mcp.settle(owner, str_arg(args, "id")?, str_arg(args, "status")?)?),
@@ -1320,6 +1337,36 @@ fn save_name(name: &str) -> String {
     let stem = cleaned.trim().trim_end_matches(".md").trim().trim_matches('.').trim();
     let stem: String = stem.chars().take(120).collect();
     format!("{}.md", if stem.is_empty() { "Untitled" } else { stem.trim_end() })
+}
+
+/// Most paths in one `fs.readMany`, and most bytes it returns (base64 in JSON): a caller sends more in several calls.
+const MAX_READ_MANY: usize = 256;
+const MAX_READ_MANY_BYTES: usize = 32 * 1024 * 1024;
+
+/// `fs.readMany`: each file as `fs.read` reads it, base64, or null when it cannot be read (gone, a folder, a link). One
+/// round trip for many small files (a memory folder's 500 files took 500 calls). Too many bytes is `TOO_LARGE`.
+fn read_many(fs: &vault_fs::VaultFs, args: &Value) -> HostResult<Value> {
+    use base64::Engine;
+    let paths = args.get("paths").and_then(Value::as_array).ok_or_else(|| HostError::bad_argument("paths must be an array"))?;
+    if paths.len() > MAX_READ_MANY {
+        return Err(HostError::bad_argument(format!("At most {MAX_READ_MANY} paths in one call")));
+    }
+    let mut total = 0usize;
+    let mut out = Vec::with_capacity(paths.len());
+    for path in paths {
+        let path = path.as_str().ok_or_else(|| HostError::bad_argument("paths must be strings"))?;
+        out.push(match fs.read(path) {
+            Ok(bytes) => {
+                total += bytes.len();
+                if total > MAX_READ_MANY_BYTES {
+                    return Err(HostError::new("TOO_LARGE", "Too many bytes for one call: read fewer files at once"));
+                }
+                Value::String(base64::engine::general_purpose::STANDARD.encode(bytes))
+            }
+            Err(_) => Value::Null,
+        });
+    }
+    Ok(Value::Array(out))
 }
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> HostResult<&'a str> {

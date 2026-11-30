@@ -72,6 +72,10 @@ export class NodeVaultFs implements VaultFs {
     return s ? { kind: kindOf(s), size: s.size, mtimeMs: s.mtimeMs } : undefined;
   }
 
+  readFiles(paths: readonly string[]): Promise<(Uint8Array | null)[]> {
+    return Promise.all(paths.map((p) => this.readFile(p).catch(() => null)));
+  }
+
   async readFile(path: string): Promise<Uint8Array> {
     await this.assertNoSymlinkAncestors(path);
     const handle = await fs.open(await this.onDisk(path), constants.O_RDONLY | constants.O_NOFOLLOW);

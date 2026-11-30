@@ -62,3 +62,4 @@
 .mcp-card-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--thoth-space-2); }
 .mcp-starter { display: flex; align-items: center; gap: 8px; }
 .mcp-starter q { flex: 1; min-width: 0; }
+.mcp-card-memories { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--thoth-space-2); }

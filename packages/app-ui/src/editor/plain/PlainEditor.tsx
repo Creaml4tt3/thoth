@@ -117,6 +117,20 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
       focus() {
         view.current?.focus();
       },
+      focusUnder(heading) {
+        const current = view.current;
+        if (!current) return false;
+        const doc = current.state.doc;
+        for (let n = 1; n < doc.lines; n++) {
+          if (/^#{1,6}\s+(.*)$/.exec(doc.line(n).text)?.[1]?.trim() !== heading) continue;
+          // The blank line after the heading's own blank line, where the page's text would start.
+          const line = doc.line(Math.min(n + 2, doc.lines));
+          current.dispatch({ selection: EditorSelection.cursor(line.text === "" ? line.from : doc.line(n).to), scrollIntoView: true });
+          current.focus();
+          return true;
+        }
+        return false;
+      },
     }),
     [],
   );

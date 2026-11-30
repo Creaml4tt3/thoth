@@ -143,6 +143,17 @@ export function vaultFsContract(runtime: PortRuntime): void {
       await expect(fx.fs.list("missing")).rejects.toMatchObject({ code: "ENOENT" });
     });
 
+    it("reads many files in one call, in order, with null for one it cannot read", async () => {
+      expect(fx.fs.readFiles).toBeTypeOf("function");
+      await mkdir(join(fx.root, "m/dir"), { recursive: true });
+      await writeFile(join(fx.root, "m/a.md"), "alpha");
+      await writeFile(join(fx.root, "m/b.md"), new Uint8Array([0xff, 0x00, 0x01]));
+      await symlink(join(outside, "secret.md"), join(fx.root, "m/link.md"));
+      const got = await fx.fs.readFiles!(["m/a.md", "m/missing.md", "m/b.md", "m/dir", "m/link.md"]);
+      expect(got.map((b) => (b === null ? null : [...b]))).toEqual([[...text("alpha")], null, [0xff, 0x00, 0x01], null, null]);
+      expect(await fx.fs.readFiles!([])).toEqual([]);
+    });
+
     it("scans the whole tree in one call, as list and stat would, skipping named folders and following no symlink", async () => {
       expect(fx.fs.scan).toBeTypeOf("function");
       await mkdir(join(fx.root, "a/b"), { recursive: true });

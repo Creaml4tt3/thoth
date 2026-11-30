@@ -1,6 +1,6 @@
 // The Overview's force layout: deterministic, linked pages close, no overlap, fast for big Spaces.
 import { describe, expect, it } from "vitest";
-import { layoutOverview, layoutOverviewAsync } from "../src/board/layout.ts";
+import { layoutOverview, layoutOverviewAsync, placeNear } from "../src/board/layout.ts";
 
 const pages = (n: number) => Array.from({ length: n }, (_, i) => ({ path: `p${i}.md` }));
 const dist = (m: Map<string, { x: number; y: number }>, a: string, b: string) => Math.hypot(m.get(a)!.x - m.get(b)!.x, m.get(a)!.y - m.get(b)!.y);
@@ -54,5 +54,27 @@ describe("layoutOverviewAsync", () => {
       const { pages: p, links } = random(n, n);
       expect([...(await layoutOverviewAsync(p, links, 2))]).toEqual([...layoutOverview(p, links, 2)]);
     }
+  });
+});
+
+describe("placeNear", () => {
+  it("puts a card near its neighbours, on no other card, and never moves what is there", () => {
+    const taken = new Map([
+      ["A.md", { x: 0, y: 0 }],
+      ["B.md", { x: 400, y: 0 }],
+    ]);
+    const place = placeNear(taken);
+    const spots = Array.from({ length: 30 }, () => place(["A.md", "B.md"]));
+    for (const p of spots) expect(Math.hypot(p.x - 200, p.y)).toBeLessThan(1500);
+    const all = [...taken.values(), ...spots];
+    for (let i = 0; i < all.length; i++)
+      for (let j = i + 1; j < all.length; j++) expect(Math.abs(all[i]!.x - all[j]!.x) >= 160 || Math.abs(all[i]!.y - all[j]!.y) >= 120).toBe(true);
+    expect(taken.get("A.md")).toEqual({ x: 0, y: 0 });
+  });
+
+  it("puts a card with no neighbour by its fallback, else at the right edge", () => {
+    const place = placeNear(new Map([["A.md", { x: 0, y: 0 }], ["M.md", { x: 0, y: 900 }]]));
+    expect(Math.hypot(place([], "M.md").y - 900, 0)).toBeLessThan(400);
+    expect(place(["Gone.md"]).x).toBeGreaterThan(160);
   });
 });

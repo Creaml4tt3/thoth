@@ -8,11 +8,31 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [0.13.0] - 2026-11-30
+
+### Added
+
+- One memory for all your agents: Claude Code, Codex, Cursor and the other apps connected through MCP are now told to keep their memories in Thoth instead of their own, so what one agent learns about you, the others know too.
+- Settings → Connected apps → "Your old memories": Thoth counts the memories Claude Code and Codex already keep, from their file names only; it never opens them. Import copies one line for you to paste into the agent. The agent asks before it reads anything, brings the memories over and never deletes your old ones. Agents save at most 100 memories a day, so a long list can take more than one day.
+- Set up on the Claude Code and Codex cards also adds Thoth's skill for importing memories (`thoth-import-memories`) to your Private Space, and links your Space's skills into Claude Code and Codex. Apps connected through MCP can read your Space's skills too.
+- Memories on the Board: the Overview shows each memory as a card coloured by its kind, near the pages it is about. A dotted string points to a page a memory mentions without linking, and Link adds the link. An agent's badge in the toolbar shows only that agent's memories, and the Memories button hides them all. About me, the summary of you that agents read first, is a card too once it has text.
+- When 5 or more memories share a topic, the topic glows on the Board. "Turn into a page" makes a page of your own from it, with links to the memories under "From memories", and opens it with the cursor in an empty "In my words" section, ready for you to write.
+- While the Board is open, a memory an agent saves appears on it at once, even in a big Private Space, and the status line names it with Undo. Undo leaves a memory alone if someone has edited it since.
+
+### Changed
+
+- Set up no longer replaces Thoth's lines in `CLAUDE.md` or `AGENTS.md` once you have edited them by hand. It updates only lines exactly as an earlier Thoth wrote them; for edited ones, "Copy the instructions" lets you put them in yourself.
+
+### Fixed
+
+- In the Memories view, Undo on a saved memory no longer throws away an edit made to it in another window since.
+- "New page" in two windows at once no longer gives both pages the same "Untitled" name.
+
 ## [0.12.6] - 2026-11-29
 
 ### Fixed
 
-- On the Board, a Private Space too big to fit on screen (about 1,000 pages or more) now opens its Overview on the first note, instead of on an empty corner where no note showed until you zoomed out.
+- The Board's Overview of a big Private Space (about 1,000 pages or more) now opens on the first note, not on an empty corner where you saw nothing until you zoomed out.
 
 ## [0.12.5] - 2026-11-29
 
@@ -446,6 +466,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
+[0.13.0]: https://github.com/Creaml4tt3/thoth/compare/v0.12.6...v0.13.0
 [0.12.6]: https://github.com/Creaml4tt3/thoth/compare/v0.12.5...v0.12.6
 [0.12.5]: https://github.com/Creaml4tt3/thoth/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/Creaml4tt3/thoth/compare/v0.12.3...v0.12.4

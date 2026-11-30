@@ -150,6 +150,9 @@ export interface Backlink {
   syntax: string;
 }
 
+/** Paths per `readFiles` call (the host takes at most 256). */
+const READ_MANY = 256;
+
 export interface ReadResult {
   path: string;
   source: string;
@@ -771,6 +774,26 @@ export class Vault {
     return { path: normalized, source, hash: sha256Hex(bytes), document: parsePage(normalized, source), editable, mtimeMs: stat.mtimeMs };
   }
 
+  /**
+   * The source and hash of many pages, in order; null for one that cannot be read. One host call per 256 paths where the
+   * port reads many at once, else `readPage` each. No `document`: callers that want it parse what they keep.
+   */
+  async readSources(paths: readonly string[]): Promise<({ path: string; source: string; hash: string } | null)[]> {
+    const normalized = paths.map((p) => normalizeVaultPath(p));
+    const readFiles = this.fs.readFiles?.bind(this.fs);
+    if (!readFiles) return Promise.all(normalized.map((p) => this.readPage(p).then(({ path, source, hash }) => ({ path, source, hash }), () => null)));
+    const out: ({ path: string; source: string; hash: string } | null)[] = [];
+    for (let i = 0; i < normalized.length; i += READ_MANY) {
+      const chunk = normalized.slice(i, i + READ_MANY);
+      const bytes = await readFiles(chunk);
+      chunk.forEach((path, j) => {
+        const b = bytes[j];
+        out.push(b ? { path, source: decodeText(b).text, hash: sha256Hex(b) } : null);
+      });
+    }
+    return out;
+  }
+
   async search(query: string, limit = 20): Promise<SearchHit[]> {
     const tokens = tokenize(query);
     const hits = new Map<string, SearchHit>();
@@ -1343,6 +1366,24 @@ export class Vault {
     const normalized = normalizeVaultPath(path);
     if (!/\.(md|markdown)$/i.test(normalized)) throw new Error("Pages must use a .md extension");
     return this.writeFileAtomic(normalized, encodeText(source), options);
+  }
+
+  /**
+   * Creates `<folder>/<name>.md`, else `<name> 2.md`, `<name> 3.md`…: the first name no file has, taken exclusively, so
+   * two windows never both get one. `body` gets the chosen name. Returns the path.
+   */
+  async createUniquePage(folder: string, name: string, body: (name: string) => string): Promise<string> {
+    const base = folder === "" ? "" : `${normalizeVaultPath(folder)}/`;
+    for (let n = 1; n < 1000; n++) {
+      const candidate = n === 1 ? name : `${name} ${n}`;
+      try {
+        await this.createPage(`${base}${candidate}.md`, body(candidate));
+        return `${base}${candidate}.md`;
+      } catch (error) {
+        if (!(error instanceof ConflictError)) throw error;
+      }
+    }
+    throw new Error(`No free page name like "${name}" in "${folder}"`);
   }
 
   /** Creates a new page with a stable `thoth_id`. Refuses to replace an existing file. */

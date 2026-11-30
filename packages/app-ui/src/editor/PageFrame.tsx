@@ -20,6 +20,7 @@ import { EDITOR_MODES, pageEditorMode, rememberPageEditorMode, type EditorMode }
 import { loadPlainEditor, plainEditorNow } from "./plain/load.ts";
 import { pageKey } from "./session-pool.ts";
 import { usePaneActive } from "../tabs/pane.ts";
+import { takeCaretRequest } from "./caret-request.ts";
 import type { OpenOptions } from "../tabs/model.ts";
 
 function ModeSwitch({ mode, disabled, onChange }: { mode: EditorMode; disabled: boolean; onChange(mode: EditorMode): void }) {
@@ -266,6 +267,13 @@ function PageFrameReady(props: PageFrameProps) {
   useEffect(() => {
     if (state.save === "saved" && tells.current) saved.current?.();
   }, [state.save]);
+
+  // A page opened with a caret request (the Board's "Turn into a page") takes it once its text is in.
+  useEffect(() => {
+    if (state.phase !== "ready") return;
+    const heading = takeCaretRequest(modeKey.page);
+    if (heading !== null) handle.current?.focusUnder?.(heading);
+  }, [state.phase, modeKey.page]);
 
   // "Saved" is spoken only after a failure or a save the person asked for (Mod+S, Retry), never after an autosave.
   const announceNext = useRef(false);

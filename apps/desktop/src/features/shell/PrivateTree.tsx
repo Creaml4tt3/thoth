@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
 import { basename, dirname, extname, stripExtension } from "@thoth/domain";
 import { roleCan } from "@thoth/workspace-protocol";
-import { ConflictError, type OrderRecord } from "@thoth/local-store";
+import type { OrderRecord } from "@thoth/local-store";
 import { ContextMenu, type MenuItem } from "@thoth/app-ui/order/ContextMenu.tsx";
 import { useTreeDnd, type DropZone } from "@thoth/app-ui/order/dnd.ts";
 import type { SpaceDrag } from "@thoth/app-ui/order/space-drag.ts";
@@ -262,18 +262,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     enqueue(async () => {
       setError(null);
       try {
-        const base = parent === "" ? "" : `${parent}/`;
-        let path = "";
-        for (let n = 1; n < 1000 && path === ""; n++) {
-          const name = n === 1 ? t.untitledPage : `${t.untitledPage} ${n}`;
-          try {
-            await vault.createPage(`${base}${name}.md`, `# ${name}\n`);
-            path = `${base}${name}.md`;
-          } catch (failure) {
-            if (!(failure instanceof ConflictError)) throw failure;
-          }
-        }
-        if (path === "") throw new Error(t.untitledPage);
+        const path = await vault.createUniquePage(parent, t.untitledPage, (name) => `# ${name}\n`);
         if (parent !== "") setFolder(parent, true);
         await refresh();
         openPage(path);

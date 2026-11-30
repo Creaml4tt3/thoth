@@ -39,12 +39,13 @@ export class FakeConnectedApps implements ConnectedApps {
   async settings() {
     return this.copy();
   }
-  async configure(change: { enabled?: boolean; spaces?: string[]; memories?: boolean; closed?: boolean }) {
+  async configure(change: { enabled?: boolean; spaces?: string[]; share?: string; memories?: boolean; closed?: boolean }) {
     this.calls.push(["configure", change]);
     if (change.memories !== undefined) this.state.memories = change.memories;
     if (change.closed !== undefined) this.state.closed = change.closed;
     if (change.enabled !== undefined) Object.assign(this.state, { enabled: change.enabled, listening: change.enabled });
     if (change.spaces) this.state.spaces = change.spaces;
+    if (change.share && !this.state.spaces.includes(change.share)) this.state.spaces = [...this.state.spaces, change.share];
     return this.copy();
   }
   async decide(app: string, allow: boolean) {
@@ -148,6 +149,13 @@ export class FakeConnectedApps implements ConnectedApps {
     const linked = (this.state.skillLinks ?? []).includes(root);
     return { on: linked, ...(linked ? this.linkReport : { linked: [], skipped: [] , folders: [] }) };
   }
+  /** The name agents use for a shared Space, as the host labels it (folder name, then "(2)"…). */
+  labels: Record<string, string> = {};
+  async spaceLabel(root: string) {
+    this.calls.push(["spaceLabel", root]);
+    if (!this.state.spaces.includes(root)) throw Object.assign(new Error("This Private Space is not shared with connected apps"), { code: "NOT_FOUND" });
+    return { label: this.labels[root] ?? root.split(/[\\/]/).pop()!, shared: this.state.spaces.length };
+  }
   async memoryHistory() {
     return this.history.map(({ before: _b, after: _a, ...change }) => change);
   }
@@ -163,7 +171,7 @@ export class FakeConnectedApps implements ConnectedApps {
   /** An app wrote a memory without review: the host keeps it and tells the windows. */
   wrote(change: MemoryHistoryText) {
     this.history.unshift(change);
-    for (const l of [...this.memoryListeners]) l({ app: change.app, action: change.action, root: change.root, space: change.space, path: change.path, title: change.title });
+    for (const l of [...this.memoryListeners]) l({ app: change.app, action: change.action, root: change.root, space: change.space, path: change.path, title: change.title, afterHash: change.afterHash });
   }
   async onRequest(listener: (r: McpRequest) => void) {
     this.requests.add(listener);

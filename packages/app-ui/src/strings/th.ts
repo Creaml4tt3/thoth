@@ -1145,5 +1145,37 @@ export const th: Strings = {
     addNoteList: "หน้าที่ยังไม่อยู่บนบอร์ดนี้", // REVIEW
     deleteBoard: (trash) => `บอร์ดนี้จะย้ายไปที่${trash} หน้าบนบอร์ดยังอยู่ครบ คุณนำบอร์ดกลับมาจากที่นั่นได้`, // REVIEW
     alsoOnBoard: "สิ่งอื่นบนบอร์ดนี้", // REVIEW
+    memory: {
+      kind: { profile: "โปรไฟล์", preference: "ความชอบ", work: "งาน", people: "คน", reference: "อ้างอิง", note: "โน้ต" }, // REVIEW
+      cardLabel: (kind, title, agent, days, stale) =>
+        [`ความจำประเภท${kind}: ${title}`, `จาก ${agent}`, days < 1 ? "วันนี้" : `${count(days)} วันก่อน`, ...(stale ? ["เกินเวลาที่ควรตรวจแล้ว"] : [])].join(", "), // REVIEW
+      stated: "บอกเอง", // REVIEW
+      check: "ควรตรวจ", // REVIEW
+      mentions: (memory, page) => `${memory} พูดถึง ${page} แต่ยังไม่ได้ลิงก์`, // REVIEW
+      link: "ลิงก์", // REVIEW
+      linkMention: (page) => `ลิงก์ ${page}`, // REVIEW
+      badge: (agent, n) => `${agent}, ความจำ ${count(n)} รายการ`, // REVIEW
+      others: "อื่น ๆ", // REVIEW
+      showAgent: (agent) => `แสดงเฉพาะความจำจาก ${agent}`, // REVIEW
+      allAgents: "ทุกเอเจนต์", // REVIEW
+      area: (area, n) => `${area} · ความจำ ${count(n)} รายการ`, // REVIEW
+      turnIntoPage: "ทำเป็นหน้า", // REVIEW
+      turnIntoPageOf: (area) => `ทำเป็นหน้า: ${area}`, // REVIEW
+      group: "ความจำ", // REVIEW
+      groupOf: (kind) => `ความจำประเภท${kind}`, // REVIEW
+      mentionsOf: (title) => `หน้าที่ ${title} พูดถึง`, // REVIEW
+      saved: (agent, title) => `${agent} บันทึกความจำ: ${title}`, // REVIEW
+      savedMany: (n) => `เอเจนต์บันทึกความจำ ${count(n)} รายการ`, // REVIEW
+      updated: (agent, title) => `${agent} อัปเดตความจำ: ${title}`, // REVIEW
+      forgot: (agent, title) => `${agent} ลืมความจำ: ${title}`, // REVIEW
+      undo: "เลิกทำ", // REVIEW
+      undone: (title) => `เลิกทำแล้ว: ${title} อยู่ในถังขยะ`, // REVIEW
+      undoFailed: (message) => `เลิกทำไม่ได้: ${message}`, // REVIEW
+      mentionGone: "ความจำนี้ไม่ได้พูดถึงแล้ว จึงไม่ได้เขียนอะไร", // REVIEW
+      inMyWords: "ในแบบของฉัน", // REVIEW
+      fromMemories: "จากความจำ", // REVIEW
+      turnedIntoPage: (page) => `สร้าง ${page} แล้ว เขียนด้วยคำของคุณเองได้เลย`, // REVIEW
+      turnFailed: (message) => `สร้างหน้าไม่ได้: ${message}`, // REVIEW
+    },
   },
 };

@@ -53,6 +53,8 @@ const MAX_TAGS = 20;
 const MAX_TAG = 64;
 const MAX_SLUG = 80;
 const ATTEMPTS = 4;
+/** Memory files read at once. */
+const READ_AT_ONCE = 8;
 const DAY_MS = 86_400_000;
 
 /** A failure an agent is told about by its code (the host passes these codes through). */
@@ -228,7 +230,7 @@ export interface MemoryFolder {
   memories: Memory[];
 }
 
-type Reader = Pick<Vault, "listPages" | "readPage">;
+type Reader = Pick<Vault, "listPages" | "readPage"> & Partial<Pick<Vault, "readSources">>;
 
 /** About me and every memory in `folder`, as the index lists them. */
 export async function loadMemories(vault: Reader, folder: string = MEMORY_FOLDER): Promise<MemoryFolder> {
@@ -237,30 +239,62 @@ export async function loadMemories(vault: Reader, folder: string = MEMORY_FOLDER
   if (!folders) cache.set(vault, (folders = new Map()));
   let known = folders.get(folder);
   if (!known) folders.set(folder, (known = new Map()));
-  const seen = new Set<string>();
+  const seen = new Set(pages.map((p) => p.path));
+  const read: (Memory | undefined)[] = pages.map((p) => (known.get(p.path)?.hash === p.contentHash ? known.get(p.path)!.memory : undefined));
+  // What changed is read in one host call (`readSources`), or at most READ_AT_ONCE at a time where the vault reads one by one.
+  const todo = pages.flatMap((p, i) => (read[i] ? [] : [i]));
+  const keep = (i: number, got: { path: string; source: string; hash: string }) => {
+    const page = pages[i]!;
+    read[i] = parseMemory(got.path, got.source, got.hash, { id: page.id, fileTime: localIso(new Date(page.mtimeMs)) }, folder);
+    known.set(page.path, { hash: page.contentHash, memory: read[i]! });
+  };
+  if (vault.readSources) {
+    const got = await vault.readSources(todo.map((i) => pages[i]!.path));
+    todo.forEach((i, j) => got[j] && keep(i, got[j]!)); // null: gone since the index listed it
+  } else {
+    const worker = async () => {
+      for (let i = todo.shift(); i !== undefined; i = todo.shift()) {
+        try {
+          keep(i, await vault.readPage(pages[i]!.path));
+        } catch {
+          // gone since the index listed it
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, todo.length) }, worker));
+  }
   let about: Memory | null = null;
   const memories: Memory[] = [];
-  for (const page of pages) {
-    seen.add(page.path);
-    let memory = known.get(page.path)?.hash === page.contentHash ? known.get(page.path)!.memory : undefined;
-    if (!memory) {
-      try {
-        memory = await readMemory(vault, page, folder);
-      } catch {
-        continue; // gone since the index listed it
-      }
-      known.set(page.path, { hash: page.contentHash, memory });
-    }
+  pages.forEach((page, i) => {
+    const memory = read[i];
+    if (!memory) return;
     if (isAboutMe(page.path, folder)) about = memory;
     else memories.push(memory);
-  }
+  });
   for (const path of known.keys()) if (!seen.has(path)) known.delete(path);
   return { about, memories };
 }
 
-async function readMemory(vault: Pick<Vault, "readPage">, page: Pick<PageSummary, "path" | "id" | "mtimeMs">, folder: string): Promise<Memory> {
-  const read = await vault.readPage(page.path);
-  return parseMemory(read.path, read.source, read.hash, { id: page.id, fileTime: localIso(new Date(page.mtimeMs)) }, folder);
+/**
+ * The memories at `paths` as they are now, for a view that already has the rest (`loadMemories` lists every page of
+ * the Space, which a big one makes slow): a memory (About me too, once it has text), or null when it is gone, an empty
+ * About me, the README or not in `folder`.
+ */
+export async function loadMemoriesAt(vault: Pick<Vault, "pageByPath" | "readPage">, paths: readonly string[], folder: string = MEMORY_FOLDER): Promise<{ path: string; memory: Memory | null }[]> {
+  return Promise.all(
+    paths.map(async (path) => {
+      if (!inMemoryFolder(path, folder) || isReadme(path, folder)) return { path, memory: null };
+      const page = await vault.pageByPath(path);
+      if (!page) return { path, memory: null };
+      try {
+        const read = await vault.readPage(page.path);
+        const memory = parseMemory(read.path, read.source, read.hash, { id: page.id, fileTime: localIso(new Date(page.mtimeMs)) }, folder);
+        return { path, memory: memory.text || !isAboutMe(path, folder) ? memory : null };
+      } catch {
+        return { path, memory: null }; // gone since the index listed it
+      }
+    }),
+  );
 }
 
 /**
@@ -563,7 +597,8 @@ export async function canUndoMemory(vault: Pick<Vault, "readPage">, change: Pick
  */
 export async function undoMemory(
   vault: Pick<Vault, "readPage" | "writePage" | "readRecordText" | "writeRecordIfUnchanged" | "reconcile">,
-  trash: ((path: string) => Promise<void>) | undefined,
+  /** Moves to the Trash only while the file still has `expectedHash` (one step, `CONFLICT` otherwise). */
+  trash: ((path: string, options: { expectedHash: string }) => Promise<void>) | undefined,
   change: WrittenMemory,
   folder: string = MEMORY_FOLDER,
 ): Promise<void> {
@@ -571,8 +606,13 @@ export async function undoMemory(
   const changed = () => new MemoryError("CONFLICT", `${change.path} changed since: open it to edit it`);
   if (change.action === "created") {
     if (!trash) throw new Error("This window cannot move files to the Trash");
-    if (!(await canUndoMemory(vault, change))) throw changed();
-    await trash(change.path);
+    if (change.afterHash === null || !(await canUndoMemory(vault, change))) throw changed();
+    try {
+      await trash(change.path, { expectedHash: change.afterHash });
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "CONFLICT") throw changed();
+      throw error;
+    }
     await vault.reconcile({ changed: [change.path] }).catch(() => undefined);
     return;
   }

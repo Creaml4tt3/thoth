@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isStableId, newStableId, sha256Hex } from "@thoth/domain";
 import { NotEditableError } from "@thoth/content";
-import { ConflictError, JOURNAL_DIR, journalTempPath, TEMP_DIR, type Vault } from "../src/index.ts";
+import { ConflictError, entryNameProblem, JOURNAL_DIR, journalTempPath, safePageName, TEMP_DIR, type Vault } from "../src/index.ts";
 import { NodeSqlDriver, openNodeVault } from "../src/node/index.ts";
 
 let root: string;
@@ -408,5 +408,36 @@ describe("Vault close", () => {
     expect(await readFile(join(root, "Closing/Note.md"), "utf8")).toContain("# Note");
     ({ vault } = await openNodeVault(root));
     expect(await vault.pageByPath("Closing/Note.md")).toBeDefined();
+  });
+});
+
+describe("createUniquePage and safePageName (New page, Turn into a page)", () => {
+  it("takes the first free name, exclusively, so two windows at once get two pages", async () => {
+    const other = (await openNodeVault(root)).vault;
+    try {
+      const made = await Promise.all([vault.createUniquePage("", "Topic", (n) => `# ${n}\n`), other.createUniquePage("", "Topic", (n) => `# ${n}\n`)]);
+      expect(made.sort()).toEqual(["Topic 2.md", "Topic.md"]);
+      expect(await readFile(join(root, "Topic 2.md"), "utf8")).toContain("# Topic 2\n");
+      expect(await vault.createUniquePage("Inbox", "Topic", (n) => `# ${n}\n`)).toBe("Inbox/Topic.md");
+    } finally {
+      await other.close();
+    }
+  });
+
+  it("makes a safe file name of any topic", () => {
+    for (const [text, want] of [
+      ["thoth", "thoth"],
+      ["a/b:c", "a-b-c"],
+      ["a:b*c", "a-b-c"],
+      ["  ..dots.. ", "dots"],
+      ["ทอธ", "ทอธ"],
+      ["CON", "Memories"],
+      ["???", "Memories"],
+    ] as const) {
+      const name = safePageName(text, "Memories");
+      expect(name, text).toBe(want);
+      expect(entryNameProblem(`${name}.md`, "file"), text).toBeNull();
+    }
+    expect(new TextEncoder().encode(`${safePageName("ก".repeat(200), "x")}.md`).length).toBeLessThanOrEqual(255);
   });
 });

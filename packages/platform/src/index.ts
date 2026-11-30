@@ -32,8 +32,11 @@ export interface VaultConnection {
    * selected (on Linux, the folder that holds it). Absent where there is no file manager to open.
    */
   reveal?(path?: string): Promise<void>;
-  /** Deletes a page or folder (vault-relative) by moving it to the system Trash, where it can be put back from. */
-  trash?(path: string): Promise<void>;
+  /**
+   * Deletes a page or folder (vault-relative) by moving it to the system Trash, where it can be put back from. With
+   * `expectedHash`, a file only while it still has that SHA-256 (`CONFLICT` otherwise), checked and moved as one step.
+   */
+  trash?(path: string, options?: { expectedHash?: string }): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -137,7 +140,8 @@ export interface Modules {
 /** Connected apps (ADR-0021): the user's settings, and the requests the host sends a window to answer. */
 export interface ConnectedApps {
   settings(): Promise<ConnectedAppsSettings>;
-  configure(change: { enabled?: boolean; spaces?: string[]; memories?: boolean; closed?: boolean; workspaces?: { server: string; workspace: string; name: string }[] }): Promise<ConnectedAppsSettings>;
+  /** `share`: add one Space to the list as the host has it now (never undoes another window's change). */
+  configure(change: { enabled?: boolean; spaces?: string[]; share?: string; memories?: boolean; closed?: boolean; workspaces?: { server: string; workspace: string; name: string }[] }): Promise<ConnectedAppsSettings>;
   decide(app: string, allow: boolean): Promise<ConnectedAppsSettings>;
   forget(app: string): Promise<ConnectedAppsSettings>;
   log(): Promise<ConnectedAppsLogEntry[]>;
@@ -156,6 +160,8 @@ export interface ConnectedApps {
   setupStatus(): Promise<Record<SetupApp, SetupState>>;
   /** Links this window's Private Space's skills into the home folder (`on`), or only brings the links up to date. */
   skillLinks(root: string, on?: boolean): Promise<SkillLinksReport>;
+  /** The name agents use for this window's shared Private Space, and how many Spaces they see. */
+  spaceLabel(root: string): Promise<{ label: string; shared: number }>;
   /** Memory writes without review in this window's Private Spaces, newest first (ADR-0052). */
   memoryHistory(): Promise<MemoryHistoryChange[]>;
   /** One of them with the file before and after, for Undo. */

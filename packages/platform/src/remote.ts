@@ -87,6 +87,11 @@ export class RemoteVaultFs implements VaultFs {
     return this.transport.call("fs.read", { vault: this.vault, path });
   }
 
+  async readFiles(paths: readonly string[]): Promise<(Uint8Array | null)[]> {
+    const read = await this.transport.call("fs.readMany", { vault: this.vault, paths: [...paths] });
+    return read.map((b64) => (b64 === null ? null : decodeBase64(b64)));
+  }
+
   list(dir: string): Promise<DirEntry[]> {
     return this.transport.call("fs.list", { vault: this.vault, dir });
   }
@@ -263,8 +268,8 @@ export async function openRemoteVault(transport: Transport, root: string): Promi
     async reveal(path) {
       await transport.call("vault.reveal", path === undefined ? { vault } : { vault, path });
     },
-    async trash(path) {
-      await transport.call("vault.trash", { vault, path });
+    async trash(path, options) {
+      await transport.call("vault.trash", { vault, path, ...(options?.expectedHash === undefined ? {} : { expectedHash: options.expectedHash }) });
     },
     isShared: () => transport.call("vault.shared", { vault }),
     close() {
@@ -379,6 +384,7 @@ export function remoteConnectedApps(transport: Transport, events: Pick<Connected
     instruct: (app) => transport.call("mcp.install", { app, instructions: true }),
     setupStatus: () => transport.call("mcp.setupStatus", {}),
     skillLinks: (root, on) => transport.call("mcp.skillLinks", on === undefined ? { root } : { root, on }),
+    spaceLabel: (root) => transport.call("mcp.spaceLabel", { root }),
     memoryHistory: async () => ((await transport.call("mcp.memoryHistory", {})) as { changes: MemoryHistoryChange[] }).changes,
     memoryChange: async (id) => (await transport.call("mcp.memoryHistory", { id })) as MemoryHistoryText,
     proposals: () => transport.call("mcp.proposals", {}),

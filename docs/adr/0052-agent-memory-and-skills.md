@@ -197,4 +197,5 @@ and ADR-0048 refine.
   and folders (`pageTagsOf`, `thoth_kind`).
 - A remote MCP endpoint on the workspace server for ChatGPT on the web, claude.ai and phones. Not in 0.9.0.
 - A tidy-up pass that merges duplicate memories and flags contradicting ones. Not in 0.9.0.
-- Importing Claude Code, Codex, ChatGPT or Notion memories, using the mapping in rule 3. Not in 0.9.0.
+- ~~Importing Claude Code, Codex, ChatGPT or Notion memories, using the mapping in rule 3.~~ Claude Code and Codex: resolved
+  by ADR-0058 (0.13.0). ChatGPT and Notion stay open.

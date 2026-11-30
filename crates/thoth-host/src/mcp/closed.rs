@@ -72,13 +72,13 @@ pub fn serve(dir: &Path, app: Option<&str>, tool: &str, arguments: &Value) -> Op
 
 /// A folder or file of this user that nobody else may change: what the app wrote, not something put in its place.
 #[cfg(windows)]
-fn mine(path: &Path, dir: bool) -> bool {
+pub(super) fn mine(path: &Path, dir: bool) -> bool {
     super::pipe::owned_by_me(path, dir)
 }
 
 /// A folder or file of this user that nobody else may change: what the app wrote, not something put in its place.
 #[cfg(unix)]
-fn mine(path: &Path, dir: bool) -> bool {
+pub(super) fn mine(path: &Path, dir: bool) -> bool {
     use std::os::unix::fs::MetadataExt;
     let me = rustix::process::geteuid().as_raw();
     std::fs::symlink_metadata(path).is_ok_and(|m| (if dir { m.is_dir() } else { m.is_file() }) && m.uid() == me && m.mode() & 0o022 == 0)
@@ -89,8 +89,8 @@ fn not_running(message: impl Into<String>) -> HostError {
 }
 
 /// A shared Private Space, named as the app sees it, with its recorded memory folder.
-struct Space {
-    label: String,
+pub(super) struct Space {
+    pub(super) label: String,
     root: String,
     folder: Option<String>,
 }
@@ -130,9 +130,8 @@ fn answer(
     Ok(answer)
 }
 
-/// The shared Private Spaces the call goes to, named as the running app names them (by folder name, `Notes (2)` for a
-/// second one). A memory call goes only where a memory folder was recorded.
-fn spaces_of(settings: &Settings, call: &Call) -> HostResult<Vec<Space>> {
+/// Every shared Private Space, named as the running app names them (by folder name, `Notes (2)` for a second one).
+pub(super) fn shared(settings: &Settings) -> Vec<Space> {
     let mut all: Vec<Space> = Vec::new();
     for root in &settings.spaces {
         let name = Path::new(root).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.clone());
@@ -145,6 +144,12 @@ fn spaces_of(settings: &Settings, call: &Call) -> HostResult<Vec<Space>> {
         let folder = settings.memory_folders.get(root).and_then(|f| tools::memory_folder(f).ok());
         all.push(Space { label, root: root.clone(), folder });
     }
+    all
+}
+
+/// The shared Private Spaces the call goes to. A memory call goes only where a memory folder was recorded.
+fn spaces_of(settings: &Settings, call: &Call) -> HostResult<Vec<Space>> {
+    let mut all = shared(settings);
     let names = |list: &[Space]| list.iter().map(|s| format!("{:?}", s.label)).collect::<Vec<_>>().join(", ");
     if let Some(space) = call.space() {
         if !all.iter().any(|s| s.label == space) {
@@ -172,7 +177,7 @@ fn spaces_of(settings: &Settings, call: &Call) -> HostResult<Vec<Space>> {
     Ok(all)
 }
 
-fn open(space: &Space) -> HostResult<VaultFs> {
+pub(super) fn open(space: &Space) -> HostResult<VaultFs> {
     let fd = crate::open_root_dir(Path::new(&space.root))
         .map_err(|e| HostError::new("NO_SPACE", format!("{} could not be opened ({}): it may have moved", space.label, e.code)))?;
     Ok(VaultFs::new(fd, false))
@@ -611,7 +616,7 @@ fn child(fs: &VaultFs, dir: &str, name: &str, kind: &str) -> Option<String> {
 }
 
 /// `Skills/<name>/` folders with a `SKILL.md`, by name: `[(name, folder, SKILL.md's path)]`.
-fn skills(fs: &VaultFs) -> Vec<(String, String, String)> {
+pub(super) fn skills(fs: &VaultFs) -> Vec<(String, String, String)> {
     let Some(top) = child(fs, "", tools::SKILLS_FOLDER, "directory") else { return Vec::new() };
     let Ok(Value::Array(entries)) = fs.list(&top) else { return Vec::new() };
     let mut found: Vec<(String, String, String)> = entries
