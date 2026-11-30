@@ -265,11 +265,11 @@ describe("The Overview's memories", () => {
       await waitFor(() => expect(screen.getAllByRole("button", { name: "Turn into a page: thoth" }).length).toBeGreaterThan(0));
       const memoriesBefore = await Promise.all([1, 2, 3, 4, 5].map((i) => readFile(join(root, `Memory/${i}.md`), "utf8")));
       await view.user.click(screen.getAllByRole("button", { name: "Turn into a page: thoth" })[0]!);
-      await waitFor(async () => expect(await readFile(join(root, "thoth.md"), "utf8").catch(() => "")).not.toBe(""));
+      // The page opens after the refresh that follows the write: wait for the open, not just the file.
+      await waitFor(() => expect(view.tabs.open).toHaveBeenCalledWith({ kind: "page", path: "thoth.md" }, { newTab: true }));
       const page = await readFile(join(root, "thoth.md"), "utf8");
       expect(page).toMatch(/^---\nthoth_id: .+\n---\n# thoth\n\n## In my words\n\n\n\n## From memories\n\n/);
       for (const i of [1, 2, 3, 4, 5]) expect(page).toContain(`- [[Memory/${i}|Point ${i}]]`);
-      expect(view.tabs.open).toHaveBeenCalledWith({ kind: "page", path: "thoth.md" }, { newTab: true });
       expect(takeCaretRequest("thoth.md")).toBe("In my words");
       await view.user.click(screen.getAllByRole("button", { name: "Turn into a page: thoth" })[0]!);
       await waitFor(async () => expect(await readFile(join(root, "thoth 2.md"), "utf8").catch(() => "")).not.toBe(""));
