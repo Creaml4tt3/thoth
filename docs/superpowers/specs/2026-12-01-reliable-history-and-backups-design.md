@@ -546,7 +546,9 @@ the host's picker (`Picker::pick_source(true)`) inside `backup.choose`, so the w
    sibling, then renames it into place. It never writes into an existing folder, the live Space or any open Space.
 5. Names this computer cannot hold (Windows: `< > : " / \ | ? *`, trailing dots or spaces, `CON`, `NUL`…; on a
    case-insensitive disk, two names that differ only in case) get a safe name (`_` for the character, ` 2` for a
-   clash). The result lists them: "{n} files had names this computer can't use and were renamed:".
+   clash). Clashes are found for folders too, not only whole file paths: `Plan/a.md` and `plan/b.md` go to `Plan/` and
+   `plan 2/`, never into one merged folder, and a file and a folder of one name are two names. Every file whose path
+   changed is listed. The result lists them: "{n} files had names this computer can't use and were renamed:".
 6. The new folder is added to the host's picked folders (`picked_vaults`) and to the recent list (the shell opens a
    new window only on a recent Space), and opened in a new window (`windows.open({ root })`; "Open it" in this window
    when there is no window shell). It gets a new Space id and its own history.

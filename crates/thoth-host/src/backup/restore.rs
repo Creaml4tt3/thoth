@@ -6,7 +6,7 @@ use super::write::{MANIFEST, RECORDS};
 use crate::error::{HostError, HostResult};
 use crate::paths::is_reserved_first_segment;
 use chrono::NaiveDate;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -117,7 +117,9 @@ fn plan(archive: &mut ZipArchive<File>) -> HostResult<Plan> {
     }
     let space = manifest.get("space").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
     let (mut planned, mut renamed) = (Vec::new(), Vec::new());
+    // Every path made here, folders and files, as this disk compares names.
     let mut taken: HashSet<String> = HashSet::new();
+    let mut folders: HashMap<String, Vec<String>> = HashMap::new();
     let key = |path: &str| if CASE_INSENSITIVE { path.to_lowercase() } else { path.to_owned() };
     for index in 0..archive.len() {
         let entry = archive.by_index_raw(index).map_err(|e| bad(format!("The backup cannot be read: {e}")))?;
@@ -130,8 +132,28 @@ fn plan(archive: &mut ZipArchive<File>) -> HostResult<Plan> {
         if (is_reserved_first_segment(parts[0]) && !RECORDS.contains(&name.as_str())) || entry.is_dir() {
             continue;
         }
-        let mut to: Vec<String> = parts.iter().map(|p| safe_segment(p)).collect();
-        // Folders that clash by case on this disk are one folder; a file that clashes gets the next free name.
+        // Each folder of the backup goes to one folder here. One that clashes with another folder or file made here (by
+        // case, on a disk that ignores it) gets the next free name, ` 2`, so two folders are never merged into one.
+        let mut to: Vec<String> = Vec::with_capacity(parts.len());
+        for depth in 0..parts.len() - 1 {
+            let from = parts[..=depth].join("/");
+            if let Some(dest) = folders.get(&from) {
+                to.clone_from(dest);
+                continue;
+            }
+            let safe = safe_segment(parts[depth]);
+            to.push(safe.clone());
+            for n in 2.. {
+                if !taken.contains(&key(&to.join("/"))) {
+                    break;
+                }
+                to[depth] = format!("{safe} {n}");
+            }
+            taken.insert(key(&to.join("/")));
+            folders.insert(from, to.clone());
+        }
+        to.push(safe_segment(parts[parts.len() - 1]));
+        // A file that clashes gets the next free name.
         for n in 2.. {
             if !taken.contains(&key(&to.join("/"))) {
                 break;
@@ -321,9 +343,20 @@ mod tests {
     #[test]
     fn a_failure_leaves_no_part_folder() {
         let (_d, base) = dir();
-        // A file and a folder of one name: the second cannot be made.
-        let zip = zip_of(&base, &[("a", b"x"), ("a/b.md", b"y")], true);
-        assert!(restore(&zip, &base, today()).is_err());
+        // The second entry is damaged (its CRC no longer matches), after the first was written.
+        let path = base.join("b.zip");
+        let mut zip = ZipWriter::new(File::create(&path).unwrap());
+        let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in [("a.md", &b"fine"[..]), ("b.md", b"DAMAGE-THIS-TEXT"), (MANIFEST, br#"{"format":1,"space":"Notes"}"#)] {
+            zip.start_file(name, stored).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes.windows(6).position(|w| w == b"DAMAGE").unwrap();
+        bytes[at] = b'X';
+        std::fs::write(&path, bytes).unwrap();
+        assert!(restore(&path, &base, today()).is_err());
         let left: Vec<String> = std::fs::read_dir(&base).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         assert_eq!(left, ["b.zip"]);
     }
@@ -348,6 +381,36 @@ mod tests {
         let restored = restore(&zip, &base, today()).unwrap();
         assert_eq!(restored.renamed, [("plan.md".to_owned(), "plan 2.md".to_owned())]);
         assert_eq!(std::fs::read(restored.root.join("plan 2.md")).unwrap(), b"2");
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn renames_folders_that_clash_by_case_instead_of_merging_them() {
+        let (_d, base) = dir();
+        let zip = zip_of(&base, &[("Plan/a.md", b"1"), ("plan/b.md", b"2"), ("plan/a.md", b"3"), ("Plan/sub/c.md", b"4"), ("PLAN/SUB/d.md", b"5")], true);
+        let restored = restore(&zip, &base, today()).unwrap();
+        assert_eq!(
+            restored.renamed,
+            [
+                ("plan/b.md".to_owned(), "plan 2/b.md".to_owned()),
+                ("plan/a.md".to_owned(), "plan 2/a.md".to_owned()),
+                ("PLAN/SUB/d.md".to_owned(), "PLAN 3/SUB/d.md".to_owned())
+            ]
+        );
+        let mut listed = listing(&restored.root);
+        listed.retain(|p| p.ends_with(".md"));
+        listed.sort();
+        assert_eq!(listed, ["PLAN 3/SUB/d.md", "Plan/a.md", "Plan/sub/c.md", "plan 2/a.md", "plan 2/b.md"]);
+        assert_eq!(std::fs::read(restored.root.join("plan 2/a.md")).unwrap(), b"3");
+    }
+
+    #[test]
+    fn a_file_and_a_folder_of_one_name_do_not_clash_into_each_other() {
+        let (_d, base) = dir();
+        let zip = zip_of(&base, &[("notes", b"a file"), ("notes/a.md", b"1")], true);
+        let restored = restore(&zip, &base, today()).unwrap();
+        assert_eq!(restored.renamed, [("notes/a.md".to_owned(), "notes 2/a.md".to_owned())]);
+        assert_eq!(std::fs::read(restored.root.join("notes")).unwrap(), b"a file");
     }
 
     /// Windows' old 260-character limit: Rust's `std::fs` turns a long absolute path into its `\\?\` form, so a deep
