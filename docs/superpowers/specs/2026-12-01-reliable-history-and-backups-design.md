@@ -567,7 +567,9 @@ the host's picker (`Picker::pick_source(true)`) inside `backup.choose`, so the w
 3. The host refuses a ZIP without `.thoth/backup.json` ("This ZIP isn't a Thoth backup. To bring in other files, use
    Import.") and checks every entry before writing anything: a relative path, no `..`, no absolute or drive path, no
    backslash, no link entry, nothing under `.thoth/` except the two records, at most 500,000 entries, each entry no
-   bigger than it says (reading stops at its declared size).
+   bigger than it says (reading stops at its declared size), and the entries other than the manifest matching the
+   archive comment's `files` and `bytes` (declared sizes). A ZIP whose comment is missing or disagrees is refused
+   ("The backup is incomplete or damaged"): a copy that lost an entry is never restored as if it were whole.
 4. It makes `<parent>/<Space name> (restored 2026-12-01)` exclusively (`… 2` when taken), unpacks into a `.part`
    sibling, then renames it into place. It never writes into an existing folder, the live Space or any open Space.
 5. Names this computer cannot hold (Windows: `< > : " / \ | ? *`, trailing dots or spaces, `CON`, `NUL`…; on a

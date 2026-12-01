@@ -121,11 +121,17 @@ fn plan(archive: &mut ZipArchive<File>) -> HostResult<Plan> {
     // Every path made here, folders and files, as this disk compares names.
     let mut taken: HashSet<String> = HashSet::new();
     let mut folders: HashMap<String, Vec<String>> = HashMap::new();
+    // What the archive holds besides the manifest, against the counts the writer put in its comment.
+    let (mut files, mut bytes) = (0u64, 0u64);
     // NFC first: macOS also takes the composed and decomposed forms of a name for one (café, cafe + accent).
     let key = |path: &str| if CASE_INSENSITIVE { path.nfc().collect::<String>().to_lowercase() } else { path.to_owned() };
     for index in 0..archive.len() {
         let entry = archive.by_index_raw(index).map_err(|e| bad(format!("The backup cannot be read: {e}")))?;
         let name = entry.name().map_err(|_| bad("The backup has an entry whose name cannot be read"))?.into_owned();
+        if name != MANIFEST {
+            files += 1;
+            bytes = bytes.saturating_add(entry.size());
+        }
         let parts = segments(&name)?;
         if entry.is_symlink() {
             return Err(bad(format!("The backup has a link, which a restore never makes: {name}")));
@@ -169,6 +175,11 @@ fn plan(archive: &mut ZipArchive<File>) -> HostResult<Plan> {
             renamed.push((name.clone(), joined));
         }
         planned.push(Planned { index, from: name, to, size: entry.size(), mtime: mtime_of(&entry) });
+    }
+    let counts: Option<serde_json::Value> = serde_json::from_slice(archive.comment()).ok();
+    let count = |key: &str| counts.as_ref().and_then(|c| c.get(key)?.as_u64());
+    if count("files") != Some(files) || count("bytes") != Some(bytes) {
+        return Err(bad("The backup is incomplete or damaged: it does not hold the files it says it does"));
     }
     Ok(Plan { space, planned, renamed })
 }
@@ -235,6 +246,8 @@ mod tests {
     fn zip_of(dir: &Path, entries: &[(&str, &[u8])], manifest: bool) -> PathBuf {
         let path = dir.join("b.zip");
         let mut zip = ZipWriter::new(File::create(&path).unwrap());
+        let bytes: usize = entries.iter().map(|(_, data)| data.len()).sum();
+        zip.set_comment(serde_json::json!({ "files": entries.len(), "bytes": bytes }).to_string()).unwrap();
         for (name, data) in entries {
             zip.start_file(*name, SimpleFileOptions::default()).unwrap();
             zip.write_all(data).unwrap();
@@ -277,6 +290,29 @@ mod tests {
         assert_eq!(restore(&zip, &base, today()).unwrap_err().code, "NOT_A_BACKUP");
         std::fs::write(base.join("not.zip"), "nope").unwrap();
         assert_eq!(restore(&base.join("not.zip"), &base, today()).unwrap_err().code, "NOT_A_BACKUP");
+    }
+
+    #[test]
+    fn refuses_a_backup_missing_an_entry_its_counts_name_and_writes_nothing() {
+        let (_d, base) = dir();
+        let f = fixture(&[("a.md", b"one"), ("b.md", b"two")]);
+        let written = run(&f, now()).unwrap();
+        // The same archive without b.md: every entry still whole and its CRC good, only the counts disagree.
+        let mut whole = ZipArchive::new(File::open(f.dest.join(&written.file)).unwrap()).unwrap();
+        let path = base.join("short.zip");
+        let mut short = ZipWriter::new(File::create(&path).unwrap());
+        short.set_comment(String::from_utf8(whole.comment().to_vec()).unwrap()).unwrap();
+        for i in 0..whole.len() {
+            let entry = whole.by_index_raw(i).unwrap();
+            if entry.name().unwrap() != "b.md" {
+                short.raw_copy_file(entry).unwrap();
+            }
+        }
+        short.finish().unwrap();
+        let before = std::fs::read_dir(&base).unwrap().count();
+        assert_eq!(restore(&path, &base, today()).unwrap_err().code, "BAD_BACKUP");
+        assert_eq!(std::fs::read_dir(&base).unwrap().count(), before);
+        assert!(restore(&f.dest.join(&written.file), &base, today()).is_ok());
     }
 
     #[test]

@@ -65,7 +65,8 @@ or adopted, but not of every file.
     there, and only then deleted (else put back by a hard link, never over a new file; one a crash left hidden is put back
     at the next rotation); nothing else in the folder is touched. A backup runs once a day while a
     window of the Space is open, and on "Back up now". Off until a folder is picked.
-11. **A backup restore never overwrites.** It checks every entry first (relative, no `..`, no link, sizes as declared),
+11. **A backup restore never overwrites.** It checks every entry first (relative, no `..`, no link, sizes as declared, the file count and bytes
+    the archive comment records),
     unpacks into a new folder it creates, and opens that in a new window with a new Space id.
 12. **Workspace history uses the existing server API.** The list is `GET …/revisions`; one version is
     `GET …/pages/:id?revision=`; restore is `PUT` with `If-Match` of the current revision and the old Markdown, so the
