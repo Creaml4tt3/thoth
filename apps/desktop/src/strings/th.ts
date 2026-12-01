@@ -158,6 +158,7 @@ export const th: DesktopStrings = {
     restoreIntro: "Thoth จะแตกไฟล์สำรองลงในโฟลเดอร์ใหม่และเปิดในหน้าต่างใหม่ Private Space ปัจจุบันของคุณจะไม่ถูกเปลี่ยน", // REVIEW
     restored: (files, path) => `กู้คืน ${count(files)} ไฟล์ไว้ที่ ${path} แล้ว`, // REVIEW
     renamed: (n) => `มี ${count(n)} ไฟล์ที่ใช้ชื่อเดิมบนเครื่องนี้ไม่ได้ จึงเปลี่ยนชื่อให้:`, // REVIEW
+    renamedLinks: "ลิงก์ที่ชี้ไปยังหน้าที่ถูกเปลี่ยนชื่อไม่ได้เปลี่ยนตาม ลิงก์ที่ใช้ชื่อเดิมอาจต้องแก้ไข", // REVIEW
     openRestored: "เปิดโฟลเดอร์นี้", // REVIEW
     restoreProblem: (message) => `กู้คืนไฟล์สำรองไม่ได้: ${message}`, // REVIEW
   },

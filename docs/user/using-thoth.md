@@ -97,7 +97,8 @@ iCloud Drive or Google Drive.
   that service uploads your backups.
 - **Restore from a backup…** asks for a backup file and a folder to put it in. Thoth unpacks it into a new folder there
   (for example "Notes (restored 2026-12-01)") and opens it in a new window. Your current Private Space is not changed.
-  A name this computer cannot use is renamed, and Thoth lists those files.
+  A name this computer cannot use is renamed, and Thoth lists those files. Links to a renamed page are not changed, so
+  check the links that point to it.
 - **Stop backing up** forgets the folder. The backups already made stay there.
 
 ## Open a Markdown file from anywhere

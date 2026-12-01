@@ -151,6 +151,7 @@ export function BackupSettings({ backups, windows, onOpen }: { backups: Backups;
                     </li>
                   ))}
                 </ul>
+                <p>{t.renamedLinks}</p>
               </>
             )}
             {!opened && (

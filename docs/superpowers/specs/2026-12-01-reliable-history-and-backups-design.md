@@ -570,7 +570,9 @@ the host's picker (`Picker::pick_source(true)`) inside `backup.choose`, so the w
    case-insensitive disk, two names that differ only in case) get a safe name (`_` for the character, ` 2` for a
    clash). Clashes are found for folders too, not only whole file paths: `Plan/a.md` and `plan/b.md` go to `Plan/` and
    `plan 2/`, never into one merged folder, and a file and a folder of one name are two names. Every file whose path
-   changed is listed. The result lists them: "{n} files had names this computer can't use and were renamed:".
+   changed is listed. The result lists them: "{n} files had names this computer can't use and were renamed:", then says
+   "Links to the renamed pages were not changed, so a link to an old name may need fixing." (a restore rewrites no
+   page's text).
 6. The new folder is added to the host's picked folders (`picked_vaults`) and to the recent list (the shell opens a
    new window only on a recent Space), and opened in a new window (`windows.open({ root })`; "Open it" in this window
    when there is no window shell). It gets a new Space id and its own history.

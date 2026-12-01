@@ -187,6 +187,7 @@ export const en = {
     restoreIntro: "Thoth unpacks the backup into a new folder and opens it in a new window. Your current Private Space is not changed.",
     restored: (files: number, path: string) => `Restored ${files.toLocaleString()} ${files === 1 ? "file" : "files"} into ${path}.`,
     renamed: (n: number) => `${n.toLocaleString()} ${n === 1 ? "file had a name" : "files had names"} this computer can't use and ${n === 1 ? "was" : "were"} renamed:`,
+    renamedLinks: "Links to the renamed pages were not changed, so a link to an old name may need fixing.",
     openRestored: "Open it",
     restoreProblem: (message: string) => `Could not restore the backup: ${message}`,
   },

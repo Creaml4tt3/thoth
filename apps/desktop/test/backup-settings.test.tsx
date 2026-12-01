@@ -82,6 +82,7 @@ describe("Restore from a backup", () => {
     expect(result.textContent).toContain("Restored 12 files into");
     expect(result.textContent).toContain("1 file had a name this computer can't use and was renamed:");
     expect(result.textContent).toContain("What? now.md → What_ now.md");
+    expect(result.textContent).toContain("Links to the renamed pages were not changed, so a link to an old name may need fixing.");
     await waitFor(() => expect(windows.opened.map((w) => w.root)).toEqual(["/Users/a/Restores/Notes (restored 2026-12-01)"]));
     expect(windows.opened[0]!.id).toMatch(/^space-/);
     expect(within(result).queryByRole("button", { name: "Open it" })).toBeNull();
