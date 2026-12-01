@@ -279,11 +279,51 @@ pub fn rotate(dest: &Path, key_hex: &str, keep: usize, just_made: &str) -> std::
     }
     ours.sort_by(|a, b| b.cmp(a));
     let others = if ours.iter().any(|(_, n)| n == just_made) { keep.saturating_sub(1) } else { keep };
+    #[cfg(test)]
+    BEFORE_DELETE.with(|hook| hook.borrow_mut().as_mut().map(|f| f(dest)));
     for (_, name) in ours.iter().filter(|(_, n)| n != just_made).skip(others) {
-        std::fs::remove_file(dest.join(name))?;
-        removed += 1;
+        if remove_if_ours(dest, name, key_hex)? {
+            removed += 1;
+        }
     }
     Ok(removed)
+}
+
+/// Deletes `dest/name` only when the file deleted is the one checked: it is first renamed to a hidden name only this
+/// run knows, checked there, and then deleted or put back. A sync client that replaced the file after the count above
+/// replaced it before the rename, so the check sees its file. What is left: another program would have to replace the
+/// file under the hidden name between the check and the delete, a name it was never given.
+fn remove_if_ours(dest: &Path, name: &str, key_hex: &str) -> std::io::Result<bool> {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+    let hidden = dest.join(format!(".{name}.{}-{nanos}.rotating", std::process::id()));
+    match std::fs::rename(dest.join(name), &hidden) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        other => other?,
+    }
+    if manifest_key(&hidden).as_deref() == Some(key_hex) {
+        std::fs::remove_file(&hidden)?;
+        return Ok(true);
+    }
+    put_back(&hidden, dest, name)?;
+    Ok(false)
+}
+
+/// Puts a file that turned out not to be this Space's back under its name, never over a file made there meanwhile:
+/// then under `<name> (1).zip` and so on. A hard link fails when the name is taken; a disk without hard links (FAT,
+/// exFAT) gets a rename after a check, which leaves a moment in which a new file at that name could be replaced.
+fn put_back(hidden: &Path, dest: &Path, name: &str) -> std::io::Result<()> {
+    let stem = name.strip_suffix(".zip").unwrap_or(name);
+    for n in 0..100 {
+        let to = if n == 0 { dest.join(name) } else { dest.join(format!("{stem} ({n}).zip")) };
+        match std::fs::hard_link(hidden, &to) {
+            Ok(()) => return std::fs::remove_file(hidden),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) if std::fs::symlink_metadata(&to).is_err() => return std::fs::rename(hidden, &to),
+            Err(e) => return Err(e),
+        }
+    }
+    // 100 names taken: the file stays under its hidden name, never deleted.
+    Ok(())
 }
 
 /// The backup's file, which a test can make fail after a number of bytes (a disk that fills up mid-run).
@@ -309,6 +349,8 @@ impl Failing {
 #[cfg(test)]
 thread_local! {
     static FAIL_AFTER: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    /// Runs in `rotate` after the files are counted and before any is deleted (a sync client changing the folder).
+    static BEFORE_DELETE: std::cell::RefCell<Option<Box<dyn FnMut(&Path)>>> = const { std::cell::RefCell::new(None) };
 }
 
 impl Write for Failing {
@@ -537,6 +579,35 @@ pub(crate) mod tests {
             assert!(left.contains(kept), "{kept}");
         }
         assert_eq!(left.len(), 13);
+    }
+
+    #[test]
+    fn rotate_deletes_only_the_file_it_checked_when_one_is_replaced_meanwhile() {
+        let f = fixture(&[]);
+        let mine: Vec<String> = (1..=11).map(|d| backup_name("Notes", KEY, Local.with_ymd_and_hms(2026, 11, d, 9, 0, 0).unwrap())).collect();
+        for name in &mine {
+            fake_backup(&f.dest, name, Some(KEY));
+        }
+        // After the count, a sync client puts the user's own file where the oldest backup was.
+        let oldest = mine[0].clone();
+        BEFORE_DELETE.with(|h| *h.borrow_mut() = Some(Box::new(move |dest: &Path| std::fs::write(dest.join(&oldest), "the user's file").unwrap())));
+        let removed = rotate(&f.dest, KEY, 10, &mine[10]);
+        BEFORE_DELETE.with(|h| *h.borrow_mut() = None);
+        assert_eq!(removed.unwrap(), 0);
+        assert_eq!(std::fs::read(f.dest.join(&mine[0])).unwrap(), b"the user's file");
+        assert_eq!(names(&f.dest), mine);
+    }
+
+    #[test]
+    fn a_file_put_back_never_replaces_one_made_meanwhile() {
+        let f = fixture(&[]);
+        let hidden = f.dest.join(".x.rotating");
+        std::fs::write(&hidden, "checked").unwrap();
+        std::fs::write(f.dest.join("a (abc123).zip"), "new").unwrap();
+        put_back(&hidden, &f.dest, "a (abc123).zip").unwrap();
+        assert_eq!(names(&f.dest), ["a (abc123) (1).zip", "a (abc123).zip"]);
+        assert_eq!(std::fs::read(f.dest.join("a (abc123) (1).zip")).unwrap(), b"checked");
+        assert_eq!(std::fs::read(f.dest.join("a (abc123).zip")).unwrap(), b"new");
     }
 
     #[test]

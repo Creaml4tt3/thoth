@@ -477,7 +477,11 @@ against its docs.
 5. Delete the oldest of this Space's backups beyond **10**, by the date in the name. A file counts only when its name
    matches this Space's pattern **and** it opens as a ZIP whose `backup.json` carries this Space's full key; a file
    that cannot be opened, has no key or another key is left alone and not counted. Nothing else in the folder is
-   touched.
+   touched. A file to delete is first renamed to a hidden name only this run knows (`.<name>.<pid>-<ns>.rotating`),
+   checked again there, and only then deleted; if the check fails (a sync client put another file at that name after
+   the count), it is put back under its name, or under `<name> (1).zip` when a file appeared there meanwhile (a hard
+   link, which never replaces; a disk without hard links gets a rename after a check). The window left: another
+   program replacing the file under the hidden name between the check and the delete.
 
 A failed or cancelled run deletes its `.part` and leaves the old backups as they are. Stray `.part` files of this Space
 older than a day are deleted at the next run: only names that carry this Space's full key (an unfinished ZIP has no
