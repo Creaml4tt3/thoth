@@ -36,6 +36,7 @@ import { buildCommands, type Command, type CommandActions } from "@thoth/app-ui/
 import { hasOtherWritableWorkspace } from "@thoth/app-ui/transfer/targets.ts";
 import { useEditorActions } from "@thoth/app-ui/keyboard/editor-actions.ts";
 import { requestHistory } from "@thoth/app-ui/history/request.ts";
+import { DeletedPages } from "../history/DeletedPages.tsx";
 import { ShortcutsDialog } from "@thoth/app-ui/keyboard/ShortcutsDialog.tsx";
 import { DesktopFeedbackDialog } from "../feedback/Feedback.tsx";
 import { PdfToPage } from "../modules/PdfToPage.tsx";
@@ -75,7 +76,7 @@ import { openBoardFromPage } from "../board/from-page.ts";
 
 const noSubscribe = () => () => undefined;
 
-type Dialog = { kind: "search" } | { kind: "shortcuts" } | { kind: "feedback" } | { kind: "pdf" } | { kind: "rename"; target: RenameTarget } | { kind: "transfer"; target: TransferTarget } | null;
+type Dialog = { kind: "search" } | { kind: "shortcuts" } | { kind: "feedback" } | { kind: "pdf" } | { kind: "deleted-pages" } | { kind: "rename"; target: RenameTarget } | { kind: "transfer"; target: TransferTarget } | null;
 
 /** What startup recovery did, said once (ADR-0006 §7: an interrupted transfer is never silent). */
 function RecoveryNotice() {
@@ -112,6 +113,7 @@ export function Shell() {
   const { platform: host, vault, connection, revision, refresh, watchError, openPage, openSettings, openWorkspacePage, flushAll, tabs, servers, assistant, agents, windowId, switchVault, recent: recentStore } = useSession();
   const t = useDesktopStrings().shell;
   const sessionTitle = useDesktopStrings().agents.session.tab;
+  const desktopStrings = useDesktopStrings();
   const pdfStrings = useDesktopStrings().pdfToPage;
   // Session tabs are named by their run's task.
   const runs = useSyncExternalStore(agents?.subscribe ?? noSubscribe, () => agents?.getState() ?? null);
@@ -346,6 +348,7 @@ export function Shell() {
       : {}),
     ...(favoriteHere && favorites.api.can(favoriteHere) ? { favorite: { on: favorites.api.has(favoriteHere), run: toggleFavorite } } : {}),
     ...(historyHere ? { history: () => requestHistory(historyHere) } : {}),
+    ...(connection.history ? { deletedPages: { label: desktopStrings.pageHistory.deleted.command, run: () => setDialog({ kind: "deleted-pages" }) } } : {}),
     theme: { current: themeNow, set: setTheme },
     openSettings: () => openSettings(),
     importPages: () => openSettings("import"),
@@ -679,6 +682,9 @@ export function Shell() {
       {dialog?.kind === "shortcuts" && <ShortcutsDialog client="desktop" platform={platform} onClose={() => setDialog(null)} />}
       {dialog?.kind === "feedback" && <DesktopFeedbackDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === "pdf" && host.modules && <PdfToPage modules={host.modules} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "deleted-pages" && connection.history && (
+        <DeletedPages history={connection.history} vault={vault} onOpen={openPage} onWritten={(written) => void refresh([written]).catch(() => undefined)} onClose={() => setDialog(null)} />
+      )}
       {dialog?.kind === "rename" && <RenamePage target={dialog.target} onClose={() => setDialog(null)} />}
       {dialog?.kind === "transfer" && (
         <Suspense fallback={null}>

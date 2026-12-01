@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+// Deleted pages (ADR-0059): Private Space pages deleted or moved away that still have versions; Bring back writes the
+// chosen version as a new file at its old path, or `<name> 2.md`, making a missing folder, and opens it.
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cleanup, editorBox, openApp, screen, waitFor, within, type Harness } from "./support/render.tsx";
+import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
+import { ALPHA, seed } from "./support/fixtures.ts";
+import { FakeHistory } from "./support/history.ts";
+
+const dirs = tempDirs();
+let root: string;
+let history: FakeHistory;
+const GONE = "---\nthoth_id: 01J0000000000000000000GONE\n---\n# Gone\n\nKept in history.\n";
+
+beforeEach(async () => {
+  localStorage.clear();
+  root = await dirs.dir();
+  await seed(root, { "Alpha.md": ALPHA, "Taken.md": "# Someone else\n" });
+  history = new FakeHistory();
+  const gone = history.record("Old/Gone.md", GONE, { kind: "you" });
+  const taken = history.record("Taken.md", "# Taken, the deleted one\n", { kind: "you" });
+  const other = history.record("Notes/Other.md", "# Other\n", { kind: "you" });
+  history.deletedPages = [
+    { page: 1, path: "Old/Gone.md", deletedAt: gone.saved + 60_000, deletedBy: { kind: "outside", closed: false }, versions: 1, newest: gone.saved },
+    { page: 2, path: "Taken.md", deletedAt: taken.saved + 60_000, deletedBy: { kind: "you" }, versions: 1, newest: taken.saved },
+    { page: 3, path: "Notes/Other.md", deletedAt: other.saved + 60_000, deletedBy: { kind: "you" }, versions: 1, newest: other.saved },
+  ];
+});
+afterEach(async () => {
+  cleanup();
+  localStorage.clear();
+  await dirs.cleanup();
+});
+
+async function start(): Promise<Harness> {
+  const app = await openApp(root, {}, createNodePlatform({ vault: root, history }));
+  await editorBox();
+  return app;
+}
+
+async function openDeleted(app: Harness) {
+  await app.user.keyboard("{Control>}k{/Control}");
+  const search = await screen.findByRole("dialog", { name: "Search" });
+  await app.user.keyboard("> Deleted pages");
+  await within(search).findByRole("option", { name: /^Deleted pages/ });
+  await app.user.keyboard("{Enter}");
+  return screen.findByRole("dialog", { name: "Deleted pages" });
+}
+
+const options = (dialog: HTMLElement) => within(dialog).getAllByRole("option");
+
+describe("Deleted pages", () => {
+  it("lists deleted pages newest first, says which went outside Thoth, and filters", async () => {
+    const app = await start();
+    const dialog = await openDeleted(app);
+    await waitFor(() => expect(options(dialog)).toHaveLength(3));
+    expect(options(dialog)[0]!.textContent).toContain("Old/Gone.md");
+    expect(options(dialog)[0]!.textContent).toContain("outside Thoth");
+    expect(options(dialog)[1]!.textContent).not.toContain("outside Thoth");
+    expect(within(dialog).getByText("It may also be in the system Trash.")).toBeTruthy();
+    await app.user.type(within(dialog).getByRole("searchbox", { name: "Filter deleted pages" }), "notes");
+    await waitFor(() => expect(options(dialog).map((o) => o.querySelector(".history-who")?.textContent)).toEqual(["Notes/Other.md"]));
+  });
+
+  it("brings a page back at its old path, making its folder, and opens it", async () => {
+    const app = await start();
+    const dialog = await openDeleted(app);
+    await within(dialog).findByRole("region", { name: "The text of this version" });
+    await app.user.click(within(dialog).getByRole("button", { name: "Bring back" }));
+    await waitFor(async () => expect(await readFile(join(root, "Old/Gone.md"), "utf8")).toBe(GONE));
+    expect(history.versions.at(-1)).toMatchObject({ path: "Old/Gone.md", by: { kind: "restore", from: 1 } });
+    await waitFor(() => expect(screen.getAllByRole("tab").some((t) => (t.getAttribute("aria-label") ?? t.textContent)?.includes("Gone"))).toBe(true));
+  });
+
+  it("never writes over a file: a taken path gets <name> 2.md", async () => {
+    const app = await start();
+    const dialog = await openDeleted(app);
+    await waitFor(() => expect(options(dialog)).toHaveLength(3));
+    await app.user.click(options(dialog)[1]!);
+    await waitFor(() => expect(within(dialog).getByRole("region", { name: "The text of this version" }).textContent).toContain("the deleted one"));
+    await app.user.click(within(dialog).getByRole("button", { name: "Bring back" }));
+    await waitFor(async () => expect(await readFile(join(root, "Taken 2.md"), "utf8")).toBe("# Taken, the deleted one\n"));
+    expect(await readFile(join(root, "Taken.md"), "utf8")).toBe("# Someone else\n");
+  });
+});

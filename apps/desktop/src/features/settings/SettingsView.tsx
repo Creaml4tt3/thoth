@@ -3,6 +3,7 @@ import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { Select } from "@thoth/app-ui/ui/Select.tsx";
 import { STRINGS, useStrings } from "@thoth/app-ui/strings/index.ts";
 import { useSession } from "../../app/context.ts";
+import { HistorySettings } from "../history/HistorySettings.tsx";
 import { LANG_PREFERENCES, LangPreferenceContext, useDesktopStrings, type LangPreference } from "../../strings/index.ts";
 import { ImportWizard } from "../import/LazyImportWizard.tsx";
 import { ServersSettings } from "../servers/ServersSettings.tsx";
@@ -176,6 +177,7 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
             </p>
           )}
         </div>
+        {connection.history && <HistorySettings history={connection.history} vault={vault} onOpen={openPage} onWritten={(path) => void refresh([path]).catch(() => undefined)} />}
       </section>
 
       <DailySettingsSection />

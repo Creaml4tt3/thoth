@@ -160,6 +160,41 @@ export const en = {
     showTour: "Show the tour again",
   },
 
+  /** Page history (ADR-0059): its block in Settings → Private Space, and the Deleted pages dialog. */
+  pageHistory: {
+    title: "Page history",
+    note: (size: string) => `Thoth keeps earlier versions of your pages on this computer: every version for 7 days, then one a day for 90 days. Using ${size}.`,
+    baseline: (done: number, total: number) => `Saving a first copy of each page… ${done.toLocaleString()} of ${total.toLocaleString()}`,
+    capped: "History is full, so Thoth kept fewer old versions.",
+    broken: (date: string) => `Page history stopped working on ${date} and started again. What it had is kept aside in Thoth's data folder.`,
+    off: "Page history is off on this computer: Thoth has no folder of its own to keep it in.",
+    deletedPages: "Deleted pages…",
+    clear: "Delete page history…",
+    clearTitle: "Delete page history?",
+    clearBody: "Delete every earlier version of this Private Space's pages from this computer? Your pages stay as they are. This can't be undone.",
+    clearConfirm: "Delete page history",
+    cancel: "Cancel",
+    cleared: "Page history deleted.",
+    failed: (message: string) => `Could not delete page history: ${message}`,
+    deleted: {
+      title: "Deleted pages",
+      command: "Deleted pages",
+      filter: "Filter deleted pages",
+      list: "Deleted pages",
+      deletedOn: (date: string) => `Deleted ${date}`,
+      outside: "outside Thoth",
+      versions: "Versions",
+      text: "The text of this version",
+      bringBack: "Bring back",
+      broughtBack: (path: string) => `Brought back as ${path}.`,
+      trashHint: "It may also be in the system Trash.",
+      empty: "No deleted pages have history on this computer.",
+      noMatch: "No deleted page matches.",
+      failed: (message: string) => `Could not bring it back: ${message}`,
+      broken: "Page history isn't working right now. Your pages are safe.",
+    },
+  },
+
   /** Settings → Today (ADR-0051 rules 7, 8 and 11): where Today's page goes and what it starts from. */
   daily: {
     title: "Today",

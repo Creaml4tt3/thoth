@@ -132,6 +132,40 @@ export const th: DesktopStrings = {
   },
 
   // การตั้งค่า → วันนี้ (ADR-0051). REVIEW: ทั้งกลุ่มนี้
+  pageHistory: {
+    title: "ประวัติของหน้า", // REVIEW
+    note: (size) => `Thoth เก็บฉบับก่อนหน้าของหน้าต่าง ๆ ไว้บนเครื่องนี้: ทุกฉบับเป็นเวลา 7 วัน จากนั้นวันละฉบับจนครบ 90 วัน ใช้พื้นที่ ${size}`, // REVIEW
+    baseline: (done, total) => `กำลังเก็บสำเนาแรกของแต่ละหน้า… ${count(done)} จาก ${count(total)}`, // REVIEW
+    capped: "พื้นที่ประวัติเต็ม Thoth จึงเก็บฉบับเก่าไว้น้อยลง", // REVIEW
+    broken: (date) => `ประวัติของหน้าหยุดทำงานเมื่อ ${date} และเริ่มใหม่แล้ว ข้อมูลเดิมเก็บแยกไว้ในโฟลเดอร์ข้อมูลของ Thoth`, // REVIEW
+    off: "ประวัติของหน้าปิดอยู่บนเครื่องนี้ เพราะ Thoth ไม่มีโฟลเดอร์ของตัวเองให้เก็บ", // REVIEW
+    deletedPages: "หน้าที่ลบแล้ว…", // REVIEW
+    clear: "ลบประวัติของหน้า…", // REVIEW
+    clearTitle: "ลบประวัติของหน้าหรือไม่", // REVIEW
+    clearBody: "ลบฉบับก่อนหน้าทั้งหมดของหน้าใน Private Space นี้ออกจากเครื่องนี้หรือไม่ หน้าของคุณยังอยู่เหมือนเดิม และย้อนกลับไม่ได้", // REVIEW
+    clearConfirm: "ลบประวัติของหน้า", // REVIEW
+    cancel: "ยกเลิก",
+    cleared: "ลบประวัติของหน้าแล้ว", // REVIEW
+    failed: (message) => `ลบประวัติของหน้าไม่ได้: ${message}`, // REVIEW
+    deleted: {
+      title: "หน้าที่ลบแล้ว", // REVIEW
+      command: "หน้าที่ลบแล้ว", // REVIEW
+      filter: "ค้นหาหน้าที่ลบแล้ว", // REVIEW
+      list: "หน้าที่ลบแล้ว", // REVIEW
+      deletedOn: (date) => `ลบเมื่อ ${date}`, // REVIEW
+      outside: "นอก Thoth", // REVIEW
+      versions: "ฉบับต่าง ๆ", // REVIEW
+      text: "ข้อความของฉบับนี้", // REVIEW
+      bringBack: "นำกลับมา", // REVIEW
+      broughtBack: (path) => `นำกลับมาเป็น ${path} แล้ว`, // REVIEW
+      trashHint: "หน้านี้อาจยังอยู่ในถังขยะของระบบด้วย", // REVIEW
+      empty: "ยังไม่มีหน้าที่ลบแล้วซึ่งมีประวัติบนเครื่องนี้", // REVIEW
+      noMatch: "ไม่มีหน้าที่ลบแล้วที่ตรงกัน", // REVIEW
+      failed: (message) => `นำกลับมาไม่ได้: ${message}`, // REVIEW
+      broken: "ประวัติของหน้าใช้งานไม่ได้ในตอนนี้ หน้าของคุณยังปลอดภัย", // REVIEW
+    },
+  },
+
   daily: {
     title: "วันนี้", // REVIEW
     note: "ที่ที่การ์ดวันนี้ในหน้าแรกและ Alt+Shift+T ใช้เก็บหน้าของวันนี้ใน Private Space นี้ และหน้าที่ใช้เป็นแม่แบบ บันทึกไว้ในโฟลเดอร์นี้ จึงติดไปกับโฟลเดอร์", // REVIEW

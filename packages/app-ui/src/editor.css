@@ -379,3 +379,7 @@
 .diff-fold { display: block; width: 100%; text-align: left; padding: 0 12px 0 calc(12px + 1ch + 8px); border: 0; background: transparent; color: var(--thoth-ink-tertiary); font: inherit; cursor: pointer; }
 .diff-fold:hover { color: var(--thoth-ink-secondary); }
 @media (max-width: 640px) { .history { grid-template-columns: minmax(0, 1fr); } }
+.history-versions { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 18vh; overflow: auto; }
+.history-versions legend { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); margin-bottom: 4px; }
+.history-version { display: flex; gap: 8px; align-items: baseline; }
+.history-option-page > span { grid-column: 1 / -1; }
