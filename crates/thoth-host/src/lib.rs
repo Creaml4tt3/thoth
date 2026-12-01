@@ -1715,6 +1715,8 @@ mod history_tests {
         use std::io::Write as _;
         let path = dir.join("Notes - Thoth backup.zip");
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        // The counts a backup records in its archive comment, which a restore checks.
+        zip.set_comment(r#"{"files":1,"bytes":3}"#).unwrap();
         for (name, data) in [("a.md", "# A"), (".thoth/backup.json", r#"{"format":1,"space":"Notes","files":1}"#)] {
             zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
             zip.write_all(data.as_bytes()).unwrap();
