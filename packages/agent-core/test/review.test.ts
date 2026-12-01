@@ -59,6 +59,17 @@ describe("staging", () => {
 });
 
 describe("review of untrusted output", () => {
+  it("says the assistant wrote what it applies, for page history (ADR-0059)", async () => {
+    const manifest = await stageContext(vault, files, ["Top.md"]);
+    await writeFile(join(work, "Top.md"), "# Top, agent\n");
+    const changes = await collectChanges(vault, files, manifest);
+    const renames: unknown[] = [];
+    const rename = vault.fs.rename.bind(vault.fs);
+    vault.fs.rename = (from, to, options) => (renames.push(options?.by), rename(from, to, options));
+    await applyChanges(vault, files, changes, new Set(["Top.md"]), "Codex");
+    expect(renames).toEqual([{ kind: "app", app: "Codex", via: "assistant" }]);
+  });
+
   it("reports what cannot be applied and never applies it", async () => {
     const manifest = await stageContext(vault, files, ["A", "Top.md"]);
     await writeFile(join(work, "A/One.md"), new Uint8Array([0x23, 0x20, 0xff, 0xfe, 0x0a])); // not UTF-8

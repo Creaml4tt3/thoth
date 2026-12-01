@@ -29,7 +29,7 @@ import {
   type JournalEntry,
 } from "./journal.ts";
 import { mimeTypeFor } from "./mime.ts";
-import type { FileStat, ScanEntry, SqlDriver, SqlValue, VaultFs } from "./ports.ts";
+import type { FileStat, ScanEntry, SqlDriver, SqlValue, VaultFs, Writer } from "./ports.ts";
 import { scanByListing } from "./scan.ts";
 import { INDEX_DDL, INDEX_SCHEMA_VERSION } from "./schema.ts";
 import { likeAnywhere, markTerms, tokenize, trigramMatch, wordMatch } from "./search-query.ts";
@@ -170,6 +170,8 @@ export interface WriteOptions {
    * `null` means the file must not exist yet. Required: there is no blind write.
    */
   expectedHash: string | null;
+  /** Who is writing, for the page's history (ADR-0059). Missing: the person using the app. */
+  by?: Writer;
 }
 
 /** What `Vault.move` did. */
@@ -933,7 +935,8 @@ export class Vault {
       if (latest !== options.expectedHash) throw new ConflictError(normalized, options.expectedHash, latest);
       // The host compares and renames as one step, so another window's save that lands after the check above is a
       // conflict here rather than a write lost under this one (ADR-0019).
-      await this.fs.rename(tempPath, normalized, options.expectedHash === null ? { noReplace: true } : { replaceHash: options.expectedHash });
+      const by = options.by === undefined ? {} : { by: options.by };
+      await this.fs.rename(tempPath, normalized, options.expectedHash === null ? { noReplace: true, ...by } : { replaceHash: options.expectedHash, ...by });
     } catch (error) {
       await this.fs.remove(tempPath);
       await clearJournalEntry(this.fs, id);
@@ -968,7 +971,7 @@ export class Vault {
    * left alone. A mismatch puts the bytes back and throws `ConflictError`; a crash at any point is undone
    * by recovery, which restores the file. Used by transfers to finalize a move (ADR-0006 §6).
    */
-  async deleteFileAtomic(path: string, options: { expectedHash: string }): Promise<void> {
+  async deleteFileAtomic(path: string, options: { expectedHash: string; by?: Writer }): Promise<void> {
     return this.exclusive(async () => {
       const normalized = normalizeVaultPath(path);
       if (isReservedPath(normalized)) throw new Error("Refusing to delete Thoth metadata through the content API");
@@ -978,7 +981,7 @@ export class Vault {
       const id = newStableId(this.now());
       const tempPath = journalTempPath(id);
       await writeJournalEntry(this.fs, { id, kind: "delete-file", path: normalized, tempPath, expectedHash: options.expectedHash, newHash: null, createdAt: this.now() });
-      await this.fs.rename(normalized, tempPath);
+      await this.fs.rename(normalized, tempPath, options.by === undefined ? {} : { by: options.by });
       const moved = sha256Hex(await this.fs.readFile(tempPath));
       if (moved !== options.expectedHash) {
         try {

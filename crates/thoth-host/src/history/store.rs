@@ -290,6 +290,32 @@ impl Store {
         rows.collect::<Result<_, _>>().map_err(sql_error)
     }
 
+    /// The numbers Settings shows: compressed bytes, pages with versions, versions; and when the cap last pruned early
+    /// and the database was last found damaged.
+    pub fn status(&self) -> HostResult<serde_json::Value> {
+        let (bytes, pages, versions): (i64, i64, i64) = self
+            .conn
+            .query_row(
+                "SELECT (SELECT COALESCE(SUM(length(data)), 0) FROM blobs), (SELECT COUNT(DISTINCT page) FROM versions), (SELECT COUNT(*) FROM versions)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(sql_error)?;
+        let at = |key: &str| -> HostResult<Option<i64>> { Ok(self.meta(key)?.and_then(|v| v.parse().ok())) };
+        Ok(serde_json::json!({ "bytes": bytes, "pages": pages, "versions": versions, "capped": at("capped")?.is_some(), "brokenAt": at("broken")? }))
+    }
+
+    /// "Delete page history…": every version and its text, and every deleted page, gone from the file. What the host saw
+    /// on disk stays, so the next sweep does not take every page for a change; the baseline is not repeated.
+    pub fn clear(&self) -> HostResult<()> {
+        self.conn
+            .execute_batch(
+                "BEGIN; DELETE FROM versions; DELETE FROM blobs; DELETE FROM pages WHERE deleted_at IS NOT NULL; DELETE FROM meta WHERE key IN ('capped', 'broken'); COMMIT;
+                 VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
+            )
+            .map_err(sql_error)
+    }
+
     /// A rename or move inside Thoth: the page at `from`, or every page under the folder `from`, is now at `to`.
     pub fn moved(&self, from: &str, to: &str) -> HostResult<()> {
         let tx = self.conn.unchecked_transaction().map_err(sql_error)?;
@@ -687,5 +713,19 @@ pub(super) mod tests {
         s.record("a.md", b"no id", &Writer::You, T0 + 2 * MIN).unwrap();
         assert_eq!(s.list("a.md").unwrap().2[0].id, first);
         assert!(s.deleted_pages(500).unwrap().is_empty());
+    }
+
+    #[test]
+    fn clear_deletes_every_version_but_keeps_what_was_seen() {
+        let (_d, s) = store();
+        s.record("a.md", b"secret text", &Writer::You, T0).unwrap();
+        s.seen("a.md", 11, 5).unwrap();
+        s.record("b.md", b"gone", &Writer::You, T0).unwrap();
+        s.deleted("b.md", &Writer::You, T0).unwrap();
+        s.clear().unwrap();
+        assert!(s.list("a.md").unwrap().2.is_empty());
+        assert!(s.deleted_pages(10).unwrap().is_empty());
+        assert_eq!(s.live_stats().unwrap().get("a.md"), Some(&(Some(11), Some(5))));
+        assert_eq!(s.status().unwrap()["versions"], 0);
     }
 }

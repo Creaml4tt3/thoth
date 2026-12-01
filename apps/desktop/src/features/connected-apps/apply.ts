@@ -34,7 +34,7 @@ export async function applyProposal(vault: Vault, apps: ConnectedApps, proposal:
   if (over !== undefined && proposal.kind === "create") throw new Error("A new page never replaces a file");
   const expectedHash = over === undefined ? proposal.baseHash : (over?.hash ?? null);
   try {
-    await vault.writePage(proposal.path, proposal.after, { expectedHash });
+    await vault.writePage(proposal.path, proposal.after, { expectedHash, by: { kind: "app", app: proposal.app, via: "proposal" } });
   } catch (error) {
     if (!(error instanceof ConflictError)) throw error;
     if (proposal.status !== "conflicted") await apps.settle(proposal.id, "conflicted");

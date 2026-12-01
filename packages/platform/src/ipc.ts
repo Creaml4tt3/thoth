@@ -12,7 +12,7 @@
  * the host's own recent list), and every path argument is vault- or
  * source-relative.
  */
-import type { DirEntry, FileStat, ScanEntry } from "@thoth/local-store";
+import type { DirEntry, FileStat, ScanEntry, Writer } from "@thoth/local-store";
 import type { SourceDirEntry } from "@thoth/importer-core";
 import type { AgentProbe, HostEventBatch, HostHistoryRun } from "@thoth/agent-core";
 
@@ -87,6 +87,51 @@ export interface VaultChangedEvent {
 
 type Bytes = Uint8Array;
 
+/** One earlier version of a Private Space page (ADR-0059). Times are ms; `size` and `hash` are of its bytes. */
+export interface VersionSummary {
+  id: number;
+  /** Where the page was when this version was saved. */
+  path: string;
+  started: number;
+  saved: number;
+  size: number;
+  hash: string;
+  by: Writer;
+}
+
+/** A page's versions, newest first. `page` is null when the history has no such page; `tooLarge`: over 2 MB, not kept. */
+export interface HistoryList {
+  page: number | null;
+  tooLarge: boolean;
+  versions: VersionSummary[];
+}
+
+export interface DeletedPage {
+  page: number;
+  /** Where it was when it was deleted. */
+  path: string;
+  deletedAt: number;
+  deletedBy: Writer | null;
+  versions: number;
+  /** When its newest version was saved. */
+  newest: number;
+}
+
+export interface HistoryStatus {
+  /** No history on this computer for this Space (no app data folder, or it could not be opened). */
+  off: boolean;
+  /** The store's size, compressed. */
+  bytes: number;
+  pages: number;
+  versions: number;
+  /** The size cap deleted old versions early. */
+  capped: boolean;
+  /** The first copy of every page, while it runs. */
+  baseline: { done: number; total: number } | null;
+  /** When the history was found damaged and started again (ms), if it was. */
+  brokenAt: number | null;
+}
+
 export interface Commands {
   "vault.pick": { args: Record<string, never>; result: string | null };
   "vault.recent": { args: Record<string, never>; result: string[] };
@@ -106,7 +151,7 @@ export interface Commands {
   "vault.reveal": { args: { vault: string; path?: string }; result: null };
   /** Moves a page or folder of the open vault (`path`, vault-relative, checked as for `vault.reveal`) to the system Trash. */
   /** With `expectedHash`, only while the file still has that SHA-256 (else `CONFLICT`), checked and moved as one step. */
-  "vault.trash": { args: { vault: string; path: string; expectedHash?: string }; result: null };
+  "vault.trash": { args: { vault: string; path: string; expectedHash?: string; by?: Writer }; result: null };
   /** True while another handle (another window) has this vault's folder open (ADR-0019). */
   "vault.shared": { args: { vault: string }; result: boolean };
 
@@ -120,7 +165,8 @@ export interface Commands {
   /** Request bytes: the file content. */
   "fs.write": { args: { vault: string; path: string; exclusive: boolean }; result: null };
   /** With `replaceHash`, `to` is replaced only while it still has that SHA-256 (else `CONFLICT`), checked and renamed as one step. */
-  "fs.rename": { args: { vault: string; from: string; to: string; noReplace: boolean; replaceHash?: string }; result: null };
+  /** `by`: who is writing, for the page's history (ADR-0059); "outside" and "first" are refused. */
+  "fs.rename": { args: { vault: string; from: string; to: string; noReplace: boolean; replaceHash?: string; by?: Writer }; result: null };
   "fs.remove": { args: { vault: string; path: string }; result: null };
 
   "sql.exec": { args: { vault: string; sql: string }; result: null };
@@ -343,6 +389,14 @@ export interface Commands {
   "diag.collect": { args: Record<string, never>; result: DiagnosticsBundle };
   /** The local log's switch; with `enabled`, sets it first (off empties the log). */
   "diag.settings": { args: { enabled?: boolean }; result: { enabled: boolean } };
+  /** Page history (ADR-0059), kept by the host on this computer: a page's versions by its path or by its page id. */
+  "history.list": { args: { vault: string; path?: string; page?: number }; result: HistoryList };
+  "history.read": { args: { vault: string; version: number }; result: Bytes };
+  /** Deleted pages that still have versions, the most recently deleted first (at most 500). */
+  "history.deleted": { args: { vault: string }; result: DeletedPage[] };
+  "history.status": { args: { vault: string }; result: HistoryStatus };
+  /** "Delete page history…": every earlier version of this Space's pages, gone from this computer. */
+  "history.clear": { args: { vault: string }; result: null };
 }
 
 /** What `diag.collect` returns, for a problem report. */
@@ -617,7 +671,8 @@ export type McpRequest = {
   | { tool: "memory_change"; args: McpMemoryChange & { folder: string } }
   | {
       tool: "memory_commit";
-      args: { folder: string } & ({ op: "write"; path: string; text: string; expected: string | null } | { op: "trash"; path: string; expected: string });
+      // `app`: the app's name as the host cleaned it, for the page's history (ADR-0059).
+      args: { folder: string; app?: string } & ({ op: "write"; path: string; text: string; expected: string | null } | { op: "trash"; path: string; expected: string });
     }
   | { tool: "memory_folder"; args: { folder: string } }
   // Skills (ADR-0052 rule 7): `Skills/<name>/SKILL.md`; `get_skill` answers `{ skill: null }` when there is none.

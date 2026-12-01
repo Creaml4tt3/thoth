@@ -22,6 +22,8 @@ pub const MAX_PAGE_BYTES: usize = 2 * 1024 * 1024;
 pub const GROUP_IDLE_MS: i64 = 5 * MINUTE;
 /// …and the version started this recently.
 pub const GROUP_LONG_MS: i64 = 15 * MINUTE;
+/// The most deleted pages `history.deleted` lists, the most recently deleted first.
+pub const MAX_DELETED_LISTED: usize = 500;
 /// A new file outside Thoth with the `thoth_id` of a page deleted outside this recently is that page, moved.
 pub const REVIVE_MS: i64 = 10 * MINUTE;
 /// Every version saved this recently is kept…

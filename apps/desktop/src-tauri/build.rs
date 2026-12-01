@@ -46,6 +46,8 @@ pub const TAURI_COMMANDS: &[&str] = &[
     // Problem reports (ADR-0040): the webview reports its uncaught errors to the host's local log and reads the redacted
     // log back; no log plugin permission.
     "diag_report", "diag_collect", "diag_settings",
+    // Page history (ADR-0059): the window reads a Private Space's earlier versions; only the host writes them.
+    "history_list", "history_read", "history_deleted", "history_status", "history_clear",
     // The shell's own commands (src/lib.rs `SHELL_COMMANDS`): Thoth's windows on a Private Space (ADR-0019).
     "window_open", "window_close",
     // A file window opens its file's folder as a Private Space (ADR-0057); granted to file-* windows only.

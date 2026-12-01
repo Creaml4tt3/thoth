@@ -27,6 +27,19 @@ export interface ScanEntry {
   mtimeMs?: number;
 }
 
+/**
+ * Who wrote a version of a page (ADR-0059), as the window tells the host on a write. "outside" and "first" are the
+ * host's own (an outside change, the first version it saw) and are refused from a window.
+ */
+export type Writer =
+  | { kind: "you" }
+  | { kind: "app"; app: string; via: "memory" | "proposal" | "assistant" }
+  | { kind: "import" }
+  | { kind: "transfer" }
+  | { kind: "restore"; from: number; at: number }
+  | { kind: "outside"; closed: boolean }
+  | { kind: "first" };
+
 export interface VaultFs {
   /**
    * Every entry under the vault root in one call, without following symlinks and without entering a directory whose
@@ -51,9 +64,10 @@ export interface VaultFs {
    * an error whose `code` is "EEXIST". With `replaceHash` (a SHA-256 hex digest), `to` is replaced only while its bytes
    * still have that hash; otherwise (changed, or gone) it fails with `code` "CONFLICT" and nothing moves. The check and
    * the rename are one step for every writer that goes through the same host (two windows of the app, ADR-0019); an
-   * editor outside Thoth can still land in between, as ADR-0001 accepts.
+   * editor outside Thoth can still land in between, as ADR-0001 accepts. `by` says who is writing, for the page's
+   * history (ADR-0059); a port without history ignores it.
    */
-  rename(from: string, to: string, options?: { noReplace?: boolean; replaceHash?: string }): Promise<void>;
+  rename(from: string, to: string, options?: { noReplace?: boolean; replaceHash?: string; by?: Writer }): Promise<void>;
   remove(path: string): Promise<void>;
 }
 

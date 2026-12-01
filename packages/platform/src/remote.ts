@@ -5,7 +5,7 @@
  */
 import type { AgentFiles, AgentHost } from "@thoth/agent-core";
 import type { RandomAccessFile, SourceDirEntry, SourceHost, TempFile } from "@thoth/importer-core";
-import type { DirEntry, FileStat, ScanEntry, SqlDriver, SqlRow, SqlValue, VaultFs } from "@thoth/local-store";
+import type { DirEntry, FileStat, ScanEntry, SqlDriver, SqlRow, SqlValue, VaultFs, Writer } from "@thoth/local-store";
 import type { ConnectedApps, Diagnostics, Links, Modules, Platform, Servers, Updates, VaultConnection } from "./index.ts";
 import type { HostErrorCode, MemoryHistoryChange, MemoryHistoryText, Transport, WireRow, WireValue } from "./ipc.ts";
 
@@ -109,8 +109,15 @@ export class RemoteVaultFs implements VaultFs {
     await this.transport.call("fs.write", { vault: this.vault, path, exclusive: options.exclusive ?? false }, data);
   }
 
-  async rename(from: string, to: string, options: { noReplace?: boolean; replaceHash?: string } = {}): Promise<void> {
-    await this.transport.call("fs.rename", { vault: this.vault, from, to, noReplace: options.noReplace ?? false, ...(options.replaceHash === undefined ? {} : { replaceHash: options.replaceHash }) });
+  async rename(from: string, to: string, options: { noReplace?: boolean; replaceHash?: string; by?: Writer } = {}): Promise<void> {
+    await this.transport.call("fs.rename", {
+      vault: this.vault,
+      from,
+      to,
+      noReplace: options.noReplace ?? false,
+      ...(options.replaceHash === undefined ? {} : { replaceHash: options.replaceHash }),
+      ...(options.by === undefined ? {} : { by: options.by }),
+    });
   }
 
   async remove(path: string): Promise<void> {
@@ -269,7 +276,19 @@ export async function openRemoteVault(transport: Transport, root: string): Promi
       await transport.call("vault.reveal", path === undefined ? { vault } : { vault, path });
     },
     async trash(path, options) {
-      await transport.call("vault.trash", { vault, path, ...(options?.expectedHash === undefined ? {} : { expectedHash: options.expectedHash }) });
+      await transport.call("vault.trash", {
+        vault,
+        path,
+        ...(options?.expectedHash === undefined ? {} : { expectedHash: options.expectedHash }),
+        ...(options?.by === undefined ? {} : { by: options.by }),
+      });
+    },
+    history: {
+      list: (page) => transport.call("history.list", { vault, ...page }),
+      read: (version) => transport.call("history.read", { vault, version }),
+      deleted: () => transport.call("history.deleted", { vault }),
+      status: () => transport.call("history.status", { vault }),
+      clear: async () => void (await transport.call("history.clear", { vault })),
     },
     isShared: () => transport.call("vault.shared", { vault }),
     close() {

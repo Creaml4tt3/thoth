@@ -93,6 +93,7 @@ pub const COMMANDS: &[&str] = &[
     "mcp.mayRemember", "mcp.memoryFolder", "mcp.memoryHistory", "mcp.skillLinks", "mcp.install", "mcp.setupStatus",
     "mcp.spaceLabel",
     "diag.report", "diag.collect", "diag.settings",
+    "history.list", "history.read", "history.deleted", "history.status", "history.clear",
 ];
 
 pub const VAULT_CHANGED: &str = "vault.changed";
@@ -776,6 +777,49 @@ impl Host {
                     Some(_) => return Err(HostError::bad_argument("enabled must be a boolean")),
                 }
                 json(json!({ "enabled": diagnostics::log_enabled() }))
+            }
+            // Page history (ADR-0059): read by the window that has the Space open; written by the host only.
+            "history.list" => {
+                let entry = self.vault(args)?;
+                let Some(history) = self.history(&entry) else { return json(json!({ "page": null, "tooLarge": false, "versions": [] })) };
+                let (page, too_large, versions) = match (args.get("path"), args.get("page")) {
+                    (Some(Value::String(path)), None) => history.store().list(path)?,
+                    (None, Some(page)) => history.store().list_page(page.as_i64().ok_or_else(|| HostError::bad_argument("page must be a page id"))?)?,
+                    _ => return Err(HostError::bad_argument("history.list takes a path or a page")),
+                };
+                json(json!({ "page": page, "tooLarge": too_large, "versions": versions }))
+            }
+            "history.read" => {
+                let entry = self.vault(args)?;
+                let version = args.get("version").and_then(Value::as_i64).ok_or_else(|| HostError::bad_argument("version must be a version id"))?;
+                let history = self.history(&entry).ok_or_else(|| HostError::new("ENOENT", "There is no such version"))?;
+                Ok((Value::Null, Some(history.store().read(version)?)))
+            }
+            "history.deleted" => {
+                let entry = self.vault(args)?;
+                json(match self.history(&entry) {
+                    Some(history) => json!(history.store().deleted_pages(history::MAX_DELETED_LISTED)?),
+                    None => json!([]),
+                })
+            }
+            "history.status" => {
+                let entry = self.vault(args)?;
+                json(match self.history(&entry) {
+                    Some(history) => {
+                        let mut status = history.store().status()?;
+                        status["off"] = json!(false);
+                        status["baseline"] = history.progress().map_or(Value::Null, |(done, total)| json!({ "done": done, "total": total }));
+                        status
+                    }
+                    None => json!({ "off": true, "bytes": 0, "pages": 0, "versions": 0, "capped": false, "baseline": null, "brokenAt": null }),
+                })
+            }
+            "history.clear" => {
+                let entry = self.vault(args)?;
+                if let Some(history) = self.history(&entry) {
+                    history.store().clear()?;
+                }
+                null()
             }
             _ => Err(HostError::bad_argument(format!("Unknown command {command:?}"))),
         }

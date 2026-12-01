@@ -729,7 +729,7 @@ export class TransferEngine {
         if (item.folder) continue;
         if (!item.destPath || !item.destHash || (item.state !== "written" && item.state !== "verified" && item.state !== "staged" && item.state !== "planned")) continue;
         try {
-          await this.vault.deleteFileAtomic(item.destPath, { expectedHash: item.destHash });
+          await this.vault.deleteFileAtomic(item.destPath, { expectedHash: item.destHash, by: { kind: "transfer" } });
           items[i] = { ...item, state: "skipped" };
         } catch (e) {
           if (!(e instanceof ConflictError)) throw e;
@@ -929,7 +929,7 @@ export class TransferEngine {
       let next: PageItem;
       await this.point(`before:delete:${i}`);
       try {
-        await this.vault.deleteFileAtomic(item.sourcePath, { expectedHash: item.sourceHash! });
+        await this.vault.deleteFileAtomic(item.sourcePath, { expectedHash: item.sourceHash!, by: { kind: "transfer" } });
         next = { ...item, state: "source_deleted" };
       } catch (error) {
         if (!(error instanceof ConflictError)) throw error;
@@ -1027,7 +1027,7 @@ export class TransferEngine {
       if (existing === null || existing !== (item.destHash ?? destHash)) {
         record = await this.save(withItem(record, i, { ...target, destHash }), `planned:${i}`);
         await this.point(`before:write:${i}`);
-        await this.vault.writePage(target.destPath!, content, { expectedHash: null });
+        await this.vault.writePage(target.destPath!, content, { expectedHash: null, by: { kind: "transfer" } });
         await this.point(`after:write:${i}`);
       }
       // `existing === recorded destHash`: written before a crash, left as it is.

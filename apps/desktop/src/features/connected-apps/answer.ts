@@ -23,6 +23,7 @@ import {
   readSkill,
   type Memory,
   type Vault,
+  type Writer,
 } from "@thoth/local-store";
 import type { McpAnswer, McpAnswerCode, McpRequest } from "@thoth/platform";
 import type { PageSummary } from "@thoth/domain";
@@ -34,7 +35,7 @@ class NotFound extends Error {}
 
 export interface AnswerOptions {
   /** Moves a file to the system Trash (`forget`); absent where there is none. */
-  trash?: (path: string) => Promise<void>;
+  trash?: (path: string, options?: { by?: Writer }) => Promise<void>;
   /** The workspace client of a server the user is signed in to, for Team memory (ADR-0052 rule 8). */
   team?: (server: string) => TeamClient;
   now?: () => Date;
@@ -109,9 +110,9 @@ async function run(vault: Vault, request: McpRequest, now: Date, options: Answer
     case "memory_commit": {
       const args = request.args;
       const folder = checkMemoryFolder(args.folder);
-      if (args.op === "write") return { hash: await commitMemory(vault, args.path, args.text, args.expected, now, folder) };
+      if (args.op === "write") return { hash: await commitMemory(vault, args.path, args.text, args.expected, now, folder, args.app) };
       if (!options.trash) throw new Error("This window cannot move files to the Trash");
-      await commitForget(vault, options.trash, args.path, args.expected, now, folder);
+      await commitForget(vault, options.trash, args.path, args.expected, now, folder, args.app);
       return {};
     }
     case "memory_folder":

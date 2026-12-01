@@ -499,7 +499,7 @@ export class AgentHub {
   async apply(id: string, approvedPaths: readonly string[]): Promise<ApplyResult[]> {
     const live = this.reviewing(id);
     const approved = new Set(approvedPaths);
-    const results = await applyChanges(this.vault, this.filesOf(live), live.changes!, approved);
+    const results = await applyChanges(this.vault, this.filesOf(live), live.changes!, approved, live.record.provider.name);
     const byPath = new Map(results.map((r) => [r.path, r]));
     for (const change of live.record.changes) {
       change.decision = approved.has(change.path) && !change.problem ? "approved" : "rejected";

@@ -227,8 +227,10 @@ both first; section numbers below are the spec's.
   one test per caller in its package's tests
 
 **Interfaces:**
-- Produces the commands of spec §1.7 and `Platform.history`:
-  `{ list(root, { path } | { page }), read(root, version), deleted(root), status(root), clear(root) }`.
+- Produces the commands of spec §1.7 and `VaultConnection.history` (the commands take the vault handle, so the port
+  sits on the open connection rather than on `Platform` with a root): `{ list({ path } | { page }), read(version),
+  deleted(), status(), clear() }`. The host's `memory_commit` request carries the cleaned `app`, so `commitMemory` and
+  `commitForget` can name it.
 
 - [ ] **Step 1: Write the failing tests:** contract: `history.list` after two writes returns two versions newest first
   with `by.kind "you"`; `history.read` returns the bytes; `history.deleted` after `vault.trash`; `history.clear` empties
