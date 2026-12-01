@@ -44,6 +44,7 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
   const [busy, setBusy] = useState(false);
   const texts = useRef(new Map<string, Promise<string>>());
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const read = useCallback(
     (id: string) => {
@@ -153,6 +154,9 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
       setStatus({ text: t.failed });
     } finally {
       setBusy(false);
+      // The pressed button was disabled while it ran, which drops focus to the page: bring it back to the list.
+      const dialog = listRef.current?.closest('[role="dialog"]');
+      if (dialog && !dialog.contains(document.activeElement)) listRef.current?.focus();
     }
   };
 
@@ -178,6 +182,7 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
           ) : (
             entries.length > 0 && (
               <div
+                ref={listRef}
                 className="history-options"
                 role="listbox"
                 aria-label={t.versions}

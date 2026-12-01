@@ -217,7 +217,9 @@ test("text that is cut off shows in full in a tooltip, text that fits shows none
 test("a breadcrumb too long for the page scrolls sideways on its own row: it starts at the page's crumb, a wheel and a focused crumb move only that row", async ({ page }) => {
   for (const name of DEEP.slice(0, -1)) await page.getByRole("treeitem", { name, exact: true }).click();
   await page.getByRole("treeitem", { name: DEEP_PAGE, exact: true }).click();
-  await page.setViewportSize({ width: 760, height: 700 });
+  // Wide enough for the page's own crumb next to the header's buttons (History joined them in 0.14.0), too narrow for
+  // the whole trail.
+  await page.setViewportSize({ width: 800, height: 700 });
   const trail = page.getByRole("navigation", { name: "Breadcrumb" });
   const current = trail.locator('[aria-current="page"]');
   await expect(current).toHaveText(DEEP_PAGE); // the page's own crumb drops ".md"

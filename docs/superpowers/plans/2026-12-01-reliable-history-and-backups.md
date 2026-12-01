@@ -505,6 +505,14 @@ both first; section numbers below are the spec's.
 - [ ] **Step 3: Run** the whole suite as CI does: `pnpm e2e --workers=2 --retries=1` — Expected: PASS.
 - [ ] **Step 4: Commit** `test(e2e): page history, backups and workspace history`
 
+> Built without a clock: the versions come from different writers (you, a change outside Thoth, you again), so each
+> save is its own version without waiting out the grouping window. The restore that meets a newer write holds the
+> restore's `fs.rename` (`bridge.holdNext`) and changes the file on disk meanwhile, which is what a second window's
+> save does to the host, and deterministic. Two bugs found and fixed here: in the web app History said the person's
+> own name instead of "You" (the server list was read before `getMe` answered, so the server's info had no account;
+> the web app now asks for the account first), and after Restore the focus fell out of the dialog (the pressed button
+> is disabled while it runs), so Esc no longer closed it; History puts the focus back on its list.
+
 ### Task 16: Docs, ADR status lines and the privacy notice
 
 **Files:**
