@@ -43,7 +43,8 @@ or adopted, but not of every file.
    **Cap** (this ADR): 1 GiB of blobs per Space; above it, versions of deleted pages go first, then day versions,
    then week versions (each page keeps its two newest), then the newest versions of pages unchanged for 90 days.
 7. **Identity:** a rename or move inside Thoth moves the page's history. An outside move keeps it when the new file
-   has the `thoth_id` of a page deleted in the last 10 minutes. Otherwise a new file is a new page.
+   has the `thoth_id` of a page deleted in the last 10 minutes; when that id is on more than one page, only the page
+   whose last version is the file's exact text. Otherwise a new file is a new page.
 8. **Which history** (this ADR): `<key>` is the SHA-256 of the Space's `vaultId` from `.thoth/config.json`, plus the
    copy id in `.thoth/history-id` once the folder was found to be a copy. A folder opened at a new root adopts the
    history only when it is proven to be the same folder moved: the same folder identity on its disk (device and inode

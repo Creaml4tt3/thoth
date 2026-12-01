@@ -194,7 +194,8 @@ impl History {
     }
 
     /// An outside change at `path` (a file or a folder): new text is a version, a path that is gone is deleted. A new
-    /// file with the `thoth_id` of a live page whose file is gone is that page, moved.
+    /// file with the `thoth_id` of a live page whose file is gone is that page, moved; when several pages have the id,
+    /// only the missing one whose last text it is (`store::continued`).
     pub fn outside(&self, fs: &VaultFs, path: &str, now: i64) -> HostResult<()> {
         let outside = Writer::Outside { closed: false };
         let stat = fs.stat(path)?;
@@ -208,11 +209,16 @@ impl History {
                     if store.list(path)?.0.is_none()
                         && let Some(id) = std::str::from_utf8(&bytes).ok().and_then(|t| crate::mcp::closed::frontmatter_string(t, "thoth_id"))
                     {
-                        for old in store.live_with_thoth_id(&id)? {
-                            if fs.stat(&old)?.is_null() {
-                                store.moved(&old, path)?;
-                                break;
+                        let live = store.live_with_thoth_id(&id)?;
+                        let mut missing = Vec::new();
+                        for (old, hash) in &live {
+                            if fs.stat(old)?.is_null() {
+                                missing.push((old.clone(), hash.clone()));
                             }
+                        }
+                        let hash = crate::history::store::digest(&bytes);
+                        if let Some(old) = crate::history::store::continued(&missing, live.len() - missing.len(), &hash) {
+                            store.moved(old, path)?;
                         }
                     }
                     store.record(path, &bytes, &outside, now)?;

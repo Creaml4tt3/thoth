@@ -1947,6 +1947,27 @@ mod history_tests {
     }
 
     #[test]
+    fn two_missing_pages_with_one_thoth_id_are_never_picked_between_by_chance() {
+        let s = space();
+        let fs = VaultFs::new(open_root_dir(&s.root).unwrap(), false);
+        for (name, text) in [("d1.md", "one"), ("d2.md", "two")] {
+            std::fs::write(s.root.join(name), format!("---\nthoth_id: p9\n---\n{text}")).unwrap();
+        }
+        s.sweep(true);
+        let (d1, d2) = (page_id(&s, "d1.md").unwrap(), page_id(&s, "d2.md").unwrap());
+        std::fs::remove_file(s.root.join("d1.md")).unwrap();
+        std::fs::remove_file(s.root.join("d2.md")).unwrap();
+        // The new paths come before the old ones are reported gone.
+        std::fs::write(s.root.join("n.md"), "---\nthoth_id: p9\n---\nunrelated").unwrap();
+        s.history().outside_batch(&fs, &["n.md".into()], history::sweep::now_ms());
+        let n = page_id(&s, "n.md").unwrap();
+        assert!(n != d1 && n != d2);
+        std::fs::write(s.root.join("m.md"), "---\nthoth_id: p9\n---\ntwo").unwrap();
+        s.history().outside_batch(&fs, &["m.md".into()], history::sweep::now_ms());
+        assert_eq!(page_id(&s, "m.md"), Some(d2));
+    }
+
+    #[test]
     fn a_sweep_after_an_outside_rename_keeps_the_history() {
         let s = space();
         std::fs::write(s.root.join("z.md"), "---\nthoth_id: p3\n---\none").unwrap();

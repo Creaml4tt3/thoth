@@ -252,6 +252,12 @@ outside Thoth". The docs say so.
   same way, whenever it comes back within the 90 days. So the 10-minute limit applies only to a page that went missing
   outside Thoth; a page Thoth deleted (`vault.trash`, a delete in the app) and a Bring back continue at any age.
 - A new file at a deleted page's path, without the same `thoth_id`, is a new page. The deleted one keeps its history.
+- A `thoth_id` on more than one page (a duplicated file, live or deleted) proves nothing by itself: the new file
+  continues a page only when exactly one page could be it (one deleted page that may be revived and no live page with
+  the id; or, for a move, one live page with the id and its file gone). Otherwise it continues the one candidate whose
+  last version has the file's exact text, and if none or several do, it is a new page. Candidates are read in a fixed
+  order (deleted most recently first, then by row id), never picked by chance. A Bring back names the version it
+  restores, so it continues that version's page when the text is that version's, whatever other pages share the id.
 
 #### 1.5 Which history a Space uses
 
