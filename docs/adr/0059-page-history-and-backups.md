@@ -62,7 +62,8 @@ or adopted, but not of every file.
     key and is the first entry, stored, so rotation reads it from the file's first 64 KiB without the central
     directory. The newest 10 of this Space's backups are kept; a ZIP counts as this Space's only when its manifest carries
     that key, so a name alone never gets a file deleted; a file to delete is renamed to a hidden name, checked again
-    there, and only then deleted (else put back, never over a new file); nothing else in the folder is touched. A backup runs once a day while a
+    there, and only then deleted (else put back by a hard link, never over a new file; one a crash left hidden is put back
+    at the next rotation); nothing else in the folder is touched. A backup runs once a day while a
     window of the Space is open, and on "Back up now". Off until a folder is picked.
 11. **A backup restore never overwrites.** It checks every entry first (relative, no `..`, no link, sizes as declared),
     unpacks into a new folder it creates, and opens that in a new window with a new Space id.

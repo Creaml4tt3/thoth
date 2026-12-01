@@ -497,11 +497,13 @@ against its docs.
    carrying this Space's full key. Only that local header and those bytes are read, never the central directory, so a
    large or hostile file in the folder costs at most 64 KiB to look at. A file laid out otherwise, without a key or
    with another key is left alone and not counted. Nothing else in the folder is
-   touched. A file to delete is first renamed to a hidden name only this run knows (`.<name>.<pid>-<ns>.rotating`),
+   touched. A file to delete is first renamed to a hidden name only this run knows (`.<name>.<full Space key>.<pid>-<ns>.rotating`),
    checked again there, and only then deleted; if the check fails (a sync client put another file at that name after
-   the count), it is put back under its name, or under `<name> (1).zip` when a file appeared there meanwhile (a hard
-   link, which never replaces; a disk without hard links gets a rename after a check). The window left: another
-   program replacing the file under the hidden name between the check and the delete.
+   the count), it is put back under its name, or under `<name> (1).zip` when a file appeared there meanwhile. Putting
+   back uses only a hard link, which never replaces; a disk without hard links (FAT, exFAT) leaves the file under its
+   hidden name, logged, never deleted. Each rotation first puts back this Space's hidden files (by the full key in the
+   name) the same way, so a file a crash left between the rename and the delete is counted again. The window left:
+   another program replacing the file under the hidden name between the check and the delete.
 
 A failed or cancelled run deletes its `.part` and leaves the old backups as they are. Stray `.part` files of this Space
 older than a day are deleted at the next run: only names that carry this Space's full key (an unfinished ZIP has no

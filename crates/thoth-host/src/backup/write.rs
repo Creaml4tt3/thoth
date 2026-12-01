@@ -287,8 +287,17 @@ fn read_manifest(path: &Path) -> Option<Value> {
 /// Deletes this Space's backups beyond the newest `keep` (by the time in their names), never `just_made`, and its
 /// unfinished `.part` files older than a day. A ZIP counts as this Space's only when its name matches and its manifest
 /// carries this Space's full key; a file that cannot be opened or carries another key is left alone and not counted.
-/// Nothing else in the folder is touched. Returns how many went.
+/// A file a run left under its hidden name (it stopped between the rename and the delete) is put back first, so it is
+/// counted again. Nothing else in the folder is touched. Returns how many went.
 pub fn rotate(dest: &Path, key_hex: &str, keep: usize, just_made: &str) -> std::io::Result<u32> {
+    for entry in std::fs::read_dir(dest)? {
+        let entry = entry?;
+        if let Some(name) = entry.file_name().to_str().and_then(|n| stranded(n, key_hex))
+            && entry.file_type()?.is_file()
+        {
+            put_back(&entry.path(), dest, name)?;
+        }
+    }
     let mut ours = Vec::new();
     let mut removed = 0;
     let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(24 * 3600);
@@ -325,7 +334,7 @@ pub fn rotate(dest: &Path, key_hex: &str, keep: usize, just_made: &str) -> std::
 /// file under the hidden name between the check and the delete, a name it was never given.
 fn remove_if_ours(dest: &Path, name: &str, key_hex: &str) -> std::io::Result<bool> {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
-    let hidden = dest.join(format!(".{name}.{}-{nanos}.rotating", std::process::id()));
+    let hidden = dest.join(format!(".{name}.{key_hex}.{}-{nanos}.rotating", std::process::id()));
     match std::fs::rename(dest.join(name), &hidden) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         other => other?,
@@ -338,22 +347,39 @@ fn remove_if_ours(dest: &Path, name: &str, key_hex: &str) -> std::io::Result<boo
     Ok(false)
 }
 
-/// Puts a file that turned out not to be this Space's back under its name, never over a file made there meanwhile:
-/// then under `<name> (1).zip` and so on. A hard link fails when the name is taken; a disk without hard links (FAT,
-/// exFAT) gets a rename after a check, which leaves a moment in which a new file at that name could be replaced.
+/// The name of this Space's backup that the hidden name `hidden` (`.<name>.<full key>.<pid>-<ns>.rotating`) holds.
+fn stranded<'a>(hidden: &'a str, key_hex: &str) -> Option<&'a str> {
+    let (rest, _run) = hidden.strip_prefix('.')?.strip_suffix(".rotating")?.rsplit_once('.')?;
+    let name = rest.strip_suffix(key_hex)?.strip_suffix('.')?;
+    is_ours(name, key_hex).map(|_| name)
+}
+
+/// Puts a hidden file back under its name, never over a file made there meanwhile: then under `<name> (1).zip` and so
+/// on. Only a hard link is used, as it fails when the name is taken. A disk without hard links (FAT, exFAT) leaves the
+/// file under its hidden name, logged and never deleted; the next rotation tries again.
 fn put_back(hidden: &Path, dest: &Path, name: &str) -> std::io::Result<()> {
     let stem = name.strip_suffix(".zip").unwrap_or(name);
     for n in 0..100 {
         let to = if n == 0 { dest.join(name) } else { dest.join(format!("{stem} ({n}).zip")) };
-        match std::fs::hard_link(hidden, &to) {
+        match hard_link(hidden, &to) {
             Ok(()) => return std::fs::remove_file(hidden),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) if std::fs::symlink_metadata(&to).is_err() => return std::fs::rename(hidden, &to),
-            Err(e) => return Err(e),
+            Err(e) => {
+                log::warn!("A backup could not be put back under its name and stays hidden ({:?})", e.kind());
+                return Ok(());
+            }
         }
     }
     // 100 names taken: the file stays under its hidden name, never deleted.
     Ok(())
+}
+
+fn hard_link(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if NO_HARD_LINKS.with(std::cell::Cell::get) {
+        return Err(std::io::Error::from(std::io::ErrorKind::Unsupported));
+    }
+    std::fs::hard_link(from, to)
 }
 
 /// The backup's file, which a test can make fail after a number of bytes (a disk that fills up mid-run).
@@ -384,6 +410,8 @@ thread_local! {
     static FAIL_AFTER: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
     /// Runs in `rotate` after the files are counted and before any is deleted (a sync client changing the folder).
     static BEFORE_DELETE: std::cell::RefCell<Option<Hook>> = const { std::cell::RefCell::new(None) };
+    /// A disk without hard links.
+    static NO_HARD_LINKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl Write for Failing {
@@ -640,6 +668,39 @@ pub(crate) mod tests {
         put_back(&hidden, &f.dest, "a (abc123).zip").unwrap();
         assert_eq!(names(&f.dest), ["a (abc123) (1).zip", "a (abc123).zip"]);
         assert_eq!(std::fs::read(f.dest.join("a (abc123) (1).zip")).unwrap(), b"checked");
+        assert_eq!(std::fs::read(f.dest.join("a (abc123).zip")).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_backup_left_under_its_hidden_name_is_put_back_and_counted() {
+        let f = fixture(&[]);
+        let mine: Vec<String> = (1..=11).map(|d| backup_name("Notes", KEY, Local.with_ymd_and_hms(2026, 11, d, 9, 0, 0).unwrap())).collect();
+        for name in &mine[1..] {
+            fake_backup(&f.dest, name, Some(KEY));
+        }
+        // A run stopped after hiding the oldest; another Space's hidden file is not this Space's to put back.
+        let hidden = format!(".{}.{KEY}.1-2.rotating", mine[0]);
+        fake_backup(&f.dest, &hidden, Some(KEY));
+        let twin = format!(".{}.{TWIN}.1-2.rotating", backup_name("Notes", TWIN, Local.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap()));
+        fake_backup(&f.dest, &twin, Some(TWIN));
+        assert_eq!(rotate(&f.dest, KEY, 10, &mine[10]).unwrap(), 1);
+        let mut left = mine[1..].to_vec();
+        left.push(twin);
+        left.sort();
+        assert_eq!(names(&f.dest), left);
+    }
+
+    #[test]
+    fn without_hard_links_a_file_put_back_stays_hidden_and_never_replaces_one() {
+        let f = fixture(&[]);
+        let hidden = f.dest.join(".x.rotating");
+        std::fs::write(&hidden, "checked").unwrap();
+        std::fs::write(f.dest.join("a (abc123).zip"), "new").unwrap();
+        NO_HARD_LINKS.with(|n| n.set(true));
+        let result = put_back(&hidden, &f.dest, "a (abc123).zip");
+        NO_HARD_LINKS.with(|n| n.set(false));
+        result.unwrap();
+        assert_eq!(names(&f.dest), [".x.rotating", "a (abc123).zip"]);
         assert_eq!(std::fs::read(f.dest.join("a (abc123).zip")).unwrap(), b"new");
     }
 
