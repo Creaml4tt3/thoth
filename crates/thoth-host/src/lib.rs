@@ -22,6 +22,7 @@
 pub mod agent;
 #[cfg(unix)]
 mod at;
+pub mod backup;
 pub mod data_dir;
 pub mod diagnostics;
 pub mod error;

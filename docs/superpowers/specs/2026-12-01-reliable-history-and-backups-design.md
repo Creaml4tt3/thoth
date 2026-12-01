@@ -627,6 +627,12 @@ The benchmark the backlog asks for ("10k and 50k-page Private Spaces") gets its 
   "File Attribute Constants". `FILE_ATTRIBUTE_RECALL_ON_OPEN` (`0x00040000`) appears only in directory enumeration, so
   the host checks `RECALL_ON_DATA_ACCESS` and also `FILE_ATTRIBUTE_OFFLINE` (`0x00001000`, "data … not available
   immediately").
+- **The `zip` crate:** pinned at `=9.5.1` (released 2026-11-10, three weeks before this build), default features off,
+  `deflate-flate2` only. It writes the ZIP64 end records by itself past 65,535 entries (a test writes 70,000 and reads
+  them back) and its reader checks each entry's CRC-32 when the entry is read to its end, which the read-back uses.
+  The extended timestamp (`0x5455`, flags `1`, mtime) goes in through `add_extra_field`, which puts it in the local
+  and the central header. A file the vault cannot read (gone meanwhile, or over the vault's 1 GiB read limit) is left
+  out and counted, rather than failing the whole backup.
 - **The history's durability:** the database runs with `synchronous = NORMAL` in WAL mode, so a save does not wait
   for a disk flush (measured: about 1 ms added at p95 for a 20 KB page in a release build, against 8 ms with the
   default `FULL`). A power cut may lose the last versions, never the database.

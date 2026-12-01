@@ -1,0 +1,524 @@
+//! Making a backup (spec §2.1, §2.2): every file the vault walk reaches, the tree order and favorites, and a manifest,
+//! written as `<name>.zip.part` in the picked folder, read back in full, and only then renamed to `<name>.zip`.
+use super::names::{backup_name, is_our_part, is_ours};
+use crate::history::sweep::IGNORED_DIRS;
+use crate::paths::is_reserved_first_segment;
+use crate::vault_fs::VaultFs;
+use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
+use serde_json::{Value, json};
+use std::fs::File;
+use std::io::{BufWriter, Read, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use zip::write::{FullFileOptions, ZipWriter};
+use zip::{CompressionMethod, ZipArchive};
+
+/// The manifest inside every backup; a ZIP without it is not a Thoth backup.
+pub const MANIFEST: &str = ".thoth/backup.json";
+/// The `.thoth/` records a backup keeps: the tree's order and the stars (ADR-0016, ADR-0027).
+pub const RECORDS: [&str; 2] = [".thoth/order.json", ".thoth/favorites.json"];
+/// Files already compressed: stored as they are.
+const STORED: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "pdf", "zip", "gz", "tgz", "7z", "rar", "xz", "bz2", "zst", "mp3", "m4a", "aac", "ogg", "opus",
+    "flac", "mp4", "m4v", "mov", "webm", "mkv", "docx", "xlsx", "pptx", "epub",
+];
+/// The extended timestamp extra field (Info-ZIP `UT`): exact modification times where the reader supports it.
+const EXTENDED_TIMESTAMP: u16 = 0x5455;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Written {
+    /// The backup's file name in the folder.
+    pub file: String,
+    /// Files in it (the manifest not counted), and their bytes before compression.
+    pub files: u64,
+    pub bytes: u64,
+    /// Links met on the walk: counted, never followed.
+    pub links: u64,
+    /// Files that could not be read (gone meanwhile, or over the vault's 1 GiB read limit).
+    pub skipped: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// The folder is not there (an unplugged drive).
+    Missing,
+    /// Its disk is full.
+    Full,
+    /// Thoth may not write there.
+    Denied,
+    /// The folder is inside the Private Space or the app's data folder.
+    Inside,
+    Cancelled,
+    /// Anything else; the code only, never a path.
+    Failed(String),
+}
+
+impl Failure {
+    pub fn of(error: &std::io::Error) -> Failure {
+        use std::io::ErrorKind;
+        match error.kind() {
+            ErrorKind::NotFound => Failure::Missing,
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Failure::Full,
+            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => Failure::Denied,
+            kind => Failure::Failed(format!("{kind:?}")),
+        }
+    }
+
+    /// The reason Settings names (`BackupStatus.last.reason`).
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Failure::Missing => "missing",
+            Failure::Full => "full",
+            Failure::Denied | Failure::Inside => "denied",
+            Failure::Cancelled | Failure::Failed(_) => "failed",
+        }
+    }
+}
+
+fn zip_failure(error: zip::result::ZipError) -> Failure {
+    match error {
+        zip::result::ZipError::Io(e) => Failure::of(&e),
+        other => Failure::Failed(format!("zip: {other}")),
+    }
+}
+
+/// A file to back up: its vault-relative path, size and mtime (ms).
+type Entry = (String, u64, f64);
+
+/// What the walk found: the files to back up, and the links it counted.
+fn walk(fs: &VaultFs) -> Result<(Vec<Entry>, u64), Failure> {
+    let skip: Vec<String> = IGNORED_DIRS.iter().map(|s| (*s).to_owned()).collect();
+    let scanned = fs.scan(&skip, true).map_err(|e| Failure::Failed(e.code.to_owned()))?;
+    let mut files = Vec::new();
+    let mut links = 0;
+    for entry in scanned.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let Some(path) = entry.get("path").and_then(Value::as_str) else { continue };
+        let segments: Vec<&str> = path.split('/').collect();
+        if segments[..segments.len() - 1].iter().any(|s| IGNORED_DIRS.contains(s) || is_reserved_first_segment(s)) {
+            continue;
+        }
+        match entry.get("kind").and_then(Value::as_str) {
+            Some("file") if *segments.last().unwrap_or(&"") != ".DS_Store" => {
+                files.push((
+                    path.to_owned(),
+                    entry.get("size").and_then(Value::as_u64).unwrap_or(0),
+                    entry.get("mtimeMs").and_then(Value::as_f64).unwrap_or(0.0),
+                ));
+            }
+            Some("symlink") => links += 1,
+            _ => {}
+        }
+    }
+    for record in RECORDS {
+        if let Ok(stat) = fs.stat(record)
+            && stat.get("kind").and_then(Value::as_str) == Some("file")
+        {
+            files.push((record.to_owned(), stat.get("size").and_then(Value::as_u64).unwrap_or(0), stat.get("mtimeMs").and_then(Value::as_f64).unwrap_or(0.0)));
+        }
+    }
+    Ok((files, links))
+}
+
+fn options(path: &str, mtime_ms: f64) -> FullFileOptions<'static, 'static> {
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let method = if STORED.contains(&ext.as_str()) { CompressionMethod::Stored } else { CompressionMethod::Deflated };
+    let secs = (mtime_ms / 1000.0).floor() as i64;
+    let local = Local.timestamp_opt(secs, 0).single();
+    let dos = local
+        .and_then(|t| {
+            zip::DateTime::from_date_and_time(
+                t.year().clamp(1980, 2107) as u16,
+                t.month() as u8,
+                t.day() as u8,
+                t.hour() as u8,
+                t.minute() as u8,
+                t.second() as u8,
+            )
+            .ok()
+        })
+        .unwrap_or_default();
+    let mut options = FullFileOptions::default().compression_method(method).last_modified_time(dos).unix_permissions(0o644);
+    if let Ok(secs) = u32::try_from(secs) {
+        let mut field = vec![0x01];
+        field.extend_from_slice(&secs.to_le_bytes());
+        let _ = options.add_extra_field(EXTENDED_TIMESTAMP, field, false);
+    }
+    options
+}
+
+/// Writes a backup of the Space whose files `fs` reaches into `dest`, named for `space` and its key, then checks it.
+/// `root` and `data` are the Space's and the app's folders, which a backup never goes into.
+#[allow(clippy::too_many_arguments)]
+pub fn write_backup(
+    fs: &VaultFs,
+    root: &Path,
+    data: Option<&Path>,
+    space: &str,
+    dest: &Path,
+    key_hex: &str,
+    app: &str,
+    now: DateTime<Local>,
+    progress: &mut dyn FnMut(u64, u64),
+    cancel: &AtomicBool,
+) -> Result<Written, Failure> {
+    let meta = std::fs::metadata(dest).map_err(|e| Failure::of(&e))?;
+    if !meta.is_dir() {
+        return Err(Failure::Missing);
+    }
+    let dest = crate::paths::canonicalize_path(dest).map_err(|e| Failure::of(&e))?;
+    if dest.starts_with(root) || data.and_then(|d| crate::paths::canonicalize_path(d).ok()).is_some_and(|d| dest.starts_with(d)) {
+        return Err(Failure::Inside);
+    }
+    let file = backup_name(space, key_hex, now);
+    let part = dest.join(format!("{file}.part"));
+    let result = (|| {
+        let out = std::fs::OpenOptions::new().write(true).create_new(true).open(&part).map_err(|e| Failure::of(&e))?;
+        let written = write_zip(out, fs, space, app, now, progress, cancel)?;
+        verify(&part, written.files)?;
+        std::fs::rename(&part, dest.join(&file)).map_err(|e| Failure::of(&e))?;
+        Ok(Written { file: file.clone(), ..written })
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    result
+}
+
+fn write_zip(
+    out: File,
+    fs: &VaultFs,
+    space: &str,
+    app: &str,
+    now: DateTime<Local>,
+    progress: &mut dyn FnMut(u64, u64),
+    cancel: &AtomicBool,
+) -> Result<Written, Failure> {
+    let (files, links) = walk(fs)?;
+    let total = files.len() as u64;
+    let mut zip = ZipWriter::new(BufWriter::new(Failing::new(out)));
+    let (mut count, mut bytes, mut skipped) = (0u64, 0u64, 0u64);
+    for (done, (path, _, mtime)) in files.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Failure::Cancelled);
+        }
+        // Each file is whole: Thoth writes by rename, so a read sees one version or the next.
+        let Ok(data) = fs.read(path) else {
+            skipped += 1;
+            continue;
+        };
+        zip.start_file(path.as_str(), options(path, *mtime)).map_err(zip_failure)?;
+        zip.write_all(&data).map_err(|e| Failure::of(&e))?;
+        count += 1;
+        bytes += data.len() as u64;
+        progress(done as u64 + 1, total);
+    }
+    let manifest = json!({ "format": 1, "app": app, "created": now.to_rfc3339(), "space": space, "files": count, "bytes": bytes });
+    zip.start_file(MANIFEST, options(MANIFEST, now.timestamp_millis() as f64)).map_err(zip_failure)?;
+    zip.write_all(manifest.to_string().as_bytes()).map_err(|e| Failure::of(&e))?;
+    let buffered = zip.finish().map_err(zip_failure)?;
+    let file = buffered.into_inner().map_err(|e| Failure::of(e.error()))?.into_inner();
+    file.sync_all().map_err(|e| Failure::of(&e))?;
+    Ok(Written { file: String::new(), files: count, bytes, links, skipped })
+}
+
+/// Reads the whole archive back: every entry's CRC (checked by the reader at each entry's end), and the count against
+/// the manifest.
+pub fn verify(path: &Path, files: u64) -> Result<(), Failure> {
+    let mut archive = ZipArchive::new(File::open(path).map_err(|e| Failure::of(&e))?).map_err(zip_failure)?;
+    if archive.len() as u64 != files + 1 {
+        return Err(Failure::Failed("entry count".into()));
+    }
+    let mut sink = Vec::new();
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(zip_failure)?;
+        sink.clear();
+        entry.read_to_end(&mut sink).map_err(|_| Failure::Failed("crc".into()))?;
+    }
+    let mut manifest = String::new();
+    archive.by_name(MANIFEST).map_err(zip_failure)?.read_to_string(&mut manifest).map_err(|_| Failure::Failed("manifest".into()))?;
+    let declared = serde_json::from_str::<Value>(&manifest).ok().and_then(|m| m.get("files")?.as_u64());
+    if declared != Some(files) {
+        return Err(Failure::Failed("manifest".into()));
+    }
+    Ok(())
+}
+
+/// Deletes this Space's backups beyond the newest `keep` (by the time in their names), never `just_made`, and its
+/// unfinished `.part` files older than a day. Nothing else in the folder is touched. Returns how many went.
+pub fn rotate(dest: &Path, key_hex: &str, keep: usize, just_made: &str) -> std::io::Result<u32> {
+    let mut ours = Vec::new();
+    let mut removed = 0;
+    let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(24 * 3600);
+    for entry in std::fs::read_dir(dest)? {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        if let Some(at) = is_ours(&name, key_hex) {
+            ours.push((at, name));
+        } else if is_our_part(&name, key_hex) && entry.metadata()?.modified()? < day_ago {
+            std::fs::remove_file(entry.path())?;
+            removed += 1;
+        }
+    }
+    ours.sort_by(|a, b| b.cmp(a));
+    let others = if ours.iter().any(|(_, n)| n == just_made) { keep.saturating_sub(1) } else { keep };
+    for (_, name) in ours.iter().filter(|(_, n)| n != just_made).skip(others) {
+        std::fs::remove_file(dest.join(name))?;
+        removed += 1;
+    }
+    Ok(removed)
+}
+
+/// The backup's file, which a test can make fail after a number of bytes (a disk that fills up mid-run).
+struct Failing {
+    file: File,
+    #[cfg(test)]
+    left: Option<u64>,
+}
+
+impl Failing {
+    fn new(file: File) -> Self {
+        Failing {
+            file,
+            #[cfg(test)]
+            left: FAIL_AFTER.with(|f| f.get()),
+        }
+    }
+    fn into_inner(self) -> File {
+        self.file
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL_AFTER: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+impl Write for Failing {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        #[cfg(test)]
+        if let Some(left) = self.left.as_mut() {
+            if *left < buf.len() as u64 {
+                return Err(std::io::Error::from(std::io::ErrorKind::StorageFull));
+            }
+            *left -= buf.len() as u64;
+        }
+        self.file.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl std::io::Seek for Failing {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(pos)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    pub const KEY: &str = "3fa2c1d0e9";
+
+    pub struct Fixture {
+        pub _dirs: tempfile::TempDir,
+        pub root: PathBuf,
+        pub dest: PathBuf,
+        pub fs: VaultFs,
+    }
+
+    pub fn fixture(files: &[(&str, &[u8])]) -> Fixture {
+        let dirs = tempfile::tempdir().unwrap();
+        let base = dirs.path().canonicalize().unwrap();
+        let (root, dest) = (base.join("Notes"), base.join("Backups"));
+        std::fs::create_dir_all(root.join(".thoth")).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        for (path, data) in files {
+            let full = root.join(path);
+            std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+            std::fs::write(full, data).unwrap();
+        }
+        let fs = VaultFs::new(crate::open_root_dir(&root).unwrap(), false);
+        Fixture { _dirs: dirs, root, dest, fs }
+    }
+
+    pub fn now() -> DateTime<Local> {
+        Local.with_ymd_and_hms(2026, 12, 1, 9, 30, 0).unwrap()
+    }
+
+    pub fn run(f: &Fixture, at: DateTime<Local>) -> Result<Written, Failure> {
+        write_backup(&f.fs, &f.root, None, "Notes", &f.dest, KEY, "0.14.0", at, &mut |_, _| {}, &AtomicBool::new(false))
+    }
+
+    fn entries(path: &Path) -> Vec<(String, CompressionMethod)> {
+        let mut archive = ZipArchive::new(File::open(path).unwrap()).unwrap();
+        let mut out: Vec<_> = (0..archive.len()).map(|i| archive.by_index(i).map(|e| (e.name().unwrap().into_owned(), e.compression())).unwrap()).collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut out: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn the_zip_has_every_walked_file_and_the_two_records_and_backup_json() {
+        let f = fixture(&[
+            ("a.md", b"# A"),
+            ("d/b.md", b"# B"),
+            (".thoth/order.json", b"{}"),
+            (".thoth/favorites.json", b"{}"),
+            (".thoth/config.json", b"{\"vaultId\":\"x\"}"),
+        ]);
+        let written = run(&f, now()).unwrap();
+        assert_eq!((written.files, written.bytes), (4, 10));
+        let zip = f.dest.join(&written.file);
+        let listed: Vec<String> = entries(&zip).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(listed, [".thoth/backup.json", ".thoth/favorites.json", ".thoth/order.json", "a.md", "d/b.md"]);
+        let mut archive = ZipArchive::new(File::open(&zip).unwrap()).unwrap();
+        let mut manifest = String::new();
+        archive.by_name(MANIFEST).unwrap().read_to_string(&mut manifest).unwrap();
+        let manifest: Value = serde_json::from_str(&manifest).unwrap();
+        assert_eq!((manifest["format"].clone(), manifest["files"].clone(), manifest["space"].clone()), (json!(1), json!(4), json!("Notes")));
+        assert_eq!(names(&f.dest), [written.file]);
+    }
+
+    #[test]
+    fn it_skips_ignored_dirs_and_links() {
+        let f = fixture(&[("a.md", b"x"), (".git/HEAD", b"x"), ("node_modules/m/i.js", b"x"), (".obsidian/app.json", b"x"), (".trash/old.md", b"x")]);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc", f.root.join("etc")).unwrap();
+        let written = run(&f, now()).unwrap();
+        assert_eq!(written.files, 1);
+        #[cfg(unix)]
+        assert_eq!(written.links, 1);
+    }
+
+    #[test]
+    fn text_is_deflated_and_images_are_stored() {
+        let f = fixture(&[("a.md", b"text text text"), ("p.PNG", b"\x89PNG....")]);
+        let zip = f.dest.join(run(&f, now()).unwrap().file);
+        let found = entries(&zip);
+        assert!(found.contains(&("a.md".into(), CompressionMethod::Deflated)));
+        assert!(found.contains(&("p.PNG".into(), CompressionMethod::Stored)));
+    }
+
+    #[test]
+    fn a_failure_leaves_no_part_file_and_cancel_too() {
+        let f = fixture(&[("a.md", &[7u8; 50_000]), ("b.md", b"b")]);
+        FAIL_AFTER.with(|c| c.set(Some(100)));
+        let failed = run(&f, now());
+        FAIL_AFTER.with(|c| c.set(None));
+        assert_eq!(failed, Err(Failure::Full));
+        assert!(names(&f.dest).is_empty());
+        let cancel = AtomicBool::new(false);
+        let cancelled = write_backup(&f.fs, &f.root, None, "Notes", &f.dest, KEY, "0", now(), &mut |_, _| cancel.store(true, Ordering::Relaxed), &cancel);
+        assert_eq!(cancelled, Err(Failure::Cancelled));
+        assert!(names(&f.dest).is_empty());
+    }
+
+    #[test]
+    fn the_read_back_catches_a_bad_crc() {
+        let f = fixture(&[("a.md", b"hello hello hello hello hello")]);
+        let written = run(&f, now()).unwrap();
+        let zip = f.dest.join(&written.file);
+        verify(&zip, written.files).unwrap();
+        let mut bytes = std::fs::read(&zip).unwrap();
+        // The first entry's data starts after its local header (30 bytes, the name, the extra field).
+        let at = 30 + "a.md".len() + 9 + 2;
+        bytes[at] ^= 0xff;
+        std::fs::write(&zip, bytes).unwrap();
+        assert!(verify(&zip, written.files).is_err());
+        assert!(verify(&f.dest.join(&written.file), written.files + 1).is_err());
+    }
+
+    #[test]
+    fn a_dest_inside_the_space_is_refused_and_a_missing_one_is_missing() {
+        let f = fixture(&[("a.md", b"x")]);
+        std::fs::create_dir(f.root.join("Backups")).unwrap();
+        let inside = write_backup(&f.fs, &f.root, None, "Notes", &f.root.join("Backups"), KEY, "0", now(), &mut |_, _| {}, &AtomicBool::new(false));
+        assert_eq!(inside, Err(Failure::Inside));
+        let data = f.dest.clone();
+        let in_data = write_backup(&f.fs, &f.root, Some(&data), "Notes", &f.dest, KEY, "0", now(), &mut |_, _| {}, &AtomicBool::new(false));
+        assert_eq!(in_data, Err(Failure::Inside));
+        let missing = write_backup(&f.fs, &f.root, None, "Notes", &f.dest.join("unplugged"), KEY, "0", now(), &mut |_, _| {}, &AtomicBool::new(false));
+        assert_eq!(missing, Err(Failure::Missing));
+    }
+
+    #[test]
+    #[ignore = "slow: 70,000 entries; run with -- --ignored zip64"]
+    fn zip64_above_65535_entries() {
+        let f = fixture(&[]);
+        for i in 0..70_000 {
+            let dir = f.root.join(format!("d{}", i / 1000));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(format!("{i}.md")), "x").unwrap();
+        }
+        let written = run(&f, now()).unwrap();
+        assert_eq!(written.files, 70_000);
+        assert_eq!(ZipArchive::new(File::open(f.dest.join(written.file)).unwrap()).unwrap().len(), 70_001);
+    }
+
+    #[test]
+    fn rotate_keeps_10_newest_by_the_name_date_and_touches_nothing_else() {
+        let f = fixture(&[("a.md", b"x")]);
+        let mut made = Vec::new();
+        for day in 1..=12 {
+            let name = backup_name("Notes", KEY, Local.with_ymd_and_hms(2026, 11, day, 9, 0, 0).unwrap());
+            std::fs::write(f.dest.join(&name), "z").unwrap();
+            made.push(name);
+        }
+        let other = backup_name("Notes", "abcdef00", Local.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap());
+        for keep in [other.as_str(), "mine.zip", "Notes.zip"] {
+            std::fs::write(f.dest.join(keep), "z").unwrap();
+        }
+        assert_eq!(rotate(&f.dest, KEY, 10, &made[11]).unwrap(), 2);
+        let left = names(&f.dest);
+        assert!(!left.contains(&made[0]) && !left.contains(&made[1]));
+        assert!(made[2..].iter().all(|m| left.contains(m)));
+        assert!(left.contains(&other) && left.contains(&"mine.zip".to_owned()) && left.contains(&"Notes.zip".to_owned()));
+    }
+
+    #[test]
+    fn rotate_never_deletes_the_one_just_made() {
+        let f = fixture(&[]);
+        let old = backup_name("Notes", KEY, Local.with_ymd_and_hms(2020, 1, 1, 9, 0, 0).unwrap());
+        let newer: Vec<String> = (1..=10).map(|d| backup_name("Notes", KEY, Local.with_ymd_and_hms(2026, 11, d, 9, 0, 0).unwrap())).collect();
+        for name in newer.iter().chain([&old]) {
+            std::fs::write(f.dest.join(name), "z").unwrap();
+        }
+        // A clock set back: the one just made has the oldest name, and stays.
+        rotate(&f.dest, KEY, 10, &old).unwrap();
+        let left = names(&f.dest);
+        assert!(left.contains(&old));
+        assert_eq!(left.len(), 10);
+    }
+
+    #[test]
+    fn stray_part_files_of_this_space_older_than_a_day_are_removed() {
+        let f = fixture(&[]);
+        let part = format!("{}.part", backup_name("Notes", KEY, now()));
+        let fresh = format!("{}.part", backup_name("Notes", KEY, Local.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap()));
+        let theirs = format!("{}.part", backup_name("Notes", "abcdef00", now()));
+        for name in [&part, &fresh, &theirs] {
+            std::fs::write(f.dest.join(name), "z").unwrap();
+        }
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 3600);
+        for name in [&part, &theirs] {
+            File::options().write(true).open(f.dest.join(name)).unwrap().set_modified(old).unwrap();
+        }
+        rotate(&f.dest, KEY, 10, "none").unwrap();
+        assert_eq!(names(&f.dest), {
+            let mut v = vec![fresh, theirs];
+            v.sort();
+            v
+        });
+    }
+}
