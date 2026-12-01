@@ -35,6 +35,7 @@ import { currentPlatform } from "@thoth/app-ui/keyboard/shortcuts.ts";
 import { buildCommands, type Command, type CommandActions } from "@thoth/app-ui/keyboard/commands.ts";
 import { hasOtherWritableWorkspace } from "@thoth/app-ui/transfer/targets.ts";
 import { useEditorActions } from "@thoth/app-ui/keyboard/editor-actions.ts";
+import { requestHistory } from "@thoth/app-ui/history/request.ts";
 import { ShortcutsDialog } from "@thoth/app-ui/keyboard/ShortcutsDialog.tsx";
 import { DesktopFeedbackDialog } from "../feedback/Feedback.tsx";
 import { PdfToPage } from "../modules/PdfToPage.tsx";
@@ -142,6 +143,9 @@ export function Shell() {
   const favoriteOf = (tab: TabTarget): FavoriteRef | null =>
     tab.kind === "page" ? { kind: "private", path: tab.path } : tab.kind === "workspace" ? { kind: "workspace", server: tab.server, workspace: tab.workspace, page: tab.page } : null;
   const favoriteHere = favoriteOf(target);
+  /** The page frame key of a tab's page, for its History (ADR-0059). */
+  const historyKeyOf = (tab: TabTarget): string | null => (tab.kind === "page" && connection.history ? tab.path : null);
+  const historyHere = historyKeyOf(target);
 
   useEffect(() => {
     let live = true;
@@ -341,6 +345,7 @@ export function Shell() {
         }
       : {}),
     ...(favoriteHere && favorites.api.can(favoriteHere) ? { favorite: { on: favorites.api.has(favoriteHere), run: toggleFavorite } } : {}),
+    ...(historyHere ? { history: () => requestHistory(historyHere) } : {}),
     theme: { current: themeNow, set: setTheme },
     openSettings: () => openSettings(),
     importPages: () => openSettings("import"),
@@ -396,6 +401,7 @@ export function Shell() {
     "pane.focusOther": focusOtherPane,
     "region.next": nextRegion,
     "page.favorite": toggleFavorite,
+    "page.history": () => historyHere && requestHistory(historyHere),
     ...(assistant ? { "assistant.ask": () => assistant.ask(), "assistant.size": () => assistant.toggleSize() } : {}),
   });
 
@@ -536,12 +542,26 @@ export function Shell() {
   }, [wantedKey, servers, directory.servers]);
 
   const itemsOf = (state: TabsState): TabItem[] => state.tabs.map((tab) => ({ id: tab.id, label: label(tab.target), ...(tab.target.kind === "page" ? { title: tab.target.path } : {}), ...(tab.pinned ? { pinned: true } : {}) }));
-  /** The tab's menu also stars its page (ADR-0027). */
+  /** The tab's menu also stars its page (ADR-0027) and opens its History (ADR-0059). */
   const tabMenuExtras = (id: string): MenuItem[] => {
     const tab = everyTab.find((x) => x.id === id);
     const ref = tab ? favoriteOf(tab.target) : null;
-    if (!ref || !favorites.api.can(ref)) return [];
-    return [{ id: "favorite", label: favorites.api.has(ref) ? strings.favorites.remove : strings.favorites.add, onSelect: () => favorites.api.toggle(ref) }];
+    const historyKey = tab ? historyKeyOf(tab.target) : null;
+    return [
+      ...(ref && favorites.api.can(ref) ? [{ id: "favorite", label: favorites.api.has(ref) ? strings.favorites.remove : strings.favorites.add, onSelect: () => favorites.api.toggle(ref) }] : []),
+      ...(historyKey
+        ? [
+            {
+              id: "history",
+              label: strings.history.menu,
+              onSelect: () => {
+                tabs.activate(id);
+                requestHistory(historyKey);
+              },
+            },
+          ]
+        : []),
+    ];
   };
 
   /** What a tab shows. Keyed by the tab, so the same page in two panes is two editors (sharing one session, ADR-0030). */

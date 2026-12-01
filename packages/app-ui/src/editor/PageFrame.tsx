@@ -19,6 +19,10 @@ import type { EditorStrings } from "../strings/en.ts";
 import { EDITOR_MODES, pageEditorMode, rememberPageEditorMode, type EditorMode } from "./mode.ts";
 import { loadPlainEditor, plainEditorNow } from "./plain/load.ts";
 import { pageKey } from "./session-pool.ts";
+import { HistoryDialog } from "../history/HistoryDialog.tsx";
+import { useHistoryRequest } from "../history/request.ts";
+import type { HistorySource } from "../history/model.ts";
+import type { PageSession } from "./page-session.ts";
 import { usePaneActive } from "../tabs/pane.ts";
 import { takeCaretRequest } from "./caret-request.ts";
 import type { OpenOptions } from "../tabs/model.ts";
@@ -165,6 +169,11 @@ export interface PageFrameProps {
   nameOf?(id: string): string | null;
   /** A workspace page that reloaded because someone changed it says so (ADR-0041): the text for its author's ID. */
   changeNotice?: { text(by: string | null): string | null; dismiss: string };
+  /**
+   * The page's History (ADR-0059), opened by `requestHistory(modeKey.page)`: where its versions come from (restores go
+   * through this page's session), what to call the page, and whether this person may restore.
+   */
+  history?: { source(session: PageSession): HistorySource; title: string; canRestore: boolean; onOpenSettings?(): void };
 }
 
 /**
@@ -230,6 +239,10 @@ function PageFrameReady(props: PageFrameProps) {
   // One session per page per window (ADR-0030): an editor of the same page in the other pane shares it.
   const { session, state, member, owner } = usePageSession(store, handle, { checkTick: props.checkTick, onWritten: props.onWritten }, pageKey(store, modeKey.space, modeKey.page));
   const paneActive = usePaneActive();
+  const [historyOpen, setHistoryOpen] = useState<{ select?: string } | null>(null);
+  const history = props.history;
+  useHistoryRequest(history ? modeKey.page : null, (select) => setHistoryOpen(select === undefined ? {} : { select }));
+  const historySource = useMemo(() => (history && session ? history.source(session) : null), [history, session]);
 
   // "Created … · Edited … by …" under the breadcrumbs, outside the page's text.
   const nameOf = props.nameOf;
@@ -426,6 +439,16 @@ function PageFrameReady(props: PageFrameProps) {
               if (session.getState().conflict === null) notify.current?.({ kind: "resolved", choice });
             })
           }
+        />
+      )}
+      {historyOpen && history && historySource && (
+        <HistoryDialog
+          title={history.title}
+          source={historySource}
+          canRestore={history.canRestore && state.editable}
+          onClose={() => setHistoryOpen(null)}
+          {...(historyOpen.select === undefined ? {} : { select: historyOpen.select })}
+          {...(history.onOpenSettings ? { onOpenSettings: history.onOpenSettings } : {})}
         />
       )}
     </section>

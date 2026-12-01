@@ -13,6 +13,8 @@
  * source-relative.
  */
 import type { DirEntry, FileStat, ScanEntry, Writer } from "@thoth/local-store";
+
+export type { Writer };
 import type { SourceDirEntry } from "@thoth/importer-core";
 import type { AgentProbe, HostEventBatch, HostHistoryRun } from "@thoth/agent-core";
 

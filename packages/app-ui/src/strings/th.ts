@@ -184,6 +184,7 @@ export const th: Strings = {
   history: {
     button: "ประวัติ", // REVIEW
     command: "ประวัติของหน้า", // REVIEW
+    menu: "ประวัติ…", // REVIEW
     title: (name) => `ประวัติของ ${name}`, // REVIEW
     versions: "ฉบับต่าง ๆ", // REVIEW
     today: "วันนี้", // REVIEW
@@ -686,6 +687,7 @@ export const th: Strings = {
       "folder.new": "โฟลเดอร์ใหม่",
       "theme.cycle": "เปลี่ยนธีม (สว่าง มืด ตามระบบ)",
       "page.favorite": "เพิ่มหน้าที่เปิดอยู่ในรายการโปรด หรือเอาออก",
+      "page.history": "เปิดประวัติของหน้า", // REVIEW
       "tab.new": "แท็บใหม่",
       "tab.close": "ปิดแท็บ",
       "tab.next": "แท็บถัดไป",

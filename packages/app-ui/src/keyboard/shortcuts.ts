@@ -50,6 +50,7 @@ export type ShortcutId =
   | "pane.focusOther"
   | "region.next"
   | "page.favorite"
+  | "page.history"
   | "tree.move"
   | "tree.expand"
   | "tree.open"
@@ -136,6 +137,9 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: "theme.cycle", group: "general", scope: "global", desktop: [{ key: "l", mod: true, shift: true }] },
   // Add the open page to Favorites, or take it out (ADR-0027). Cmd/Ctrl+D is a browser's bookmark key.
   { id: "page.favorite", group: "general", scope: "global", desktop: [{ key: "d", mod: true }], web: [{ code: "KeyD", alt: true, shift: true }] },
+  // The open page's History (ADR-0059): V for versions. Not Cmd/Ctrl+Alt+H (macOS "Hide others"), Cmd/Ctrl+Y (redo on
+  // Windows) or Cmd/Ctrl+Shift+Y (Firefox's Downloads). By physical key, as Option changes the letter on a Mac.
+  { id: "page.history", group: "general", scope: "global", desktop: [{ code: "KeyV", alt: true, shift: true }] },
   { id: "dialog.close", group: "general", scope: "dialog", desktop: [{ key: "Escape" }] },
   // Home (ADR-0029). Cmd/Ctrl+Shift+H is Highlight; by physical key, as Option changes the letter on a Mac (like Pin tab).
   { id: "home.open", group: "general", scope: "global", desktop: [{ code: "KeyH", alt: true, shift: true }] },

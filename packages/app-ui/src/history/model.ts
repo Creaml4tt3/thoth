@@ -3,6 +3,8 @@
  * come from (`HistorySource`), how they group by day, and the line comparison of one version with the page now.
  */
 import { diffLines } from "diff";
+import type { Writer } from "@thoth/platform";
+import type { Strings } from "../strings/en.ts";
 
 export interface HistoryEntry {
   id: string;
@@ -35,6 +37,26 @@ export interface HistorySource {
   read(id: string): Promise<string>;
   /** Writes `text` as the page through its page session: compare-and-swap on what the session knows (spec §1.8). */
   restore(entry: HistoryEntry, text: string): Promise<RestoreResult>;
+}
+
+/** Who wrote a version, in words (spec §1.3). `when` formats a restored version's time. */
+export function writerLabel(by: Writer, t: Strings["history"]["by"], when: (at: number) => string): string {
+  switch (by.kind) {
+    case "you":
+      return t.you;
+    case "app":
+      return by.via === "proposal" ? t.proposal(by.app) : by.via === "assistant" ? t.assistant(by.app) : t.app(by.app);
+    case "import":
+      return t.import;
+    case "transfer":
+      return t.transfer;
+    case "restore":
+      return t.restore(when(by.at));
+    case "outside":
+      return by.closed ? t.closed : t.outside;
+    case "first":
+      return t.first;
+  }
 }
 
 /** Days of the user's calendar, newest first: "today", "yesterday", else the local date as `YYYY-MM-DD`. */

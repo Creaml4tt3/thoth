@@ -214,6 +214,7 @@ export const en = {
   history: {
     button: "History",
     command: "Page history",
+    menu: "History…",
     title: (name: string) => `History of ${name}`,
     versions: "Versions",
     today: "Today",
@@ -758,6 +759,7 @@ export const en = {
       "folder.new": "New folder",
       "theme.cycle": "Change theme (light, dark, system)",
       "page.favorite": "Add the open page to Favorites, or take it out",
+      "page.history": "Open the page's history",
       "tab.new": "New tab",
       "tab.close": "Close tab",
       "tab.next": "Next tab",
