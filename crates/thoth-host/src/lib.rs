@@ -1068,7 +1068,7 @@ impl Host {
         let Some(zip) = self.config.picker.pick_backup(start.as_deref()) else { return Ok(Value::Null) };
         let Some(parent) = self.config.picker.pick_source(true) else { return Ok(Value::Null) };
         let parent = canonicalize_path(&parent).map_err(|e| HostError::io(&e, "open", "the folder"))?;
-        if self.state().vaults.values().any(|v| parent.starts_with(&v.root)) {
+        if self.state().vaults.values().any(|v| paths::is_within(&parent, &v.root)) {
             return Err(HostError::new("INSIDE", "Choose a folder outside your open Private Spaces"));
         }
         let restored = backup::restore::restore(&zip, &parent, chrono::Local::now().date_naive())?;
@@ -1728,7 +1728,8 @@ mod history_tests {
     #[test]
     fn the_restored_root_is_allowed_to_open() {
         let elsewhere = tempfile::tempdir().unwrap();
-        let parent = elsewhere.path().canonicalize().unwrap();
+        // As the folder dialog gives it and the host shows it (on Windows without `\\?\`).
+        let parent = canonicalize_path(elsewhere.path()).unwrap();
         let s = space_picking(true, Arc::new(Picks { zip: backup_zip(&parent), parent: Mutex::new(parent.clone()) }));
         let restored = s.host.call("backup.restore", &json!({ "vault": s.vault }), None).unwrap().0;
         let root = restored["root"].as_str().unwrap().to_owned();

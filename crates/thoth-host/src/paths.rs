@@ -149,9 +149,33 @@ pub fn canonicalize_path(path: &Path) -> std::io::Result<PathBuf> {
     std::fs::canonicalize(path)
 }
 
+/// True when `path`, already from `canonicalize_path`, is `base` or inside it. `base` is canonicalized here too, so
+/// the two are compared in one form whatever form `base` came in (on Windows also with or without `\\?\` and in any
+/// letter case, see `win::paths::starts_with`). For the checks that keep backups and restores out of a Private Space.
+pub fn is_within(path: &Path, base: &Path) -> bool {
+    let base = canonicalize_path(base).unwrap_or_else(|_| base.to_owned());
+    #[cfg(windows)]
+    return crate::win::paths::starts_with(path, &base);
+    #[cfg(not(windows))]
+    path.starts_with(&base)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn is_within_compares_both_sides_in_one_form() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("Notes/Backups")).unwrap();
+        std::fs::create_dir_all(d.path().join("Notes2")).unwrap();
+        let inside = canonicalize_path(&d.path().join("Notes/Backups")).unwrap();
+        // `base` as given (not canonical: a temp folder behind a link on macOS, `\\?\` on Windows) and canonical.
+        for base in [d.path().join("Notes"), std::fs::canonicalize(d.path().join("Notes")).unwrap(), canonicalize_path(&d.path().join("Notes")).unwrap()] {
+            assert!(is_within(&inside, &base), "{base:?}");
+            assert!(!is_within(&canonicalize_path(&d.path().join("Notes2")).unwrap(), &base), "{base:?}");
+        }
+    }
 
     #[test]
     fn vault_paths_follow_domain_rules() {

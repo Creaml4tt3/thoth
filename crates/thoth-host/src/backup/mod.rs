@@ -112,8 +112,8 @@ impl Backups {
     /// Backs up to the folder the user picked: the folder must exist and be outside the Space and the data folder.
     pub fn choose(&self, target: &Target, picked: &Path) -> HostResult<Value> {
         let folder = crate::paths::canonicalize_path(picked).map_err(|e| HostError::io(&e, "open", "the picked folder"))?;
-        let data = target.data.and_then(|d| crate::paths::canonicalize_path(d).ok());
-        if folder.starts_with(target.root) || data.is_some_and(|d| folder.starts_with(d)) {
+        let within = |base: &Path| crate::paths::is_within(&folder, base);
+        if within(target.root) || target.data.is_some_and(within) {
             return Err(HostError::not_allowed("Backups go to a folder outside the Private Space and outside Thoth's own folder"));
         }
         let mut settings = load(target.dir);

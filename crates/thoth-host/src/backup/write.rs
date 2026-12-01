@@ -169,7 +169,7 @@ pub fn write_backup(
         return Err(Failure::Missing);
     }
     let dest = crate::paths::canonicalize_path(dest).map_err(|e| Failure::of(&e))?;
-    if dest.starts_with(root) || data.and_then(|d| crate::paths::canonicalize_path(d).ok()).is_some_and(|d| dest.starts_with(d)) {
+    if crate::paths::is_within(&dest, root) || data.is_some_and(|d| crate::paths::is_within(&dest, d)) {
         return Err(Failure::Inside);
     }
     let file = backup_name(space, key_hex, now);
