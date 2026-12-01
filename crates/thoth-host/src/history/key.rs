@@ -51,8 +51,15 @@ fn identity_key(vault_id: &str, copy: Option<&str>) -> String {
 }
 
 /// The folder of `root`'s history under `base` (a canonical folder), made owner-only; a link on the way is refused.
-/// `copy` is the Space's copy id; `give_copy_id` writes a new one into the Space and says whether it could.
-pub fn space_key(base: &Path, root: &Path, vault_id: Option<&str>, copy: Option<&str>, give_copy_id: &mut dyn FnMut(&str) -> bool) -> HostResult<PathBuf> {
+/// `copy` is the Space's copy id; `give_copy_id` creates the file with a new one, never over one there, and returns
+/// the id the file then holds: the new one, or one another window wrote first; None when there is none to use.
+pub fn space_key(
+    base: &Path,
+    root: &Path,
+    vault_id: Option<&str>,
+    copy: Option<&str>,
+    give_copy_id: &mut dyn FnMut(&str) -> Option<String>,
+) -> HostResult<PathBuf> {
     let spaces = base.join(DIR);
     let key = match vault_id {
         None => crate::index_home::digest(root),
@@ -60,12 +67,10 @@ pub fn space_key(base: &Path, root: &Path, vault_id: Option<&str>, copy: Option<
             let key = identity_key(id, copy);
             match stored_root(&spaces.join(&key).join(FILE)) {
                 Some((old, old_file)) if old != root && is_copy(&old, old_file.as_deref(), root, id, copy) => {
-                    let fresh = new_copy_id()?;
-                    if give_copy_id(&fresh) {
-                        identity_key(id, Some(&fresh))
-                    } else {
+                    match give_copy_id(&new_copy_id()?) {
+                        Some(won) => identity_key(id, Some(&won)),
                         // The Space cannot be written: a history for this place, as good as it gets.
-                        hex(format!("{id}\n{}", root.to_string_lossy()).as_bytes())
+                        None => hex(format!("{id}\n{}", root.to_string_lossy()).as_bytes()),
                     }
                 }
                 _ => key,
@@ -185,9 +190,37 @@ mod tests {
     /// `space_key` the way the host calls it: the Space's copy id read from it, a new one written into it.
     fn open(base: &Path, root: &Path, id: &str) -> PathBuf {
         let copy = std::fs::read(root.join(COPY_ID)).ok().and_then(|b| copy_id(&b));
-        let dir = space_key(base, root, Some(id), copy.as_deref(), &mut |new| std::fs::write(root.join(COPY_ID), new).is_ok()).unwrap();
+        let dir = space_key(base, root, Some(id), copy.as_deref(), &mut |new| create_copy_id(root, new, copy.as_deref())).unwrap();
         set_root(&dir, root);
         dir
+    }
+
+    /// As the host gives a copy id: an exclusive create; else the id there when it is not the one read before
+    /// (`before`), or the file replaced.
+    fn create_copy_id(root: &Path, new: &str, before: Option<&str>) -> Option<String> {
+        use std::io::Write;
+        match std::fs::File::options().write(true).create_new(true).open(root.join(COPY_ID)) {
+            Ok(mut file) => file.write_all(new.as_bytes()).is_ok().then(|| new.to_owned()),
+            Err(_) => match std::fs::read(root.join(COPY_ID)).ok().and_then(|b| copy_id(&b)) {
+                Some(won) if Some(won.as_str()) != before => Some(won),
+                _ => std::fs::write(root.join(COPY_ID), new).is_ok().then(|| new.to_owned()),
+            },
+        }
+    }
+
+    #[test]
+    fn a_copy_id_written_first_by_another_window_is_the_one_used() {
+        let (_d, base) = base();
+        let (old, copy) = (base.join("Notes"), base.join("Notes copy"));
+        space(&old, "id1");
+        open(&base, &old, "id1");
+        copy_tree(&old, &copy);
+        // This window read no copy id; another one then wrote its own.
+        let theirs = new_copy_id().unwrap();
+        std::fs::write(copy.join(COPY_ID), &theirs).unwrap();
+        let dir = space_key(&base, &copy, Some("id1"), None, &mut |new| create_copy_id(&copy, new, None)).unwrap();
+        assert_eq!(dir, base.join(DIR).join(identity_key("id1", Some(&theirs))));
+        assert_eq!(std::fs::read_to_string(copy.join(COPY_ID)).unwrap(), theirs);
     }
 
     fn copy_tree(from: &Path, to: &Path) {
@@ -220,7 +253,7 @@ mod tests {
         let a = open(&base, &root, "id1");
         assert_eq!(open(&base, &root, "id1"), a);
         assert!(!a.to_string_lossy().contains("Notes"));
-        assert_ne!(space_key(&base, &root, Some("id2"), None, &mut |_| true).unwrap(), a);
+        assert_ne!(space_key(&base, &root, Some("id2"), None, &mut |new| Some(new.to_owned())).unwrap(), a);
     }
 
     #[test]
@@ -293,7 +326,7 @@ mod tests {
         forget(&a);
         let moved = base.join("Drive").join("Moved");
         std::fs::rename(&original, &moved).unwrap();
-        assert_ne!(space_key(&base, &moved, Some("id1"), None, &mut |_| true).unwrap(), a);
+        assert_ne!(space_key(&base, &moved, Some("id1"), None, &mut |new| Some(new.to_owned())).unwrap(), a);
     }
 
     #[test]
@@ -312,7 +345,7 @@ mod tests {
         assert_ne!(a, b);
         // The drive comes back: the original keeps its history.
         std::fs::rename(base.join("Unplugged"), &original).unwrap();
-        assert_eq!(space_key(&base, &original, Some("id1"), None, &mut |_| true).unwrap(), a);
+        assert_eq!(space_key(&base, &original, Some("id1"), None, &mut |new| Some(new.to_owned())).unwrap(), a);
     }
 
     #[cfg(unix)]
@@ -338,22 +371,22 @@ mod tests {
         space(&old, "id1");
         let a = open(&base, &old, "id1");
         copy_tree(&old, &copy);
-        let b = space_key(&base, &copy, Some("id1"), None, &mut |_| false).unwrap();
+        let b = space_key(&base, &copy, Some("id1"), None, &mut |_| None).unwrap();
         assert_ne!(a, b);
-        assert_eq!(space_key(&base, &copy, Some("id1"), None, &mut |_| false).unwrap(), b);
+        assert_eq!(space_key(&base, &copy, Some("id1"), None, &mut |_| None).unwrap(), b);
     }
 
     #[test]
     fn a_missing_or_bad_id_uses_the_root_digest() {
         let (_d, base) = base();
         let root = base.join("Notes");
-        assert_eq!(space_key(&base, &root, None, None, &mut |_| true).unwrap(), base.join(DIR).join(crate::index_home::digest(&root)));
+        assert_eq!(space_key(&base, &root, None, None, &mut |new| Some(new.to_owned())).unwrap(), base.join(DIR).join(crate::index_home::digest(&root)));
     }
 
     #[test]
     fn the_folders_are_owner_only_and_a_link_is_refused() {
         let (_d, base) = base();
-        let key = |base: &Path| space_key(base, Path::new("/n"), Some("id1"), None, &mut |_| true);
+        let key = |base: &Path| space_key(base, Path::new("/n"), Some("id1"), None, &mut |new| Some(new.to_owned()));
         let dir = key(&base).unwrap();
         #[cfg(unix)]
         {

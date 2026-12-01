@@ -294,7 +294,10 @@ A host without a data folder (a test harness, or a start where Tauri found none)
 Settings (my call). ADR-0046's temporary folder suits a rebuildable index, but a history that vanishes at exit would
 mislead.
 
-Two windows on one folder share one `History` (the host keeps a map by key, as it shares the index). A database that
+Two windows on one folder share one `History` (the host keeps a map by key, as it shares the index). Reading the
+copy id, deciding and writing a new one happen under that map's lock, so two windows opening a copy at once decide
+once. The id file is created exclusively; if it appeared since it was read, the id in it is used. Only a file that
+still holds the id read before (it came with the copied folder) or an unreadable one is replaced. A database that
 fails its integrity check at open is renamed to `history.sqlite.broken-<date>` (kept, never deleted by Thoth) and a
 new one is started; Settings says when that happened.
 

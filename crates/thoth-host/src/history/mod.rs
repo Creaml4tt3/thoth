@@ -114,10 +114,23 @@ impl Histories {
         let Some(data) = data else { return Ok(None) };
         let base = crate::index_home::canonical_base(data)?;
         let id = config.and_then(key::vault_id);
-        let copy = fs.and_then(|fs| fs.read(key::COPY_ID).ok()).and_then(|b| key::copy_id(&b));
-        let mut give = |new: &str| fs.is_some_and(|fs| fs.write(key::COPY_ID, new.as_bytes(), false).is_ok());
-        let dir = key::space_key(&base, root, id.as_deref(), copy.as_deref(), &mut give)?;
+        // Reading the copy id, deciding and writing one happen under the lock, so two windows opening a copy at once
+        // decide once; the exclusive create covers another app writing it in between.
         let mut open = self.open.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let read = || fs.and_then(|fs| fs.read(key::COPY_ID).ok()).and_then(|b| key::copy_id(&b));
+        let copy = read();
+        let mut give = |new: &str| match fs?.write(key::COPY_ID, new.as_bytes(), true) {
+            Ok(()) => Some(new.to_owned()),
+            Err(e) if e.code == "EEXIST" => match read() {
+                // Another app wrote one after the read above: that one is used.
+                Some(won) if Some(won.as_str()) != copy.as_deref() => Some(won),
+                // Still the one read above (copied with the folder) or unreadable: replaced.
+                // shortcut: a second app process writing in this moment could be overwritten, lock across processes if two ever run.
+                _ => fs?.write(key::COPY_ID, new.as_bytes(), false).ok().map(|()| new.to_owned()),
+            },
+            Err(_) => None,
+        };
+        let dir = key::space_key(&base, root, id.as_deref(), copy.as_deref(), &mut give)?;
         open.retain(|_, h| h.strong_count() > 0);
         if let Some(history) = open.get(&dir).and_then(Weak::upgrade) {
             return Ok(Some(history));
@@ -145,6 +158,37 @@ mod tests {
         assert_eq!(a.short_key().len(), 6);
         let other = histories.for_root(Some(d.path()), Path::new("/m"), Some(br#"{"vaultId":"id2"}"#), None, NOW).unwrap().unwrap();
         assert!(!Arc::ptr_eq(&a, &other));
+    }
+
+    #[test]
+    fn windows_opening_a_copy_at_once_agree_on_one_copy_id() {
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path().canonicalize().unwrap();
+        let (data, old, copy) = (base.join("data"), base.join("Notes"), base.join("Notes copy"));
+        let config = br#"{"vaultId":"id1"}"#;
+        for root in [&old, &copy] {
+            std::fs::create_dir_all(root.join(".thoth")).unwrap();
+            std::fs::write(root.join(".thoth/config.json"), config).unwrap();
+        }
+        let histories = Histories::default();
+        let fs_old = crate::vault_fs::VaultFs::new(crate::open_root_dir(&old).unwrap(), false);
+        let original = histories.for_root(Some(&data), &old, Some(config), Some(&fs_old), NOW).unwrap().unwrap();
+        let opened: Vec<_> = std::thread::scope(|s| {
+            let open = || {
+                let fs = crate::vault_fs::VaultFs::new(crate::open_root_dir(&copy).unwrap(), false);
+                histories.for_root(Some(&data), &copy, Some(config), Some(&fs), NOW).unwrap().unwrap()
+            };
+            let all: Vec<_> = (0..8).map(|_| s.spawn(open)).collect();
+            all.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert!(opened.iter().all(|h| Arc::ptr_eq(h, &opened[0])));
+        assert_ne!(opened[0].dir, original.dir);
+        assert!(key::copy_id(&std::fs::read(copy.join(key::COPY_ID)).unwrap()).is_some());
+        // The id in the folder is the one its history was chosen by: a later open, in a new app run, finds it again.
+        let dir = opened[0].dir.clone();
+        drop(opened);
+        let again = crate::vault_fs::VaultFs::new(crate::open_root_dir(&copy).unwrap(), false);
+        assert_eq!(Histories::default().for_root(Some(&data), &copy, Some(config), Some(&again), NOW).unwrap().unwrap().dir, dir);
     }
 
     #[test]
