@@ -8,6 +8,15 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Added
+
+- Page history: open History from a page (the clock button, "Page history" in the command palette, or Alt+Shift+V) to see its earlier versions, compare one with the page as it is now, and restore it. Thoth keeps every version for 7 days and one a day for 90 days, on this computer only, and says who made each change: you, an agent such as Codex, or a change made outside Thoth.
+- Deleted pages keep their history for 90 days: open "Deleted pages" to bring one back, even after it was renamed or moved first.
+- Backups: Settings → Backups saves a ZIP of your Private Space's pages and attachments to a folder you choose (another folder, an external drive, or iCloud Drive or Google Drive) once a day while Thoth is open, keeps the last 10, and shows when the last one ran. "Back up now" makes one at once, and "Restore from a backup" unpacks one into a new folder without touching your current Private Space.
+- Workspace pages have History too, in the desktop and the web app: see every saved revision and who wrote it, compare, and restore one as a new revision.
+
 ## [0.13.1] - 2026-11-30
 
 ### Fixed

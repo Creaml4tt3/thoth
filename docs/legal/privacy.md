@@ -59,6 +59,13 @@ download site. It does not cover:
   masks file paths, links and email addresses. The log is sent only if you
   include it in a problem report, after you have seen every line. You can turn
   the log off in Settings, which also deletes it.
+
+  <!-- REVIEW: owner -->
+  The app keeps earlier versions of your pages (page history) in its own folder on your computer, never in your
+  notes folder. It never sends them anywhere: they are not in problem reports or backups, and connected apps cannot
+  read them. Settings → Private Space → "Delete page history…" deletes them. Backups, once you turn them on, are
+  written only to the folder you choose; if that folder is synced by a service such as iCloud Drive or Google Drive,
+  that service uploads them.
 - **Servers run by other people.** If you connect to a Thoth server that
   someone else hosts, that person is responsible for your data on it.
 

@@ -531,6 +531,8 @@ both first; section numbers below are the spec's.
 - [ ] **Step 2: Run** `pnpm vitest run tests/release` (the changelog parity test) — Expected: PASS.
 - [ ] **Step 3: Commit** `docs: page history and backups`
 
+> The CHANGELOG lines go under `## [Unreleased]` here; Task 17 dates them.
+
 ### Task 17: Release files for 0.14.0 and the backlog
 
 **Files:**

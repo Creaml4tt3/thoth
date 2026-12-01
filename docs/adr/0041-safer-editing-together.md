@@ -1,6 +1,6 @@
 # ADR-0041: Safer editing together: change notices, presence and live updates
 
-- **Status:** Proposed
+- **Status:** Proposed; its open question on a link to the previous version is answered by 0059
 - **Date:** 2026-11-01
 - **Deciders:** owner (option A: notices, presence and live hints now; live co-editing later); implementation agent (the
   rest, marked "(this ADR)")
@@ -120,6 +120,7 @@ Section 8 (conditional writes, change feed, events), section 13 (real-time colla
 
 ## Open questions
 
-- A link from the notice to the previous version, once the apps have a revision-history view.
+- ~~A link from the notice to the previous version, once the apps have a revision-history view.~~ Answered by
+  ADR-0059: the notice's **See what changed** opens the page's History.
 - Streaming change hints through the desktop host (rule 13).
 - Whether presence should also say "is editing" (typing recently) rather than "has it open".

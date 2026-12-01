@@ -81,6 +81,17 @@ Markdown, or give them to the assistant.
 Deleted workspace pages and folders go to the workspace's Trash (**Trash…** in the workspace menu) and stay there 30
 days. Owners and managers can **Restore** anything, or **Delete for good…**. Editors can restore what they deleted.
 
+## Page history
+
+Every save of a workspace page is a revision on the server. Open the page's **History** (the clock button in its
+header, **History…** in its menu, or Alt+Shift+V) to see who saved each one, compare one with the page now, and copy
+its text. The line under the title that says who edited the page last opens it too, and so does **See what changed**
+on the notice that someone changed the page.
+
+Owners and editors can **Restore this version**: it is saved as a new revision, so nothing is lost and everyone sees
+it. If someone saved the page in the meantime, nothing is restored. Viewers can look and copy, but not restore. A
+server may keep revisions for a limited time; History then says for how many days.
+
 ## Deleting a workspace
 
 An owner can delete a workspace from its menu. For 30 days an owner can restore it,

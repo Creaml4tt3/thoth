@@ -52,6 +52,49 @@ whether Today should use the same folder, file name and template.
 Pages open in tabs. Right-click a tab to pin it, or to split it to the right.
 Star a page with **Favorite** to keep it in the sidebar's Favorites.
 
+## Page history
+
+Thoth keeps earlier versions of your Private Space's pages, so you can see what changed and go back.
+
+- **Open it**: the clock button (**History**) in a page's header, **History…** in the right-click menu of a page or
+  its tab, **Page history** in the command palette, or Alt+Shift+V.
+- **Compare**: pick a version on the left. **Changes to now** shows what changed between that version and the page as
+  it is now; **This version** shows its whole text. **Copy text** copies it.
+- **Restore**: **Restore this version** puts that text back. Your current text is kept as a version first, and
+  **Undo** right after puts it back. If the page changed in another window or another app in the meantime, nothing is
+  restored and Thoth says so.
+- **Who changed it**: each version says who made it: You, an app you connected (for example "Codex (proposal you
+  applied)"), Import, a change made outside Thoth, or "First version Thoth saw".
+- **Deleted pages**: Settings → Private Space → **Deleted pages…** (or **Deleted pages** in the command palette) lists
+  pages deleted in the last 90 days. Pick one and a version, then **Bring back**. If its place is taken, it comes
+  back next to it with a new name. A deleted page may also still be in the system Trash.
+
+Thoth keeps every version for 7 days, then one a day for 90 days. A page larger than 2 MB has no history. When the
+history passes 1 GB, Thoth keeps fewer old versions and Settings says so.
+
+The history stays on this computer, in Thoth's own folder, not in your notes folder. It is not in backups, and each
+computer has its own. Settings → Private Space shows its size; **Delete page history…** removes it and leaves your
+pages as they are.
+
+## Backups
+
+Thoth can save a copy of your Private Space to a folder you choose: another folder, an external drive, or a folder in
+iCloud Drive or Google Drive.
+
+- **Turn it on**: Settings → **Backups** → **Choose a folder…**. Thoth then makes a backup once a day while it is open,
+  and keeps the last 10 in that folder. Nothing runs while Thoth is closed.
+- **Back up now** makes one at once. Settings shows when the last one ran, and says why if it failed (for example, the
+  drive is not connected). If the last good backup is more than 3 days old, a notice says so.
+- **What is inside**: each backup is a ZIP file named after the Private Space and the time, with your pages,
+  attachments and other files, and the sidebar's order and favorites. Page history and the search index are not in it.
+  A file that iCloud or OneDrive has not downloaded yet is downloaded to be backed up.
+- **Where it goes**: only to the folder you chose. If that folder is in iCloud Drive, Google Drive or a similar folder,
+  that service uploads your backups.
+- **Restore from a backup…** asks for a backup file and a folder to put it in. Thoth unpacks it into a new folder there
+  (for example "Notes (restored 2026-12-01)") and opens it in a new window. Your current Private Space is not changed.
+  A name this computer cannot use is renamed, and Thoth lists those files.
+- **Stop backing up** forgets the folder. The backups already made stay there.
+
 ## Open a Markdown file from anywhere
 
 Right-click any `.md` file in Finder or File Explorer and choose **Open With → Thoth**, or drop it on Thoth's icon.

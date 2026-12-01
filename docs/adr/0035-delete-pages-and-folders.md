@@ -1,6 +1,6 @@
 # ADR-0035: Deleting pages and folders from the trees
 
-- **Status:** Proposed
+- **Status:** Proposed; rule 5 refined by 0059 (deleted Private Space pages keep their history, and Bring back)
 - **Date:** 2026-10-29
 - **Deciders:** owner (rules 1 and 2); implementation agent (the rest, marked "(this ADR)")
 - **Refines:** ADR-0001 (the vault's files), ADR-0008 (host commands granted by name), ADR-0016 (the trees).
