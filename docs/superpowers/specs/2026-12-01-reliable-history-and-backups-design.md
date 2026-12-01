@@ -248,14 +248,39 @@ outside Thoth". The docs say so.
 
 #### 1.5 Which history a Space uses
 
-`<key>` is the hex SHA-256 of the Space's `vaultId` (`.thoth/config.json`, a UUIDv7 the vault writes on first open).
-The folder name says nothing readable. `meta` holds the `vault_id` and the canonical root it was last opened at.
+`<key>` is the hex SHA-256 of the Space's identity: its `vaultId` (`.thoth/config.json`, a UUIDv7 the vault writes on
+first open), and, once Thoth has found the folder to be a copy, the copy id in `.thoth/history-id` (32 random hex
+characters Thoth writes there at that moment; key `sha256(vaultId + "\ncopy\n" + copy id)`). Both files travel with
+the folder, so the identity does too. The folder name says nothing readable. `meta` holds the `vault_id`, the
+canonical root it was last opened at (`root`), and that folder's identity on its disk (`root_file`, device and inode;
+not on Windows).
 
-- Same id, same root: use it.
-- Same id, another root, and the old root no longer has a `config.json` with that id: the folder was renamed or moved.
-  Update `meta.root` and use it.
-- Same id, another root, and the old root still has that id: this folder is a copy. Use
-  `<data>/spaces/<sha256(vaultId + "\n" + canonical root)>/` instead, a history of its own.
+A history opened at another root than `meta.root` decides, in this order:
+
+1. The old root still holds this identity (the same `vaultId` and the same copy id, or both without one): this folder
+   is a **copy**.
+2. This folder is the one the history saw (the same `root_file`): it was **moved** or renamed, or its drive came back
+   at another mount point. Use the history and update `meta.root`.
+3. It is another folder on the same disk (the same device, another inode): a **copy**, whatever became of the
+   original.
+4. The old root's parent folder can be looked at and the Space is not there: it was **moved** (to another disk, or
+   on Windows). Use the history.
+5. Otherwise the old place cannot be reached (an unplugged drive, a network share that is offline): unreachable is
+   not moved, so this folder is treated as a **copy**. It never gets the other folder's history.
+
+A copy gets a new copy id written to its `.thoth/history-id` and so a history of its own, which then follows it when
+it is moved. If that file cannot be written (a read-only folder), the copy uses
+`<data>/spaces/<sha256(vaultId + "\n" + canonical root)>/` for this place instead.
+
+| Case | What happens |
+| --- | --- |
+| Moved or renamed | Rule 2 (or 4): the history follows. |
+| Copied | Rule 1: the copy gets a copy id and its own history; the original keeps its own. |
+| Copied, then the copy moved | The copy's id travels with it: rule 2 or 4 for the copy id's history, which follows. |
+| Copied, then the original moved, the copy opened first | Rule 3 on one disk: the copy gets its own; the moved original keeps the history. Across disks or on Windows rule 4 cannot tell them apart and the first one opened takes it. |
+| Original offline (unplugged drive), copy opened | Rule 5: the copy gets its own; the original keeps its history when it is back. |
+| Original offline and the same folder opened at a new mount point | Rule 2 where the system gives folder identities; otherwise rule 5, and it starts a new history (the old one is kept in the data folder, not deleted). |
+
 - A missing or malformed `vaultId`: the key is ADR-0046's root digest.
 
 A host without a data folder (a test harness, or a start where Tauri found none) keeps **no** history and says so in
@@ -665,7 +690,8 @@ The benchmark the backlog asks for ("10k and 50k-page Private Spaces") gets its 
   identity (rename and folder move update paths, trash and `deleteFileAtomic` mark deleted, an outside move with
   `thoth_id` within 10 minutes revives, a new file at a deleted path without the id is new); retention with a fake
   clock (7 days, one a day to 90, the newest of a live page kept, deleted pages gone at 90 days, the cap order, blobs
-  collected); the key rules (moved folder adopts, copied folder gets its own, missing id falls back); a broken database
+  collected); the key rules (moved folder adopts, copied folder gets its own and keeps it when moved, an offline
+  original is never taken for moved, missing id falls back); a broken database
   is moved aside; a history failure never fails `fs.rename` (a read-only store); the watcher and sweep labels; links
   refused and folders owner-only. Backups: name pattern, 10 kept and other files untouched, `.part` removed on failure
   and cancel, the read-back check, refusing a folder inside the Space, ZIP64 above 65,535 entries; restore refuses

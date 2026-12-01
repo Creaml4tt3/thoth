@@ -44,9 +44,12 @@ or adopted, but not of every file.
    then week versions (each page keeps its two newest), then the newest versions of pages unchanged for 90 days.
 7. **Identity:** a rename or move inside Thoth moves the page's history. An outside move keeps it when the new file
    has the `thoth_id` of a page deleted in the last 10 minutes. Otherwise a new file is a new page.
-8. **Which history** (this ADR): `<key>` is the SHA-256 of the Space's `vaultId` from `.thoth/config.json`. A folder
-   opened at a new root adopts the history when the old root no longer has that id (it was moved), and gets a history
-   of its own when the old root still has it (it is a copy). A missing id falls back to ADR-0046's root digest.
+8. **Which history** (this ADR): `<key>` is the SHA-256 of the Space's `vaultId` from `.thoth/config.json`, plus the
+   copy id in `.thoth/history-id` once the folder was found to be a copy. A folder opened at a new root adopts the
+   history only when it is shown to be the same folder moved (the same folder identity on its disk, or the old place
+   visible and empty). It is a copy when the old root still has the identity or it is another folder on the same disk,
+   and when the old place cannot be reached (unreachable is not moved). A copy gets a new copy id written into it, so
+   its own history follows it when it moves. A missing id falls back to ADR-0046's root digest.
 9. **Restore is a save.** It goes through the page session: pending edits are saved first, then the old text is written
    with compare-and-swap on the hash the session knows; a conflict writes nothing. The version before is in history,
    so a restore is undone by restoring that. A deleted page is brought back by an exclusive create at its last path or

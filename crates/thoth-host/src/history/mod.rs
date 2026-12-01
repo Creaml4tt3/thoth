@@ -60,6 +60,9 @@ impl History {
             other => other?,
         };
         store.set_meta("root", &root.to_string_lossy())?;
+        if let Some(file) = key::file_id(root) {
+            store.set_meta("root_file", &file)?;
+        }
         if let Some(id) = vault_id {
             store.set_meta("vault_id", id)?;
         }
@@ -98,13 +101,23 @@ pub struct Histories {
 }
 
 impl Histories {
-    /// The history of the Space at `root` (canonical), whose `.thoth/config.json` holds `config`. None without a data
-    /// folder: a history that vanished at exit would mislead, so there is none.
-    pub fn for_root(&self, data: Option<&Path>, root: &Path, config: Option<&[u8]>, now: i64) -> HostResult<Option<Arc<History>>> {
+    /// The history of the Space at `root` (canonical), whose `.thoth/config.json` holds `config`; `fs` reaches the
+    /// Space, to read and write its copy id (`key::COPY_ID`). None without a data folder: a history that vanished at
+    /// exit would mislead, so there is none.
+    pub fn for_root(
+        &self,
+        data: Option<&Path>,
+        root: &Path,
+        config: Option<&[u8]>,
+        fs: Option<&crate::vault_fs::VaultFs>,
+        now: i64,
+    ) -> HostResult<Option<Arc<History>>> {
         let Some(data) = data else { return Ok(None) };
         let base = crate::index_home::canonical_base(data)?;
         let id = config.and_then(key::vault_id);
-        let dir = key::space_key(&base, root, id.as_deref())?;
+        let copy = fs.and_then(|fs| fs.read(key::COPY_ID).ok()).and_then(|b| key::copy_id(&b));
+        let mut give = |new: &str| fs.is_some_and(|fs| fs.write(key::COPY_ID, new.as_bytes(), false).is_ok());
+        let dir = key::space_key(&base, root, id.as_deref(), copy.as_deref(), &mut give)?;
         let mut open = self.open.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         open.retain(|_, h| h.strong_count() > 0);
         if let Some(history) = open.get(&dir).and_then(Weak::upgrade) {
@@ -127,28 +140,28 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let histories = Histories::default();
         let config = br#"{"vaultId":"id1"}"#;
-        let a = histories.for_root(Some(d.path()), Path::new("/n"), Some(config), NOW).unwrap().unwrap();
-        let b = histories.for_root(Some(d.path()), Path::new("/n"), Some(config), NOW).unwrap().unwrap();
+        let a = histories.for_root(Some(d.path()), Path::new("/n"), Some(config), None, NOW).unwrap().unwrap();
+        let b = histories.for_root(Some(d.path()), Path::new("/n"), Some(config), None, NOW).unwrap().unwrap();
         assert!(Arc::ptr_eq(&a, &b));
         assert_eq!(a.short_key().len(), 6);
-        let other = histories.for_root(Some(d.path()), Path::new("/m"), Some(br#"{"vaultId":"id2"}"#), NOW).unwrap().unwrap();
+        let other = histories.for_root(Some(d.path()), Path::new("/m"), Some(br#"{"vaultId":"id2"}"#), None, NOW).unwrap().unwrap();
         assert!(!Arc::ptr_eq(&a, &other));
     }
 
     #[test]
     fn no_data_folder_means_history_off() {
-        assert!(Histories::default().for_root(None, Path::new("/n"), None, NOW).unwrap().is_none());
+        assert!(Histories::default().for_root(None, Path::new("/n"), None, None, NOW).unwrap().is_none());
     }
 
     #[test]
     fn a_corrupt_database_is_moved_aside_and_a_new_one_started() {
         let d = tempfile::tempdir().unwrap();
         let histories = Histories::default();
-        let dir = histories.for_root(Some(d.path()), Path::new("/n"), None, NOW).unwrap().unwrap().dir.clone();
+        let dir = histories.for_root(Some(d.path()), Path::new("/n"), None, None, NOW).unwrap().unwrap().dir.clone();
         std::fs::write(dir.join(key::FILE), vec![0x5a; 8192]).unwrap();
         let _ = std::fs::remove_file(dir.join("history.sqlite-wal"));
         let _ = std::fs::remove_file(dir.join("history.sqlite-shm"));
-        let history = histories.for_root(Some(d.path()), Path::new("/n"), None, NOW + 1).unwrap().unwrap();
+        let history = histories.for_root(Some(d.path()), Path::new("/n"), None, None, NOW + 1).unwrap().unwrap();
         assert_eq!(history.store().meta("broken").unwrap(), Some((NOW + 1).to_string()));
         let kept = dir.join(format!("history.sqlite.broken-{}", &crate::mcp::log::iso((NOW / 1000) as u64)[..10]));
         assert_eq!(std::fs::read(kept).unwrap(), vec![0x5a; 8192]);

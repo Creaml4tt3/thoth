@@ -1037,10 +1037,13 @@ impl Host {
             Err(e) if e.code == "ENOENT" => return None,
             Err(_) => None,
         };
-        let opened = self.histories.for_root(self.config.data_dir.as_deref(), &entry.root, config.as_deref(), history::sweep::now_ms()).unwrap_or_else(|e| {
-            log::warn!("Page history is off for a Private Space ({})", e.code);
-            None
-        });
+        let opened = self
+            .histories
+            .for_root(self.config.data_dir.as_deref(), &entry.root, config.as_deref(), Some(&entry.fs), history::sweep::now_ms())
+            .unwrap_or_else(|e| {
+                log::warn!("Page history is off for a Private Space ({})", e.code);
+                None
+            });
         entry.history.get_or_init(|| opened).clone()
     }
 
