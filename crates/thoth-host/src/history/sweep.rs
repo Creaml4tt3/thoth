@@ -136,8 +136,9 @@ impl History {
     }
 
     /// The watcher's batch of outside changes, in an order that keeps a renamed page's history whatever order the paths
-    /// came in: a folder renamed whole is moved, then removals are marked, then new and changed files are recorded (a
-    /// file with the `thoth_id` of a page deleted a moment ago continues it), then the pages in new folders.
+    /// came in: the pages of a folder renamed whole that prove to be the same move, then removals are marked, then new
+    /// and changed files are recorded (a file with the `thoth_id` of a page deleted a moment ago continues it), then the
+    /// pages in new folders.
     pub fn outside_batch(&self, fs: &VaultFs, paths: &[String], now: i64) {
         let kind = |p: &str| fs.stat(p).ok().map(|s| s.get("kind").and_then(Value::as_str).map(str::to_owned));
         let mut gone = Vec::new();
@@ -155,22 +156,32 @@ impl History {
             let live: Vec<String> = self.store().live_stats().map(|m| m.into_keys().collect()).unwrap_or_default();
             let under = |dir: &str| -> Vec<String> {
                 let prefix = format!("{dir}/");
-                live.iter().filter_map(|p| p.strip_prefix(&prefix).map(str::to_owned)).collect()
+                let mut pages: Vec<String> = live.iter().filter_map(|p| p.strip_prefix(&prefix).map(str::to_owned)).collect();
+                pages.sort();
+                pages
             };
-            gone.retain(|old| {
+            let mut taken = HashSet::new();
+            for old in &gone {
                 let pages = under(old);
-                let to = (!pages.is_empty()).then(|| {
-                    folders.iter().position(|new| under(new).is_empty() && pages.iter().all(|rest| kind(&format!("{new}/{rest}")) == Some(Some("file".into()))))
-                });
-                match to.flatten() {
-                    Some(i) => {
-                        logged("an outside move", self.store().moved(old, folders[i]));
-                        folders.remove(i);
-                        false
-                    }
-                    None => true,
+                if pages.is_empty() {
+                    continue;
                 }
-            });
+                let found = folders.iter().find(|new| {
+                    !taken.contains(*new) && under(new).is_empty() && pages.iter().all(|rest| kind(&format!("{new}/{rest}")) == Some(Some("file".into())))
+                });
+                let Some(new) = found else { continue };
+                taken.insert(*new);
+                // The same names are no proof: a page moves only when its file is that page, by its `thoth_id` or the
+                // text of its last version. The rest are deleted below and the new folder's files are new pages.
+                for rest in &pages {
+                    let (from, to) = (format!("{old}/{rest}"), format!("{new}/{rest}"));
+                    let Ok(bytes) = fs.read(&to) else { continue };
+                    let store = self.store();
+                    if logged("an outside move", store.is_same_page(&from, &bytes)) == Some(true) {
+                        logged("an outside move", store.moved(&from, &to));
+                    }
+                }
+            }
         }
         for path in gone.into_iter().chain(files) {
             logged("an outside change", self.outside(fs, path, now));

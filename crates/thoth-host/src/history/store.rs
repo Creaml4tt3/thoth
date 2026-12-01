@@ -231,7 +231,7 @@ impl Store {
         if let Some(id) = live {
             return Ok(id);
         }
-        let thoth_id = std::str::from_utf8(bytes).ok().and_then(|text| crate::mcp::closed::frontmatter_string(text, "thoth_id"));
+        let thoth_id = thoth_id_of(bytes);
         // The same text at the same path a moment after it went: put back (an undone delete, recovery), not a new page.
         let hash = digest(bytes);
         let put_back = self
@@ -314,6 +314,22 @@ impl Store {
                  VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
             )
             .map_err(sql_error)
+    }
+
+    /// Is `bytes` the live page at `path`, proven: the same `thoth_id`, or the text of its last version?
+    pub fn is_same_page(&self, path: &str, bytes: &[u8]) -> HostResult<bool> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT p.thoth_id, COALESCE((SELECT v.hash FROM versions v WHERE v.page = p.id ORDER BY v.saved DESC, v.id DESC LIMIT 1), p.hash)
+                 FROM pages p WHERE p.path = ?1 AND p.deleted_at IS NULL",
+                [path],
+                |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
+            )
+            .optional()
+            .map_err(sql_error)?;
+        let Some((thoth_id, hash)) = row else { return Ok(false) };
+        Ok((thoth_id.is_some() && thoth_id == thoth_id_of(bytes)) || hash.is_some_and(|h| h == digest(bytes)))
     }
 
     /// The paths of the live pages with this `thoth_id`.
@@ -412,6 +428,11 @@ impl Store {
             .map_err(sql_error)?;
         Ok(self.conn.last_insert_rowid())
     }
+}
+
+/// The `thoth_id` in a page's front matter.
+fn thoth_id_of(bytes: &[u8]) -> Option<String> {
+    std::str::from_utf8(bytes).ok().and_then(|text| crate::mcp::closed::frontmatter_string(text, "thoth_id"))
 }
 
 /// A damaged file or one that is not a database is `CORRUPT` (moved aside and started again); other errors as usual.

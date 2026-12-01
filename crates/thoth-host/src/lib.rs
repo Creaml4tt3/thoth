@@ -1921,6 +1921,32 @@ mod history_tests {
     }
 
     #[test]
+    fn a_new_folder_with_the_same_file_names_takes_only_the_pages_it_proves() {
+        let s = space();
+        let fs = VaultFs::new(open_root_dir(&s.root).unwrap(), false);
+        std::fs::create_dir_all(s.root.join("Old")).unwrap();
+        for (name, text) in [("a.md", "the same text"), ("b.md", "old b"), ("c.md", "---\nthoth_id: c1\n---\nold c")] {
+            std::fs::write(s.root.join("Old").join(name), text).unwrap();
+        }
+        s.sweep(true);
+        let (a, b, c) = (page_id(&s, "Old/a.md").unwrap(), page_id(&s, "Old/b.md").unwrap(), page_id(&s, "Old/c.md").unwrap());
+        // Old is deleted and an unrelated New made with the same names, in one batch.
+        std::fs::remove_dir_all(s.root.join("Old")).unwrap();
+        std::fs::create_dir_all(s.root.join("New")).unwrap();
+        for (name, text) in [("a.md", "the same text"), ("b.md", "another page"), ("c.md", "---\nthoth_id: c1\n---\nedited c")] {
+            std::fs::write(s.root.join("New").join(name), text).unwrap();
+        }
+        s.history().outside_batch(&fs, &["New".into(), "Old".into()], history::sweep::now_ms());
+        // The same text and the same thoth_id are proof; the same name alone is not.
+        assert_eq!((page_id(&s, "New/a.md"), page_id(&s, "New/c.md")), (Some(a), Some(c)));
+        let new_b = page_id(&s, "New/b.md").unwrap();
+        assert_ne!(new_b, b);
+        assert_eq!(s.history().store().versions(new_b).unwrap().len(), 1);
+        let deleted: Vec<String> = s.history().store().deleted_pages(10).unwrap().into_iter().map(|d| d.path).collect();
+        assert_eq!(deleted, ["Old/b.md"]);
+    }
+
+    #[test]
     fn a_sweep_after_an_outside_rename_keeps_the_history() {
         let s = space();
         std::fs::write(s.root.join("z.md"), "---\nthoth_id: p3\n---\none").unwrap();

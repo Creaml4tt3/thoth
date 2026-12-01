@@ -242,8 +242,10 @@ outside Thoth". The docs say so.
   pages" until pruned. Pages Thoth created, imported, duplicated or adopted have a `thoth_id` (ADR-0003); files made
   elsewhere may not. The host reads `thoth_id` with the frontmatter reader `closed.rs` already has.
 - The order the paths arrive in does not matter. The watcher's batch (sorted by name) is handled as: a folder renamed
-  whole (a gone folder whose every live page has a file at the same place under a new folder in the batch) moves its
-  pages, `thoth_id` or not; then gone paths are marked deleted; then new and changed files are recorded; then the
+  whole (a gone folder whose every live page has a file at the same place under a new folder in the batch) moves each
+  page whose new file proves to be it: the same `thoth_id`, or the same text as its last version. The same names are no
+  proof (an unrelated new folder can have them), so a page without proof is deleted with the old folder and its new
+  file starts a new history. Then gone paths are marked deleted; then new and changed files are recorded; then the
   pages in new folders. A new file whose `thoth_id` a live page has, at a path whose file is gone, is that page moved
   (the old path's event can come in a later batch). The sweep marks missing files deleted before it records new ones.
 - A page brought back from the system Trash comes back as a new file with its `thoth_id`, so its history continues the
