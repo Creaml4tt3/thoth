@@ -682,7 +682,9 @@ The benchmark the backlog asks for ("10k and 50k-page Private Spaces") gets its 
   builder checks the prompt in a real window). Google Drive for desktop is a virtual drive (`~/Library/CloudStorage/…`,
   `G:`); a `.part` file there may start uploading before it is renamed; that is harmless.
 - **Restore names:** Windows reserved names and characters, and case clashes on case-insensitive disks (macOS by
-  default, Windows), get safe names (2.5). Long paths on Windows: the builder checks that unpacking a 250-character
+  default, Windows), get safe names (2.5). Names are compared in NFC before case-folding, since macOS also takes the
+  composed and decomposed forms of a name (`café`, `cafe` + combining accent) for one; on Windows, which keeps them
+  apart, such a pair is renamed without need, which is harmless and listed. Long paths on Windows: the builder checks that unpacking a 250-character
   path works, and if not, refuses that entry with a clear name in the result.
 - **Times:** ZIP stores local times with 2-second steps; the backup also writes the extended timestamp field so a
   restore gets exact times where the reader supports it.

@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use unicode_normalization::UnicodeNormalization;
 use zip::ZipArchive;
 use zip::extra_fields::ExtraField;
 
@@ -120,7 +121,8 @@ fn plan(archive: &mut ZipArchive<File>) -> HostResult<Plan> {
     // Every path made here, folders and files, as this disk compares names.
     let mut taken: HashSet<String> = HashSet::new();
     let mut folders: HashMap<String, Vec<String>> = HashMap::new();
-    let key = |path: &str| if CASE_INSENSITIVE { path.to_lowercase() } else { path.to_owned() };
+    // NFC first: macOS also takes the composed and decomposed forms of a name for one (café, cafe + accent).
+    let key = |path: &str| if CASE_INSENSITIVE { path.nfc().collect::<String>().to_lowercase() } else { path.to_owned() };
     for index in 0..archive.len() {
         let entry = archive.by_index_raw(index).map_err(|e| bad(format!("The backup cannot be read: {e}")))?;
         let name = entry.name().map_err(|_| bad("The backup has an entry whose name cannot be read"))?.into_owned();
@@ -133,7 +135,7 @@ fn plan(archive: &mut ZipArchive<File>) -> HostResult<Plan> {
             continue;
         }
         // Each folder of the backup goes to one folder here. One that clashes with another folder or file made here (by
-        // case, on a disk that ignores it) gets the next free name, ` 2`, so two folders are never merged into one.
+        // case or Unicode form, on a disk that ignores them) gets the next free name, ` 2`, so two folders are never merged into one.
         let mut to: Vec<String> = Vec::with_capacity(parts.len());
         for depth in 0..parts.len() - 1 {
             let from = parts[..=depth].join("/");
@@ -402,6 +404,19 @@ mod tests {
         listed.sort();
         assert_eq!(listed, ["PLAN 3/SUB/d.md", "Plan/a.md", "Plan/sub/c.md", "plan 2/a.md", "plan 2/b.md"]);
         assert_eq!(std::fs::read(restored.root.join("plan 2/a.md")).unwrap(), b"3");
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn names_that_differ_only_by_unicode_form_are_not_merged() {
+        let (_d, base) = dir();
+        let (nfc, nfd) = ("caf\u{e9}", "cafe\u{301}");
+        let (a, b, c) = (format!("{nfc}/a.md"), format!("{nfd}/a.md"), format!("{}.md", nfd.to_uppercase()));
+        let zip = zip_of(&base, &[(a.as_str(), b"1"), (b.as_str(), b"2"), (&format!("{nfc}.md"), b"3"), (c.as_str(), b"4")], true);
+        let restored = restore(&zip, &base, today()).unwrap();
+        assert_eq!(restored.renamed, [(b.clone(), format!("{nfd} 2/a.md")), (c, format!("{} 2.md", nfd.to_uppercase()))]);
+        assert_eq!(std::fs::read(restored.root.join(&a)).unwrap(), b"1");
+        assert_eq!(std::fs::read(restored.root.join(format!("{nfd} 2/a.md"))).unwrap(), b"2");
     }
 
     #[test]
