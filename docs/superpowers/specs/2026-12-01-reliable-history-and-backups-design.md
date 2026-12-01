@@ -224,9 +224,9 @@ type Writer =
 | import | `packages/importer-core/src/pipeline.ts` (the staged rename) | Import | การนำเข้า |
 | transfer | `packages/transfer/src/engine.ts` | Moved from a workspace | ย้ายมาจากเวิร์กสเปซ |
 | restore | History's Restore and Bring back | You restored the version of {date} | คุณกู้คืนฉบับวันที่ {date} |
-| outside | the watcher | Changed outside Thoth | แก้ไขนอก Thoth |
+| outside | the watcher, and old text a write found that differs from the page's newest version | Changed outside Thoth | แก้ไขนอก Thoth |
 | outside, closed | the open sweep | Changed while Thoth was closed | แก้ไขขณะที่ Thoth ปิดอยู่ |
-| first | the baseline, and old text first seen at a write | First version Thoth saw | ฉบับแรกที่ Thoth เห็น |
+| first | the baseline, and old text first seen at a write on a page with no versions yet | First version Thoth saw | ฉบับแรกที่ Thoth เห็น |
 
 A Space kept in sync on two computers: each keeps its own history, and the other computer's edits arrive as "Changed
 outside Thoth". The docs say so.

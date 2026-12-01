@@ -26,6 +26,7 @@ pub mod data_dir;
 pub mod diagnostics;
 pub mod error;
 mod handles;
+pub mod history;
 pub mod index_home;
 pub mod install;
 pub mod links;
