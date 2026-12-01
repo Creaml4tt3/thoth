@@ -7,14 +7,17 @@ use crate::vault_fs::VaultFs;
 use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 use serde_json::{Value, json};
 use std::fs::File;
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use zip::write::{FullFileOptions, ZipWriter};
 use zip::{CompressionMethod, ZipArchive};
 
-/// The manifest inside every backup; a ZIP without it is not a Thoth backup.
+/// The manifest inside every backup; a ZIP without it is not a Thoth backup. Thoth writes it first and stored, so
+/// rotation reads it from the start of the file (`read_manifest`).
 pub const MANIFEST: &str = ".thoth/backup.json";
+/// The most a manifest may be.
+const MANIFEST_MAX: u32 = 64 * 1024;
 /// The `.thoth/` records a backup keeps: the tree's order and the stars (ADR-0016, ADR-0027).
 pub const RECORDS: [&str; 2] = [".thoth/order.json", ".thoth/favorites.json"];
 /// Files already compressed: stored as they are.
@@ -198,6 +201,11 @@ fn write_zip(
     let (files, links) = walk(fs)?;
     let total = files.len() as u64;
     let mut zip = ZipWriter::new(BufWriter::new(Failing::new(out)));
+    // First and stored, so it can be read without the central directory; the counts, known only at the end, go in the
+    // archive comment.
+    let manifest = json!({ "format": 1, "app": app, "created": now.to_rfc3339(), "space": space, "key": key_hex });
+    zip.start_file(MANIFEST, options(MANIFEST, now.timestamp_millis() as f64).compression_method(CompressionMethod::Stored)).map_err(zip_failure)?;
+    zip.write_all(manifest.to_string().as_bytes()).map_err(|e| Failure::of(&e))?;
     let (mut count, mut bytes, mut skipped) = (0u64, 0u64, 0u64);
     for (done, (path, _, mtime)) in files.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
@@ -214,17 +222,15 @@ fn write_zip(
         bytes += data.len() as u64;
         progress(done as u64 + 1, total);
     }
-    let manifest = json!({ "format": 1, "app": app, "created": now.to_rfc3339(), "space": space, "key": key_hex, "files": count, "bytes": bytes });
-    zip.start_file(MANIFEST, options(MANIFEST, now.timestamp_millis() as f64)).map_err(zip_failure)?;
-    zip.write_all(manifest.to_string().as_bytes()).map_err(|e| Failure::of(&e))?;
+    zip.set_comment(json!({ "files": count, "bytes": bytes }).to_string()).map_err(zip_failure)?;
     let buffered = zip.finish().map_err(zip_failure)?;
     let file = buffered.into_inner().map_err(|e| Failure::of(e.error()))?.into_inner();
     file.sync_all().map_err(|e| Failure::of(&e))?;
     Ok(Written { file: String::new(), files: count, bytes, links, skipped })
 }
 
-/// Reads the whole archive back: every entry's CRC (checked by the reader at each entry's end), and the count against
-/// the manifest.
+/// Reads the whole archive back: every entry's CRC (checked by the reader at each entry's end), the count against the
+/// archive comment, and the manifest where rotation reads it.
 pub fn verify(path: &Path, files: u64) -> Result<(), Failure> {
     let mut archive = ZipArchive::new(File::open(path).map_err(|e| Failure::of(&e))?).map_err(zip_failure)?;
     if archive.len() as u64 != files + 1 {
@@ -236,10 +242,8 @@ pub fn verify(path: &Path, files: u64) -> Result<(), Failure> {
         sink.clear();
         entry.read_to_end(&mut sink).map_err(|_| Failure::Failed("crc".into()))?;
     }
-    let mut manifest = String::new();
-    archive.by_name(MANIFEST).map_err(zip_failure)?.read_to_string(&mut manifest).map_err(|_| Failure::Failed("manifest".into()))?;
-    let declared = serde_json::from_str::<Value>(&manifest).ok().and_then(|m| m.get("files")?.as_u64());
-    if declared != Some(files) {
+    let declared = serde_json::from_slice::<Value>(archive.comment()).ok().and_then(|m| m.get("files")?.as_u64());
+    if declared != Some(files) || manifest_key(path).is_none() {
         return Err(Failure::Failed("manifest".into()));
     }
     Ok(())
@@ -247,11 +251,37 @@ pub fn verify(path: &Path, files: u64) -> Result<(), Failure> {
 
 /// The full Space key in a backup's manifest; None for a file that is not a readable Thoth backup.
 pub fn manifest_key(path: &Path) -> Option<String> {
-    let mut archive = ZipArchive::new(File::open(path).ok()?).ok()?;
-    let mut manifest = String::new();
-    archive.by_name(MANIFEST).ok()?.take(64 * 1024).read_to_string(&mut manifest).ok()?;
-    let manifest: Value = serde_json::from_str(&manifest).ok()?;
-    manifest.get("key")?.as_str().map(str::to_owned)
+    read_manifest(path)?.get("key")?.as_str().map(str::to_owned)
+}
+
+/// The manifest as Thoth writes it: the archive's first entry, stored, at most 64 KiB, read from its local header with
+/// its CRC checked. The central directory is never parsed, so looking at any file in the folder costs at most 64 KiB
+/// and a few reads, however large it is or however many entries it claims. A file laid out any other way: None.
+fn read_manifest(path: &Path) -> Option<Value> {
+    let mut file = File::open(path).ok()?;
+    let mut head = [0u8; 30];
+    file.read_exact(&mut head).ok()?;
+    let u16_at = |i: usize| u16::from_le_bytes([head[i], head[i + 1]]);
+    let u32_at = |i: usize| u32::from_le_bytes([head[i], head[i + 1], head[i + 2], head[i + 3]]);
+    // A local header; not encrypted (bit 0), sizes in the header (bit 3), stored.
+    if u32_at(0) != 0x0403_4b50 || u16_at(6) & 0b1001 != 0 || u16_at(8) != 0 {
+        return None;
+    }
+    let (crc, size) = (u32_at(14), u32_at(18));
+    if size != u32_at(22) || size > MANIFEST_MAX || usize::from(u16_at(26)) != MANIFEST.len() {
+        return None;
+    }
+    let mut name = [0u8; MANIFEST.len()];
+    file.read_exact(&mut name).ok()?;
+    if name != MANIFEST.as_bytes() {
+        return None;
+    }
+    file.seek(SeekFrom::Current(i64::from(u16_at(28)))).ok()?;
+    let mut data = vec![0u8; size as usize];
+    file.read_exact(&mut data).ok()?;
+    let mut sum = flate2::Crc::new();
+    sum.update(&data);
+    (sum.sum() == crc).then(|| serde_json::from_slice(&data).ok()).flatten()
 }
 
 /// Deletes this Space's backups beyond the newest `keep` (by the time in their names), never `just_made`, and its
@@ -387,8 +417,8 @@ pub(crate) mod tests {
     /// A ZIP at `dest/name` with a manifest carrying `key` (None: no key in it).
     pub fn fake_backup(dest: &Path, name: &str, key: Option<&str>) {
         let mut zip = ZipWriter::new(File::create(dest.join(name)).unwrap());
-        zip.start_file(MANIFEST, FullFileOptions::default()).unwrap();
-        let mut manifest = json!({ "format": 1, "files": 0, "bytes": 0 });
+        zip.start_file(MANIFEST, FullFileOptions::default().compression_method(CompressionMethod::Stored)).unwrap();
+        let mut manifest = json!({ "format": 1 });
         if let Some(key) = key {
             manifest["key"] = json!(key);
         }
@@ -454,10 +484,11 @@ pub(crate) mod tests {
         let listed: Vec<String> = entries(&zip).into_iter().map(|(n, _)| n).collect();
         assert_eq!(listed, [".thoth/backup.json", ".thoth/favorites.json", ".thoth/order.json", "a.md", "d/b.md"]);
         let mut archive = ZipArchive::new(File::open(&zip).unwrap()).unwrap();
-        let mut manifest = String::new();
-        archive.by_name(MANIFEST).unwrap().read_to_string(&mut manifest).unwrap();
-        let manifest: Value = serde_json::from_str(&manifest).unwrap();
-        assert_eq!((manifest["format"].clone(), manifest["files"].clone(), manifest["space"].clone()), (json!(1), json!(4), json!("Notes")));
+        assert_eq!(archive.by_index(0).unwrap().name().unwrap(), MANIFEST);
+        let manifest = read_manifest(&zip).unwrap();
+        assert_eq!((manifest["format"].clone(), manifest["space"].clone(), manifest["key"].clone()), (json!(1), json!("Notes"), json!(KEY)));
+        let counts: Value = serde_json::from_slice(archive.comment()).unwrap();
+        assert_eq!((counts["files"].clone(), counts["bytes"].clone()), (json!(4), json!(10)));
         assert_eq!(names(&f.dest), [written.file]);
     }
 
@@ -501,10 +532,9 @@ pub(crate) mod tests {
         let written = run(&f, now()).unwrap();
         let zip = f.dest.join(&written.file);
         verify(&zip, written.files).unwrap();
+        let at = ZipArchive::new(File::open(&zip).unwrap()).unwrap().by_name("a.md").unwrap().data_start().unwrap() as usize;
         let mut bytes = std::fs::read(&zip).unwrap();
-        // The first entry's data starts after its local header (30 bytes, the name, the extra field).
-        let at = 30 + "a.md".len() + 9 + 2;
-        bytes[at] ^= 0xff;
+        bytes[at + 2] ^= 0xff;
         std::fs::write(&zip, bytes).unwrap();
         assert!(verify(&zip, written.files).is_err());
         assert!(verify(&f.dest.join(&written.file), written.files + 1).is_err());
@@ -608,6 +638,38 @@ pub(crate) mod tests {
         assert_eq!(names(&f.dest), ["a (abc123) (1).zip", "a (abc123).zip"]);
         assert_eq!(std::fs::read(f.dest.join("a (abc123) (1).zip")).unwrap(), b"checked");
         assert_eq!(std::fs::read(f.dest.join("a (abc123).zip")).unwrap(), b"new");
+    }
+
+    #[test]
+    fn rotation_reads_only_a_first_stored_manifest_and_never_the_central_directory() {
+        let f = fixture(&[]);
+        let at = |d| Local.with_ymd_and_hms(2026, 11, d, 9, 0, 0).unwrap();
+        let mine: Vec<String> = (2..=11).map(|d| backup_name("Notes", KEY, at(d))).collect();
+        for name in &mine {
+            fake_backup(&f.dest, name, Some(KEY));
+        }
+        // This Space's key, but the manifest is last and deflated: reading it needs the central directory. Left alone.
+        let last = backup_name("Notes", KEY, at(1));
+        let mut zip = ZipWriter::new(File::create(f.dest.join(&last)).unwrap());
+        zip.start_file("a.md", FullFileOptions::default()).unwrap();
+        zip.write_all(b"x").unwrap();
+        zip.start_file(MANIFEST, FullFileOptions::default()).unwrap();
+        zip.write_all(json!({ "format": 1, "key": KEY }).to_string().as_bytes()).unwrap();
+        zip.finish().unwrap();
+        assert_eq!(manifest_key(&f.dest.join(&last)), None);
+        // A manifest first, then a central directory that cannot be parsed: the key is read all the same.
+        let cut = f.dest.join(&mine[0]);
+        let bytes = std::fs::read(&cut).unwrap();
+        let mut junk = bytes[..bytes.len() - 22].to_vec();
+        junk.extend(std::iter::repeat_n(0xffu8, 1 << 20));
+        std::fs::write(&cut, junk).unwrap();
+        assert!(ZipArchive::new(File::open(&cut).unwrap()).is_err());
+        assert_eq!(manifest_key(&cut).as_deref(), Some(KEY));
+        let just = backup_name("Notes", KEY, at(12));
+        fake_backup(&f.dest, &just, Some(KEY));
+        assert_eq!(rotate(&f.dest, KEY, 10, &just).unwrap(), 1);
+        let left = names(&f.dest);
+        assert!(left.contains(&last) && !left.contains(&mine[0]));
     }
 
     #[test]

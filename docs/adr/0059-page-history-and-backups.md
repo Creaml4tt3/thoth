@@ -57,8 +57,10 @@ or adopted, but not of every file.
 10. **Backups** are a ZIP in a folder the user picks: every file the vault walk reaches plus `.thoth/order.json`,
     `.thoth/favorites.json` and a manifest `.thoth/backup.json`; no other `.thoth/` file, no index, no history. Named
     `<Space> - Thoth backup <YYYY-MM-DD HHmm> (<6 hex of key>).zip`, written as `.part` (named with the full Space key), read back, then renamed. The manifest carries the full Space
-    key. The newest 10 of this Space's backups are kept; a ZIP counts as this Space's only when its manifest carries
-    that key, so a name alone never gets a file deleted; nothing else in the folder is touched. A backup runs once a day while a
+    key and is the first entry, stored, so rotation reads it from the file's first 64 KiB without the central
+    directory. The newest 10 of this Space's backups are kept; a ZIP counts as this Space's only when its manifest carries
+    that key, so a name alone never gets a file deleted; a file to delete is renamed to a hidden name, checked again
+    there, and only then deleted (else put back, never over a new file); nothing else in the folder is touched. A backup runs once a day while a
     window of the Space is open, and on "Back up now". Off until a folder is picked.
 11. **A backup restore never overwrites.** It checks every entry first (relative, no `..`, no link, sizes as declared),
     unpacks into a new folder it creates, and opens that in a new window with a new Space id.

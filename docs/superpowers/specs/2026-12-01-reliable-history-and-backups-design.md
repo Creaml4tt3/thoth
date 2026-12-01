@@ -449,9 +449,11 @@ Inside, paths relative to the Space root, UTF-8 names:
 - every file the vault walk reaches (Markdown, attachments, boards, anything else), skipping `IGNORED_DIRS` and links
   (a link is counted, not followed);
 - `.thoth/order.json` and `.thoth/favorites.json` (the user's tree order and stars, ADR-0016, ADR-0027);
-- `.thoth/backup.json`: `{ "format": 1, "app": "0.14.0", "created": "<ISO>", "space": "<name>", "key": "<full
-  Space key>", "files": N, "bytes": N }`. The key is the hex SHA-256 the history folder is named by (§1.5), never the
-  `vaultId` itself.
+- `.thoth/backup.json`, the **first** entry and stored (not deflated): `{ "format": 1, "app": "0.14.0", "created":
+  "<ISO>", "space": "<name>", "key": "<full Space key>" }`. The key is the hex SHA-256 the history folder is named by
+  (§1.5), never the `vaultId` itself. Being first and stored, it can be read from the file's first bytes without the
+  central directory (2.2, step 5). The counts, known only at the end, are the archive comment: `{ "files": N,
+  "bytes": N }`.
 
 Not inside: the rest of `.thoth/` (`config.json`, so a restored copy gets its own Space id; `sync/`, so it is not
 linked to workspace pages twice; journals, temp files, agent run records), the index, the history.
@@ -472,11 +474,14 @@ against its docs.
    with a reason (2.4).
 2. Write `<name>.zip.<full Space key>.part` in that folder, reading each file once through `VaultFs` (no link followed). A file that
    changes during the walk is taken as it is when read; each file is whole because Thoth writes by rename.
-3. Read the ZIP back: every entry's CRC, and the entry count against `backup.json`.
+3. Read the ZIP back: every entry's CRC, the entry count against the archive comment, and `backup.json` the way
+   rotation reads it.
 4. Rename `.part` to `.zip`. Only now is it the "last backup".
 5. Delete the oldest of this Space's backups beyond **10**, by the date in the name. A file counts only when its name
-   matches this Space's pattern **and** it opens as a ZIP whose `backup.json` carries this Space's full key; a file
-   that cannot be opened, has no key or another key is left alone and not counted. Nothing else in the folder is
+   matches this Space's pattern **and** its first entry is a stored `backup.json` of at most 64 KiB, with a good CRC,
+   carrying this Space's full key. Only that local header and those bytes are read, never the central directory, so a
+   large or hostile file in the folder costs at most 64 KiB to look at. A file laid out otherwise, without a key or
+   with another key is left alone and not counted. Nothing else in the folder is
    touched. A file to delete is first renamed to a hidden name only this run knows (`.<name>.<pid>-<ns>.rotating`),
    checked again there, and only then deleted; if the check fails (a sync client put another file at that name after
    the count), it is put back under its name, or under `<name> (1).zip` when a file appeared there meanwhile (a hard
