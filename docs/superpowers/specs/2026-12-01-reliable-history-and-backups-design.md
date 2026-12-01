@@ -357,7 +357,9 @@ session's one-at-a-time queue:
    restoring, so nothing was restored", reloads its list, and the editor runs `checkDisk()`.
 
 The version before the restore is in History (step 1 sealed it). The status line after a restore says "Restored the
-version from {date}." with **Undo**, which restores that version the same way. The editor's own undo stack is reset
+version from {date}." with **Undo**, which writes back, the same way, the exact text the page had right before the
+restore: the session's text after step 1 saved pending edits, which the session returns from its restore. That can be
+a newer version than the Current the list showed when Restore was pressed. The editor's own undo stack is reset
 by the load, as it is on any reload.
 
 **Bring back (deleted page).** From the Deleted pages dialog (1.9): write the chosen version with `expectedHash: null`

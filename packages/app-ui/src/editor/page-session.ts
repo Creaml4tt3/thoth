@@ -102,6 +102,9 @@ export interface PageState {
   dates: PageDates;
 }
 
+/** What `PageSession.restore` did: `replaced` is the text the page had right before it (pending edits saved first). */
+export type RestoreOutcome = { replaced: string } | "conflict" | "error";
+
 export interface PageSessionDeps {
   store: PageStore;
   editor: EditorBridge;
@@ -135,7 +138,7 @@ export interface PageSession {
    * page knows, by `by`, and loaded into the editor. "conflict": the page changed meanwhile; nothing was written and
    * the page compares itself with the store again.
    */
-  restore(source: string, by: Writer): Promise<"restored" | "conflict" | "error">;
+  restore(source: string, by: Writer): Promise<RestoreOutcome>;
   dispose(): void;
 }
 
@@ -351,12 +354,14 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
       }
     });
 
-  const restore = async (source: string, by: Writer): Promise<"restored" | "conflict" | "error"> => {
+  const restore = async (source: string, by: Writer): Promise<RestoreOutcome> => {
     // Pending edits first, so they are saved (and kept in history) before the old text replaces them.
     if (!(await flush())) return state.conflict ? "conflict" : "error";
-    const outcome = await enqueue(async (): Promise<"restored" | "conflict" | "error"> => {
+    const outcome = await enqueue(async (): Promise<RestoreOutcome> => {
       if (disposed || !base || state.phase !== "ready" || !state.editable || state.conflict) return "error";
-      if (source === base.source) return "restored";
+      // The text on the page right before the restore, the just-saved edits included: what an Undo puts back.
+      const replaced = base.source;
+      if (source === replaced) return { replaced };
       try {
         if (!serverChecked) {
           const disk = await readDisk();
@@ -367,7 +372,7 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
         editor.load(source);
         set({ save: "saved", error: null, dates: { ...state.dates, updated: deps.now().getTime(), updatedBy: null, updatedByMe: true } });
         deps.onWritten();
-        return "restored";
+        return { replaced };
       } catch (error) {
         if (store.isConflict(error)) return "conflict";
         set({ error: message(error) });

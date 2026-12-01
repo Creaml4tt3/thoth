@@ -89,7 +89,7 @@ describe("workspaceHistorySource", () => {
     const s = server({ r2: "# Plan\n\nNew\n", r1: "# Plan\n\nOld\n" }, [rev("r2", "me", "b", 2), rev("r1", "u2", "a", 1)]);
     const { source, ed } = await setup(s);
     const [, old] = (await source.list()).entries;
-    expect(await source.restore(old!, await source.read("r1"))).toBe("restored");
+    expect(await source.restore(old!, await source.read("r1"))).toEqual({ replaced: "# Plan\n\nNew\n" });
     const put = s.requests.find((r) => r.method === "PUT")!;
     expect(put.headers?.["if-match"]).toBe('"r2"');
     expect(JSON.parse(new TextDecoder().decode(put.body))).toEqual({ title: "Plan", markdown: "# Plan\n\nOld\n" });

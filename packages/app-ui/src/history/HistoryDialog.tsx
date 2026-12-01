@@ -24,7 +24,8 @@ interface Props {
 /** Keyboard moves wait this long before the compare side loads, so holding ↓ does not read every version. */
 const SETTLE_MS = 100;
 
-type Status = { text: string; undo?: HistoryEntry } | null;
+/** `undo`: the text the page had right before a restore, and the version it was saved as (for the restore's label). */
+type Status = { text: string; undo?: { entry: HistoryEntry; text: string } } | null;
 
 /** The History of one page (spec §1.9): its versions by day, one compared with the page now, and Restore. */
 export function HistoryDialog({ title, source, canRestore, onClose, onRestored, select, onOpenSettings, now = () => new Date() }: Props) {
@@ -61,7 +62,7 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
 
   /** The first page of versions again (after a restore), keeping the selection where it still exists. */
   const reload = useCallback(
-    async (keep?: string | null) => {
+    async (keep?: string | null): Promise<HistoryPage | null> => {
       try {
         const first = await source.list();
         setBroken(false);
@@ -71,9 +72,11 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
         // The compare's two texts load while the list renders (spec "Performance": the first compare within 100 ms).
         for (const id of [wanted, first.entries.find((e) => e.current)?.id]) if (id) void read(id).catch(() => undefined);
         setSelected(wanted);
+        return first;
       } catch {
         setBroken(true);
         setPage({ entries: [], next: null });
+        return null;
       }
     },
     [source, select, read],
@@ -131,19 +134,24 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
     if (id) choose(id, true);
   };
 
-  const restore = async (target: HistoryEntry, undo: boolean) => {
+  /** Restores `target` (its text, or `given` for an Undo). */
+  const restore = async (target: HistoryEntry, undo: boolean, given?: string) => {
     if (busy) return;
     setBusy(true);
     setStatus(null);
     try {
-      const text = await read(target.id);
+      const text = given ?? (await read(target.id));
       const before = current;
       const outcome = await source.restore(target, text);
-      if (outcome === "restored") {
+      if (typeof outcome === "object" && "replaced" in outcome) {
         texts.current.clear();
-        setStatus({ text: t.restored(when(target.at)), ...(undo || !before ? {} : { undo: before }) });
         onRestored?.();
-        await reload(selected);
+        const first = await reload(selected);
+        // Undo puts back the text the page had right before, which the restore's own save of pending edits may have
+        // made a newer version than the Current the list showed. That version is the one under the restore now.
+        const was = first?.entries[1] ?? before;
+        const back = !undo && was && outcome.replaced !== text ? { undo: { entry: was, text: outcome.replaced } } : {};
+        setStatus({ text: t.restored(when(target.at)), ...back });
       } else if (outcome === "conflict") {
         texts.current.clear();
         setStatus({ text: t.conflict });
@@ -292,7 +300,7 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
             <p role="status" className="history-status">
               {status.text}{" "}
               {status.undo && (
-                <Button variant="quiet" small disabled={busy} onClick={() => void restore(status.undo!, true)}>
+                <Button variant="quiet" small disabled={busy} onClick={() => void restore(status.undo!.entry, true, status.undo!.text)}>
                   {t.undo}
                 </Button>
               )}

@@ -29,8 +29,11 @@ export interface HistoryPage {
   retentionDays?: number;
 }
 
-/** `refused`: this version cannot replace the page, and why (a workspace page that was a folder then). */
-export type RestoreResult = "restored" | "conflict" | "error" | { refused: string };
+/**
+ * `replaced`: restored; the text the page had right before, pending edits included (what Undo puts back). `refused`:
+ * this version cannot replace the page, and why (a workspace page that was a folder then).
+ */
+export type RestoreResult = { replaced: string } | "conflict" | "error" | { refused: string };
 
 export interface HistorySource {
   list(cursor?: string): Promise<HistoryPage>;

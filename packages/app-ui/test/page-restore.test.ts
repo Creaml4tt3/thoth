@@ -53,13 +53,21 @@ describe("PageSession.restore", () => {
     const { page, ed, session } = await opened("v1");
     ed.text = "v2, typed";
     session.noteEdited();
-    expect(await session.restore("v0", by)).toBe("restored");
+    // What it replaced is the text with the pending edits, so an Undo puts those back, not the version before them.
+    expect(await session.restore("v0", by)).toEqual({ replaced: "v2, typed" });
     expect(page.writes).toEqual([
       { text: "v2, typed", by: undefined },
       { text: "v0", by },
     ]);
     expect(ed.text).toBe("v0");
     expect(session.getState().save).toBe("saved");
+  });
+
+  it("says what it replaced when there were no pending edits, and writes nothing for the same text", async () => {
+    const { page, session } = await opened("v1");
+    expect(await session.restore("v1", by)).toEqual({ replaced: "v1" });
+    expect(page.writes).toEqual([]);
+    expect(await session.restore("v0", by)).toEqual({ replaced: "v1" });
   });
 
   it("stops when saving the pending edits opens a conflict: nothing more is written", async () => {

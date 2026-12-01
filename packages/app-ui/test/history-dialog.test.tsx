@@ -12,7 +12,8 @@ const NOW = new Date(2026, 11, 1, 12, 0);
 const at = (h: number, m = 0) => new Date(2026, 11, 1, h, m).getTime();
 
 /** A page's versions in memory: a restore writes a new Current, as a page session would. */
-function fake(texts: string[], options: { restore?: RestoreResult; tooLarge?: boolean; broken?: boolean; pages?: number } = {}) {
+/** `flushed`: the page has unsaved edits, which a restore saves first as a version of their own (a page session's flush). */
+function fake(texts: string[], options: { restore?: RestoreResult | "restored"; tooLarge?: boolean; broken?: boolean; pages?: number; flushed?: string } = {}) {
   const versions = texts.map((text, i) => ({ id: String(i + 1), text, at: at(9 + i), hash: `h:${text}` }));
   const restored: { id: string; text: string }[] = [];
   const source: HistorySource = {
@@ -30,8 +31,13 @@ function fake(texts: string[], options: { restore?: RestoreResult; tooLarge?: bo
     async restore(entry, text) {
       restored.push({ id: entry.id, text });
       const outcome = options.restore ?? "restored";
-      if (outcome === "restored") versions.push({ id: String(versions.length + 1), text, at: at(9 + versions.length), hash: `h:${text}` });
-      return outcome;
+      if (outcome !== "restored") return outcome;
+      const add = (t: string) => versions.push({ id: String(versions.length + 1), text: t, at: at(9 + versions.length), hash: `h:${t}` });
+      if (options.flushed !== undefined) add(options.flushed);
+      const replaced = versions[versions.length - 1]!.text;
+      add(text);
+      delete options.flushed;
+      return { replaced };
     },
   };
   return { source, restored, versions };
@@ -92,6 +98,19 @@ describe("HistoryDialog", () => {
     expect(options()[0].textContent).toContain("Same text as");
     await user.click(within(status).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(f.restored).toEqual([{ id: "1", text: "one\n" }, { id: "2", text: "two\n" }]));
+  });
+
+  it("Undo puts back the edits a restore saved first, not the older Current the list showed", async () => {
+    const user = userEvent.setup();
+    const f = fake(["one\n", "two\n"], { flushed: "two, and typed on\n" });
+    open(f.source);
+    await screen.findByText("1 line added, 1 removed");
+    await user.click(screen.getByRole("button", { name: "Restore this version" }));
+    const status = await screen.findByRole("status");
+    await waitFor(() => expect(options()).toHaveLength(4));
+    await user.click(within(status).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(f.restored).toEqual([{ id: "1", text: "one\n" }, { id: "3", text: "two, and typed on\n" }]));
+    expect(f.versions.at(-1)!.text).toBe("two, and typed on\n");
   });
 
   it("writes nothing on a conflict, says so, and reloads the list", async () => {
