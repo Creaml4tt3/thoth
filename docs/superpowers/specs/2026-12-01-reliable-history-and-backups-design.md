@@ -276,7 +276,9 @@ are UTC days (my call: a time zone change never reshuffles what is kept).
 1. A version saved in the last **7 days** is kept.
 2. Older than 7 days and up to **90 days**: the newest version of each page for each day is kept; others are deleted.
 3. Older than 90 days: deleted, except the newest version of a page that still exists. That one is the page as it is
-   now, and the "before" of its next outside change.
+   now, and the "before" of its next outside change. The newest version of a page deleted in the last 90 days stays
+   too (until rule 4 removes the page), so "Deleted pages keep their history for 90 days" holds for a page that had
+   not changed for months before it was deleted.
 4. A page deleted more than 90 days ago is removed with all its versions.
 5. Blobs no version points at are deleted; then `PRAGMA incremental_vacuum`.
 
