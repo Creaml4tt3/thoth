@@ -12,8 +12,6 @@ import { workspaceConnectionsSource } from "./workspace-connections.ts";
 import { Connections } from "../connections/Connections.tsx";
 import { usePageHost } from "../editor/host.ts";
 import type { OpenOptions } from "../tabs/model.ts";
-import { HistoryButton } from "../history/HistoryButton.tsx";
-import { requestHistory } from "../history/request.ts";
 import { workspaceHistorySource } from "../history/workspace-source.ts";
 import type { PageSession } from "../editor/page-session.ts";
 
@@ -201,7 +199,6 @@ export function WorkspacePage({ directory, target, modeSpace, openPage, signedOu
               <span className="presence-text">{t.presence(here.map((p) => p.displayName))}</span>
             </span>
           )}
-          {history && <HistoryButton onClick={() => requestHistory(target.page)} />}
           {actions}
         </>
       }

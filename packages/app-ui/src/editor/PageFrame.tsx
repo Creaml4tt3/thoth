@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type WheelEvent } from "react";
 import { isMarkdownPath, stripExtension } from "@thoth/domain";
 import { Button } from "../ui/Button.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -20,6 +20,7 @@ import { EDITOR_MODES, pageEditorMode, rememberPageEditorMode, type EditorMode }
 import { loadPlainEditor, plainEditorNow } from "./plain/load.ts";
 import { pageKey } from "./session-pool.ts";
 import { HistoryDialog } from "../history/HistoryDialog.tsx";
+import { HistoryButton, HistoryMenuButton } from "../history/HistoryButton.tsx";
 import { useHistoryRequest } from "../history/request.ts";
 import type { HistorySource } from "../history/model.ts";
 import type { PageSession } from "./page-session.ts";
@@ -54,8 +55,29 @@ function ModeSwitch({ mode, disabled, onChange }: { mode: EditorMode; disabled: 
   );
 }
 
-function Breadcrumbs({ badge, parts, onCrumb, onBadge, status, announce, children }: PageFrameProps["crumbs"] & { status: SaveStatus; announce: string; children?: ReactNode }) {
+/** Under this header width (px) History moves from its own button into the "…" menu: the page's crumb needs the room. */
+export const HEADER_COMPACT_BELOW = 560;
+
+/** True while the element is narrower than `below` px. Unknown (false) until the first measure. */
+function useNarrow(el: RefObject<HTMLElement | null>, below: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver((entries) => {
+      const width = entries[entries.length - 1]?.contentRect.width;
+      if (width !== undefined) setNarrow(width < below);
+    });
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, [el, below]);
+  return narrow;
+}
+
+function Breadcrumbs({ badge, parts, onCrumb, onBadge, status, announce, onHistory, children }: PageFrameProps["crumbs"] & { status: SaveStatus; announce: string; onHistory?: (() => void) | undefined; children?: ReactNode }) {
   const t = useStrings().editor;
+  const header = useRef<HTMLElement>(null);
+  const compact = useNarrow(header, HEADER_COMPACT_BELOW);
   const trail = useRef<HTMLElement>(null);
   const path = parts.join("\n");
   // Start at the end, where the page's own crumb is, and stay there when the row's width changes, unless the person
@@ -64,11 +86,18 @@ function Breadcrumbs({ badge, parts, onCrumb, onBadge, status, announce, childre
     const el = trail.current;
     if (!el) return;
     let pinned = true;
+    // Where the end was when last seen. A scroll event the browser sends after a layout change (it clamped scrollLeft
+    // to a shorter row) is judged against that, not against a row that has grown again since: otherwise it reads as the
+    // person scrolling away from the end, and the page's crumb is left cut off.
+    let edge = 0;
     const end = () => {
       if (pinned) el.scrollLeft = el.scrollWidth;
+      edge = el.scrollWidth - el.clientWidth;
     };
     const scrolled = () => {
-      pinned = el.scrollLeft >= el.scrollWidth - el.clientWidth - 1;
+      const now = el.scrollWidth - el.clientWidth;
+      pinned = el.scrollLeft >= Math.min(edge, now) - 1;
+      edge = now;
     };
     end();
     el.addEventListener("scroll", scrolled, { passive: true });
@@ -85,7 +114,7 @@ function Breadcrumbs({ badge, parts, onCrumb, onBadge, status, announce, childre
     event.currentTarget.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1);
   };
   return (
-    <header className="crumbs">
+    <header ref={header} className="crumbs">
       <nav ref={trail} aria-label={t.breadcrumb} className="crumb-trail" onWheel={wheel} {...(onCrumb || onBadge ? {} : { tabIndex: 0 })}>
         <ol>
           <li>
@@ -123,6 +152,8 @@ function Breadcrumbs({ badge, parts, onCrumb, onBadge, status, announce, childre
         <span className="sr-only" role="status">
           {announce}
         </span>
+        {/* Exactly one of the two is rendered: wide, the clock; narrow, the "…" menu that holds it. */}
+        {onHistory && (compact ? <HistoryMenuButton onOpen={onHistory} /> : <HistoryButton onClick={onHistory} />)}
         {children}
       </div>
     </header>
@@ -366,7 +397,7 @@ function PageFrameReady(props: PageFrameProps) {
 
   return (
     <section className="page-view" aria-label={props.label}>
-      <Breadcrumbs {...props.crumbs} status={state.save} announce={announce}>
+      <Breadcrumbs {...props.crumbs} status={state.save} announce={announce} onHistory={history ? () => setHistoryOpen({}) : undefined}>
         {props.actions}
         <ModeSwitch mode={mode} disabled={!canSwitch} onChange={switchMode} />
       </Breadcrumbs>

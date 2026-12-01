@@ -3,12 +3,13 @@
 // tree's and the tab's menus; the versions with who wrote them; Restore as an ordinary save, and its Undo.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, editorBox, openApp, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { ALPHA, BETA, seed } from "./support/fixtures.ts";
 import { FakeHistory } from "./support/history.ts";
+import { installResizeObserver, uninstallResizeObserver } from "../../../tests/helpers/resize-observer.ts";
 
 const dirs = tempDirs();
 let root: string;
@@ -25,6 +26,7 @@ beforeEach(async () => {
   history.record("Alpha.md", ALPHA, { kind: "app", app: "Codex", via: "proposal" });
 });
 afterEach(async () => {
+  uninstallResizeObserver();
   cleanup();
   localStorage.clear();
   await dirs.cleanup();
@@ -45,6 +47,38 @@ describe("History of a Private Space page", () => {
     const app = await start();
     await app.user.click(await screen.findByRole("button", { name: "History" }));
     expect(await labels()).toEqual(["Codex (proposal you applied)", "Changed outside Thoth", "First version Thoth saw"]);
+  });
+
+  it("is the clock in a wide header and an item of the \"…\" menu in a narrow one, never both, and opens the dialog from either", async () => {
+    const setWidth = installResizeObserver(1000);
+    const app = await start();
+    const clock = () => screen.queryByRole("button", { name: "History" });
+    const more = () => screen.queryByRole("button", { name: "More actions" });
+    await screen.findByRole("button", { name: "History" });
+    expect(more()).toBeNull();
+    await app.user.click(clock()!);
+    await dialog();
+    await app.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    act(() => setWidth(400));
+    await screen.findByRole("button", { name: "More actions" });
+    expect(clock()).toBeNull();
+    await app.user.click(more()!);
+    const item = within(await screen.findByRole("menu", { name: "More actions" })).getByRole("menuitem", { name: "History" });
+    expect(item.querySelector("kbd")?.textContent).toBeTruthy(); // the shortcut, as in the other menus
+    await app.user.click(item);
+    await dialog();
+    await app.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The shortcut is the same in both.
+    await app.user.keyboard("{Alt>}{Shift>}V{/Shift}{/Alt}");
+    await dialog();
+    await app.user.keyboard("{Escape}");
+
+    act(() => setWidth(1000));
+    await screen.findByRole("button", { name: "History" });
+    expect(more()).toBeNull();
   });
 
   it("opens with Alt+Shift+V and from the command palette", async () => {

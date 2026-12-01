@@ -183,6 +183,7 @@ export const th: Strings = {
 
   history: {
     button: "ประวัติ", // REVIEW
+    more: "การทำงานเพิ่มเติม", // REVIEW
     command: "ประวัติของหน้า", // REVIEW
     menu: "ประวัติ…", // REVIEW
     seeChanges: "ดูสิ่งที่เปลี่ยน", // REVIEW

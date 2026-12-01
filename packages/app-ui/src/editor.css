@@ -167,6 +167,10 @@
 .crumb-btn:hover { color: var(--thoth-ink-secondary); text-decoration: underline; text-underline-offset: 3px; }
 .crumb-btn:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 1px; }
 .save-status { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; transition: color var(--thoth-dur-fast) var(--thoth-ease-out); }
+/* Nothing to say (idle): no box, so no gap is spent on it either. */
+.save-status:empty { display: none; }
+/* The clock or "…" sits as close to the page's own actions as they sit to each other (.page-actions: 4px). */
+.crumb-tools > .history-ctl { margin-inline-end: calc(4px - var(--thoth-space-3)); }
 .save-status[data-state="error"] { color: var(--thoth-danger); }
 
 .readonly-note { margin-bottom: var(--thoth-space-4); }

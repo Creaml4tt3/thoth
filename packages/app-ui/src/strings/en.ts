@@ -213,6 +213,8 @@ export const en = {
   /** Page history (ADR-0059): the History dialog of Private Space and workspace pages. */
   history: {
     button: "History",
+    /** The "…" button that holds History when the page header has no room for its own button. */
+    more: "More actions",
     command: "Page history",
     menu: "History…",
     /** On the notice that someone changed a workspace page (ADR-0041). */

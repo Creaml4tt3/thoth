@@ -3,8 +3,6 @@ import { basename, stripExtension } from "@thoth/domain";
 import { PageFrame } from "@thoth/app-ui/editor/PageFrame.tsx";
 import { FavoriteButton } from "@thoth/app-ui/favorites/FavoriteButton.tsx";
 import { DownloadButton } from "@thoth/app-ui/download/DownloadButton.tsx";
-import { HistoryButton } from "@thoth/app-ui/history/HistoryButton.tsx";
-import { requestHistory } from "@thoth/app-ui/history/request.ts";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import type { PageSession } from "@thoth/app-ui/editor/page-session.ts";
 import { privateHistorySource } from "../history/private-source.ts";
@@ -100,7 +98,6 @@ export function PageView({ path }: { path: string }) {
       {...(history ? { history } : {})}
       actions={
         <span className="page-actions">
-          {history && <HistoryButton onClick={() => requestHistory(path)} />}
           <FavoriteButton target={{ kind: "private", path }} />
           {/* Exactly the file on disk, as it is once pending edits are written. */}
           <DownloadButton title={stripExtension(basename(path))} read={async () => (await vault.readPage(path)).source} />
