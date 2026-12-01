@@ -155,15 +155,15 @@ both first; section numbers below are the spec's.
 **Files:**
 - Create: `crates/thoth-host/src/history/key.rs`
 - Modify: `crates/thoth-host/src/history/mod.rs` (`History::for_root`, a map by key shared by windows),
-  `crates/thoth-host/src/lib.rs` (`VaultEntry` gains `history: Option<Arc<History>>`, opened in `vault.open`)
+  `crates/thoth-host/src/lib.rs` (`VaultEntry` gains its history, opened at its first use rather than in `vault.open`: on a Space's first open the window writes `.thoth/config.json` after `vault.open`, so the id is not there yet; wired in Task 5)
 - Test: unit tests in `key.rs` and `mod.rs`
 
 **Interfaces:**
 - Produces:
   ```rust
   pub fn space_key(data: &Path, root: &Path, vault_id: Option<&str>) -> HostResult<PathBuf>; // <data>/spaces/<key>/
-  impl History {
-      pub fn for_root(data: &Path, root: &Path, fs: &VaultFs) -> HostResult<Arc<History>>;     // reads .thoth/config.json vaultId
+  impl Histories {   // the map by key shared by windows
+      pub fn for_root(&self, data: Option<&Path>, root: &Path, config: Option<&[u8]>, now: i64) -> HostResult<Option<Arc<History>>>;
   }
   ```
   No data folder (test harness without one): history is off, every call is a no-op and `history.status` says so

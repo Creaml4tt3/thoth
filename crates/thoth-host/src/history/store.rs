@@ -98,13 +98,25 @@ impl Store {
     /// Opens (or makes, as format 1) the database at `path`. A link at the file is refused (`NOFOLLOW`).
     pub fn open(path: &Path, now: i64) -> HostResult<Store> {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_NOFOLLOW;
-        let conn = Connection::open_with_flags(path, flags).map_err(sql_error)?;
-        conn.busy_timeout(Duration::from_secs(5)).map_err(sql_error)?;
+        let conn = Connection::open_with_flags(path, flags).map_err(open_error)?;
+        conn.busy_timeout(Duration::from_secs(5)).map_err(open_error)?;
         // auto_vacuum takes effect only before the first table exists, so set it first.
-        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;").map_err(sql_error)?;
-        conn.execute_batch(SCHEMA).map_err(sql_error)?;
+        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;").map_err(open_error)?;
+        let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(open_error)?;
+        if check != "ok" {
+            return Err(HostError::new("CORRUPT", "The page history database is damaged"));
+        }
+        conn.execute_batch(SCHEMA).map_err(open_error)?;
         conn.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('format', '1'), ('created', ?1)", [now.to_string()]).map_err(sql_error)?;
         Ok(Store { conn })
+    }
+
+    pub fn meta(&self, key: &str) -> HostResult<Option<String>> {
+        self.conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).optional().map_err(sql_error)
+    }
+
+    pub fn set_meta(&self, key: &str, value: &str) -> HostResult<()> {
+        self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", [key, value]).map(drop).map_err(sql_error)
     }
 
     /// Records `bytes` as the newest text of the page at `path`, by `by`. Grouped into the newest version when the same
@@ -326,6 +338,14 @@ impl Store {
             )
             .map_err(sql_error)?;
         Ok(self.conn.last_insert_rowid())
+    }
+}
+
+/// A damaged file or one that is not a database is `CORRUPT` (moved aside and started again); other errors as usual.
+fn open_error(error: rusqlite::Error) -> HostError {
+    match error.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase) => HostError::new("CORRUPT", "The page history database is damaged"),
+        _ => sql_error(error),
     }
 }
 

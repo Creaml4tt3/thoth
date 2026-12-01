@@ -1,8 +1,14 @@
 //! Page history of a Private Space (ADR-0059): earlier versions of its Markdown pages, kept in the app data folder on
 //! this computer, never in the notes folder. One SQLite database per Space (`store`), written only by the host with
 //! fixed statements; no `sql.*` command reaches it.
+pub mod key;
 pub mod prune;
 pub mod store;
+
+use crate::error::HostResult;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 pub use store::{DeletedPage, Store, VersionSummary, Via, Writer};
 
@@ -23,3 +29,108 @@ pub const KEEP_ALL_MS: i64 = 7 * DAY;
 pub const KEEP_DAILY_MS: i64 = 90 * DAY;
 /// The most a Space's history holds (its blobs, compressed); a prune above it goes down to 90 % of it.
 pub const CAP_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// One Space's history, shared by every window on it.
+pub struct History {
+    /// `<data>/spaces/<key>/`.
+    pub dir: PathBuf,
+    store: Mutex<Store>,
+}
+
+impl History {
+    /// Opens the history in `dir` for the Space at `root`. A database that is damaged is moved aside and a new one
+    /// started; `meta.broken` says when.
+    pub fn open(dir: PathBuf, root: &Path, vault_id: Option<&str>, now: i64) -> HostResult<History> {
+        let db = dir.join(key::FILE);
+        let store = match Store::open(&db, now) {
+            Err(e) if e.code == "CORRUPT" => {
+                log::warn!("Page history was damaged and starts again ({})", e.code);
+                key::move_aside(&dir, now)?;
+                let store = Store::open(&db, now)?;
+                store.set_meta("broken", &now.to_string())?;
+                store
+            }
+            other => other?,
+        };
+        store.set_meta("root", &root.to_string_lossy())?;
+        if let Some(id) = vault_id {
+            store.set_meta("vault_id", id)?;
+        }
+        Ok(History { dir, store: Mutex::new(store) })
+    }
+
+    /// The store, one caller at a time.
+    pub fn store(&self) -> MutexGuard<'_, Store> {
+        self.store.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The first 6 hex characters of the Space key, in backup names.
+    pub fn short_key(&self) -> String {
+        self.dir.file_name().map(|n| n.to_string_lossy().chars().take(6).collect()).unwrap_or_default()
+    }
+}
+
+/// The open histories, by folder, so two windows on one Space share one.
+#[derive(Default)]
+pub struct Histories {
+    open: Mutex<HashMap<PathBuf, Weak<History>>>,
+}
+
+impl Histories {
+    /// The history of the Space at `root` (canonical), whose `.thoth/config.json` holds `config`. None without a data
+    /// folder: a history that vanished at exit would mislead, so there is none.
+    pub fn for_root(&self, data: Option<&Path>, root: &Path, config: Option<&[u8]>, now: i64) -> HostResult<Option<Arc<History>>> {
+        let Some(data) = data else { return Ok(None) };
+        let base = crate::index_home::canonical_base(data)?;
+        let id = config.and_then(key::vault_id);
+        let dir = key::space_key(&base, root, id.as_deref())?;
+        let mut open = self.open.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        open.retain(|_, h| h.strong_count() > 0);
+        if let Some(history) = open.get(&dir).and_then(Weak::upgrade) {
+            return Ok(Some(history));
+        }
+        let history = Arc::new(History::open(dir.clone(), root, id.as_deref(), now)?);
+        open.insert(dir, Arc::downgrade(&history));
+        Ok(Some(history))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_800_000_000_000;
+
+    #[test]
+    fn two_windows_share_one_history() {
+        let d = tempfile::tempdir().unwrap();
+        let histories = Histories::default();
+        let config = br#"{"vaultId":"id1"}"#;
+        let a = histories.for_root(Some(d.path()), Path::new("/n"), Some(config), NOW).unwrap().unwrap();
+        let b = histories.for_root(Some(d.path()), Path::new("/n"), Some(config), NOW).unwrap().unwrap();
+        assert!(Arc::ptr_eq(&a, &b));
+        assert_eq!(a.short_key().len(), 6);
+        let other = histories.for_root(Some(d.path()), Path::new("/m"), Some(br#"{"vaultId":"id2"}"#), NOW).unwrap().unwrap();
+        assert!(!Arc::ptr_eq(&a, &other));
+    }
+
+    #[test]
+    fn no_data_folder_means_history_off() {
+        assert!(Histories::default().for_root(None, Path::new("/n"), None, NOW).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_corrupt_database_is_moved_aside_and_a_new_one_started() {
+        let d = tempfile::tempdir().unwrap();
+        let histories = Histories::default();
+        let dir = histories.for_root(Some(d.path()), Path::new("/n"), None, NOW).unwrap().unwrap().dir.clone();
+        std::fs::write(dir.join(key::FILE), vec![0x5a; 8192]).unwrap();
+        let _ = std::fs::remove_file(dir.join("history.sqlite-wal"));
+        let _ = std::fs::remove_file(dir.join("history.sqlite-shm"));
+        let history = histories.for_root(Some(d.path()), Path::new("/n"), None, NOW + 1).unwrap().unwrap();
+        assert_eq!(history.store().meta("broken").unwrap(), Some((NOW + 1).to_string()));
+        let kept = dir.join(format!("history.sqlite.broken-{}", &crate::mcp::log::iso((NOW / 1000) as u64)[..10]));
+        assert_eq!(std::fs::read(kept).unwrap(), vec![0x5a; 8192]);
+        history.store().record("a.md", b"1", &Writer::You, NOW).unwrap();
+    }
+}
