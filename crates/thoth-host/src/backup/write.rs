@@ -377,10 +377,13 @@ impl Failing {
 }
 
 #[cfg(test)]
+type Hook = Box<dyn FnMut(&Path)>;
+
+#[cfg(test)]
 thread_local! {
     static FAIL_AFTER: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
     /// Runs in `rotate` after the files are counted and before any is deleted (a sync client changing the folder).
-    static BEFORE_DELETE: std::cell::RefCell<Option<Box<dyn FnMut(&Path)>>> = const { std::cell::RefCell::new(None) };
+    static BEFORE_DELETE: std::cell::RefCell<Option<Hook>> = const { std::cell::RefCell::new(None) };
 }
 
 impl Write for Failing {
