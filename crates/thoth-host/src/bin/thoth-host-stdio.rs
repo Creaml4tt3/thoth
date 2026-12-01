@@ -301,6 +301,7 @@ fn runs_off_main(line: &str) -> bool {
                     || c.starts_with("fs.")
                     || c.starts_with("link.")
                     || c.starts_with("update.")
+                    || c.starts_with("backup.")
                     || matches!(c, "api.call" | "agent.events" | "agent.detect")
             })
         })

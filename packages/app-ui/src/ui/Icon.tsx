@@ -4,9 +4,17 @@ import type { ReactNode } from "react";
  * The icons of toolbars and icon buttons: hand-drawn on a 24-unit grid, shown at 16px, 1.8 stroke, round caps, `currentColor`
  * (the same style as the gear and the folder icons in the sidebar). Decorative: the button around one carries the name.
  */
-export type IconName = "page-plus" | "folder-plus" | "plus" | "close" | "gear" | "sparkle" | "select" | "done" | "blocks" | "text" | "copy" | "move-in" | "to-workspace" | "sign-out" | "shrink" | "expand" | "bell" | "grip" | "people" | "open-tab" | "star" | "pin" | "share" | "import" | "home" | "sidebar" | "search" | "page" | "moon" | "pen" | "folder" | "sun" | "server" | "plug" | "speech" | "keyboard" | "module" | "calendar" | "board" | "blocked" | "clock";
+export type IconName = "page-plus" | "folder-plus" | "plus" | "close" | "gear" | "sparkle" | "select" | "done" | "blocks" | "text" | "copy" | "move-in" | "to-workspace" | "sign-out" | "shrink" | "expand" | "bell" | "grip" | "people" | "open-tab" | "star" | "pin" | "share" | "import" | "home" | "sidebar" | "search" | "page" | "moon" | "pen" | "folder" | "sun" | "server" | "plug" | "speech" | "keyboard" | "module" | "calendar" | "board" | "blocked" | "clock" | "archive";
 
 const DRAWINGS: Record<IconName, ReactNode> = {
+  /** A box with a lid: backups (ADR-0059). */
+  archive: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="4" rx="1" />
+      <path d="M5 8.5V18a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18V8.5" />
+      <path d="M10 12.5h4" />
+    </>
+  ),
   /** A clock with an arrow running back round it: a page's history (ADR-0059). */
   clock: (
     <>

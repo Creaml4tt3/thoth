@@ -845,6 +845,8 @@ export const th: Strings = {
           ? `${app} ลืมความจำ ${count(forgot)} รายการ`
           : `${app} บันทึกความจำ ${count(saved)} รายการ`, // REVIEW
     memoriesBody: "เปิดเพื่อดู หรือย้อนกลับ", // REVIEW
+    backupStale: (space, days) => `สำรอง ${space} ครั้งล่าสุดเมื่อ ${count(days)} วันก่อน`, // REVIEW
+    backupStaleBody: "เปิดการตั้งค่า → การสำรองข้อมูล เพื่อสำรองเลย", // REVIEW
   },
 
   download: {

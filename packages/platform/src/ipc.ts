@@ -119,6 +119,19 @@ export interface DeletedPage {
   newest: number;
 }
 
+/** A Private Space's backups on this computer (ADR-0059). Times are ms. */
+export interface BackupStatus {
+  /** The folder backups go to; null: backups are off. */
+  folder: string | null;
+  /** The last run, good or not; `reason` says why one failed. */
+  last: { at: number; ok: boolean; reason?: "missing" | "full" | "denied" | "failed" } | null;
+  lastGood: { at: number; file: string; files: number; bytes: number } | null;
+  /** A backup being made now (in any window). */
+  running: { done: number; total: number } | null;
+  /** This Space's backups in the folder. */
+  kept: number;
+}
+
 export interface HistoryStatus {
   /** No history on this computer for this Space (no app data folder, or it could not be opened). */
   off: boolean;
@@ -399,6 +412,16 @@ export interface Commands {
   "history.status": { args: { vault: string }; result: HistoryStatus };
   /** "Delete page history…": every earlier version of this Space's pages, gone from this computer. */
   "history.clear": { args: { vault: string }; result: null };
+  /**
+   * Backups (ADR-0059). `choose` shows the host's folder dialog (null: cancelled); `run` makes one now, or with `auto`
+   * only when backups are on and the last good one is a day old, and returns when it is done (another window's run
+   * is joined at once: `running` says how far it is).
+   */
+  "backup.status": { args: { vault: string }; result: BackupStatus };
+  "backup.choose": { args: { vault: string }; result: BackupStatus | null };
+  "backup.stop": { args: { vault: string }; result: BackupStatus };
+  "backup.run": { args: { vault: string; auto: boolean }; result: BackupStatus };
+  "backup.reveal": { args: { vault: string }; result: null };
 }
 
 /** What `diag.collect` returns, for a problem report. */

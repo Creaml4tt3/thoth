@@ -2,7 +2,7 @@
  * Page history (ADR-0059) through the Rust host's `history.*` commands and `by` on writes, with the real `Vault` on
  * the stdio harness: who wrote each version reaches the host, and the window reads versions back but never writes them.
  */
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Vault } from "@thoth/local-store";
@@ -76,6 +76,34 @@ describe("page history on the Rust host", () => {
       await other.close();
     } finally {
       await bare.close();
+    }
+  });
+});
+
+describe("backups on the Rust host", () => {
+  it("are off until a folder is chosen, then back up into it and say so", async () => {
+    const dest = join(base, "Backups");
+    await mkdir(dest);
+    const picking = await rustTransport({ allowRoots: [base], dataDir: join(base, "data2"), pickSource: dest });
+    try {
+      const root = join(base, "Space");
+      await mkdir(root);
+      await writeFile(join(root, "a.md"), "# A\n");
+      const space = await openRemoteVault(picking, root);
+      const v = (await Vault.open({ fs: space.fs, sql: space.sql })).vault;
+      expect((await space.backups!.status()).folder).toBeNull();
+      expect((await space.backups!.run(true)).lastGood).toBeNull();
+      expect((await space.backups!.choose())?.folder).toMatch(/Backups$/);
+      const status = await space.backups!.run(false);
+      expect(status).toMatchObject({ last: { ok: true }, lastGood: { files: 1 }, kept: 1, running: null });
+      expect(await readdir(dest)).toEqual([status.lastGood!.file]);
+      expect(status.lastGood!.file).toMatch(/^Space - Thoth backup \d{4}-\d{2}-\d{2} \d{4} \([0-9a-f]{6}\)\.zip$/);
+      // The daily run waits a day after a good one.
+      expect((await space.backups!.run(true)).lastGood!.at).toBe(status.lastGood!.at);
+      await v.close();
+      await space.close();
+    } finally {
+      await picking.close();
     }
   });
 });

@@ -95,6 +95,7 @@ pub const COMMANDS: &[&str] = &[
     "mcp.spaceLabel",
     "diag.report", "diag.collect", "diag.settings",
     "history.list", "history.read", "history.deleted", "history.status", "history.clear",
+    "backup.status", "backup.choose", "backup.stop", "backup.run", "backup.reveal",
 ];
 
 pub const VAULT_CHANGED: &str = "vault.changed";
@@ -227,6 +228,8 @@ pub struct Host {
     scratch_indexes: std::sync::OnceLock<tempfile::TempDir>,
     /// The open page histories, one per Space however many windows have it open (ADR-0059).
     histories: history::Histories,
+    /// Backups of the Private Spaces (ADR-0059): one run at a time per Space.
+    backups: backup::Backups,
 }
 
 type Reply = (Value, Option<Vec<u8>>);
@@ -263,6 +266,7 @@ impl Host {
             replace: Mutex::new(()),
             scratch_indexes: std::sync::OnceLock::new(),
             histories: history::Histories::default(),
+            backups: backup::Backups::default(),
         }
     }
 
@@ -822,6 +826,24 @@ impl Host {
                 }
                 null()
             }
+            // Backups (ADR-0059): the folder is picked in the host's own dialog, so the window never names a path.
+            "backup.status" => json(self.with_backup(&*self.vault(args)?, |t| Ok(self.backups.status(t)))?),
+            "backup.choose" => {
+                let entry = self.vault(args)?;
+                let Some(picked) = self.config.picker.pick_source(true) else { return null() };
+                json(self.with_backup(&entry, |t| self.backups.choose(t, &picked))?)
+            }
+            "backup.stop" => json(self.with_backup(&*self.vault(args)?, |t| self.backups.stop(t))?),
+            "backup.run" => {
+                let auto = bool_arg(args, "auto")?;
+                json(self.with_backup(&*self.vault(args)?, |t| self.backups.run(t, auto, history::sweep::now_ms()))?)
+            }
+            "backup.reveal" => {
+                let folder = self.with_backup(&*self.vault(args)?, |t| Ok(backup::load(t.dir).folder))?;
+                let folder = folder.ok_or_else(|| HostError::bad_argument("Backups are off"))?;
+                self.config.file_manager.reveal(Path::new(&folder), None)?;
+                null()
+            }
             _ => Err(HostError::bad_argument(format!("Unknown command {command:?}"))),
         }
     }
@@ -1011,6 +1033,14 @@ impl Host {
             None
         });
         entry.history.get_or_init(|| opened).clone()
+    }
+
+    /// Runs `f` with what a backup of `entry`'s Space needs. Backups keep their settings next to the Space's history, so
+    /// without a data folder there are none.
+    fn with_backup<T>(&self, entry: &VaultEntry, f: impl FnOnce(&backup::Target) -> HostResult<T>) -> HostResult<T> {
+        let history = self.history(entry).ok_or_else(|| HostError::new("UNAVAILABLE", "Backups need Thoth's own folder on this computer"))?;
+        let space = entry.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        f(&backup::Target { dir: &history.dir, fs: &entry.fs, root: &entry.root, data: self.config.data_dir.as_deref(), space: &space, app: &self.version })
     }
 
     // ------------------------------------------------------- in-app updates (ADR-0034)

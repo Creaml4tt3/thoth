@@ -48,6 +48,8 @@ pub const TAURI_COMMANDS: &[&str] = &[
     "diag_report", "diag_collect", "diag_settings",
     // Page history (ADR-0059): the window reads a Private Space's earlier versions; only the host writes them.
     "history_list", "history_read", "history_deleted", "history_status", "history_clear",
+    // Backups (ADR-0059): the host picks the folder in its own dialog, writes and checks the ZIP, and rotates old ones.
+    "backup_status", "backup_choose", "backup_stop", "backup_run", "backup_reveal",
     // The shell's own commands (src/lib.rs `SHELL_COMMANDS`): Thoth's windows on a Private Space (ADR-0019).
     "window_open", "window_close",
     // A file window opens its file's folder as a Private Space (ADR-0057); granted to file-* windows only.

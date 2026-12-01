@@ -115,6 +115,11 @@
     "allow-history-read",
     "allow-history-deleted",
     "allow-history-status",
-    "allow-history-clear"
+    "allow-history-clear",
+    "allow-backup-status",
+    "allow-backup-choose",
+    "allow-backup-stop",
+    "allow-backup-run",
+    "allow-backup-reveal"
   ]
 }

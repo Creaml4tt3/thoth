@@ -442,7 +442,9 @@ against its docs.
    the folder is touched.
 
 A failed or cancelled run deletes its `.part` and leaves the old backups as they are. Stray `.part` files of this Space
-older than a day are deleted at the next run. Progress goes out as `backup.progress { vault, done, total }`.
+older than a day are deleted at the next run. Progress is `running { done, total }` in `backup.status`, which a window
+asks for while a run goes on (built so: every call runs on its own thread in the desktop shell, so no event is
+needed, and a second window sees the same progress).
 
 #### 2.3 When it runs
 
@@ -473,7 +475,8 @@ only.
 - **Restore from a backup…** (always shown).
 
 When backups are on and the last good one is more than 3 days old, one notice goes to the notifications list (ADR-0018)
-at most once a day: "Your last backup of {space} was {n} days ago." It opens Settings → Backups.
+at most once a day: "Your last backup of {space} was {n} days ago." It opens Settings → Backups. (Built: a folder that
+never had a good backup gets no notice; Settings shows its failure.)
 
 Settings are kept per Space and per computer in `<data>/spaces/<key>/backup.json` (`write_private`): the folder, the
 last run (time, result, reason) and the last good backup (time, file name, files, bytes). The folder is picked through

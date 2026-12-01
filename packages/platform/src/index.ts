@@ -7,7 +7,7 @@
 import type { AgentHost } from "@thoth/agent-core";
 import type { SourceHost } from "@thoth/importer-core";
 import type { SqlDriver, VaultFs, Writer } from "@thoth/local-store";
-import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, InstallState, LinkPreview, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
+import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, InstallState, LinkPreview, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
 
 export type * from "./ipc.ts";
 
@@ -39,7 +39,19 @@ export interface VaultConnection {
   trash?(path: string, options?: { expectedHash?: string; by?: Writer }): Promise<void>;
   /** Earlier versions of this Space's pages, kept by the host on this computer (ADR-0059). Absent: no page history. */
   readonly history?: PageHistory;
+  /** Backups of this Space to a folder the user picks (ADR-0059). Absent: no backups here. */
+  readonly backups?: Backups;
   close(): Promise<void>;
+}
+
+/** Backups of one open Private Space (`backup.*`). */
+export interface Backups {
+  status(): Promise<BackupStatus>;
+  /** The host's folder dialog; null when cancelled. */
+  choose(): Promise<BackupStatus | null>;
+  stop(): Promise<BackupStatus>;
+  run(auto: boolean): Promise<BackupStatus>;
+  reveal(): Promise<void>;
 }
 
 /** The host's page history of one open Private Space (`history.*`). */

@@ -11,7 +11,7 @@ import type { Strings } from "../strings/en.ts";
 
 export type NotificationStrings = Strings["notifications"];
 
-export const NOTIFICATION_KINDS = ["agentReview", "agentFinished", "agentFailed", "agentLimit", "transferDone", "transferFailed", "importDone", "importFailed", "saveConflict", "update", "memories"] as const;
+export const NOTIFICATION_KINDS = ["agentReview", "agentFinished", "agentFailed", "agentLimit", "transferDone", "transferFailed", "importDone", "importFailed", "saveConflict", "update", "memories", "backupStale"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /** What an entry opens. */
@@ -23,7 +23,9 @@ export type NotificationTarget =
   /** The popup for a new desktop version (ADR-0022). */
   | { kind: "update" }
   /** The Memories view (ADR-0052). */
-  | { kind: "memories" };
+  | { kind: "memories" }
+  /** Settings → Backups (ADR-0059). */
+  | { kind: "backup" };
 
 /** Why a run failed, in words Thoth chose (never the CLI's message). */
 export type AgentFailure = "notSignedIn" | "billing" | "rateLimit" | "modelNotFound" | "error";
@@ -49,7 +51,9 @@ export type NotificationEvent =
    * A connected app saved or forgot memories without review (ADR-0052 rule 5): how many in a row, with their titles.
    * Only in the list, like `update`: an agent saves memories while Thoth is in the background, so never the system's.
    */
-  | ({ kind: "memories"; app: string; saved: number; forgot: number } & Pages);
+  | ({ kind: "memories"; app: string; saved: number; forgot: number } & Pages)
+  /** Backups are on and the last good one is `days` old (ADR-0059). Only in the list, at most once a day. */
+  | { kind: "backupStale"; space: string; days: number };
 
 export interface NotificationEntry {
   id: string;
@@ -179,6 +183,8 @@ function target(t: NotificationTarget): NotificationTarget {
       return { kind: "update" };
     case "memories":
       return { kind: "memories" };
+    case "backup":
+      return { kind: "backup" };
   }
 }
 
@@ -206,6 +212,8 @@ export function normalizeEvent(e: NotificationEvent): NotificationEvent {
       return { kind: e.kind, version: safeName(e.version) };
     case "memories":
       return { kind: e.kind, app: safeName(e.app), saved: count(e.saved), forgot: count(e.forgot), ...pages(e) };
+    case "backupStale":
+      return { kind: e.kind, space: safeName(e.space), days: count(e.days) };
   }
 }
 
@@ -224,6 +232,8 @@ export function notificationTarget(e: NotificationEvent): NotificationTarget {
       return { kind: "update" };
     case "memories":
       return { kind: "memories" };
+    case "backupStale":
+      return { kind: "backup" };
     default:
       return e.open;
   }
@@ -234,8 +244,9 @@ function keyOf(e: NotificationEvent): string {
   if (e.kind === "update") return `update\n${e.version}`;
   // One entry per app: its next memories within `REPEAT_MS` join it, with the counts so far.
   if (e.kind === "memories") return `memories\n${e.app}`;
+  if (e.kind === "backupStale") return `backupStale\n${e.space}`;
   const t = notificationTarget(e);
-  const about = t.kind === "workspacePage" ? `${t.server}\n${t.workspace}\n${t.page}` : t.kind === "agentRun" ? t.runId : t.kind === "update" || t.kind === "memories" ? "" : t.path;
+  const about = t.kind === "workspacePage" ? `${t.server}\n${t.workspace}\n${t.page}` : t.kind === "agentRun" ? t.runId : t.kind === "update" || t.kind === "memories" || t.kind === "backup" ? "" : t.path;
   const subject = "transferId" in e ? e.transferId : "jobId" in e ? e.jobId : about;
   return `${e.kind}\n${subject}`;
 }
@@ -267,6 +278,8 @@ export function describeNotification(e: NotificationEvent, t: NotificationString
       return { title: t.update(e.version), body: t.updateBody };
     case "memories":
       return { title: t.memories(e.app, e.saved, e.forgot), body: e.pages.length > 0 ? list(e) : t.memoriesBody };
+    case "backupStale":
+      return { title: t.backupStale(e.space, e.days), body: t.backupStaleBody };
   }
 }
 
@@ -313,7 +326,8 @@ export function createNotificationCenter(options: NotificationCenterOptions): No
   const system = (event: NotificationEvent, text: SystemNotification) => {
     // A new version is told in the app only (ADR-0022): the list and its popup, never the system's notification centre.
     // So are memories agents saved (ADR-0052): they come while the user works in the agent's app, and would pile up.
-    if (event.kind === "update" || event.kind === "memories") return;
+    // And a stale backup (ADR-0059): one quiet line, never a system notification.
+    if (event.kind === "update" || event.kind === "memories" || event.kind === "backupStale") return;
     const settings = options.settings?.() ?? DEFAULT_NOTIFICATION_SETTINGS;
     if (!settings.system || settings.kinds[event.kind] === false) return;
     if (!(options.background?.() ?? false)) return;

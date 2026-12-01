@@ -132,6 +132,31 @@ export const th: DesktopStrings = {
   },
 
   // การตั้งค่า → วันนี้ (ADR-0051). REVIEW: ทั้งกลุ่มนี้
+  backups: {
+    title: "การสำรองข้อมูล", // REVIEW
+    off: "สำรอง Private Space นี้ไว้ในโฟลเดอร์ที่คุณเลือก: โฟลเดอร์อื่น ไดรฟ์ภายนอก หรือโฟลเดอร์ใน iCloud Drive หรือ Google Drive", // REVIEW
+    choose: "เลือกโฟลเดอร์…", // REVIEW
+    change: "เปลี่ยนโฟลเดอร์…", // REVIEW
+    stop: "หยุดสำรองข้อมูล", // REVIEW
+    goesTo: (path) => `ไฟล์สำรองจะอยู่ที่ ${path}`, // REVIEW
+    cloud: "ถ้าโฟลเดอร์นี้อยู่ใน iCloud Drive, Google Drive หรือบริการคล้ายกัน บริการนั้นจะอัปโหลดไฟล์สำรองของคุณ", // REVIEW
+    last: (when, files, size) => `สำรองล่าสุด: ${when} ${count(files)} ไฟล์ ${size}`, // REVIEW
+    none: "ยังไม่มีการสำรอง", // REVIEW
+    failed: (reason, when) => `สำรองครั้งล่าสุดไม่สำเร็จ: ${reason}${when ? ` สำรองที่สำเร็จล่าสุด: ${when}` : ""}`, // REVIEW
+    reasons: {
+      missing: "ไม่พบโฟลเดอร์ (เสียบไดรฟ์อยู่หรือเปล่า)", // REVIEW
+      full: "ดิสก์ของโฟลเดอร์นี้เต็ม", // REVIEW
+      denied: "Thoth ไม่มีสิทธิ์เขียนในโฟลเดอร์นี้", // REVIEW
+      failed: "เกิดข้อผิดพลาด (ดูในบันทึก)", // REVIEW
+    },
+    now: "สำรองเลย", // REVIEW
+    running: (done, total) => `กำลังสำรอง… ${count(done)} จาก ${count(total)} ไฟล์`, // REVIEW
+    schedule: "วันละครั้งขณะที่ Thoth เปิดอยู่ Thoth เก็บไว้ 10 ชุดล่าสุด", // REVIEW
+    unavailable: "การสำรองข้อมูลปิดอยู่บนเครื่องนี้ เพราะ Thoth ไม่มีโฟลเดอร์ของตัวเองให้เก็บการตั้งค่า", // REVIEW
+    problem: (message) => `เปลี่ยนการสำรองข้อมูลไม่ได้: ${message}`, // REVIEW
+    restore: "กู้คืนจากไฟล์สำรอง…", // REVIEW
+  },
+
   pageHistory: {
     title: "ประวัติของหน้า", // REVIEW
     note: (size) => `Thoth เก็บฉบับก่อนหน้าของหน้าต่าง ๆ ไว้บนเครื่องนี้: ทุกฉบับเป็นเวลา 7 วัน จากนั้นวันละฉบับจนครบ 90 วัน ใช้พื้นที่ ${size}`, // REVIEW
@@ -240,6 +265,7 @@ export const th: DesktopStrings = {
       saveConflict: "การบันทึกขัดกัน",
       update: "มีเวอร์ชันใหม่ออกแล้ว",
       memories: "เอเจนต์บันทึกความจำ", // REVIEW
+      backupStale: "ไม่ได้สำรองข้อมูลมาระยะหนึ่ง", // REVIEW
     },
     groups: { agent: "ผู้ช่วย Thoth", transfer: "คัดลอกและย้าย", import: "นำเข้า", editor: "การแก้ไข" },
     updateEntry: "เพิ่มเวอร์ชันใหม่ลงในรายการใต้กระดิ่ง",

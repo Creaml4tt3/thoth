@@ -394,7 +394,7 @@ both first; section numbers below are the spec's.
 
 **Files:**
 - Modify: `crates/thoth-host/src/backup/mod.rs` (`backup.json` with `write_private`, a lock per key, the due rule),
-  `crates/thoth-host/src/lib.rs` (`backup.status`, `.choose`, `.stop`, `.run`, `.reveal`; a `backup.progress` event),
+  `crates/thoth-host/src/lib.rs` (`backup.status`, `.choose`, `.stop`, `.run`, `.reveal`; progress as `running` in `backup.status`, polled while a run goes on, not a `backup.progress` event: no Tauri event wiring needed),
   `crates/thoth-host/src/bin/thoth-host-stdio.rs` (the event; `--pick-source` already answers `choose`),
   `apps/desktop/src-tauri/build.rs`, `capabilities/main.json`, `apps/desktop/src-tauri/src/lib.rs` (event wiring),
   `packages/platform/src/ipc.ts`, `remote.ts`, `index.ts`, `apps/desktop/src/app/VaultHost.tsx` (start the timer),

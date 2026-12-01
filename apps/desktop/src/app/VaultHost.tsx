@@ -1,3 +1,4 @@
+import { startBackupTimer } from "../features/backup/service.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Vault } from "@thoth/local-store";
 import type { Platform, VaultConnection } from "@thoth/platform";
@@ -244,6 +245,20 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   );
   useEffect(() => updates?.start(), [updates]);
 
+  // Backups (ADR-0059): the host backs up once a day while a window of this Private Space is open.
+  useEffect(() => {
+    const backups = connection.backups;
+    if (!backups) return;
+    return startBackupTimer(backups, {
+      delayMs: options.backupDelayMs,
+      intervalMs: options.backupIntervalMs,
+      now: () => options.now().getTime(),
+      onStale: (days) => notifications.push({ kind: "backupStale", space: connection.label, days }),
+      storage: globalThis.localStorage,
+      storageKey: `thoth.backupStale.${connection.root}`,
+    });
+  }, [connection, options, notifications]);
+
   // Workspace servers: one directory per open window, polling only expanded workspaces.
   const servers = useMemo(() => new ServerDirectory(platform.servers, { pollMs: options.pollMs }), [platform, options.pollMs]);
   // Link previews (ADR-0020): the host fetches them; a platform without `links` shows plain links.
@@ -381,6 +396,8 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
           return updates?.show();
         case "memories":
           return setMemoriesOpen(true);
+        case "backup":
+          return tabs.open({ kind: "settings", section: "backup" });
       }
     },
     [tabs, openFolder, openRun, updates],

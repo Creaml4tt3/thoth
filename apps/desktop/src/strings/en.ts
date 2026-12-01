@@ -160,6 +160,32 @@ export const en = {
     showTour: "Show the tour again",
   },
 
+  /** Settings → Backups (ADR-0059). */
+  backups: {
+    title: "Backups",
+    off: "Back up this Private Space to a folder you choose: another folder, an external drive, or a folder in iCloud Drive or Google Drive.",
+    choose: "Choose a folder…",
+    change: "Change folder…",
+    stop: "Stop backing up",
+    goesTo: (path: string) => `Backups go to ${path}.`,
+    cloud: "If this folder is in iCloud Drive, Google Drive or a similar folder, that service uploads your backups.",
+    last: (when: string, files: number, size: string) => `Last backup: ${when}, ${files.toLocaleString()} ${files === 1 ? "file" : "files"}, ${size}.`,
+    none: "No backup yet.",
+    failed: (reason: string, when: string | null) => `The last backup didn't work: ${reason}.${when ? ` Last good backup: ${when}.` : ""}`,
+    reasons: {
+      missing: "the folder isn't there (is the drive connected?)",
+      full: "the folder's disk is full",
+      denied: "Thoth isn't allowed to write there",
+      failed: "something went wrong (see the log)",
+    },
+    now: "Back up now",
+    running: (done: number, total: number) => `Backing up… ${done.toLocaleString()} of ${total.toLocaleString()} files`,
+    schedule: "Once a day while Thoth is open. Thoth keeps the last 10.",
+    unavailable: "Backups are off on this computer: Thoth has no folder of its own to keep their settings in.",
+    problem: (message: string) => `Could not change backups: ${message}`,
+    restore: "Restore from a backup…",
+  },
+
   /** Page history (ADR-0059): its block in Settings → Private Space, and the Deleted pages dialog. */
   pageHistory: {
     title: "Page history",
@@ -270,6 +296,7 @@ export const en = {
       saveConflict: "Save conflict",
       update: "A new version is out",
       memories: "Agents saved memories",
+      backupStale: "No recent backup",
     } satisfies Record<NotificationKind, string>,
     groups: { agent: "Thoth assistant", transfer: "Copy and move", import: "Import", editor: "Editing" },
     /** The new-version switch is not about system notifications (there are none for it): it adds an entry to the list. */

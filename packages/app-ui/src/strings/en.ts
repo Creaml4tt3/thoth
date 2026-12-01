@@ -939,6 +939,9 @@ export const en = {
           ? `${app} forgot ${plural(forgot, "memory", "memories")}`
           : `${app} saved ${plural(saved, "memory", "memories")}`,
     memoriesBody: "Open to see them, or undo.",
+    /** Backups are on and the last good one is old (ADR-0059). */
+    backupStale: (space: string, days: number) => `Your last backup of ${space} was ${plural(days, "day")} ago.`,
+    backupStaleBody: "Open Settings → Backups to back up now.",
   },
 
   /** Favorites (ADR-0027): starred pages, at the top of the sidebar. */

@@ -1328,7 +1328,7 @@ pub(crate) fn private_dir(dir: &Path) -> HostResult<()> {
 }
 
 /// Replaces `path` atomically with an owner-only file.
-fn write_private(path: &Path, bytes: &[u8]) -> HostResult<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> HostResult<()> {
     use std::io::Write;
     let tmp = path.with_extension(format!("tmp-{}", &new_handle("t")?[2..10]));
     let mut options = std::fs::OpenOptions::new();

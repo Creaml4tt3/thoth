@@ -4,6 +4,7 @@ import { Select } from "@thoth/app-ui/ui/Select.tsx";
 import { STRINGS, useStrings } from "@thoth/app-ui/strings/index.ts";
 import { useSession } from "../../app/context.ts";
 import { HistorySettings } from "../history/HistorySettings.tsx";
+import { BackupSettings } from "../backup/BackupSettings.tsx";
 import { LANG_PREFERENCES, LangPreferenceContext, useDesktopStrings, type LangPreference } from "../../strings/index.ts";
 import { ImportWizard } from "../import/LazyImportWizard.tsx";
 import { ServersSettings } from "../servers/ServersSettings.tsx";
@@ -29,7 +30,7 @@ type Rebuild = { state: "idle" } | { state: "running" } | { state: "done"; pages
  * Settings, most used first: Appearance (theme, language), Editor, the Private Space (its folder and search index),
  * Today (the daily notes setting), Import, Servers, the assistant, Modules (OCR, desktop only), Connected apps, Notifications, Updates, and Help and feedback (with the tour).
  */
-export function SettingsView({ section = "top", request }: { section?: "top" | "servers" | "agents" | "import" | "today" | "modules"; request?: object }) {
+export function SettingsView({ section = "top", request }: { section?: "top" | "servers" | "agents" | "import" | "today" | "modules" | "backup"; request?: object }) {
   const { connection, vault, refresh, switchVault, openPage, openFolder, platform } = useSession();
   const previews = usePageHost().links;
   const t = useDesktopStrings().settings;
@@ -75,6 +76,7 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
     { id: "set-appearance", label: t.appearance, icon: "moon" },
     { id: "set-editor", label: t.editor, icon: "pen" },
     { id: "set-vault", label: t.privateSpace, icon: "folder" },
+    ...(connection.backups ? [{ id: "set-backup", label: d.backups.title, icon: "archive" } as const] : []),
     { id: "set-today", label: d.daily.title, icon: "sun" },
     { id: "set-import", label: t.importExport, icon: "import" },
     { id: "set-servers", label: d.servers.title, icon: "server" },
@@ -179,6 +181,8 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
         </div>
         {connection.history && <HistorySettings history={connection.history} vault={vault} onOpen={openPage} onWritten={(path) => void refresh([path]).catch(() => undefined)} />}
       </section>
+
+      {connection.backups && <BackupSettings backups={connection.backups} />}
 
       <DailySettingsSection />
 
