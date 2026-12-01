@@ -146,7 +146,7 @@ export function Shell() {
     tab.kind === "page" ? { kind: "private", path: tab.path } : tab.kind === "workspace" ? { kind: "workspace", server: tab.server, workspace: tab.workspace, page: tab.page } : null;
   const favoriteHere = favoriteOf(target);
   /** The page frame key of a tab's page, for its History (ADR-0059). */
-  const historyKeyOf = (tab: TabTarget): string | null => (tab.kind === "page" && connection.history ? tab.path : null);
+  const historyKeyOf = (tab: TabTarget): string | null => (tab.kind === "page" ? (connection.history ? tab.path : null) : tab.kind === "workspace" ? tab.page : null);
   const historyHere = historyKeyOf(target);
 
   useEffect(() => {

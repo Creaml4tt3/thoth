@@ -1,3 +1,4 @@
+import { requestHistory } from "@thoth/app-ui/history/request.ts";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { PAGE_TITLE_MAX, hasCapability, roleCan, type Capabilities } from "@thoth/workspace-protocol";
 import { buildCommands, type Command, type CommandActions } from "@thoth/app-ui/keyboard/commands.ts";
@@ -338,6 +339,7 @@ export function WorkspaceApp({ env, directory, capabilities, account, signOut, s
         }
       : {}),
     ...(currentFavorite && favoritesApi.can(currentFavorite) ? { favorite: { on: favoritesApi.has(currentFavorite), run: toggleFavorite } } : {}),
+    ...(current ? { history: () => requestHistory(current.page) } : {}),
     theme: { current: theme, set: setTheme },
     openSettings,
     tabs: {
@@ -375,6 +377,7 @@ export function WorkspaceApp({ env, directory, capabilities, account, signOut, s
     "tab.split": () => tabs.split(),
     "pane.focusOther": focusOtherPane,
     "page.favorite": toggleFavorite,
+    "page.history": () => current && requestHistory(current.page),
     "tab.next": () => tabs.step(1),
     "tab.previous": () => tabs.step(-1),
     "tab.jump": (digit) => digit !== undefined && tabs.jump(digit),

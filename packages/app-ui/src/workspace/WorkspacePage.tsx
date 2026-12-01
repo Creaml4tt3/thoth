@@ -12,6 +12,10 @@ import { workspaceConnectionsSource } from "./workspace-connections.ts";
 import { Connections } from "../connections/Connections.tsx";
 import { usePageHost } from "../editor/host.ts";
 import type { OpenOptions } from "../tabs/model.ts";
+import { HistoryButton } from "../history/HistoryButton.tsx";
+import { requestHistory } from "../history/request.ts";
+import { workspaceHistorySource } from "../history/workspace-source.ts";
+import type { PageSession } from "../editor/page-session.ts";
 
 export interface WorkspacePageProps {
   directory: ServerDirectory;
@@ -41,7 +45,8 @@ export interface WorkspacePageProps {
  * resolve here. Under the page, Connections (ADR-0050) lists its links, backlinks and unlinked mentions.
  */
 export function WorkspacePage({ directory, target, modeSpace, openPage, signedOutNotice, signedOutAction, goneNotice, onConflict, onSaved, onOpened, actions }: WorkspacePageProps) {
-  const t = useStrings().workspace;
+  const strings = useStrings();
+  const t = strings.workspace;
   const state = useSyncExternalStore(directory.subscribe, directory.getState);
   const entry = state.servers.find((s) => s.info.id === target.server);
   const workspace = entry?.workspaces?.find((w) => w.id === target.workspace);
@@ -123,6 +128,30 @@ export function WorkspacePage({ directory, target, modeSpace, openPage, signedOu
     [directory, target, node?.title, t.pageFallback, nodes, searchCap, role, openPage, host.flushAll],
   );
 
+  // History (ADR-0059): the server's revisions; viewers read them, writers restore one as a new revision.
+  const retentionDays = state.limits[target.server]?.["revisionRetentionDays"];
+  const history = useMemo(
+    () =>
+      role
+        ? {
+            source: (session: PageSession) =>
+              workspaceHistorySource({
+                client: directory.client(target.server),
+                workspace: target.workspace,
+                page: target.page,
+                session,
+                nameOf: (id) => directory.memberName(target.server, target.workspace, id),
+                me,
+                ...(retentionDays === undefined ? {} : { retentionDays }),
+                strings: strings.history,
+              }),
+            title: node?.title ?? t.pageFallback,
+            canRestore: role !== "viewer",
+          }
+        : undefined,
+    [role, directory, target.server, target.workspace, target.page, me, retentionDays, strings.history, node?.title, t.pageFallback],
+  );
+
   const opened = useRef(onOpened);
   opened.current = onOpened;
   const ready = store !== null;
@@ -172,9 +201,11 @@ export function WorkspacePage({ directory, target, modeSpace, openPage, signedOu
               <span className="presence-text">{t.presence(here.map((p) => p.displayName))}</span>
             </span>
           )}
+          {history && <HistoryButton onClick={() => requestHistory(target.page)} />}
           {actions}
         </>
       }
+      {...(history ? { history } : {})}
       changeNotice={changeNotice}
       nameOf={nameOf}
       {...(onConflict ? { onConflict } : {})}

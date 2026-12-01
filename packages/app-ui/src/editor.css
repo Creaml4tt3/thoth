@@ -383,3 +383,5 @@
 .history-versions legend { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); margin-bottom: 4px; }
 .history-version { display: flex; gap: 8px; align-items: baseline; }
 .history-option-page > span { grid-column: 1 / -1; }
+.page-info-link { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.page-info-link:hover { color: var(--thoth-ink-primary); }

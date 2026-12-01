@@ -370,7 +370,18 @@ function PageFrameReady(props: PageFrameProps) {
         {props.actions}
         <ModeSwitch mode={mode} disabled={!canSwitch} onChange={switchMode} />
       </Breadcrumbs>
-      {state.phase === "ready" && infoText && <p className="page-info">{infoText}</p>}
+      {state.phase === "ready" && infoText && (
+        <p className="page-info">
+          {/* On a workspace page the line opens its History (ADR-0059): who edited it, and what they changed. */}
+          {history && store.kind === "workspace" ? (
+            <button type="button" className="page-info-link" onClick={() => setHistoryOpen({})}>
+              {infoText}
+            </button>
+          ) : (
+            infoText
+          )}
+        </p>
+      )}
       <div className="page-scroll">
         <div className="page-col">
           {state.phase === "missing" && (
@@ -405,6 +416,11 @@ function PageFrameReady(props: PageFrameProps) {
               {state.changed && props.changeNotice?.text(state.changed.by) && (
                 <p role="status" className="alert change-notice">
                   {props.changeNotice.text(state.changed.by)}{" "}
+                  {history && (
+                    <Button variant="quiet" small onClick={() => setHistoryOpen({})}>
+                      {strings.history.seeChanges}
+                    </Button>
+                  )}
                   <Button variant="quiet" small onClick={() => session?.dismissChange()}>
                     {props.changeNotice.dismiss}
                   </Button>

@@ -185,6 +185,7 @@ export const th: Strings = {
     button: "ประวัติ", // REVIEW
     command: "ประวัติของหน้า", // REVIEW
     menu: "ประวัติ…", // REVIEW
+    seeChanges: "ดูสิ่งที่เปลี่ยน", // REVIEW
     title: (name) => `ประวัติของ ${name}`, // REVIEW
     versions: "ฉบับต่าง ๆ", // REVIEW
     today: "วันนี้", // REVIEW

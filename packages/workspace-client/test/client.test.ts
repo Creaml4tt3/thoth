@@ -62,6 +62,18 @@ describe("reads", () => {
     expect(requests[1]!.query).toEqual({ revision: "r0" });
   });
 
+  it("lists a page's revisions a page at a time (ADR-0059), and a missing page is a ProblemError", async () => {
+    const { client, requests } = fake((_, n) =>
+      n === 0 ? ok({ items: [revision("r2"), revision("r1")], nextCursor: "c1" }) : ok(problem("not_found"), 404, { "content-type": "application/problem+json" }),
+    );
+    const list = await client.listPageRevisions("ws1", PAGE, { limit: 50, cursor: "c0" });
+    expect(list.items.map((r) => r.id)).toEqual(["r2", "r1"]);
+    expect(list.nextCursor).toBe("c1");
+    expect(requests[0]).toMatchObject({ method: "GET", path: `/api/v1/workspaces/ws1/pages/${PAGE}/revisions`, query: { cursor: "c0", limit: "50" } });
+    await expect(client.listPageRevisions("ws1", PAGE)).rejects.toBeInstanceOf(ProblemError);
+    expect(requests[1]!.query).toEqual({});
+  });
+
   it("lists changes from a cursor", async () => {
     const { client, requests } = fake(() => ok({ entries: [{ id: "e1", kind: "page.updated", occurredAt: T, actorId: "u2", pageId: PAGE, revisionId: "r2" }], cursor: "c2", hasMore: false }));
     const changes = await client.listChanges("ws1", "c1", { limit: 50 });

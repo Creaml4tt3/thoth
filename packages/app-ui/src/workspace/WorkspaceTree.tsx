@@ -1,3 +1,4 @@
+import { requestHistory } from "../history/request.ts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
 import { PAGE_TITLE_MAX, WORKSPACE_NAME_MAX, roleCan, type TreeNode, type Workspace } from "@thoth/workspace-protocol";
 import { ContextMenu, type MenuItem } from "../order/ContextMenu.tsx";
@@ -269,6 +270,7 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
   const tw = useStrings().workspaces;
   const tf = useStrings().favorites;
   const td = useStrings().download;
+  const th = useStrings().history;
   const favorites = useFavorites();
   const state = useSyncExternalStore(directory.subscribe, directory.getState);
   const key = workspaceKey(server, workspace.id);
@@ -709,10 +711,24 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
         : [];
     const folder = tree?.kinds[id]?.folder === true;
     const open: MenuItem[] = folder ? [] : [{ id: "open-tab", label: tt.openNewTab, hint: newTabKeys, onSelect: () => openPage({ server, workspace: workspace.id, page: id }, { newTab: true }) }];
-    if (!canWrite) return [...open, ...star, ...toPrivate, ...toWorkspace, ...save];
+    // Opens the page, whose frame then shows its History (ADR-0059); viewers read it too.
+    const history: MenuItem[] = folder
+      ? []
+      : [
+          {
+            id: "history",
+            label: th.menu,
+            onSelect: () => {
+              openPage({ server, workspace: workspace.id, page: id });
+              requestHistory(id);
+            },
+          },
+        ];
+    if (!canWrite) return [...open, ...star, ...history, ...toPrivate, ...toWorkspace, ...save];
     return [
       ...open,
       ...star,
+      ...history,
       { id: "rename", label: tt.rename, hint: "F2", onSelect: () => setRenaming(id) },
       { id: "new-page", label: tt.newPageInside, onSelect: () => void create("page", id) },
       { id: "new-folder", label: tt.newFolderInside, onSelect: () => void create("folder", id) },

@@ -215,6 +215,8 @@ export const en = {
     button: "History",
     command: "Page history",
     menu: "History…",
+    /** On the notice that someone changed a workspace page (ADR-0041). */
+    seeChanges: "See what changed",
     title: (name: string) => `History of ${name}`,
     versions: "Versions",
     today: "Today",
