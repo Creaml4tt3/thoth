@@ -451,7 +451,6 @@ impl Host {
                 // A save's new text, read from Thoth's staged file before the rename moves it (ADR-0059).
                 let incoming =
                     history.as_ref().filter(|_| history::sweep::is_staged(from) && history::sweep::is_page(to)).and_then(|_| vault.fs.read(from).ok());
-                let mut before = None;
                 match args.get("replaceHash") {
                     None | Some(Value::Null) => vault.fs.rename(from, to, bool_arg(args, "noReplace")?)?,
                     Some(Value::String(expected)) => {
@@ -459,7 +458,13 @@ impl Host {
                         let current = match vault.fs.read(to) {
                             Ok(bytes) => {
                                 let hash = hex_digest(&bytes);
-                                before = history.is_some().then_some(bytes);
+                                if hash == *expected
+                                    && let Some(history) = &history
+                                {
+                                    // Kept before the rename, so a crash between the two cannot lose the text it replaces
+                                    // (an outside edit Thoth had not seen). A history failure is logged, never the save's.
+                                    history.replacing(from, to, &bytes);
+                                }
                                 Some(hash)
                             }
                             Err(e) if e.code == "ENOENT" => None,
@@ -473,7 +478,7 @@ impl Host {
                     Some(_) => return Err(HostError::bad_argument("replaceHash must be a string")),
                 }
                 if let Some(history) = history {
-                    history.renamed(&vault.fs, from, to, incoming, before, &by);
+                    history.renamed(&vault.fs, from, to, incoming, &by);
                 }
                 null()
             }
@@ -1744,6 +1749,19 @@ mod history_tests {
         let refused = s.host.call("backup.restore", &json!({ "vault": s.vault }), None).unwrap_err();
         assert_eq!(refused.code, "INSIDE");
         assert_eq!(std::fs::read_dir(s.root.join("sub")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn the_text_a_save_replaces_is_kept_before_the_rename() {
+        let s = space();
+        s.save("Plan.md", "one", None, Value::Null).unwrap();
+        // An outside editor changes the page; Thoth's save of it then stops between the check and the rename (here the
+        // rename fails, as a crash there would leave it): the outside text is in history already.
+        std::fs::write(s.root.join("Plan.md"), "outside").unwrap();
+        let args = json!({ "vault": s.vault, "from": ".thoth/tmp/gone.tmp", "to": "Plan.md", "replaceHash": hex_digest(b"outside"), "by": Value::Null });
+        assert!(s.host.call("fs.rename", &args, None).is_err());
+        let texts: Vec<Vec<u8>> = s.versions("Plan.md").iter().map(|v| s.history().store().read(v.id).unwrap()).collect();
+        assert!(texts.contains(&b"outside".to_vec()), "{texts:?}");
     }
 
     #[test]

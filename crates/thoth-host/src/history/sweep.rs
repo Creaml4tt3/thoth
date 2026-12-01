@@ -56,8 +56,8 @@ fn logged<T>(what: &str, result: HostResult<T>) -> Option<T> {
 
 impl History {
     /// After `fs.rename` from `from` to `to` succeeded. `incoming` is the text a save moved in (read from the staged
-    /// file), `before` the text it replaced (read for the compare-and-swap).
-    pub fn renamed(&self, fs: &VaultFs, from: &str, to: &str, incoming: Option<Vec<u8>>, before: Option<Vec<u8>>, by: &Writer) {
+    /// file); the text it replaced was kept before the rename (`replacing`).
+    pub fn renamed(&self, fs: &VaultFs, from: &str, to: &str, incoming: Option<Vec<u8>>, by: &Writer) {
         let now = now_ms();
         let result = (|| -> HostResult<()> {
             if is_staged(from) {
@@ -65,9 +65,6 @@ impl History {
                     return Ok(());
                 }
                 let store = self.store();
-                if let Some(old) = before {
-                    store.record_before(to, &old, now)?;
-                }
                 if let Some(new) = incoming {
                     store.record(to, &new, by, now)?;
                 }
@@ -94,6 +91,14 @@ impl History {
             Ok(())
         })();
         logged("a save", result);
+    }
+
+    /// A save from `from` is about to replace the page at `to`, whose text is `old` (read for the compare-and-swap):
+    /// keeps that text, called before the rename.
+    pub fn replacing(&self, from: &str, to: &str, old: &[u8]) {
+        if is_staged(from) && is_page(to) {
+            logged("a save", self.store().record_before(to, old, now_ms()));
+        }
     }
 
     /// `vault.trash` of a page or folder succeeded.

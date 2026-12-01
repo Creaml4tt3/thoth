@@ -173,7 +173,7 @@ code only, and the write goes on as today.
 
 | Where | What the host does |
 | --- | --- |
-| `fs.rename` from `.thoth/tmp/` (or `.thoth/operations/imports/`) onto a page, with `replaceHash` | After the rename: the new bytes are a version by `by` (default "You"). The old bytes it read for the hash check are first recorded as a sealed version if that hash is not the page's newest (the page changed outside Thoth since, or Thoth never saw it). |
+| `fs.rename` from `.thoth/tmp/` (or `.thoth/operations/imports/`) onto a page, with `replaceHash` | Before the rename, once the hash check passed: the old bytes it read for the check are recorded as a sealed version if that hash is not the page's newest (the page changed outside Thoth since, or Thoth never saw it), so a crash between the rename and the history write cannot lose them. A failure there is logged and the save goes on. After the rename: the new bytes are a version by `by` (default "You"). |
 | The same with `noReplace` (a new page: create, duplicate, import, transfer, bring back) | A new `pages` row, or the deleted row with the same `thoth_id` comes back (1.4); the bytes are its first version. |
 | `fs.rename` from a page path to another page path (a move or rename, `Vault.move`) | The `pages.path` of that file, or of every page under a moved folder, changes. No version (the text did not change). |
 | `fs.rename` from a page path into `.thoth/tmp/` (`deleteFileAtomic`), and `vault.trash` | The page (or every page under the folder) is marked deleted, `deleted_by` = `by`. Its versions stay. |
