@@ -470,6 +470,23 @@ both first; section numbers below are the spec's.
   in the PR.
 - [ ] **Step 3: Commit** `test(history): an opt-in benchmark on 10k and 50k-page Private Spaces`
 
+> Built (2026-12-01, Apple Silicon SSD, `BENCH_HOST` = a release `thoth-host-stdio`; the e2e harness is a debug build,
+> 2–4 times slower at deflate and SQLite). Two fixes the bench found: the e2e bridge did not pass `history.read` as
+> bytes (History in the e2e window said "isn't working"; the Tauri and stdio transports were right), and History now
+> starts reading the two texts of its first compare while the list renders. The bench writes `.thoth/config.json` and
+> calls `watch.start` as the window does: history opens on the config's id, and its worker starts with the watcher.
+> Its pages differ line by line (a repeated line deflates to 2 %, real notes about 40 %).
+>
+> | What | 10,000 pages (43 MB) | 50,000 pages (222 MB) | Budget |
+> | --- | --- | --- | --- |
+> | Baseline (first open) | 2.9 s | 65 s | ~2 min for 50k |
+> | Store after baseline | 16 MB (37 %) | 81 MB (37 %) | ~40 % |
+> | Save p95: on / after clear / off | 7.2 / 6.8 / 5.3 ms (+1.9) | 6.0 / 6.4 / 5.2 ms (+0.8) | +5 ms |
+> | Later open's sweep, 10 changed | 124 ms | 571 ms | < 3 s |
+> | `history.list`, 1,000 versions | 5 ms | 4 ms | — |
+> | History window, 1,000 versions of 50 KB: list / first compare | 47 / 97 ms | (same page) | 50 / 100 ms |
+> | Back up now | 0.9 s | 4.8 s | minutes |
+
 ### Task 15: e2e
 
 **Files:**

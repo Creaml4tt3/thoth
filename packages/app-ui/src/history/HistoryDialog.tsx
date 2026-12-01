@@ -67,13 +67,15 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
         setPage(first);
         const ids = first.entries.map((e) => e.id);
         const wanted = keep && ids.includes(keep) ? keep : select && ids.includes(select) ? select : (ids[1] ?? ids[0] ?? null);
+        // The compare's two texts load while the list renders (spec "Performance": the first compare within 100 ms).
+        for (const id of [wanted, first.entries.find((e) => e.current)?.id]) if (id) void read(id).catch(() => undefined);
         setSelected(wanted);
       } catch {
         setBroken(true);
         setPage({ entries: [], next: null });
       }
     },
-    [source, select],
+    [source, select, read],
   );
 
   useEffect(() => {
