@@ -161,7 +161,7 @@ CREATE INDEX versions_page ON versions(page, saved DESC);
 ```
 
 `auto_vacuum = INCREMENTAL` is set when the file is made, so pruning can give space back without a full `VACUUM`.
-Only `.md` files that the vault walk reaches are versioned (the walk skips `IGNORED_DIRS` in `vault.ts`: `.thoth`,
+Only pages that the vault walk reaches are versioned (`.md` and `.markdown`, the vault's `isMarkdownPath`) (the walk skips `IGNORED_DIRS` in `vault.ts`: `.thoth`,
 `.obsidian`, `.git`, `.trash`, `node_modules`). A file over **2 MiB** is not versioned (my call); History says so for
 that page.
 
@@ -178,7 +178,7 @@ code only, and the write goes on as today.
 | `fs.rename` from a page path into `.thoth/tmp/` (`deleteFileAtomic`), and `vault.trash` | The page (or every page under the folder) is marked deleted, `deleted_by` = `by`. Its versions stay. |
 | The watcher (`watch.rs`), for a changed `.md` path | Reads the file. A hash that differs from the page's newest version is a version by "Changed outside Thoth". A path that is gone marks the page deleted ("Deleted outside Thoth"). Thoth's own writes arrive here too and are dropped because the hash already matches. |
 | At open, after the index is ready (the sweep) | A stat-only walk (`VaultFs::scan` with stats). Only files whose size or mtime differ from `pages` are read. New text is a version by "Changed while Thoth was closed"; missing files are marked deleted. A watcher `rescan` (more than 10,000 paths) runs the same sweep. |
-| First open of a Space with no history yet (the baseline) | In the background after the sweep: every page gets a first version, "First version Thoth saw". 256 files per batch, one thread, yielding to saves. Settings shows its progress. On macOS a file iCloud has not downloaded (`SF_DATALESS`), and on Windows one with `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` (OneDrive), is skipped, so the baseline never downloads a whole cloud folder; it gets a version when it next changes. (Flag names to verify against the platform docs.) |
+| First open of a Space with no history yet (the baseline) | In the background after the sweep: every page gets a first version, "First version Thoth saw". 256 files per batch, one thread, yielding to saves. Settings shows its progress. On macOS a file iCloud has not downloaded (`SF_DATALESS`), and on Windows one with `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` (OneDrive), is skipped, so the baseline never downloads a whole cloud folder; it gets a version when it next changes. (Checked; see "Platform details checked".) |
 
 Writes made by the MCP helper while the app is closed (`mcp/closed.rs`) are not recorded by that process (my call:
 one writer per database). The next open's sweep records them; the memory history (ADR-0052) still names the app.
@@ -616,6 +616,20 @@ The benchmark the backlog asks for ("10k and 50k-page Private Spaces") gets its 
   path works, and if not, refuses that entry with a clear name in the result.
 - **Times:** ZIP stores local times with 2-second steps; the backup also writes the extended timestamp field so a
   restore gets exact times where the reader supports it.
+
+### Platform details checked (while building)
+
+- **macOS `SF_DATALESS`:** `0x40000000`, "file is dataless object", a synthetic read-only flag in `st_flags`
+  (`<sys/stat.h>` in the macOS SDK). The host reads it with `symlink_metadata` (no download) and skips the file in the
+  baseline.
+- **Windows placeholders:** `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` is `0x00400000` ("not fully present locally …
+  reading the file … will cause at least some of the file … to be fetched from a remote store"), per Microsoft's
+  "File Attribute Constants". `FILE_ATTRIBUTE_RECALL_ON_OPEN` (`0x00040000`) appears only in directory enumeration, so
+  the host checks `RECALL_ON_DATA_ACCESS` and also `FILE_ATTRIBUTE_OFFLINE` (`0x00001000`, "data … not available
+  immediately").
+- **The history's durability:** the database runs with `synchronous = NORMAL` in WAL mode, so a save does not wait
+  for a disk flush (measured: about 1 ms added at p95 for a 20 KB page in a release build, against 8 ms with the
+  default `FULL`). A power cut may lose the last versions, never the database.
 
 ## Tests
 

@@ -207,7 +207,7 @@ both first; section numbers below are the spec's.
 - [ ] **Step 2: Run** `cargo test -p thoth-host history` — Expected: FAIL.
 - [ ] **Step 3: Implement.** One worker thread per `History`, a channel for watcher paths, a stop flag dropped with the
   last `VaultEntry`.
-- [ ] **Step 4: Run** `cargo test -p thoth-host history` and `cargo test -p thoth-host history -- --ignored a_save_adds_under_5_ms`
+- [ ] **Step 4: Run** `cargo test -p thoth-host history` and `cargo test --release -p thoth-host --lib history_tests -- --ignored a_save_adds_under_5_ms` (release: deflate and SHA-256 unoptimised in a debug build cost more than the budget on their own)
   — Expected: PASS.
 - [ ] **Step 5: Commit** `feat(history): the host keeps a version of every write, delete and outside change`
 

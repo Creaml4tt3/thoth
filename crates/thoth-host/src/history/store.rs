@@ -80,6 +80,9 @@ CREATE TABLE IF NOT EXISTS versions (
 CREATE INDEX IF NOT EXISTS versions_page ON versions(page, saved DESC);
 ";
 
+/// A page's size and mtime as the host last saw them on disk.
+pub type Seen = (Option<i64>, Option<i64>);
+
 pub struct Store {
     pub(super) conn: Connection,
 }
@@ -100,8 +103,10 @@ impl Store {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_NOFOLLOW;
         let conn = Connection::open_with_flags(path, flags).map_err(open_error)?;
         conn.busy_timeout(Duration::from_secs(5)).map_err(open_error)?;
-        // auto_vacuum takes effect only before the first table exists, so set it first.
-        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;").map_err(open_error)?;
+        // auto_vacuum takes effect only before the first table exists, so set it first. synchronous = NORMAL: a power cut
+        // may lose the last versions, never the database, and a save does not wait for a disk flush.
+        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")
+            .map_err(open_error)?;
         let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(open_error)?;
         if check != "ok" {
             return Err(HostError::new("CORRUPT", "The page history database is damaged"));
@@ -227,6 +232,21 @@ impl Store {
             return Ok(id);
         }
         let thoth_id = std::str::from_utf8(bytes).ok().and_then(|text| crate::mcp::closed::frontmatter_string(text, "thoth_id"));
+        // The same text at the same path a moment after it went: put back (an undone delete, recovery), not a new page.
+        let hash = digest(bytes);
+        let put_back = self
+            .conn
+            .query_row(
+                "SELECT p.id FROM pages p JOIN versions v ON v.page = p.id WHERE p.path = ?1 AND p.deleted_at > ?2 AND v.hash = ?3 ORDER BY p.deleted_at DESC LIMIT 1",
+                params![path, now - REVIVE_MS, hash],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(sql_error)?;
+        if let Some(id) = put_back {
+            self.conn.execute("UPDATE pages SET deleted_at = NULL, deleted_by = NULL WHERE id = ?1", [id]).map_err(sql_error)?;
+            return Ok(id);
+        }
         if let Some(thoth_id) = &thoth_id {
             let revivable = self
                 .conn
@@ -248,6 +268,26 @@ impl Store {
         }
         self.conn.execute("INSERT INTO pages (path, thoth_id) VALUES (?1, ?2)", params![path, thoth_id]).map_err(sql_error)?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// What the host last saw on disk for the page at `path` (made when there is none yet, as for a file too large to
+    /// version), so the next sweep reads only files that changed.
+    pub fn seen(&self, path: &str, size: u64, mtime: i64) -> HostResult<()> {
+        let updated = self
+            .conn
+            .execute("UPDATE pages SET size = ?2, mtime = ?3 WHERE path = ?1 AND deleted_at IS NULL", params![path, size as i64, mtime])
+            .map_err(sql_error)?;
+        if updated == 0 {
+            self.conn.execute("INSERT INTO pages (path, size, mtime) VALUES (?1, ?2, ?3)", params![path, size as i64, mtime]).map_err(sql_error)?;
+        }
+        Ok(())
+    }
+
+    /// Every live page's path with the size and mtime last seen.
+    pub fn live_stats(&self) -> HostResult<std::collections::HashMap<String, Seen>> {
+        let mut stmt = self.conn.prepare("SELECT path, size, mtime FROM pages WHERE deleted_at IS NULL").map_err(sql_error)?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))).map_err(sql_error)?;
+        rows.collect::<Result<_, _>>().map_err(sql_error)
     }
 
     /// A rename or move inside Thoth: the page at `from`, or every page under the folder `from`, is now at `to`.
@@ -637,5 +677,15 @@ pub(super) mod tests {
         }
         let gone = s.deleted_pages(3).unwrap();
         assert_eq!(gone.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(), ["4.md", "3.md", "2.md"]);
+    }
+
+    #[test]
+    fn the_same_text_put_back_at_its_path_a_moment_later_is_the_same_page() {
+        let (_d, s) = store();
+        let first = s.record("a.md", b"no id", &Writer::You, T0).unwrap().unwrap();
+        s.deleted("a.md", &Writer::You, T0 + MIN).unwrap();
+        s.record("a.md", b"no id", &Writer::You, T0 + 2 * MIN).unwrap();
+        assert_eq!(s.list("a.md").unwrap().2[0].id, first);
+        assert!(s.deleted_pages(500).unwrap().is_empty());
     }
 }

@@ -4,6 +4,7 @@
 pub mod key;
 pub mod prune;
 pub mod store;
+pub mod sweep;
 
 use crate::error::HostResult;
 use std::collections::HashMap;
@@ -35,6 +36,10 @@ pub struct History {
     /// `<data>/spaces/<key>/`.
     pub dir: PathBuf,
     store: Mutex<Store>,
+    /// The worker's queue (`sweep::start`); dropping it with the history ends the worker.
+    worker: Mutex<Option<std::sync::mpsc::Sender<sweep::Job>>>,
+    /// The baseline's progress while it runs: (done, total).
+    progress: Mutex<Option<(u64, u64)>>,
 }
 
 impl History {
@@ -56,12 +61,26 @@ impl History {
         if let Some(id) = vault_id {
             store.set_meta("vault_id", id)?;
         }
-        Ok(History { dir, store: Mutex::new(store) })
+        Ok(History { dir, store: Mutex::new(store), worker: Mutex::new(None), progress: Mutex::new(None) })
     }
 
     /// The store, one caller at a time.
     pub fn store(&self) -> MutexGuard<'_, Store> {
         self.store.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn progress(&self) -> Option<(u64, u64)> {
+        *self.progress.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn set_progress(&self, value: Option<(u64, u64)>) {
+        *self.progress.lock().unwrap_or_else(|p| p.into_inner()) = value;
+    }
+
+    /// Makes every later write fail, as a read-only or full disk would (tests).
+    #[cfg(test)]
+    pub fn break_for_test(&self) {
+        self.store().conn.execute_batch("PRAGMA query_only = ON").unwrap();
     }
 
     /// The first 6 hex characters of the Space key, in backup names.
