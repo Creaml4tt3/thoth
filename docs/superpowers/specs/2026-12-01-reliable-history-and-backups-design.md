@@ -274,7 +274,9 @@ A history opened at another root than `meta.root` decides, in this order:
 
 A copy gets a new copy id written to its `.thoth/history-id` and so a history of its own, which then follows it when
 it is moved. If that file cannot be written (a read-only folder), the copy uses
-`<data>/spaces/<sha256(vaultId + "\n" + canonical root)>/` for this place instead.
+`<data>/spaces/<sha256(vaultId + "\n" + canonical root)>/` for this place instead. Known limit: that key is the
+place, so when such a read-only copy is moved, or its path changes, it starts another history (the earlier one is
+kept and pruned by retention). Nothing can travel with a folder Thoth cannot write to.
 
 | Case | What happens |
 | --- | --- |
