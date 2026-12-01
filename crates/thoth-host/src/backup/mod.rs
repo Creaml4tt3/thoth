@@ -99,7 +99,10 @@ impl Backups {
         let settings = load(target.dir);
         let kept = settings.folder.as_deref().map_or(0, |folder| {
             std::fs::read_dir(folder).map_or(0, |entries| {
-                entries.filter_map(Result::ok).filter(|e| e.file_name().to_str().is_some_and(|n| names::is_ours(n, &target.key()).is_some())).count()
+                // As rotation counts: the name and the manifest's full key, read from at most its first 64 KiB.
+                let key = target.key();
+                let ours = |e: &std::fs::DirEntry| e.file_name().to_str().is_some_and(|n| names::is_ours(n, &key).is_some());
+                entries.filter_map(Result::ok).filter(|e| ours(e) && write::manifest_key(&e.path()).as_deref() == Some(key.as_str())).count()
             })
         });
         let running = lock(&self.space(target.dir).running).map(|(done, total)| json!({ "done": done, "total": total }));
@@ -222,6 +225,11 @@ mod tests {
         assert_eq!(status["lastGood"]["at"], NOW);
         assert_eq!(status["lastGood"]["files"], 2);
         assert_eq!(status["kept"], 1);
+        // A file with this Space's name pattern but another key is not one of its backups.
+        let twin = names::backup_name("Notes", KEY, write::tests::now() - chrono::Duration::days(400));
+        write::tests::fake_backup(&s.f.dest, &twin, Some(write::tests::TWIN));
+        assert_eq!(backups.status(&s.target())["kept"], 1);
+        std::fs::remove_file(s.f.dest.join(&twin)).unwrap();
         let status = backups.run(&s.target(), false, NOW + 1).unwrap();
         assert_eq!(status["lastGood"]["at"], NOW + 1);
     }

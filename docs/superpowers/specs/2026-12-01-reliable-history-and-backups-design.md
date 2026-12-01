@@ -489,8 +489,8 @@ against its docs.
    with a reason (2.4).
 2. Write `<name>.zip.<full Space key>.part` in that folder, reading each file once through `VaultFs` (no link followed). A file that
    changes during the walk is taken as it is when read; each file is whole because Thoth writes by rename.
-3. Read the ZIP back: every entry's CRC, the entry count against the archive comment, and `backup.json` the way
-   rotation reads it.
+3. Read the ZIP back: every entry's CRC, the entry count and the bytes read against what was written and the archive
+   comment, and `backup.json` the way rotation reads it.
 4. Rename `.part` to `.zip`. Only now is it the "last backup".
 5. Delete the oldest of this Space's backups beyond **10**, by the date in the name. A file counts only when its name
    matches this Space's pattern **and** its first entry is a stored `backup.json` of at most 64 KiB, with a good CRC,
@@ -555,6 +555,9 @@ the host's picker (`Picker::pick_source(true)`) inside `backup.choose`, so the w
 "backup.reveal":  { args: { vault: string }; result: null };
 "backup.restore": { args: { vault: string }; result: RestoreResult | null };
 ```
+
+`BackupStatus.kept` counts the backups in the folder the way rotation does: the name pattern and a first-entry
+manifest (at most 64 KiB read) carrying this Space's full key.
 
 #### 2.5 Restore
 

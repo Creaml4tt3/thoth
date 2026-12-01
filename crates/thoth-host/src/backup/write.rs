@@ -177,7 +177,7 @@ pub fn write_backup(
     let result = (|| {
         let out = std::fs::OpenOptions::new().write(true).create_new(true).open(&part).map_err(|e| Failure::of(&e))?;
         let written = write_zip(out, fs, space, key_hex, app, now, progress, cancel)?;
-        verify(&part, written.files)?;
+        verify(&part, written.files, written.bytes)?;
         std::fs::rename(&part, dest.join(&file)).map_err(|e| Failure::of(&e))?;
         Ok(Written { file: file.clone(), ..written })
     })();
@@ -229,21 +229,26 @@ fn write_zip(
     Ok(Written { file: String::new(), files: count, bytes, links, skipped })
 }
 
-/// Reads the whole archive back: every entry's CRC (checked by the reader at each entry's end), the count against the
-/// archive comment, and the manifest where rotation reads it.
-pub fn verify(path: &Path, files: u64) -> Result<(), Failure> {
+/// Reads the whole archive back: every entry's CRC (checked by the reader at each entry's end), the count and the bytes
+/// against what was written and the archive comment, and the manifest where rotation reads it.
+pub fn verify(path: &Path, files: u64, bytes: u64) -> Result<(), Failure> {
     let mut archive = ZipArchive::new(File::open(path).map_err(|e| Failure::of(&e))?).map_err(zip_failure)?;
     if archive.len() as u64 != files + 1 {
         return Err(Failure::Failed("entry count".into()));
     }
-    let mut sink = Vec::new();
+    let (mut sink, mut read) = (Vec::new(), 0u64);
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(zip_failure)?;
         sink.clear();
         entry.read_to_end(&mut sink).map_err(|_| Failure::Failed("crc".into()))?;
+        // The manifest is the first entry and not counted.
+        if i > 0 {
+            read += sink.len() as u64;
+        }
     }
-    let declared = serde_json::from_slice::<Value>(archive.comment()).ok().and_then(|m| m.get("files")?.as_u64());
-    if declared != Some(files) || manifest_key(path).is_none() {
+    let counts = serde_json::from_slice::<Value>(archive.comment()).ok();
+    let count = |key: &str| counts.as_ref().and_then(|c| c.get(key)?.as_u64());
+    if read != bytes || count("files") != Some(files) || count("bytes") != Some(bytes) || manifest_key(path).is_none() {
         return Err(Failure::Failed("manifest".into()));
     }
     Ok(())
@@ -562,13 +567,14 @@ pub(crate) mod tests {
         let f = fixture(&[("a.md", b"hello hello hello hello hello")]);
         let written = run(&f, now()).unwrap();
         let zip = f.dest.join(&written.file);
-        verify(&zip, written.files).unwrap();
+        verify(&zip, written.files, written.bytes).unwrap();
+        assert!(verify(&zip, written.files, written.bytes + 1).is_err());
         let at = ZipArchive::new(File::open(&zip).unwrap()).unwrap().by_name("a.md").unwrap().data_start().unwrap() as usize;
         let mut bytes = std::fs::read(&zip).unwrap();
         bytes[at + 2] ^= 0xff;
         std::fs::write(&zip, bytes).unwrap();
-        assert!(verify(&zip, written.files).is_err());
-        assert!(verify(&f.dest.join(&written.file), written.files + 1).is_err());
+        assert!(verify(&zip, written.files, written.bytes).is_err());
+        assert!(verify(&f.dest.join(&written.file), written.files + 1, written.bytes).is_err());
     }
 
     #[test]
