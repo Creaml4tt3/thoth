@@ -46,12 +46,13 @@ something ("later", "no", "yes, next"), write it on the line. New ideas go in th
 - Shrink pictures before upload (S), ADR-0044.
 
 **History, export and sync**
-- Page history for workspace pages: list, diff, restore (M). The server has `GET …/pages/:pageId/revisions`; no client uses it.
-- Local version history for Private Space pages (M), kept in the app data folder (ADR-0046), not the notes folder.
 - Export a whole workspace as a Markdown ZIP with its attachments (M); download a page with its pictures, or a folder, as a ZIP (S), ADR-0036.
 - Workspace → Private Space transfers carry attachments (M); today they warn `attachments_stay_in_workspace`.
 - A tested guide for keeping a Private Space in Syncthing or iCloud (S), or sync through your own server (L).
 - Offline workspace pages: cache opened pages and queue edits (L), ADR-0005.
+- Remove a Private Space from this computer's list, with its history and index (S), ADR-0059.
+- Which agent wrote a workspace revision (S–M), ADR-0059.
+- Backups of a Space in iCloud Drive skip files iCloud keeps (S), ADR-0059.
 
 **Search**
 - Folder, tag and workspace filters; workspace pages in desktop search; better ranking on the server (M).

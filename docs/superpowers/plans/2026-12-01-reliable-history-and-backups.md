@@ -555,3 +555,6 @@ both first; section numbers below are the spec's.
   `pnpm e2e --workers=2 --retries=1`, `node scripts/release-notes.ts v0.14.0 --no-post` — Expected: all PASS
   (`tests/release/versions.test.ts` checks the four versions agree).
 - [ ] **Step 4: Commit** `release: 0.14.0` (tagging waits for the owner).
+
+> Built in part (the owner's brief for this run): the backlog edit only. The version numbers, the dated changelog
+> section and the roadmap's "shipped in 0.14.0" wait for the owner's release; the changelog stays `[Unreleased]`.
