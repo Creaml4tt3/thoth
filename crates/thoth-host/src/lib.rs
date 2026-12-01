@@ -1880,6 +1880,58 @@ mod history_tests {
         assert_eq!(s.history().store().deleted_pages(10).unwrap()[0].deleted_by, Some(Writer::Outside { closed: false }));
     }
 
+    fn page_id(s: &Space, path: &str) -> Option<i64> {
+        s.history().store().list(path).unwrap().0
+    }
+
+    #[test]
+    fn an_outside_rename_keeps_the_history_whatever_order_the_paths_come_in() {
+        let s = space();
+        let fs = VaultFs::new(open_root_dir(&s.root).unwrap(), false);
+        std::fs::write(s.root.join("z.md"), "---\nthoth_id: p1\n---\none").unwrap();
+        s.history().outside(&fs, "z.md", history::sweep::now_ms()).unwrap();
+        let before = page_id(&s, "z.md").unwrap();
+        std::fs::rename(s.root.join("z.md"), s.root.join("a.md")).unwrap();
+        // The watcher's batch is sorted: the new path comes first.
+        s.history().outside_batch(&fs, &["a.md".into(), "z.md".into()], history::sweep::now_ms());
+        assert_eq!(page_id(&s, "a.md"), Some(before));
+        assert!(s.history().store().deleted_pages(10).unwrap().is_empty());
+        // And when the old path comes in a later batch than the new one.
+        std::fs::rename(s.root.join("a.md"), s.root.join("m.md")).unwrap();
+        s.history().outside_batch(&fs, &["m.md".into()], history::sweep::now_ms());
+        s.history().outside_batch(&fs, &["a.md".into()], history::sweep::now_ms());
+        assert_eq!(page_id(&s, "m.md"), Some(before));
+        assert!(s.history().store().deleted_pages(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_outside_folder_rename_moves_its_pages() {
+        let s = space();
+        let fs = VaultFs::new(open_root_dir(&s.root).unwrap(), false);
+        std::fs::create_dir_all(s.root.join("z/sub")).unwrap();
+        std::fs::write(s.root.join("z/plain.md"), "no id").unwrap();
+        std::fs::write(s.root.join("z/sub/b.md"), "---\nthoth_id: p2\n---\nb").unwrap();
+        s.sweep(true);
+        let (plain, b) = (page_id(&s, "z/plain.md").unwrap(), page_id(&s, "z/sub/b.md").unwrap());
+        std::fs::rename(s.root.join("z"), s.root.join("a")).unwrap();
+        // A folder rename is reported as the two folders, the new one first.
+        s.history().outside_batch(&fs, &["a".into(), "z".into()], history::sweep::now_ms());
+        assert_eq!((page_id(&s, "a/plain.md"), page_id(&s, "a/sub/b.md")), (Some(plain), Some(b)));
+        assert!(s.history().store().deleted_pages(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_sweep_after_an_outside_rename_keeps_the_history() {
+        let s = space();
+        std::fs::write(s.root.join("z.md"), "---\nthoth_id: p3\n---\none").unwrap();
+        s.sweep(true);
+        let before = page_id(&s, "z.md").unwrap();
+        std::fs::rename(s.root.join("z.md"), s.root.join("a.md")).unwrap();
+        s.sweep(false);
+        assert_eq!(page_id(&s, "a.md"), Some(before));
+        assert!(s.history().store().deleted_pages(10).unwrap().is_empty());
+    }
+
     #[test]
     fn the_watcher_ignores_thoths_own_write() {
         let s = space();

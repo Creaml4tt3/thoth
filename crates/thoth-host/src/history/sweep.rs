@@ -135,7 +135,55 @@ impl History {
         }
     }
 
-    /// An outside change at `path` (a file or a folder): new text is a version, a path that is gone is deleted.
+    /// The watcher's batch of outside changes, in an order that keeps a renamed page's history whatever order the paths
+    /// came in: a folder renamed whole is moved, then removals are marked, then new and changed files are recorded (a
+    /// file with the `thoth_id` of a page deleted a moment ago continues it), then the pages in new folders.
+    pub fn outside_batch(&self, fs: &VaultFs, paths: &[String], now: i64) {
+        let kind = |p: &str| fs.stat(p).ok().map(|s| s.get("kind").and_then(Value::as_str).map(str::to_owned));
+        let mut gone = Vec::new();
+        let mut files = Vec::new();
+        let mut folders = Vec::new();
+        for path in paths {
+            match kind(path) {
+                Some(None) => gone.push(path.as_str()),
+                Some(Some(k)) if k == "directory" => folders.push(path.as_str()),
+                Some(Some(_)) => files.push(path.as_str()),
+                None => {}
+            }
+        }
+        if !gone.is_empty() && !folders.is_empty() {
+            let live: Vec<String> = self.store().live_stats().map(|m| m.into_keys().collect()).unwrap_or_default();
+            let under = |dir: &str| -> Vec<String> {
+                let prefix = format!("{dir}/");
+                live.iter().filter_map(|p| p.strip_prefix(&prefix).map(str::to_owned)).collect()
+            };
+            gone.retain(|old| {
+                let pages = under(old);
+                let to = (!pages.is_empty()).then(|| {
+                    folders.iter().position(|new| under(new).is_empty() && pages.iter().all(|rest| kind(&format!("{new}/{rest}")) == Some(Some("file".into()))))
+                });
+                match to.flatten() {
+                    Some(i) => {
+                        logged("an outside move", self.store().moved(old, folders[i]));
+                        folders.remove(i);
+                        false
+                    }
+                    None => true,
+                }
+            });
+        }
+        for path in gone.into_iter().chain(files) {
+            logged("an outside change", self.outside(fs, path, now));
+        }
+        for folder in folders {
+            for page in pages_under(fs, folder, 0) {
+                logged("an outside change", self.outside(fs, &page, now));
+            }
+        }
+    }
+
+    /// An outside change at `path` (a file or a folder): new text is a version, a path that is gone is deleted. A new
+    /// file with the `thoth_id` of a live page whose file is gone is that page, moved.
     pub fn outside(&self, fs: &VaultFs, path: &str, now: i64) -> HostResult<()> {
         let outside = Writer::Outside { closed: false };
         let stat = fs.stat(path)?;
@@ -145,7 +193,18 @@ impl History {
                 let Some((size, mtime)) = mtime_of(&stat) else { return Ok(()) };
                 if size as usize <= MAX_PAGE_BYTES {
                     let bytes = fs.read(path)?;
-                    self.store().record(path, &bytes, &outside, now)?;
+                    let store = self.store();
+                    if store.list(path)?.0.is_none()
+                        && let Some(id) = std::str::from_utf8(&bytes).ok().and_then(|t| crate::mcp::closed::frontmatter_string(t, "thoth_id"))
+                    {
+                        for old in store.live_with_thoth_id(&id)? {
+                            if fs.stat(&old)?.is_null() {
+                                store.moved(&old, path)?;
+                                break;
+                            }
+                        }
+                    }
+                    store.record(path, &bytes, &outside, now)?;
                 }
                 self.store().seen(path, size, mtime)?;
             }
@@ -153,6 +212,22 @@ impl History {
         }
         Ok(())
     }
+}
+
+/// The pages in the folder `dir`, walked without following links; skipped folders are not entered.
+fn pages_under(fs: &VaultFs, dir: &str, depth: usize) -> Vec<String> {
+    let Ok(Value::Array(entries)) = fs.list(dir) else { return Vec::new() };
+    let mut out = Vec::new();
+    for entry in entries {
+        let (Some(name), Some(kind)) = (entry.get("name").and_then(Value::as_str), entry.get("kind").and_then(Value::as_str)) else { continue };
+        let path = format!("{dir}/{name}");
+        match kind {
+            "directory" if depth < 64 && !IGNORED_DIRS.contains(&name) => out.extend(pages_under(fs, &path, depth + 1)),
+            "file" if is_page(&path) => out.push(path),
+            _ => {}
+        }
+    }
+    out
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -183,6 +258,12 @@ pub fn sweep(history: &Arc<History>, fs: &VaultFs, root: &Path, at_open: bool, n
         })
         .collect();
     let known = history.store().live_stats()?;
+    // Pages gone first, so a page renamed or moved outside Thoth finds its old row deleted a moment ago and continues it
+    // (by its `thoth_id`), whatever order the walk meets the paths in.
+    let present: HashSet<&str> = files.iter().map(|(p, _, _)| p.as_str()).collect();
+    for path in known.keys().filter(|p| !present.contains(p.as_str())) {
+        report.deleted += history.store().deleted(path, &Writer::Outside { closed: at_open }, now)?;
+    }
     if baseline {
         history.set_progress(Some((0, files.len() as u64)));
     }
@@ -215,10 +296,6 @@ pub fn sweep(history: &Arc<History>, fs: &VaultFs, root: &Path, at_open: bool, n
             history.set_progress(Some((((n + 1) * BATCH).min(files.len()) as u64, files.len() as u64)));
         }
     }
-    let present: HashSet<&str> = files.iter().map(|(p, _, _)| p.as_str()).collect();
-    for path in known.keys().filter(|p| !present.contains(p.as_str())) {
-        report.deleted += history.store().deleted(path, &Writer::Outside { closed: at_open }, now)?;
-    }
     if baseline {
         history.store().set_meta("baseline", &now.to_string())?;
         history.set_progress(None);
@@ -236,9 +313,7 @@ fn run(history: Weak<History>, fs: VaultFs, root: &Path, rx: Receiver<Job>) {
         let Some(h) = history.upgrade() else { return };
         match job {
             Ok(Job::Changed(paths)) => {
-                for path in paths {
-                    logged("an outside change", h.outside(&fs, &path, now_ms()));
-                }
+                h.outside_batch(&fs, &paths, now_ms());
             }
             Ok(Job::Rescan) => drop(logged("the folder", sweep(&h, &fs, root, false, now_ms()))),
             Err(RecvTimeoutError::Timeout) => drop(logged("a prune", prune::prune(&h.store(), now_ms(), CAP_BYTES))),

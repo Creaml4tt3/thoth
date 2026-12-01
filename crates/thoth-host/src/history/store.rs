@@ -316,6 +316,13 @@ impl Store {
             .map_err(sql_error)
     }
 
+    /// The paths of the live pages with this `thoth_id`.
+    pub fn live_with_thoth_id(&self, thoth_id: &str) -> HostResult<Vec<String>> {
+        let mut stmt = self.conn.prepare_cached("SELECT path FROM pages WHERE thoth_id = ?1 AND deleted_at IS NULL").map_err(sql_error)?;
+        let rows = stmt.query_map([thoth_id], |r| r.get(0)).map_err(sql_error)?;
+        rows.collect::<Result<_, _>>().map_err(sql_error)
+    }
+
     /// A rename or move inside Thoth: the page at `from`, or every page under the folder `from`, is now at `to`.
     pub fn moved(&self, from: &str, to: &str) -> HostResult<()> {
         let tx = self.conn.unchecked_transaction().map_err(sql_error)?;
