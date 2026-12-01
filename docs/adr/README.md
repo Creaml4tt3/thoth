@@ -68,6 +68,7 @@ trade-off.
 | [0056](0056-board.md) | Board, sticky notes for pages and string for their links (amends 0045's "no graph view") | Proposed 2026-11-20; memories on the Overview by 0058 |
 | [0057](0057-opening-markdown-files-from-the-system.md) | Opening Markdown files from the system (Open With) | Accepted 2026-11-26 |
 | [0058](0058-second-brain.md) | Second brain: agents use Thoth, import, and memories on the Board (amends 0052, 0056) | Accepted 2026-11-30 |
+| [0059](0059-page-history-and-backups.md) | Page history and backups on this computer, and history for workspace pages (refines 0035, 0046) | Proposed 2026-12-01 |
 
 Template: [0000-template.md](0000-template.md).
 
