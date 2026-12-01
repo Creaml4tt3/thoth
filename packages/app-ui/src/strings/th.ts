@@ -181,6 +181,57 @@ export const th: Strings = {
     },
   },
 
+  history: {
+    button: "ประวัติ", // REVIEW
+    command: "ประวัติของหน้า", // REVIEW
+    title: (name) => `ประวัติของ ${name}`, // REVIEW
+    versions: "ฉบับต่าง ๆ", // REVIEW
+    today: "วันนี้", // REVIEW
+    yesterday: "เมื่อวาน", // REVIEW
+    current: "ปัจจุบัน", // REVIEW
+    views: { changes: "สิ่งที่เปลี่ยนจนถึงตอนนี้", version: "ฉบับนี้" }, // REVIEW
+    viewsLabel: "แสดง", // REVIEW
+    summary: (added, removed) => `เพิ่ม ${count(added)} บรรทัด ลบ ${count(removed)} บรรทัด`, // REVIEW
+    noChanges: "ข้อความเหมือนหน้าตอนนี้", // REVIEW
+    unchanged: (n) => `… ${count(n)} บรรทัดที่ไม่เปลี่ยน`, // REVIEW
+    addedLine: "เพิ่ม", // REVIEW
+    removedLine: "ลบ", // REVIEW
+    compareRegion: "สิ่งที่เปลี่ยนจากฉบับนี้ถึงหน้าตอนนี้", // REVIEW
+    versionRegion: "ข้อความของฉบับนี้", // REVIEW
+    restore: "กู้คืนฉบับนี้", // REVIEW
+    copy: "คัดลอกข้อความ", // REVIEW
+    copied: "คัดลอกข้อความของฉบับนี้แล้ว", // REVIEW
+    restored: (date) => `กู้คืนฉบับวันที่ ${date} แล้ว`, // REVIEW
+    undo: "เลิกทำ", // REVIEW
+    conflict: "หน้านี้เปลี่ยนไประหว่างกู้คืน จึงยังไม่ได้กู้คืนอะไร", // REVIEW
+    failed: "กู้คืนฉบับนี้ไม่ได้ หน้าของคุณยังเหมือนเดิม", // REVIEW
+    isCurrent: "นี่คือหน้าตามที่เป็นอยู่ตอนนี้", // REVIEW
+    empty: "ยังไม่มีฉบับก่อนหน้า Thoth จะเก็บไว้ทุกครั้งที่บันทึกหน้า", // REVIEW
+    tooLarge: "หน้านี้ใหญ่กว่า 2 MB Thoth จึงไม่เก็บประวัติของหน้านี้", // REVIEW
+    tooDifferent: "ต่างกันมากเกินกว่าจะเทียบทีละบรรทัด จึงแสดงฉบับนี้แทน", // REVIEW
+    broken: "ประวัติของหน้าใช้งานไม่ได้ในตอนนี้ หน้าของคุณยังปลอดภัย", // REVIEW
+    openSettings: "เปิดการตั้งค่า", // REVIEW
+    loading: "กำลังโหลด…", // REVIEW
+    older: "แสดงฉบับที่เก่ากว่า", // REVIEW
+    sameAs: (date) => `ข้อความเหมือนฉบับวันที่ ${date}`, // REVIEW
+    retention: (n) => `เซิร์ฟเวอร์นี้เก็บฉบับก่อนหน้าไว้ ${count(n)} วัน`, // REVIEW
+    by: {
+      you: "คุณ", // REVIEW
+      app: (app) => app,
+      proposal: (app) => `${app} (ข้อเสนอที่คุณนำไปใช้)`, // REVIEW
+      assistant: (app) => `${app} (ผู้ช่วย)`, // REVIEW
+      import: "การนำเข้า", // REVIEW
+      transfer: "ย้ายมาจากเวิร์กสเปซ", // REVIEW
+      restore: (date) => `คุณกู้คืนฉบับวันที่ ${date}`, // REVIEW
+      outside: "แก้ไขนอก Thoth", // REVIEW
+      closed: "แก้ไขขณะที่ Thoth ปิดอยู่", // REVIEW
+      first: "ฉบับแรกที่ Thoth เห็น", // REVIEW
+      formerMember: "อดีตสมาชิก", // REVIEW
+    },
+    wasFolder: "ฉบับนี้เคยเป็นโฟลเดอร์ จึงใช้แทนหน้าไม่ได้", // REVIEW
+    wasPage: "ฉบับนี้เคยเป็นหน้า จึงใช้แทนโฟลเดอร์ไม่ได้", // REVIEW
+  },
+
   modal: { close: "ปิด" },
 
   workspace: {
