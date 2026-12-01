@@ -2,7 +2,7 @@
  * Page history (ADR-0059) through the Rust host's `history.*` commands and `by` on writes, with the real `Vault` on
  * the stdio harness: who wrote each version reaches the host, and the window reads versions back but never writes them.
  */
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Vault } from "@thoth/local-store";
@@ -102,6 +102,23 @@ describe("backups on the Rust host", () => {
       expect((await space.backups!.run(true)).lastGood!.at).toBe(status.lastGood!.at);
       await v.close();
       await space.close();
+
+      // Restore: into a new folder in the one picked, which may then be opened.
+      const into = join(base, "Restores");
+      await mkdir(into);
+      const restoring = await rustTransport({ allowRoots: [root], dataDir: join(base, "data2"), pickSource: into, pickBackup: join(dest, status.lastGood!.file) });
+      try {
+        const again = await openRemoteVault(restoring, root);
+        const restored = await again.backups!.restore();
+        expect(restored).toMatchObject({ files: 1, renamed: [] });
+        expect(restored!.root).toMatch(/Restores[\\/]Space \(restored \d{4}-\d{2}-\d{2}\)$/);
+        expect(await readFile(join(restored!.root, "a.md"), "utf8")).toBe("# A\n");
+        const opened = await openRemoteVault(restoring, restored!.root);
+        await opened.close();
+        await again.close();
+      } finally {
+        await restoring.close();
+      }
     } finally {
       await picking.close();
     }

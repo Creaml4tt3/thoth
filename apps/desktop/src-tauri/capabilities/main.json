@@ -120,6 +120,7 @@
     "allow-backup-choose",
     "allow-backup-stop",
     "allow-backup-run",
-    "allow-backup-reveal"
+    "allow-backup-reveal",
+    "allow-backup-restore"
   ]
 }

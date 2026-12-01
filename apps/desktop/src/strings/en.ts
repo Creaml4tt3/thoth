@@ -184,6 +184,11 @@ export const en = {
     unavailable: "Backups are off on this computer: Thoth has no folder of its own to keep their settings in.",
     problem: (message: string) => `Could not change backups: ${message}`,
     restore: "Restore from a backup…",
+    restoreIntro: "Thoth unpacks the backup into a new folder and opens it in a new window. Your current Private Space is not changed.",
+    restored: (files: number, path: string) => `Restored ${files.toLocaleString()} ${files === 1 ? "file" : "files"} into ${path}.`,
+    renamed: (n: number) => `${n.toLocaleString()} ${n === 1 ? "file had a name" : "files had names"} this computer can't use and ${n === 1 ? "was" : "were"} renamed:`,
+    openRestored: "Open it",
+    restoreProblem: (message: string) => `Could not restore the backup: ${message}`,
   },
 
   /** Page history (ADR-0059): its block in Settings → Private Space, and the Deleted pages dialog. */

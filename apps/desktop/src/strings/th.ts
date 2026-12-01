@@ -155,6 +155,11 @@ export const th: DesktopStrings = {
     unavailable: "การสำรองข้อมูลปิดอยู่บนเครื่องนี้ เพราะ Thoth ไม่มีโฟลเดอร์ของตัวเองให้เก็บการตั้งค่า", // REVIEW
     problem: (message) => `เปลี่ยนการสำรองข้อมูลไม่ได้: ${message}`, // REVIEW
     restore: "กู้คืนจากไฟล์สำรอง…", // REVIEW
+    restoreIntro: "Thoth จะแตกไฟล์สำรองลงในโฟลเดอร์ใหม่และเปิดในหน้าต่างใหม่ Private Space ปัจจุบันของคุณจะไม่ถูกเปลี่ยน", // REVIEW
+    restored: (files, path) => `กู้คืน ${count(files)} ไฟล์ไว้ที่ ${path} แล้ว`, // REVIEW
+    renamed: (n) => `มี ${count(n)} ไฟล์ที่ใช้ชื่อเดิมบนเครื่องนี้ไม่ได้ จึงเปลี่ยนชื่อให้:`, // REVIEW
+    openRestored: "เปิดโฟลเดอร์นี้", // REVIEW
+    restoreProblem: (message) => `กู้คืนไฟล์สำรองไม่ได้: ${message}`, // REVIEW
   },
 
   pageHistory: {

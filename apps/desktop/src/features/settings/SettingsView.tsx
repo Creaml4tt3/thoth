@@ -182,7 +182,7 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
         {connection.history && <HistorySettings history={connection.history} vault={vault} onOpen={openPage} onWritten={(path) => void refresh([path]).catch(() => undefined)} />}
       </section>
 
-      {connection.backups && <BackupSettings backups={connection.backups} />}
+      {connection.backups && <BackupSettings backups={connection.backups} windows={platform.windows} onOpen={(root) => void switchVault(root)} />}
 
       <DailySettingsSection />
 

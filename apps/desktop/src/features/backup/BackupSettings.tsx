@@ -1,16 +1,21 @@
 /** Settings → Backups (ADR-0059, spec §2.4): where backups go, the last one, Back up now, and Restore from a backup. */
 import { useCallback, useEffect, useState } from "react";
-import type { BackupStatus, Backups } from "@thoth/platform";
+import type { BackupStatus, Backups, RestoreResult, Windows } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { currentOs, displayPath } from "../settings/path.ts";
 import { formatSize } from "../history/HistorySettings.tsx";
+import { newWindowId } from "../../app/windows.ts";
 
 /** While a backup runs (here or in another window), how often its progress is asked. */
 const POLL_MS = 500;
 
-export function BackupSettings({ backups }: { backups: Backups }) {
+/**
+ * `windows` opens the restored folder in a new window; without it (one window only) "Open it" switches this window to
+ * it with `onOpen`.
+ */
+export function BackupSettings({ backups, windows, onOpen }: { backups: Backups; windows?: Windows | undefined; onOpen: (root: string) => void }) {
   const d = useDesktopStrings();
   const t = d.backups;
   const locale = useStrings().lang === "th" ? "th-TH" : "en";
@@ -19,6 +24,8 @@ export function BackupSettings({ backups }: { backups: Backups }) {
   const [unavailable, setUnavailable] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restored, setRestored] = useState<RestoreResult | null>(null);
+  const [opened, setOpened] = useState(false);
 
   const load = useCallback(
     () =>
@@ -52,6 +59,24 @@ export function BackupSettings({ backups }: { backups: Backups }) {
     const run = act(() => backups.run(false));
     setTimeout(() => void load(), POLL_MS);
     return run;
+  };
+
+  const restore = async () => {
+    setProblem(null);
+    setRestored(null);
+    setBusy(true);
+    try {
+      const result = await backups.restore();
+      if (!result) return;
+      setRestored(result);
+      let inWindow = false;
+      if (windows) inWindow = await windows.open({ id: newWindowId(), root: result.root, tabs: "" }).then(() => true, () => false);
+      setOpened(inWindow);
+    } catch (error) {
+      setProblem(t.restoreProblem(error instanceof Error ? error.message : String(error)));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const running = status?.running ?? null;
@@ -104,6 +129,38 @@ export function BackupSettings({ backups }: { backups: Backups }) {
           <p className="muted">{t.schedule}</p>
         </div>
       )}
+      <div className="set-group">
+        <p className="muted">{t.restoreIntro}</p>
+        <div className="set-actions">
+          <Button variant="ghost" small disabled={busy || running !== null} onClick={() => void restore()}>
+            {t.restore}
+          </Button>
+        </div>
+        {restored && (
+          <div role="status" data-testid="backup-restored">
+            <p className="set-path" title={restored.root}>
+              {t.restored(restored.files, displayPath(restored.root))}
+            </p>
+            {restored.renamed.length > 0 && (
+              <>
+                <p>{t.renamed(restored.renamed.length)}</p>
+                <ul>
+                  {restored.renamed.map((r) => (
+                    <li key={r.from}>
+                      {r.from} → {r.to}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {!opened && (
+              <Button variant="primary" small onClick={() => onOpen(restored.root)}>
+                {t.openRestored}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
       {problem && (
         <p role="alert" className="alert alert-danger">
           {problem}

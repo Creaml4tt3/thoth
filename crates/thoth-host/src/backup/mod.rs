@@ -2,6 +2,7 @@
 //! 10 kept, made once a day while a window of the Space is open and on "Back up now". The settings are per Space and
 //! per computer, in `<data>/spaces/<key>/backup.json` (owner-only), next to the Space's history.
 pub mod names;
+pub mod restore;
 pub mod write;
 
 use crate::error::{HostError, HostResult};

@@ -132,6 +132,13 @@ export interface BackupStatus {
   kept: number;
 }
 
+/** What `backup.restore` made (ADR-0059): the new folder, its file count, and the names changed to fit this computer. */
+export interface RestoreResult {
+  root: string;
+  files: number;
+  renamed: { from: string; to: string }[];
+}
+
 export interface HistoryStatus {
   /** No history on this computer for this Space (no app data folder, or it could not be opened). */
   off: boolean;
@@ -422,6 +429,8 @@ export interface Commands {
   "backup.stop": { args: { vault: string }; result: BackupStatus };
   "backup.run": { args: { vault: string; auto: boolean }; result: BackupStatus };
   "backup.reveal": { args: { vault: string }; result: null };
+  /** Asks for a backup, then a folder to put it in (the host's dialogs); unpacks it into a new folder there. Null: cancelled. */
+  "backup.restore": { args: { vault: string }; result: RestoreResult | null };
 }
 
 /** What `diag.collect` returns, for a problem report. */

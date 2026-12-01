@@ -1,5 +1,5 @@
 /** The host's backups (ADR-0059) in memory, for desktop tests on Node. */
-import type { BackupStatus, Backups } from "@thoth/platform";
+import type { BackupStatus, Backups, RestoreResult } from "@thoth/platform";
 
 export class FakeBackups implements Backups {
   state: BackupStatus = { folder: null, last: null, lastGood: null, running: null, kept: 0 };
@@ -48,5 +48,11 @@ export class FakeBackups implements Backups {
   }
   async reveal() {
     this.revealed++;
+  }
+  /** What "Restore from a backup" answers (null: a dialog was cancelled), or the error it throws. */
+  restoreAnswer: RestoreResult | Error | null = null;
+  async restore() {
+    if (this.restoreAnswer instanceof Error) throw this.restoreAnswer;
+    return structuredClone(this.restoreAnswer);
   }
 }

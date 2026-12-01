@@ -95,7 +95,7 @@ pub const COMMANDS: &[&str] = &[
     "mcp.spaceLabel",
     "diag.report", "diag.collect", "diag.settings",
     "history.list", "history.read", "history.deleted", "history.status", "history.clear",
-    "backup.status", "backup.choose", "backup.stop", "backup.run", "backup.reveal",
+    "backup.status", "backup.choose", "backup.stop", "backup.run", "backup.reveal", "backup.restore",
 ];
 
 pub const VAULT_CHANGED: &str = "vault.changed";
@@ -130,6 +130,11 @@ pub trait Picker: Send + Sync {
     /// Where to save a downloaded page (`file.save`): a "Save as" dialog that starts with `name`. None: cancelled, or no
     /// dialog (the default).
     fn pick_save(&self, _name: &str) -> Option<PathBuf> {
+        None
+    }
+    /// A Thoth backup to restore (ADR-0059, `backup.restore`), the dialog opening in `start` (the backup folder) when
+    /// given. None: cancelled, or no picker (the default).
+    fn pick_backup(&self, _start: Option<&Path>) -> Option<PathBuf> {
         None
     }
 }
@@ -844,6 +849,10 @@ impl Host {
                 self.config.file_manager.reveal(Path::new(&folder), None)?;
                 null()
             }
+            "backup.restore" => {
+                let entry = self.vault(args)?;
+                json(self.restore_backup(&entry)?)
+            }
             _ => Err(HostError::bad_argument(format!("Unknown command {command:?}"))),
         }
     }
@@ -1041,6 +1050,25 @@ impl Host {
         let history = self.history(entry).ok_or_else(|| HostError::new("UNAVAILABLE", "Backups need Thoth's own folder on this computer"))?;
         let space = entry.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         f(&backup::Target { dir: &history.dir, fs: &entry.fs, root: &entry.root, data: self.config.data_dir.as_deref(), space: &space, app: &self.version })
+    }
+
+    /// `backup.restore` (spec §2.5): the backup, then the folder to put it in, both from the host's own dialogs. The
+    /// files go into a new folder made there, never into an open Private Space; the new folder may then be opened (it
+    /// joins the picked folders and the recent list, so a new window may open on it). Null: a dialog was cancelled.
+    fn restore_backup(&self, entry: &VaultEntry) -> HostResult<Value> {
+        let start = self.history(entry).and_then(|h| backup::load(&h.dir).folder).map(PathBuf::from);
+        let Some(zip) = self.config.picker.pick_backup(start.as_deref()) else { return Ok(Value::Null) };
+        let Some(parent) = self.config.picker.pick_source(true) else { return Ok(Value::Null) };
+        let parent = canonicalize_path(&parent).map_err(|e| HostError::io(&e, "open", "the folder"))?;
+        if self.state().vaults.values().any(|v| parent.starts_with(&v.root)) {
+            return Err(HostError::new("INSIDE", "Choose a folder outside your open Private Spaces"));
+        }
+        let restored = backup::restore::restore(&zip, &parent, chrono::Local::now().date_naive())?;
+        let shown = restored.root.to_string_lossy().into_owned();
+        self.state().picked_vaults.insert(restored.root.clone());
+        self.remember(&shown);
+        let renamed: Vec<Value> = restored.renamed.iter().map(|(from, to)| json!({ "from": from, "to": to })).collect();
+        Ok(json!({ "root": shown, "files": restored.files, "renamed": renamed }))
     }
 
     // ------------------------------------------------------- in-app updates (ADR-0034)
@@ -1597,6 +1625,10 @@ mod history_tests {
     }
 
     fn space_with(data: bool) -> Space {
+        space_picking(data, Arc::new(None_))
+    }
+
+    fn space_picking(data: bool, picker: Arc<dyn Picker>) -> Space {
         let base = tempfile::tempdir().unwrap();
         let data_dir = tempfile::tempdir().unwrap();
         let root = base.path().canonicalize().unwrap().join("Notes");
@@ -1605,7 +1637,7 @@ mod history_tests {
         let host = Host::new(HostConfig {
             data_dir: data.then(|| data_dir.path().to_owned()),
             allow_roots: vec![root.clone()],
-            picker: Arc::new(None_),
+            picker,
             events: Arc::new(|_, _| {}),
             disable_hardlink: false,
             secrets: Arc::new(MemorySecretStore::default()),
@@ -1652,6 +1684,63 @@ mod history_tests {
             assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    /// Answers the backup dialog and the folder dialog.
+    struct Picks {
+        zip: PathBuf,
+        parent: Mutex<PathBuf>,
+    }
+    impl Picker for Picks {
+        fn pick_vault(&self) -> Option<PathBuf> {
+            None
+        }
+        fn pick_source(&self, _: bool) -> Option<PathBuf> {
+            Some(self.parent.lock().unwrap().clone())
+        }
+        fn pick_backup(&self, _: Option<&Path>) -> Option<PathBuf> {
+            Some(self.zip.clone())
+        }
+    }
+
+    fn backup_zip(dir: &Path) -> PathBuf {
+        use std::io::Write as _;
+        let path = dir.join("Notes - Thoth backup.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for (name, data) in [("a.md", "# A"), (".thoth/backup.json", r#"{"format":1,"space":"Notes","files":1}"#)] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(data.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn the_restored_root_is_allowed_to_open() {
+        let elsewhere = tempfile::tempdir().unwrap();
+        let parent = elsewhere.path().canonicalize().unwrap();
+        let s = space_picking(true, Arc::new(Picks { zip: backup_zip(&parent), parent: Mutex::new(parent.clone()) }));
+        let restored = s.host.call("backup.restore", &json!({ "vault": s.vault }), None).unwrap().0;
+        let root = restored["root"].as_str().unwrap().to_owned();
+        assert!(Path::new(&root).starts_with(&parent) && root.contains("Notes (restored "), "{root}");
+        assert_eq!(restored["files"], 1);
+        assert_eq!(restored["renamed"], json!([]));
+        // Outside the allowed roots, yet it opens, and a new window may open on it (the recent list).
+        let opened = s.host.call("vault.open", &json!({ "root": root }), None).unwrap().0;
+        assert!(opened["vault"].is_string());
+        assert!(s.host.recent().contains(&root));
+    }
+
+    #[test]
+    fn a_restore_never_goes_into_an_open_space() {
+        let elsewhere = tempfile::tempdir().unwrap();
+        let picks = Arc::new(Picks { zip: backup_zip(&elsewhere.path().canonicalize().unwrap()), parent: Mutex::new(PathBuf::new()) });
+        let s = space_picking(true, picks.clone());
+        std::fs::create_dir(s.root.join("sub")).unwrap();
+        *picks.parent.lock().unwrap() = s.root.join("sub");
+        let refused = s.host.call("backup.restore", &json!({ "vault": s.vault }), None).unwrap_err();
+        assert_eq!(refused.code, "INSIDE");
+        assert_eq!(std::fs::read_dir(s.root.join("sub")).unwrap().count(), 0);
     }
 
     #[test]

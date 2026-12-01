@@ -451,6 +451,10 @@ both first; section numbers below are the spec's.
 - [ ] **Step 4: Run** the same and `cargo test -p thoth-desktop` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat(backup): restore a backup into a new folder, never over the live one`
 
+> Built with two additions the plan left out: the restored folder also joins the recent list (the shell's
+> `window_open` opens a window only on a recent Space), and a parent folder inside an open Space is refused (`INSIDE`).
+> Restore is shown with backups off too; without a window shell the result offers "Open it" in this window.
+
 ### Task 14: Benchmark (opt-in)
 
 **Files:**

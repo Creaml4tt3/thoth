@@ -3,7 +3,7 @@
 // backup, Back up now with its progress, a failure with its reason and the last good one; the stale notice opens it.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, editorBox, openApp, openSettingsAt, screen, waitFor, within, type Harness } from "./support/render.tsx";
-import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
+import { createFakeWindows, createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { ALPHA, seed } from "./support/fixtures.ts";
 import { FakeBackups } from "./support/backups.ts";
 
@@ -23,8 +23,8 @@ afterEach(async () => {
   await dirs.cleanup();
 });
 
-async function section(options = {}): Promise<{ app: Harness; box: HTMLElement }> {
-  const app = await openApp(root, options, createNodePlatform({ vault: root, backups }));
+async function section(options = {}, platformOptions: Parameters<typeof createNodePlatform>[0] = {}): Promise<{ app: Harness; box: HTMLElement }> {
+  const app = await openApp(root, options, createNodePlatform({ vault: root, backups, ...platformOptions }));
   await editorBox();
   await openSettingsAt(app, "Backups");
   const heading = await screen.findByRole("heading", { name: "Backups" });
@@ -68,6 +68,38 @@ describe("Settings → Backups", () => {
     expect(backups.revealed).toBe(1);
     await app.user.click(within(box).getByRole("button", { name: "Stop backing up" }));
     await waitFor(() => expect(within(box).getByRole("button", { name: "Choose a folder…" })).toBeTruthy());
+  });
+});
+
+describe("Restore from a backup", () => {
+  it("says first what it does, then what it restored and renamed, and opens it in a new window", async () => {
+    const windows = createFakeWindows();
+    backups.restoreAnswer = { root: "/Users/a/Restores/Notes (restored 2026-12-01)", files: 12, renamed: [{ from: "What? now.md", to: "What_ now.md" }] };
+    const { app, box } = await section({}, { windows });
+    expect((await within(box).findByText(/^Thoth unpacks the backup into a new folder/)).textContent).toContain("Your current Private Space is not changed.");
+    await app.user.click(within(box).getByRole("button", { name: "Restore from a backup…" }));
+    const result = await within(box).findByTestId("backup-restored");
+    expect(result.textContent).toContain("Restored 12 files into");
+    expect(result.textContent).toContain("1 file had a name this computer can't use and was renamed:");
+    expect(result.textContent).toContain("What? now.md → What_ now.md");
+    await waitFor(() => expect(windows.opened.map((w) => w.root)).toEqual(["/Users/a/Restores/Notes (restored 2026-12-01)"]));
+    expect(windows.opened[0]!.id).toMatch(/^space-/);
+    expect(within(result).queryByRole("button", { name: "Open it" })).toBeNull();
+  });
+
+  it("works when backups are off, and does nothing when a dialog is cancelled", async () => {
+    const { app, box } = await section();
+    await app.user.click(await within(box).findByRole("button", { name: "Restore from a backup…" }));
+    await waitFor(() => expect((within(box).getByRole("button", { name: "Restore from a backup…" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(within(box).queryByTestId("backup-restored")).toBeNull();
+    expect(within(box).queryByRole("alert")).toBeNull();
+  });
+
+  it("says why a restore failed", async () => {
+    backups.restoreAnswer = Object.assign(new Error("This ZIP isn't a Thoth backup. To bring in other files, use Import."), { code: "NOT_A_BACKUP" });
+    const { app, box } = await section();
+    await app.user.click(await within(box).findByRole("button", { name: "Restore from a backup…" }));
+    expect((await within(box).findByRole("alert")).textContent).toBe("Could not restore the backup: This ZIP isn't a Thoth backup. To bring in other files, use Import.");
   });
 });
 

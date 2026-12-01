@@ -508,8 +508,12 @@ the host's picker (`Picker::pick_source(true)`) inside `backup.choose`, so the w
 5. Names this computer cannot hold (Windows: `< > : " / \ | ? *`, trailing dots or spaces, `CON`, `NUL`…; on a
    case-insensitive disk, two names that differ only in case) get a safe name (`_` for the character, ` 2` for a
    clash). The result lists them: "{n} files had names this computer can't use and were renamed:".
-6. The new folder is added to the host's picked folders (`picked_vaults`) and opened in a new window
-   (`windows.open({ root })`). It gets a new Space id and its own history.
+6. The new folder is added to the host's picked folders (`picked_vaults`) and to the recent list (the shell opens a
+   new window only on a recent Space), and opened in a new window (`windows.open({ root })`; "Open it" in this window
+   when there is no window shell). It gets a new Space id and its own history.
+7. A parent folder inside an open Private Space is refused ("Choose a folder outside your open Private Spaces"), so a
+   restore never writes into a live Space. Restore works with backups off; the ZIP dialog then opens where the system
+   chooses.
 
 A failure removes the `.part` folder and says why; nothing else changes.
 
@@ -636,6 +640,13 @@ The benchmark the backlog asks for ("10k and 50k-page Private Spaces") gets its 
   The extended timestamp (`0x5455`, flags `1`, mtime) goes in through `add_extra_field`, which puts it in the local
   and the central header. A file the vault cannot read (gone meanwhile, or over the vault's 1 GiB read limit) is left
   out and counted, rather than failing the whole backup.
+- **Windows long paths:** Win32 file functions stop at `MAX_PATH` (260) unless a path has the `\\?\` prefix
+  (Microsoft, "Maximum Path Length Limitation"). Rust's `std::fs` on Windows adds that prefix itself to an absolute
+  path that is too long (`maybe_verbatim` in the standard library's Windows path code), and the restore only joins
+  absolute paths, so a deep entry unpacks; `unpacks_a_250_character_path` runs on every OS (CI runs Windows).
+- **Case on macOS:** APFS is case-insensitive by default but can be formatted case-sensitive; the restore treats
+  macOS and Windows as case-insensitive always, so on a case-sensitive volume a clash is renamed that did not need to
+  be. Harmless; the result lists it.
 - **The history's durability:** the database runs with `synchronous = NORMAL` in WAL mode, so a save does not wait
   for a disk flush (measured: about 1 ms added at p95 for a 20 KB page in a release build, against 8 ms with the
   default `FULL`). A power cut may lose the last versions, never the database.
