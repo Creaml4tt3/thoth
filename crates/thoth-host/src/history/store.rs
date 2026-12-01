@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS versions (
   sealed INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS versions_page ON versions(page, saved DESC);
+CREATE INDEX IF NOT EXISTS versions_hash ON versions(hash);
 ";
 
 /// A page's size and mtime as the host last saw them on disk.
@@ -264,29 +265,24 @@ impl Store {
             }
         }
         if let Some(thoth_id) = &thoth_id {
-            let live: i64 =
-                self.conn.query_row("SELECT COUNT(*) FROM pages WHERE thoth_id = ?1 AND deleted_at IS NULL", [thoth_id], |r| r.get(0)).map_err(sql_error)?;
             let mut stmt = self
                 .conn
-                .prepare_cached(
-                    "SELECT p.id, p.deleted_at, p.deleted_by, (SELECT v.hash FROM versions v WHERE v.page = p.id ORDER BY v.saved DESC, v.id DESC LIMIT 1)
-                     FROM pages p WHERE p.thoth_id = ?1 AND p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC, p.id DESC",
-                )
+                .prepare_cached("SELECT id, deleted_at, deleted_by FROM pages WHERE thoth_id = ?1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC")
                 .map_err(sql_error)?;
             let rows = stmt
-                .query_map([thoth_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?)))
+                .query_map([thoth_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?)))
                 .map_err(sql_error)?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(sql_error)?;
-            let revivable: Vec<(i64, Option<String>)> = rows
+            let revivable: Vec<i64> = rows
                 .into_iter()
-                .filter(|(_, at, deleted_by, _)| {
+                .filter(|(_, at, deleted_by)| {
                     let outside = deleted_by.as_deref().map(parse_writer).is_some_and(|w| matches!(w, Writer::Outside { .. }));
                     !outside || now - at < REVIVE_MS || matches!(by, Writer::Restore { .. })
                 })
-                .map(|(id, _, _, hash)| (id, hash))
+                .map(|(id, _, _)| id)
                 .collect();
-            if let Some(&id) = continued(&revivable, live as usize, &hash) {
+            if let Some(id) = self.continues(bytes, &revivable)? {
                 self.revive(id, path)?;
                 return Ok(id);
             }
@@ -345,31 +341,44 @@ impl Store {
             .map_err(sql_error)
     }
 
-    /// Is `bytes` the live page at `path`, proven: the same `thoth_id`, or the text of its last version?
-    pub fn is_same_page(&self, path: &str, bytes: &[u8]) -> HostResult<bool> {
-        let row = self
-            .conn
-            .query_row(
-                "SELECT p.thoth_id, COALESCE((SELECT v.hash FROM versions v WHERE v.page = p.id ORDER BY v.saved DESC, v.id DESC LIMIT 1), p.hash)
-                 FROM pages p WHERE p.path = ?1 AND p.deleted_at IS NULL",
-                [path],
-                |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
-            )
-            .optional()
-            .map_err(sql_error)?;
-        let Some((thoth_id, hash)) = row else { return Ok(false) };
-        Ok((thoth_id.is_some() && thoth_id == thoth_id_of(bytes)) || hash.is_some_and(|h| h == digest(bytes)))
+    /// Which of `candidates` (pages the file `bytes` could be, by where it appeared) it continues (spec §1.4); none
+    /// means a new page. Its `thoth_id` is proof only when exactly one page row ever had it. Otherwise only its text is:
+    /// the one row of any state (live, missing or deleted) whose last version is that exact text, when it is a candidate;
+    /// a second row with the text (a live copy on disk among them) proves nothing.
+    pub fn continues(&self, bytes: &[u8], candidates: &[i64]) -> HostResult<Option<i64>> {
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        let first_two = |sql: &str, key: &str| -> HostResult<Vec<i64>> {
+            let mut stmt = self.conn.prepare_cached(sql).map_err(sql_error)?;
+            let rows = stmt.query_map([key], |r| r.get(0)).map_err(sql_error)?;
+            rows.collect::<Result<_, _>>().map_err(sql_error)
+        };
+        if let Some(id) = thoth_id_of(bytes)
+            && let [only] = first_two("SELECT id FROM pages WHERE thoth_id = ?1 LIMIT 2", &id)?[..]
+        {
+            return Ok(candidates.contains(&only).then_some(only));
+        }
+        // The first condition only narrows the rows cheaply (`versions_hash`); the second is the rule.
+        let same = first_two(
+            "SELECT p.id FROM pages p WHERE (p.hash = ?1 OR p.id IN (SELECT page FROM versions WHERE hash = ?1))
+             AND COALESCE((SELECT v.hash FROM versions v WHERE v.page = p.id ORDER BY v.saved DESC, v.id DESC LIMIT 1), p.hash) = ?1 LIMIT 2",
+            &digest(bytes),
+        )?;
+        Ok(match same[..] {
+            [only] if candidates.contains(&only) => Some(only),
+            _ => None,
+        })
     }
 
-    /// The live pages with this `thoth_id`: each path and its last version's hash, oldest page first.
-    pub fn live_with_thoth_id(&self, thoth_id: &str) -> HostResult<Vec<(String, Option<String>)>> {
-        let mut stmt = self
-            .conn
-            .prepare_cached(
-                "SELECT p.path, (SELECT v.hash FROM versions v WHERE v.page = p.id ORDER BY v.saved DESC, v.id DESC LIMIT 1)
-                 FROM pages p WHERE p.thoth_id = ?1 AND p.deleted_at IS NULL ORDER BY p.id",
-            )
-            .map_err(sql_error)?;
+    /// The id of the live page at `path`.
+    pub fn live_page(&self, path: &str) -> HostResult<Option<i64>> {
+        self.conn.query_row("SELECT id FROM pages WHERE path = ?1 AND deleted_at IS NULL", [path], |r| r.get(0)).optional().map_err(sql_error)
+    }
+
+    /// The live pages with this `thoth_id`: each id and path, oldest page first.
+    pub fn live_with_thoth_id(&self, thoth_id: &str) -> HostResult<Vec<(i64, String)>> {
+        let mut stmt = self.conn.prepare_cached("SELECT id, path FROM pages WHERE thoth_id = ?1 AND deleted_at IS NULL ORDER BY id").map_err(sql_error)?;
         let rows = stmt.query_map([thoth_id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(sql_error)?;
         rows.collect::<Result<_, _>>().map_err(sql_error)
     }
@@ -462,22 +471,6 @@ impl Store {
             )
             .map_err(sql_error)?;
         Ok(self.conn.last_insert_rowid())
-    }
-}
-
-/// Which of `rows` (a page and its last version's hash) a file with their `thoth_id` and the text hashed `hash`
-/// continues, when `others` more pages have that id too: the only one; when the id is on more than one page (a
-/// duplicate), only the one whose last text is the file's, if just one is; else none, and the file is a new page.
-pub fn continued<'a, T>(rows: &'a [(T, Option<String>)], others: usize, hash: &str) -> Option<&'a T> {
-    if let [(only, _)] = rows
-        && others == 0
-    {
-        return Some(only);
-    }
-    let mut same = rows.iter().filter(|(_, h)| h.as_deref() == Some(hash));
-    match (same.next(), same.next()) {
-        (Some((one, _)), None) => Some(one),
-        _ => None,
     }
 }
 
@@ -804,6 +797,19 @@ pub(super) mod tests {
         // The older one, by its text, though the newer one was deleted last.
         s.record("y.md", &with_id("p1", "first"), &Writer::You, T0 + 3 * MIN).unwrap();
         assert_eq!(s.list("y.md").unwrap().0, Some(a));
+    }
+
+    #[test]
+    fn a_thoth_id_on_two_pages_never_hands_history_to_a_copy_of_the_live_one() {
+        let (_d, s) = store();
+        // A and B share an id and a text (one is a copy of the other). A's file goes; B stays.
+        s.record("a.md", &with_id("p1", "same"), &Writer::You, T0).unwrap();
+        s.record("b.md", &with_id("p1", "same"), &Writer::You, T0).unwrap();
+        s.deleted("a.md", &Writer::Outside { closed: false }, T0 + MIN).unwrap();
+        // A new file with the id and that text could be a copy of B: a new history.
+        s.record("c.md", &with_id("p1", "same"), &Writer::Outside { closed: false }, T0 + 2 * MIN).unwrap();
+        assert_eq!(s.deleted_pages(10).unwrap().len(), 1);
+        assert_eq!(s.versions(s.list("c.md").unwrap().0.unwrap()).unwrap()[0].path, "c.md");
     }
 
     #[test]

@@ -1968,6 +1968,24 @@ mod history_tests {
     }
 
     #[test]
+    fn an_outside_folder_rename_does_not_move_a_page_whose_id_and_text_a_live_copy_shares() {
+        let s = space();
+        let fs = VaultFs::new(open_root_dir(&s.root).unwrap(), false);
+        std::fs::create_dir_all(s.root.join("z")).unwrap();
+        let text = "---\nthoth_id: p4\n---\nsame";
+        std::fs::write(s.root.join("z/a.md"), text).unwrap();
+        std::fs::write(s.root.join("copy.md"), text).unwrap();
+        s.sweep(true);
+        let a = page_id(&s, "z/a.md").unwrap();
+        std::fs::rename(s.root.join("z"), s.root.join("y")).unwrap();
+        s.history().outside_batch(&fs, &["y".into(), "z".into()], history::sweep::now_ms());
+        // The file could be a copy of copy.md: a new history, and z/a.md's stays under Deleted pages.
+        assert_ne!(page_id(&s, "y/a.md"), Some(a));
+        let deleted: Vec<String> = s.history().store().deleted_pages(10).unwrap().into_iter().map(|d| d.path).collect();
+        assert_eq!(deleted, ["z/a.md"]);
+    }
+
+    #[test]
     fn a_sweep_after_an_outside_rename_keeps_the_history() {
         let s = space();
         std::fs::write(s.root.join("z.md"), "---\nthoth_id: p3\n---\none").unwrap();

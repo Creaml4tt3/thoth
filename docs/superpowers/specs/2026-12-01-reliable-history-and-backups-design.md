@@ -159,6 +159,7 @@ CREATE TABLE versions (
   sealed INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX versions_page ON versions(page, saved DESC);
+CREATE INDEX versions_hash ON versions(hash);      -- which pages had a text (identity, 1.4)
 ```
 
 `auto_vacuum = INCREMENTAL` is set when the file is made, so pruning can give space back without a full `VACUUM`.
@@ -243,7 +244,7 @@ outside Thoth". The docs say so.
   elsewhere may not. The host reads `thoth_id` with the frontmatter reader `closed.rs` already has.
 - The order the paths arrive in does not matter. The watcher's batch (sorted by name) is handled as: a folder renamed
   whole (a gone folder whose every live page has a file at the same place under a new folder in the batch) moves each
-  page whose new file proves to be it: the same `thoth_id`, or the same text as its last version. The same names are no
+  page whose new file proves to be it, by the rule below for a `thoth_id` on more than one page. The same names are no
   proof (an unrelated new folder can have them), so a page without proof is deleted with the old folder and its new
   file starts a new history. Then gone paths are marked deleted; then new and changed files are recorded; then the
   pages in new folders. A new file whose `thoth_id` a live page has, at a path whose file is gone, is that page moved
@@ -252,11 +253,12 @@ outside Thoth". The docs say so.
   same way, whenever it comes back within the 90 days. So the 10-minute limit applies only to a page that went missing
   outside Thoth; a page Thoth deleted (`vault.trash`, a delete in the app) and a Bring back continue at any age.
 - A new file at a deleted page's path, without the same `thoth_id`, is a new page. The deleted one keeps its history.
-- A `thoth_id` on more than one page (a duplicated file, live or deleted) proves nothing by itself: the new file
-  continues a page only when exactly one page could be it (one deleted page that may be revived and no live page with
-  the id; or, for a move, one live page with the id and its file gone). Otherwise it continues the one candidate whose
-  last version has the file's exact text, and if none or several do, it is a new page. Candidates are read in a fixed
-  order (deleted most recently first, then by row id), never picked by chance. A Bring back names the version it
+- A `thoth_id` is proof only when exactly one page row in the store (live, missing or deleted) has ever had it. On two
+  or more rows (a duplicated file) it proves nothing, and only the text can: the new file continues a candidate (a
+  deleted page that may be revived, or for a move a live page whose file is gone) only when exactly one row of any
+  state has the file's exact text as its last version and that row is the candidate. A second row with that text, a
+  live copy on disk among them, means the file could be a copy of it, so it is a new page. One function
+  (`Store::continues`) makes this decision for a revived deleted page, a moved file and a folder renamed whole. A Bring back names the version it
   restores, so it continues that version's page when the text is that version's, whatever other pages share the id.
 
 #### 1.5 Which history a Space uses

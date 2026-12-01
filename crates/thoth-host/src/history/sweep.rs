@@ -177,7 +177,9 @@ impl History {
                     let (from, to) = (format!("{old}/{rest}"), format!("{new}/{rest}"));
                     let Ok(bytes) = fs.read(&to) else { continue };
                     let store = self.store();
-                    if logged("an outside move", store.is_same_page(&from, &bytes)) == Some(true) {
+                    let page = logged("an outside move", store.live_page(&from)).flatten();
+                    let proven = page.and_then(|page| logged("an outside move", store.continues(&bytes, &[page])).flatten());
+                    if proven.is_some() {
                         logged("an outside move", store.moved(&from, &to));
                     }
                 }
@@ -195,7 +197,7 @@ impl History {
 
     /// An outside change at `path` (a file or a folder): new text is a version, a path that is gone is deleted. A new
     /// file with the `thoth_id` of a live page whose file is gone is that page, moved; when several pages have the id,
-    /// only the missing one whose last text it is (`store::continued`).
+    /// only as `Store::continues` decides.
     pub fn outside(&self, fs: &VaultFs, path: &str, now: i64) -> HostResult<()> {
         let outside = Writer::Outside { closed: false };
         let stat = fs.stat(path)?;
@@ -209,15 +211,16 @@ impl History {
                     if store.list(path)?.0.is_none()
                         && let Some(id) = std::str::from_utf8(&bytes).ok().and_then(|t| crate::mcp::closed::frontmatter_string(t, "thoth_id"))
                     {
-                        let live = store.live_with_thoth_id(&id)?;
                         let mut missing = Vec::new();
-                        for (old, hash) in &live {
-                            if fs.stat(old)?.is_null() {
-                                missing.push((old.clone(), hash.clone()));
+                        for (page, old) in store.live_with_thoth_id(&id)? {
+                            if fs.stat(&old)?.is_null() {
+                                missing.push((page, old));
                             }
                         }
-                        let hash = crate::history::store::digest(&bytes);
-                        if let Some(old) = crate::history::store::continued(&missing, live.len() - missing.len(), &hash) {
+                        let ids: Vec<i64> = missing.iter().map(|(page, _)| *page).collect();
+                        if let Some(page) = store.continues(&bytes, &ids)?
+                            && let Some((_, old)) = missing.iter().find(|(p, _)| *p == page)
+                        {
                             store.moved(old, path)?;
                         }
                     }
