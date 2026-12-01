@@ -30,6 +30,8 @@ describe("the backup timer", () => {
   });
 
   it("gives the stale notice when the last good backup is more than 3 days old, at most once a day", async () => {
+    // Morning, so the hour the test waits never crosses midnight into a new day.
+    vi.setSystemTime(new Date(2026, 11, 1, 9, 0));
     const backups = new FakeBackups();
     backups.state = { ...backups.state, folder: "/b", lastGood: { at: Date.now() - (STALE_DAYS * DAY + 1), file: "x.zip", files: 1, bytes: 1 } };
     // The host does not back up (pretend it failed): the old good one stays.
