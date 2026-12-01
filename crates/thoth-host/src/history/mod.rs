@@ -60,9 +60,8 @@ impl History {
             other => other?,
         };
         store.set_meta("root", &root.to_string_lossy())?;
-        if let Some(file) = key::file_id(root) {
-            store.set_meta("root_file", &file)?;
-        }
+        // Empty when it cannot be read, so an old identity never stands for this folder.
+        store.set_meta("root_file", &key::file_id(root).unwrap_or_default())?;
         if let Some(id) = vault_id {
             store.set_meta("vault_id", id)?;
         }

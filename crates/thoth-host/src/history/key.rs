@@ -1,9 +1,9 @@
 //! Which history a Private Space uses (spec §1.5): `<data>/spaces/<key>/`, where `<key>` is the SHA-256 of the Space's
 //! identity: its `vaultId` (`.thoth/config.json`), and for a folder found to be a copy also the copy id Thoth then
 //! writes to its `.thoth/history-id`. Both travel with the folder, so a history follows a rename or a move, a copy's
-//! too. A folder is a copy only when that is shown (the other folder still has the identity, or is another folder on
-//! the same disk); a folder whose old place cannot be reached is given a history of its own, never the other's. A
-//! folder without a usable id falls back to ADR-0046's root digest.
+//! too. A folder takes over a history only when it is proven to be the folder the history saw, by its identity on its
+//! disk (`file_id`); any other folder, a copy or a move to another disk alike, gets a history of its own, never the
+//! other's. A folder without a usable id falls back to ADR-0046's root digest.
 use crate::error::{HostError, HostResult};
 use crate::mcp::private_dir;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -80,35 +80,28 @@ pub fn space_key(base: &Path, root: &Path, vault_id: Option<&str>, copy: Option<
     Ok(dir)
 }
 
-/// Is the folder at `root` a copy of the Space the history last saw at `old` (whose folder was `old_file`)? Only a
-/// folder shown to be the same one, moved, keeps the history.
+/// Is the folder at `root` a copy of the Space the history last saw at `old` (whose folder was `old_file`)? Only the
+/// same folder, proven by its identity on its disk, keeps the history. An empty old place proves nothing: an unplugged
+/// drive can leave its mount point behind, empty. So a folder moved to another disk, or one whose identity cannot be
+/// read, starts a history of its own; the old one stays for the old place, should it come back.
 fn is_copy(old: &Path, old_file: Option<&str>, root: &Path, id: &str, copy: Option<&str>) -> bool {
-    if holds(old, id, copy) {
-        return true;
-    }
-    let now_file = file_id(root);
-    if let (Some(was), Some(is)) = (old_file, now_file.as_deref()) {
-        if was == is {
-            return false;
-        }
-        // Another folder on the same disk is not the one the history saw: a copy (whatever became of the original).
-        if was.split(':').next() == is.split(':').next() {
-            return true;
-        }
-    }
-    // The old place can be looked at and the Space is not there: it was moved. When it cannot (an unplugged drive),
-    // it may still be there: never hand its history to another folder.
-    !old.parent().is_some_and(|p| std::fs::metadata(p).is_ok_and(|m| m.is_dir()))
+    holds(old, id, copy) || !matches!((old_file, file_id(root).as_deref()), (Some(was), Some(is)) if was == is)
 }
 
-/// The folder's identity on its disk (`device:inode`), where the system gives one.
+/// The folder's identity on its disk, where the system gives one: `device:inode` on Unix, `volume serial:file index`
+/// on Windows.
 pub fn file_id(path: &Path) -> Option<String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         std::fs::metadata(path).ok().map(|m| format!("{}:{}", m.dev(), m.ino()))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        let handle = crate::win::nt::open_path(path, windows_sys::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES, true).ok()?;
+        crate::win::nt::file_id(&handle).ok().map(|(volume, index)| format!("{volume}:{index}"))
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = path;
         None
@@ -291,23 +284,35 @@ mod tests {
     }
 
     #[test]
-    fn an_offline_original_is_not_taken_for_moved_on_another_disk() {
+    fn without_a_folder_identity_a_move_is_never_proven() {
         let (_d, base) = base();
-        // As on another disk or on Windows: no folder identity to compare, only whether the old place can be seen.
         let forget = |dir: &Path| Connection::open(dir.join(FILE)).unwrap().execute("DELETE FROM meta WHERE key = 'root_file'", []).map(drop).unwrap();
         let original = base.join("Drive").join("Notes");
         space(&original, "id1");
         let a = open(&base, &original, "id1");
         forget(&a);
-        let copy = base.join("Notes copy");
-        copy_tree(&original, &copy);
-        std::fs::rename(base.join("Drive"), base.join("Unplugged")).unwrap();
-        assert_ne!(space_key(&base, &copy, Some("id1"), None, &mut |_| true).unwrap(), a);
-        // Moved where the old place can be seen: adopted.
-        std::fs::rename(base.join("Unplugged"), base.join("Drive")).unwrap();
         let moved = base.join("Drive").join("Moved");
         std::fs::rename(&original, &moved).unwrap();
-        assert_eq!(space_key(&base, &moved, Some("id1"), None, &mut |_| true).unwrap(), a);
+        assert_ne!(space_key(&base, &moved, Some("id1"), None, &mut |_| true).unwrap(), a);
+    }
+
+    #[test]
+    fn an_empty_mount_point_is_not_proof_that_the_original_moved() {
+        let (_d, base) = base();
+        // The original is on another disk; the drive is unplugged and leaves its mount point behind, empty.
+        let original = base.join("Drive").join("Notes");
+        space(&original, "id1");
+        let a = open(&base, &original, "id1");
+        Connection::open(a.join(FILE)).unwrap().execute("UPDATE meta SET value = '999999:1' WHERE key = 'root_file'", []).unwrap();
+        let copy = base.join("Notes copy");
+        copy_tree(&original, &copy);
+        std::fs::rename(&original, base.join("Unplugged")).unwrap();
+        assert!(base.join("Drive").is_dir());
+        let b = open(&base, &copy, "id1");
+        assert_ne!(a, b);
+        // The drive comes back: the original keeps its history.
+        std::fs::rename(base.join("Unplugged"), &original).unwrap();
+        assert_eq!(space_key(&base, &original, Some("id1"), None, &mut |_| true).unwrap(), a);
     }
 
     #[cfg(unix)]

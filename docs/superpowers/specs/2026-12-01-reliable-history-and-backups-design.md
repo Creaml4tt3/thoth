@@ -257,21 +257,20 @@ outside Thoth". The docs say so.
 first open), and, once Thoth has found the folder to be a copy, the copy id in `.thoth/history-id` (32 random hex
 characters Thoth writes there at that moment; key `sha256(vaultId + "\ncopy\n" + copy id)`). Both files travel with
 the folder, so the identity does too. The folder name says nothing readable. `meta` holds the `vault_id`, the
-canonical root it was last opened at (`root`), and that folder's identity on its disk (`root_file`, device and inode;
-not on Windows).
+canonical root it was last opened at (`root`), and that folder's identity on its disk (`root_file`: device and inode
+on Unix, volume serial number and file index on Windows; empty when it cannot be read).
 
 A history opened at another root than `meta.root` decides, in this order:
 
 1. The old root still holds this identity (the same `vaultId` and the same copy id, or both without one): this folder
    is a **copy**.
-2. This folder is the one the history saw (the same `root_file`): it was **moved** or renamed, or its drive came back
-   at another mount point. Use the history and update `meta.root`.
-3. It is another folder on the same disk (the same device, another inode): a **copy**, whatever became of the
-   original.
-4. The old root's parent folder can be looked at and the Space is not there: it was **moved** (to another disk, or
-   on Windows). Use the history.
-5. Otherwise the old place cannot be reached (an unplugged drive, a network share that is offline): unreachable is
-   not moved, so this folder is treated as a **copy**. It never gets the other folder's history.
+2. This folder is the one the history saw (the same, non-empty `root_file`): it was **moved** or renamed, or its drive
+   came back at another mount point. Use the history and update `meta.root`.
+3. Anything else is treated as a **copy**: another folder on the same disk, a folder on another disk, a folder whose
+   identity cannot be read. An empty or missing old place proves nothing (an unplugged drive can leave its mount
+   point behind, empty), so it never gets the other folder's history. A real move to another disk therefore starts a
+   new history (the moved folder gets a copy id); the old one stays in the data folder, pruned by retention, and is
+   used again by the folder that had it if that folder is opened at its old place (a drive plugged in again).
 
 A copy gets a new copy id written to its `.thoth/history-id` and so a history of its own, which then follows it when
 it is moved. If that file cannot be written (a read-only folder), the copy uses
@@ -279,12 +278,13 @@ it is moved. If that file cannot be written (a read-only folder), the copy uses
 
 | Case | What happens |
 | --- | --- |
-| Moved or renamed | Rule 2 (or 4): the history follows. |
+| Moved or renamed on one disk | Rule 2: the history follows. |
+| Moved to another disk | Rule 3: a new history; the old one is kept for the old place (pruned by retention). |
 | Copied | Rule 1: the copy gets a copy id and its own history; the original keeps its own. |
-| Copied, then the copy moved | The copy's id travels with it: rule 2 or 4 for the copy id's history, which follows. |
-| Copied, then the original moved, the copy opened first | Rule 3 on one disk: the copy gets its own; the moved original keeps the history. Across disks or on Windows rule 4 cannot tell them apart and the first one opened takes it. |
-| Original offline (unplugged drive), copy opened | Rule 5: the copy gets its own; the original keeps its history when it is back. |
-| Original offline and the same folder opened at a new mount point | Rule 2 where the system gives folder identities; otherwise rule 5, and it starts a new history (the old one is kept in the data folder, not deleted). |
+| Copied, then the copy moved | The copy's id travels with it: rule 2 for the copy id's history, which follows (on one disk). |
+| Copied, then the original moved, the copy opened first | Rule 3: the copy gets its own; the moved original keeps the history (rule 2). |
+| Original offline (unplugged drive, even with an empty mount point left), copy opened | Rule 3: the copy gets its own; the original keeps its history when it is back. |
+| Original offline and the same folder opened at a new mount point | Rule 2 when its identity is the same (on Linux a device number can change between plugs); otherwise rule 3, a new history (the old one is kept in the data folder, not deleted). |
 
 - A missing or malformed `vaultId`: the key is ADR-0046's root digest.
 

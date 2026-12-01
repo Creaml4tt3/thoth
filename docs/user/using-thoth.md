@@ -76,6 +76,11 @@ The history stays on this computer, in Thoth's own folder, not in your notes fol
 computer has its own. Settings → Private Space shows its size; **Delete page history…** removes it and leaves your
 pages as they are.
 
+The history follows the Private Space folder when you rename it or move it on the same disk. A copy of the folder
+starts a history of its own, and so does the folder when you move it to another disk. The earlier history stays on
+this computer: when the original folder is back where it was (for example, its drive is plugged in again), it uses
+that history again.
+
 ## Backups
 
 Thoth can save a copy of your Private Space to a folder you choose: another folder, an external drive, or a folder in

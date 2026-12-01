@@ -46,9 +46,10 @@ or adopted, but not of every file.
    has the `thoth_id` of a page deleted in the last 10 minutes. Otherwise a new file is a new page.
 8. **Which history** (this ADR): `<key>` is the SHA-256 of the Space's `vaultId` from `.thoth/config.json`, plus the
    copy id in `.thoth/history-id` once the folder was found to be a copy. A folder opened at a new root adopts the
-   history only when it is shown to be the same folder moved (the same folder identity on its disk, or the old place
-   visible and empty). It is a copy when the old root still has the identity or it is another folder on the same disk,
-   and when the old place cannot be reached (unreachable is not moved). A copy gets a new copy id written into it, so
+   history only when it is proven to be the same folder moved: the same folder identity on its disk (device and inode
+   on Unix, volume serial and file index on Windows). Anything else is a copy, including a folder whose old place is
+   empty or unreachable (an unplugged drive may leave an empty mount point) and a move to another disk, which so
+   starts a new history; the old one is kept for the old place. A copy gets a new copy id written into it, so
    its own history follows it when it moves. A missing id falls back to ADR-0046's root digest.
 9. **Restore is a save.** It goes through the page session: pending edits are saved first, then the old text is written
    with compare-and-swap on the hash the session knows; a conflict writes nothing. The version before is in history,
