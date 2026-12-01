@@ -3,7 +3,7 @@
 //! fixed statements; no `sql.*` command reaches it.
 pub mod store;
 
-pub use store::{Store, VersionSummary, Via, Writer};
+pub use store::{DeletedPage, Store, VersionSummary, Via, Writer};
 
 const MINUTE: i64 = 60_000;
 
@@ -13,3 +13,5 @@ pub const MAX_PAGE_BYTES: usize = 2 * 1024 * 1024;
 pub const GROUP_IDLE_MS: i64 = 5 * MINUTE;
 /// …and the version started this recently.
 pub const GROUP_LONG_MS: i64 = 15 * MINUTE;
+/// A new file outside Thoth with the `thoth_id` of a page deleted outside this recently is that page, moved.
+pub const REVIVE_MS: i64 = 10 * MINUTE;

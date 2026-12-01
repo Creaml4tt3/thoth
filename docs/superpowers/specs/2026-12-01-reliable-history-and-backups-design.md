@@ -241,7 +241,8 @@ outside Thoth". The docs say so.
   pages" until pruned. Pages Thoth created, imported, duplicated or adopted have a `thoth_id` (ADR-0003); files made
   elsewhere may not. The host reads `thoth_id` with the frontmatter reader `closed.rs` already has.
 - A page brought back from the system Trash comes back as a new file with its `thoth_id`, so its history continues the
-  same way, whenever it comes back within the 90 days.
+  same way, whenever it comes back within the 90 days. So the 10-minute limit applies only to a page that went missing
+  outside Thoth; a page Thoth deleted (`vault.trash`, a delete in the app) and a Bring back continue at any age.
 - A new file at a deleted page's path, without the same `thoth_id`, is a new page. The deleted one keeps its history.
 
 #### 1.5 Which history a Space uses

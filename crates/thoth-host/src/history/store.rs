@@ -1,6 +1,6 @@
 //! One Space's history database (spec §1.1): pages, versions, and the text of each version stored once by its SHA-256,
 //! deflated. Times are milliseconds passed in by the caller, so tests set the clock.
-use super::{GROUP_IDLE_MS, GROUP_LONG_MS, MAX_PAGE_BYTES};
+use super::{GROUP_IDLE_MS, GROUP_LONG_MS, MAX_PAGE_BYTES, REVIVE_MS};
 use crate::error::{HostError, HostResult};
 use crate::sql::sql_error;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -40,6 +40,18 @@ pub struct VersionSummary {
     pub size: u64,
     pub hash: String,
     pub by: Writer,
+}
+
+/// A deleted page that still has versions (the Deleted pages list).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedPage {
+    pub page: i64,
+    pub path: String,
+    pub deleted_at: i64,
+    pub deleted_by: Option<Writer>,
+    pub versions: u64,
+    pub newest: i64,
 }
 
 const SCHEMA: &str = "
@@ -100,7 +112,7 @@ impl Store {
     pub fn record(&self, path: &str, bytes: &[u8], by: &Writer, now: i64) -> HostResult<Option<i64>> {
         let hash = digest(bytes);
         let tx = self.conn.unchecked_transaction().map_err(sql_error)?;
-        let page = self.live_or_new(path)?;
+        let page = self.page_for(path, bytes, by, now)?;
         tx.execute("UPDATE pages SET size = ?1, hash = ?2 WHERE id = ?3", params![bytes.len() as i64, hash, page]).map_err(sql_error)?;
         if bytes.len() > MAX_PAGE_BYTES {
             tx.commit().map_err(sql_error)?;
@@ -132,7 +144,7 @@ impl Store {
         }
         let hash = digest(bytes);
         let tx = self.conn.unchecked_transaction().map_err(sql_error)?;
-        let page = self.live_or_new(path)?;
+        let page = self.page_for(path, bytes, &Writer::First, now)?;
         let newest = self.newest(page)?;
         if newest.as_ref().is_some_and(|n| n.hash == hash) {
             return Ok(());
@@ -194,13 +206,94 @@ impl Store {
         Ok(out)
     }
 
-    fn live_or_new(&self, path: &str) -> HostResult<i64> {
+    /// The page a write at `path` belongs to (spec §1.4): the live page there; else a deleted page with the same
+    /// `thoth_id`, brought back at `path` when Thoth deleted it (from the system Trash, or Bring back) or it went missing
+    /// outside Thoth a moment ago (a move); else a new page.
+    fn page_for(&self, path: &str, bytes: &[u8], by: &Writer, now: i64) -> HostResult<i64> {
         let live = self.conn.query_row("SELECT id FROM pages WHERE path = ?1 AND deleted_at IS NULL", [path], |r| r.get(0)).optional().map_err(sql_error)?;
         if let Some(id) = live {
             return Ok(id);
         }
-        self.conn.execute("INSERT INTO pages (path) VALUES (?1)", [path]).map_err(sql_error)?;
+        let thoth_id = std::str::from_utf8(bytes).ok().and_then(|text| crate::mcp::closed::frontmatter_string(text, "thoth_id"));
+        if let Some(thoth_id) = &thoth_id {
+            let revivable = self
+                .conn
+                .query_row(
+                    "SELECT id, deleted_at, deleted_by FROM pages WHERE thoth_id = ?1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 1",
+                    [thoth_id],
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?)),
+                )
+                .optional()
+                .map_err(sql_error)?
+                .filter(|(_, at, deleted_by)| {
+                    let outside = deleted_by.as_deref().map(parse_writer).is_some_and(|w| matches!(w, Writer::Outside { .. }));
+                    !outside || now - at < REVIVE_MS || matches!(by, Writer::Restore { .. })
+                });
+            if let Some((id, _, _)) = revivable {
+                self.conn.execute("UPDATE pages SET path = ?1, deleted_at = NULL, deleted_by = NULL WHERE id = ?2", params![path, id]).map_err(sql_error)?;
+                return Ok(id);
+            }
+        }
+        self.conn.execute("INSERT INTO pages (path, thoth_id) VALUES (?1, ?2)", params![path, thoth_id]).map_err(sql_error)?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// A rename or move inside Thoth: the page at `from`, or every page under the folder `from`, is now at `to`.
+    pub fn moved(&self, from: &str, to: &str) -> HostResult<()> {
+        let tx = self.conn.unchecked_transaction().map_err(sql_error)?;
+        tx.execute("UPDATE pages SET path = ?2 WHERE path = ?1 AND deleted_at IS NULL", params![from, to]).map_err(sql_error)?;
+        let prefix = format!("{from}/");
+        tx.execute(
+            "UPDATE pages SET path = ?3 || substr(path, ?2 + 1) WHERE deleted_at IS NULL AND substr(path, 1, ?2) = ?1",
+            params![prefix, prefix.chars().count() as i64, format!("{to}/")],
+        )
+        .map_err(sql_error)?;
+        tx.commit().map_err(sql_error)
+    }
+
+    /// The page at `path`, or every page under the folder `path`, was deleted by `by`. Its versions stay.
+    pub fn deleted(&self, path: &str, by: &Writer, now: i64) -> HostResult<u64> {
+        let writer = serde_json::to_string(by).map_err(|e| HostError::internal(e.to_string()))?;
+        let prefix = format!("{path}/");
+        let n = self
+            .conn
+            .execute(
+                "UPDATE pages SET deleted_at = ?4, deleted_by = ?5 WHERE deleted_at IS NULL AND (path = ?1 OR substr(path, 1, ?3) = ?2)",
+                params![path, prefix, prefix.chars().count() as i64, now, writer],
+            )
+            .map_err(sql_error)?;
+        Ok(n as u64)
+    }
+
+    /// Deleted pages that have versions, the most recently deleted first, at most `limit`.
+    pub fn deleted_pages(&self, limit: usize) -> HostResult<Vec<DeletedPage>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT p.id, p.path, p.deleted_at, p.deleted_by, COUNT(v.id), MAX(v.saved) FROM pages p JOIN versions v ON v.page = p.id
+                 WHERE p.deleted_at IS NOT NULL GROUP BY p.id ORDER BY p.deleted_at DESC, p.id DESC LIMIT ?1",
+            )
+            .map_err(sql_error)?;
+        let rows = stmt
+            .query_map([limit as i64], |r| {
+                Ok(DeletedPage {
+                    page: r.get(0)?,
+                    path: r.get(1)?,
+                    deleted_at: r.get(2)?,
+                    deleted_by: r.get::<_, Option<String>>(3)?.as_deref().map(parse_writer),
+                    versions: r.get::<_, i64>(4)? as u64,
+                    newest: r.get(5)?,
+                })
+            })
+            .map_err(sql_error)?;
+        rows.collect::<Result<_, _>>().map_err(sql_error)
+    }
+
+    /// Page `page` (live or deleted): whether it is too large to version, and its versions newest first.
+    pub fn list_page(&self, page: i64) -> HostResult<(Option<i64>, bool, Vec<VersionSummary>)> {
+        let size = self.conn.query_row("SELECT size FROM pages WHERE id = ?1", [page], |r| r.get::<_, Option<i64>>(0)).optional().map_err(sql_error)?;
+        let Some(size) = size else { return Ok((None, false, Vec::new())) };
+        Ok((Some(page), size.is_some_and(|s| s as usize > MAX_PAGE_BYTES), self.versions(page)?))
     }
 
     fn newest(&self, page: i64) -> HostResult<Option<Newest>> {
@@ -407,5 +500,122 @@ pub(super) mod tests {
             assert_eq!(serde_json::from_str::<Writer>(json).unwrap(), writer);
         }
         assert_eq!(parse_writer("nonsense"), Writer::You);
+    }
+
+    fn with_id(id: &str, body: &str) -> Vec<u8> {
+        format!("---\nthoth_id: {id}\n---\n{body}\n").into_bytes()
+    }
+
+    #[test]
+    fn a_rename_keeps_the_versions() {
+        let (_d, s) = store();
+        s.record("a.md", b"1", &Writer::You, T0).unwrap();
+        s.record("a.md", b"2", &Writer::You, T0 + 6 * MIN).unwrap();
+        s.moved("a.md", "b.md").unwrap();
+        assert_eq!(s.list("a.md").unwrap().0, None);
+        assert_eq!(count(&s, "b.md"), 2);
+        s.record("b.md", b"3", &Writer::You, T0 + 20 * MIN).unwrap();
+        assert_eq!(count(&s, "b.md"), 3);
+    }
+
+    #[test]
+    fn a_folder_move_moves_every_page_under_it() {
+        let (_d, s) = store();
+        for p in ["Notes/a.md", "Notes/deep/b.md", "Notes 2/c.md", "Notes.md"] {
+            s.record(p, p.as_bytes(), &Writer::You, T0).unwrap();
+        }
+        s.moved("Notes", "Archive/Notes").unwrap();
+        for p in ["Archive/Notes/a.md", "Archive/Notes/deep/b.md", "Notes 2/c.md", "Notes.md"] {
+            assert_eq!(count(&s, p), 1, "{p}");
+        }
+        assert_eq!(s.list("Notes/a.md").unwrap().0, None);
+    }
+
+    #[test]
+    fn a_case_only_rename_keeps_the_page() {
+        let (_d, s) = store();
+        s.record("plan.md", b"1", &Writer::You, T0).unwrap();
+        s.moved("plan.md", "Plan.md").unwrap();
+        assert_eq!(count(&s, "Plan.md"), 1);
+        assert_eq!(s.list("plan.md").unwrap().0, None);
+    }
+
+    #[test]
+    fn trash_marks_deleted_and_keeps_versions() {
+        let (_d, s) = store();
+        s.record("a.md", b"1", &Writer::You, T0).unwrap();
+        assert_eq!(s.deleted("a.md", &Writer::You, T0 + MIN).unwrap(), 1);
+        assert_eq!(s.list("a.md").unwrap().0, None);
+        let gone = s.deleted_pages(500).unwrap();
+        assert_eq!(gone.len(), 1);
+        assert_eq!((gone[0].path.as_str(), gone[0].deleted_at, gone[0].versions), ("a.md", T0 + MIN, 1));
+        assert_eq!(gone[0].deleted_by, Some(Writer::You));
+        assert_eq!(s.list_page(gone[0].page).unwrap().2.len(), 1);
+    }
+
+    #[test]
+    fn deleted_folder_marks_every_page() {
+        let (_d, s) = store();
+        for p in ["Old/a.md", "Old/b/c.md", "Older/d.md"] {
+            s.record(p, p.as_bytes(), &Writer::You, T0).unwrap();
+        }
+        assert_eq!(s.deleted("Old", &Writer::Outside { closed: false }, T0).unwrap(), 2);
+        assert_eq!(count(&s, "Older/d.md"), 1);
+    }
+
+    #[test]
+    fn an_outside_move_with_thoth_id_within_10_minutes_revives() {
+        let (_d, s) = store();
+        s.record("a.md", &with_id("p1", "one"), &Writer::You, T0).unwrap();
+        s.deleted("a.md", &Writer::Outside { closed: false }, T0 + MIN).unwrap();
+        s.record("moved/a.md", &with_id("p1", "one"), &Writer::Outside { closed: false }, T0 + 5 * MIN).unwrap();
+        assert_eq!(count(&s, "moved/a.md"), 1);
+        assert!(s.deleted_pages(500).unwrap().is_empty());
+    }
+
+    #[test]
+    fn after_10_minutes_it_is_a_new_page() {
+        let (_d, s) = store();
+        s.record("a.md", &with_id("p1", "one"), &Writer::You, T0).unwrap();
+        s.deleted("a.md", &Writer::Outside { closed: false }, T0 + MIN).unwrap();
+        s.record("moved/a.md", &with_id("p1", "two"), &Writer::Outside { closed: false }, T0 + 12 * MIN).unwrap();
+        assert_eq!(count(&s, "moved/a.md"), 1);
+        assert_eq!(s.deleted_pages(500).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_new_file_at_a_deleted_path_without_the_id_is_new() {
+        let (_d, s) = store();
+        s.record("a.md", &with_id("p1", "one"), &Writer::You, T0).unwrap();
+        s.deleted("a.md", &Writer::You, T0 + MIN).unwrap();
+        s.record("a.md", b"something else", &Writer::You, T0 + 2 * MIN).unwrap();
+        assert_eq!(count(&s, "a.md"), 1);
+        assert_eq!(s.deleted_pages(500).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn bring_back_with_the_same_thoth_id_continues_the_history() {
+        let (_d, s) = store();
+        let first = s.record("a.md", &with_id("p1", "one"), &Writer::You, T0).unwrap().unwrap();
+        s.deleted("a.md", &Writer::You, T0 + MIN).unwrap();
+        // Days later, from the system Trash (the watcher) or Bring back (a restore), at any path.
+        let later = T0 + 30 * 24 * 60 * MIN;
+        s.record("back.md", &with_id("p1", "one"), &Writer::Outside { closed: false }, later).unwrap();
+        assert_eq!(s.list("back.md").unwrap().2[0].id, first);
+        s.deleted("back.md", &Writer::Outside { closed: false }, later + MIN).unwrap();
+        s.record("again.md", &with_id("p1", "one"), &Writer::Restore { from: first, at: T0 }, later + 60 * MIN).unwrap();
+        assert_eq!(s.list("again.md").unwrap().2.last().unwrap().id, first);
+    }
+
+    #[test]
+    fn deleted_pages_lists_newest_first_capped() {
+        let (_d, s) = store();
+        for i in 0..5 {
+            let p = format!("{i}.md");
+            s.record(&p, p.as_bytes(), &Writer::You, T0).unwrap();
+            s.deleted(&p, &Writer::You, T0 + i * MIN).unwrap();
+        }
+        let gone = s.deleted_pages(3).unwrap();
+        assert_eq!(gone.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(), ["4.md", "3.md", "2.md"]);
     }
 }
