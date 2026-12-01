@@ -58,7 +58,8 @@ History too, so it can be undone the same way.
   `crates/thoth-host/src/lib.rs`), and a backup restore never writes into an existing folder.
 - **History makes saving fail.** A full disk, a broken history database or a slow store must never turn a save into an
   error. The page is the user's data; history is a copy.
-- **Thoth deletes the user's files.** Backup rotation deletes only files whose names Thoth made for this Space. History
+- **Thoth deletes the user's files.** Backup rotation deletes only ZIPs it can prove are this Space's: the name matches
+  and the manifest inside carries this Space's full key. A name alone is never proof. History
   pruning deletes only rows in its own database. Nothing in the notes folder is removed by either.
 - **A copy leaves the machine because of Thoth.** History never leaves the app data folder: it is not in problem
   reports (ADR-0040), not in MCP, not in backups. Backups go only to the folder the user picked.
@@ -406,16 +407,19 @@ A ZIP file in the folder the user picked, named
 <Space folder name> - Thoth backup 2026-12-01 0930 (3fa2c1).zip
 ```
 
-`3fa2c1` is the first 6 hex characters of the Space key (§1.5), so two Spaces called "Notes" backing up to one folder
-never rotate each other's files. The time is local, minutes only, no `:` (Windows).
+`3fa2c1` is the first 6 hex characters of the Space key (§1.5), so people can tell two Spaces called "Notes" apart in
+one folder. It is not what rotation trusts: a user's file or another Space's backup can share the name pattern and
+the 6 characters, so rotation reads the full key from the manifest (2.2). The time is local, minutes only, no `:`
+(Windows).
 
 Inside, paths relative to the Space root, UTF-8 names:
 
 - every file the vault walk reaches (Markdown, attachments, boards, anything else), skipping `IGNORED_DIRS` and links
   (a link is counted, not followed);
 - `.thoth/order.json` and `.thoth/favorites.json` (the user's tree order and stars, ADR-0016, ADR-0027);
-- `.thoth/backup.json`: `{ "format": 1, "app": "0.14.0", "created": "<ISO>", "space": "<name>", "files": N,
-  "bytes": N }`.
+- `.thoth/backup.json`: `{ "format": 1, "app": "0.14.0", "created": "<ISO>", "space": "<name>", "key": "<full
+  Space key>", "files": N, "bytes": N }`. The key is the hex SHA-256 the history folder is named by (§1.5), never the
+  `vaultId` itself.
 
 Not inside: the rest of `.thoth/` (`config.json`, so a restored copy gets its own Space id; `sync/`, so it is not
 linked to workspace pages twice; journals, temp files, agent run records), the index, the history.
@@ -434,15 +438,18 @@ against its docs.
 
 1. Check the folder: it exists, is a folder, is not inside the Space root, is not the app data folder. Otherwise stop
    with a reason (2.4).
-2. Write `<name>.zip.part` in that folder, reading each file once through `VaultFs` (no link followed). A file that
+2. Write `<name>.zip.<full Space key>.part` in that folder, reading each file once through `VaultFs` (no link followed). A file that
    changes during the walk is taken as it is when read; each file is whole because Thoth writes by rename.
 3. Read the ZIP back: every entry's CRC, and the entry count against `backup.json`.
 4. Rename `.part` to `.zip`. Only now is it the "last backup".
-5. Delete the oldest files matching this Space's name pattern beyond **10**, by the date in the name. Nothing else in
-   the folder is touched.
+5. Delete the oldest of this Space's backups beyond **10**, by the date in the name. A file counts only when its name
+   matches this Space's pattern **and** it opens as a ZIP whose `backup.json` carries this Space's full key; a file
+   that cannot be opened, has no key or another key is left alone and not counted. Nothing else in the folder is
+   touched.
 
 A failed or cancelled run deletes its `.part` and leaves the old backups as they are. Stray `.part` files of this Space
-older than a day are deleted at the next run. Progress is `running { done, total }` in `backup.status`, which a window
+older than a day are deleted at the next run: only names that carry this Space's full key (an unfinished ZIP has no
+readable manifest, so the full key is in its name). Progress is `running { done, total }` in `backup.status`, which a window
 asks for while a run goes on (built so: every call runs on its own thread in the desktop shell, so no event is
 needed, and a second window sees the same progress).
 

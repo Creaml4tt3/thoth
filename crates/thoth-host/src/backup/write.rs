@@ -1,6 +1,6 @@
 //! Making a backup (spec §2.1, §2.2): every file the vault walk reaches, the tree order and favorites, and a manifest,
 //! written as `<name>.zip.part` in the picked folder, read back in full, and only then renamed to `<name>.zip`.
-use super::names::{backup_name, is_our_part, is_ours};
+use super::names::{backup_name, is_our_part, is_ours, part_name};
 use crate::history::sweep::IGNORED_DIRS;
 use crate::paths::is_reserved_first_segment;
 use crate::vault_fs::VaultFs;
@@ -170,10 +170,10 @@ pub fn write_backup(
         return Err(Failure::Inside);
     }
     let file = backup_name(space, key_hex, now);
-    let part = dest.join(format!("{file}.part"));
+    let part = dest.join(part_name(&file, key_hex));
     let result = (|| {
         let out = std::fs::OpenOptions::new().write(true).create_new(true).open(&part).map_err(|e| Failure::of(&e))?;
-        let written = write_zip(out, fs, space, app, now, progress, cancel)?;
+        let written = write_zip(out, fs, space, key_hex, app, now, progress, cancel)?;
         verify(&part, written.files)?;
         std::fs::rename(&part, dest.join(&file)).map_err(|e| Failure::of(&e))?;
         Ok(Written { file: file.clone(), ..written })
@@ -184,10 +184,12 @@ pub fn write_backup(
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_zip(
     out: File,
     fs: &VaultFs,
     space: &str,
+    key_hex: &str,
     app: &str,
     now: DateTime<Local>,
     progress: &mut dyn FnMut(u64, u64),
@@ -212,7 +214,7 @@ fn write_zip(
         bytes += data.len() as u64;
         progress(done as u64 + 1, total);
     }
-    let manifest = json!({ "format": 1, "app": app, "created": now.to_rfc3339(), "space": space, "files": count, "bytes": bytes });
+    let manifest = json!({ "format": 1, "app": app, "created": now.to_rfc3339(), "space": space, "key": key_hex, "files": count, "bytes": bytes });
     zip.start_file(MANIFEST, options(MANIFEST, now.timestamp_millis() as f64)).map_err(zip_failure)?;
     zip.write_all(manifest.to_string().as_bytes()).map_err(|e| Failure::of(&e))?;
     let buffered = zip.finish().map_err(zip_failure)?;
@@ -243,8 +245,19 @@ pub fn verify(path: &Path, files: u64) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The full Space key in a backup's manifest; None for a file that is not a readable Thoth backup.
+pub fn manifest_key(path: &Path) -> Option<String> {
+    let mut archive = ZipArchive::new(File::open(path).ok()?).ok()?;
+    let mut manifest = String::new();
+    archive.by_name(MANIFEST).ok()?.take(64 * 1024).read_to_string(&mut manifest).ok()?;
+    let manifest: Value = serde_json::from_str(&manifest).ok()?;
+    manifest.get("key")?.as_str().map(str::to_owned)
+}
+
 /// Deletes this Space's backups beyond the newest `keep` (by the time in their names), never `just_made`, and its
-/// unfinished `.part` files older than a day. Nothing else in the folder is touched. Returns how many went.
+/// unfinished `.part` files older than a day. A ZIP counts as this Space's only when its name matches and its manifest
+/// carries this Space's full key; a file that cannot be opened or carries another key is left alone and not counted.
+/// Nothing else in the folder is touched. Returns how many went.
 pub fn rotate(dest: &Path, key_hex: &str, keep: usize, just_made: &str) -> std::io::Result<u32> {
     let mut ours = Vec::new();
     let mut removed = 0;
@@ -256,7 +269,9 @@ pub fn rotate(dest: &Path, key_hex: &str, keep: usize, just_made: &str) -> std::
             continue;
         }
         if let Some(at) = is_ours(&name, key_hex) {
-            ours.push((at, name));
+            if name == just_made || manifest_key(&entry.path()).as_deref() == Some(key_hex) {
+                ours.push((at, name));
+            }
         } else if is_our_part(&name, key_hex) && entry.metadata()?.modified()? < day_ago {
             std::fs::remove_file(entry.path())?;
             removed += 1;
@@ -323,7 +338,21 @@ pub(crate) mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    pub const KEY: &str = "3fa2c1d0e9";
+    pub const KEY: &str = "3fa2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2";
+    /// Another Space's key with the same first 6 hex characters.
+    pub const TWIN: &str = "3fa2c1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+
+    /// A ZIP at `dest/name` with a manifest carrying `key` (None: no key in it).
+    pub fn fake_backup(dest: &Path, name: &str, key: Option<&str>) {
+        let mut zip = ZipWriter::new(File::create(dest.join(name)).unwrap());
+        zip.start_file(MANIFEST, FullFileOptions::default()).unwrap();
+        let mut manifest = json!({ "format": 1, "files": 0, "bytes": 0 });
+        if let Some(key) = key {
+            manifest["key"] = json!(key);
+        }
+        zip.write_all(manifest.to_string().as_bytes()).unwrap();
+        zip.finish().unwrap();
+    }
 
     pub struct Fixture {
         pub _dirs: tempfile::TempDir,
@@ -472,7 +501,7 @@ pub(crate) mod tests {
         let mut made = Vec::new();
         for day in 1..=12 {
             let name = backup_name("Notes", KEY, Local.with_ymd_and_hms(2026, 11, day, 9, 0, 0).unwrap());
-            std::fs::write(f.dest.join(&name), "z").unwrap();
+            fake_backup(&f.dest, &name, Some(KEY));
             made.push(name);
         }
         let other = backup_name("Notes", "abcdef00", Local.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap());
@@ -487,12 +516,44 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn rotate_never_deletes_a_file_it_cannot_prove_is_this_spaces_backup() {
+        let f = fixture(&[]);
+        let at = |m, d| Local.with_ymd_and_hms(2026, m, d, 9, 0, 0).unwrap();
+        let mine: Vec<String> = (1..=11).map(|d| backup_name("Notes", KEY, at(11, d))).collect();
+        for name in &mine {
+            fake_backup(&f.dest, name, Some(KEY));
+        }
+        // Older than all of mine, so name-only rotation would delete them first.
+        let users = backup_name("Taxes", KEY, at(1, 1));
+        std::fs::write(f.dest.join(&users), "the user's own file").unwrap();
+        let twin = backup_name("Notes", TWIN, at(1, 2));
+        fake_backup(&f.dest, &twin, Some(TWIN));
+        let keyless = backup_name("Notes", KEY, at(1, 3));
+        fake_backup(&f.dest, &keyless, None);
+        assert_eq!(rotate(&f.dest, KEY, 10, &mine[10]).unwrap(), 1);
+        let left = names(&f.dest);
+        assert!(!left.contains(&mine[0]));
+        for kept in [&users, &twin, &keyless] {
+            assert!(left.contains(kept), "{kept}");
+        }
+        assert_eq!(left.len(), 13);
+    }
+
+    #[test]
+    fn a_backup_carries_the_full_key_and_its_part_name_too() {
+        let f = fixture(&[("a.md", b"x")]);
+        let written = run(&f, now()).unwrap();
+        assert_eq!(manifest_key(&f.dest.join(&written.file)).as_deref(), Some(KEY));
+        assert!(is_our_part(&part_name(&written.file, KEY), KEY));
+    }
+
+    #[test]
     fn rotate_never_deletes_the_one_just_made() {
         let f = fixture(&[]);
         let old = backup_name("Notes", KEY, Local.with_ymd_and_hms(2020, 1, 1, 9, 0, 0).unwrap());
         let newer: Vec<String> = (1..=10).map(|d| backup_name("Notes", KEY, Local.with_ymd_and_hms(2026, 11, d, 9, 0, 0).unwrap())).collect();
         for name in newer.iter().chain([&old]) {
-            std::fs::write(f.dest.join(name), "z").unwrap();
+            fake_backup(&f.dest, name, Some(KEY));
         }
         // A clock set back: the one just made has the oldest name, and stays.
         rotate(&f.dest, KEY, 10, &old).unwrap();
@@ -504,19 +565,21 @@ pub(crate) mod tests {
     #[test]
     fn stray_part_files_of_this_space_older_than_a_day_are_removed() {
         let f = fixture(&[]);
-        let part = format!("{}.part", backup_name("Notes", KEY, now()));
-        let fresh = format!("{}.part", backup_name("Notes", KEY, Local.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap()));
-        let theirs = format!("{}.part", backup_name("Notes", "abcdef00", now()));
-        for name in [&part, &fresh, &theirs] {
+        let part = part_name(&backup_name("Notes", KEY, now()), KEY);
+        let fresh = part_name(&backup_name("Notes", KEY, Local.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap()), KEY);
+        let theirs = part_name(&backup_name("Notes", TWIN, now()), TWIN);
+        // A user's file named like an unfinished backup of this Space, without the full key.
+        let users = format!("{}.part", backup_name("Notes", KEY, now()));
+        for name in [&part, &fresh, &theirs, &users] {
             std::fs::write(f.dest.join(name), "z").unwrap();
         }
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 3600);
-        for name in [&part, &theirs] {
+        for name in [&part, &theirs, &users] {
             File::options().write(true).open(f.dest.join(name)).unwrap().set_modified(old).unwrap();
         }
         rotate(&f.dest, KEY, 10, "none").unwrap();
         assert_eq!(names(&f.dest), {
-            let mut v = vec![fresh, theirs];
+            let mut v = vec![fresh, theirs, users];
             v.sort();
             v
         });
