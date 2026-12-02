@@ -13,7 +13,7 @@
 > change both together, or the site build fails.
 <!-- repo-only:end -->
 
-Last updated: 21 November 2026
+Last updated: 2 December 2026
 
 ## Who we are
 
@@ -60,7 +60,6 @@ download site. It does not cover:
   include it in a problem report, after you have seen every line. You can turn
   the log off in Settings, which also deletes it.
 
-  <!-- REVIEW: owner -->
   The app keeps earlier versions of your pages (page history) in its own folder on your computer, never in your
   notes folder. It never sends them anywhere: they are not in problem reports or backups, and connected apps cannot
   read them. Settings → Private Space → "Delete page history…" deletes them. Backups, once you turn them on, are
