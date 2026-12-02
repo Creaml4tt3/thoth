@@ -31,6 +31,17 @@ afterEach(async () => {
 const read = (p: string) => readFile(join(vaultRoot, p), "utf8");
 
 describe("ObsidianVaultImporter", () => {
+  it("says an import wrote each file it moves in, for page history (ADR-0059)", async () => {
+    const writers = new Set<string>();
+    const rename = vault.fs.rename.bind(vault.fs);
+    vault.fs.rename = (from, to, options) => (to.startsWith("Imported/") && writers.add(JSON.stringify(options?.by)), rename(from, to, options));
+    const { source, provider } = await ObsidianVaultImporter.open(FIXTURE);
+    const { manifest } = await planImport({ vault, source, provider, options: { destinationRoot: "Imported" } });
+    await runImport(vault, source, manifest);
+    await source.close();
+    expect([...writers]).toEqual([JSON.stringify({ kind: "import" })]);
+  });
+
   it("previews without writing anything to the vault", async () => {
     const before = await snapshotTree(vaultRoot);
     const { source, provider } = await ObsidianVaultImporter.open(FIXTURE);

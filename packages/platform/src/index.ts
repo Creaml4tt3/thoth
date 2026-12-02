@@ -6,8 +6,8 @@
  */
 import type { AgentHost } from "@thoth/agent-core";
 import type { SourceHost } from "@thoth/importer-core";
-import type { SqlDriver, VaultFs } from "@thoth/local-store";
-import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, DiagnosticsBundle, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, InstallState, LinkPreview, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
+import type { SqlDriver, VaultFs, Writer } from "@thoth/local-store";
+import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, InstallState, LinkPreview, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
 
 export type * from "./ipc.ts";
 
@@ -36,8 +36,33 @@ export interface VaultConnection {
    * Deletes a page or folder (vault-relative) by moving it to the system Trash, where it can be put back from. With
    * `expectedHash`, a file only while it still has that SHA-256 (`CONFLICT` otherwise), checked and moved as one step.
    */
-  trash?(path: string, options?: { expectedHash?: string }): Promise<void>;
+  trash?(path: string, options?: { expectedHash?: string; by?: Writer }): Promise<void>;
+  /** Earlier versions of this Space's pages, kept by the host on this computer (ADR-0059). Absent: no page history. */
+  readonly history?: PageHistory;
+  /** Backups of this Space to a folder the user picks (ADR-0059). Absent: no backups here. */
+  readonly backups?: Backups;
   close(): Promise<void>;
+}
+
+/** Backups of one open Private Space (`backup.*`). */
+export interface Backups {
+  status(): Promise<BackupStatus>;
+  /** The host's folder dialog; null when cancelled. */
+  choose(): Promise<BackupStatus | null>;
+  stop(): Promise<BackupStatus>;
+  run(auto: boolean): Promise<BackupStatus>;
+  reveal(): Promise<void>;
+  /** Restore from a backup: the host asks for the ZIP and a folder, and unpacks into a new folder there. Null: cancelled. */
+  restore(): Promise<RestoreResult | null>;
+}
+
+/** The host's page history of one open Private Space (`history.*`). */
+export interface PageHistory {
+  list(page: { path: string } | { page: number }): Promise<HistoryList>;
+  read(version: number): Promise<Uint8Array>;
+  deleted(): Promise<DeletedPage[]>;
+  status(): Promise<HistoryStatus>;
+  clear(): Promise<void>;
 }
 
 export interface Platform {

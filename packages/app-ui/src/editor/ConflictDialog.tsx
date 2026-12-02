@@ -1,20 +1,11 @@
 import { useMemo } from "react";
-import { diffLines } from "diff";
 import { Button } from "../ui/Button.tsx";
 import { Modal } from "../ui/Modal.tsx";
 import { useStrings } from "../strings/index.ts";
+import { lineDiff } from "../history/model.ts";
 import type { Conflict, ConflictChoice } from "./page-session.ts";
 
-/** Line diff from the disk version to the editor's version. */
-export function lineDiff(disk: string, mine: string): { kind: "same" | "add" | "del"; text: string }[] {
-  const lines: { kind: "same" | "add" | "del"; text: string }[] = [];
-  for (const part of diffLines(disk, mine)) {
-    const kind = part.added ? "add" : part.removed ? "del" : "same";
-    const chunk = part.value.endsWith("\n") ? part.value.slice(0, -1) : part.value;
-    for (const text of chunk.split("\n")) lines.push({ kind, text });
-  }
-  return lines;
-}
+export { lineDiff };
 
 type Where = "disk" | "server";
 

@@ -3,6 +3,9 @@ import { basename, stripExtension } from "@thoth/domain";
 import { PageFrame } from "@thoth/app-ui/editor/PageFrame.tsx";
 import { FavoriteButton } from "@thoth/app-ui/favorites/FavoriteButton.tsx";
 import { DownloadButton } from "@thoth/app-ui/download/DownloadButton.tsx";
+import { useStrings } from "@thoth/app-ui/strings/index.ts";
+import type { PageSession } from "@thoth/app-ui/editor/page-session.ts";
+import { privateHistorySource } from "../history/private-source.ts";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { PRIVATE_SECTION } from "../shell/sections.ts";
@@ -22,7 +25,7 @@ function focusWhenShown(find: () => HTMLElement | null, tries = 40): void {
 
 /** A page of the Private Space: a Markdown file in the vault. */
 export function PageView({ path }: { path: string }) {
-  const { vault, connection, revision, openPage, openFolder, refresh, notifications } = useSession();
+  const { vault, connection, revision, openPage, openFolder, refresh, notifications, openSettings } = useSession();
   // The title and aliases Connections looks for (frontmatter `title`, else the file name; `aliases`), from the index.
   const [title, setTitle] = useState(() => stripExtension(basename(path)));
   const [aliases, setAliases] = useState<readonly string[]>([]);
@@ -40,6 +43,12 @@ export function PageView({ path }: { path: string }) {
   }, [vault, path, revision]);
   const strings = useDesktopStrings();
   const t = strings.page;
+  const ui = useStrings();
+  const pageHistory = connection.history;
+  const history = useMemo(
+    () => (pageHistory ? { source: (session: PageSession) => privateHistorySource(pageHistory, path, session, ui), title: stripExtension(basename(path)), canRestore: true, onOpenSettings: () => openSettings() } : undefined),
+    [pageHistory, path, ui, openSettings],
+  );
   const store = useMemo(() => vaultPageStore(vault, path), [vault, path]);
   const media = useMemo(() => vaultPageMedia(vault, path), [vault, path]);
   const loadLinks = useCallback(() => loadLinkLookup(vault, path), [vault, path]);
@@ -86,6 +95,7 @@ export function PageView({ path }: { path: string }) {
       readOnlyNote={t.readOnly}
       missing={{ title: t.goneTitle, detail: t.goneDetail(path) }}
       footer={<PrivateConnections path={path} title={title} aliases={aliases} />}
+      {...(history ? { history } : {})}
       actions={
         <span className="page-actions">
           <FavoriteButton target={{ kind: "private", path }} />

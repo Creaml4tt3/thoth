@@ -7,7 +7,7 @@
  * what lands in the vault is exactly what was shown.
  */
 import { isReservedPath, sha256Hex } from "@thoth/domain";
-import { ConflictError, type Vault } from "@thoth/local-store";
+import { ConflictError, type Vault, type Writer } from "@thoth/local-store";
 import type { AgentFiles } from "./host.ts";
 
 /** Where the agent's bytes are read from: the run's working directory, or what was stored for review. */
@@ -36,9 +36,10 @@ export async function reviewedBytes(files: ReviewedFiles, change: ProposedChange
 
 /**
  * Applies the approved changes in path order and reports each one. Changes that were not approved, or that have a
- * problem, are never touched. One failure does not stop the others.
+ * problem, are never touched. One failure does not stop the others. `app`: the provider's name, for page history.
  */
-export async function applyChanges(vault: Vault, files: ReviewedFiles, changes: readonly ProposedChange[], approved: ReadonlySet<string>): Promise<ApplyResult[]> {
+export async function applyChanges(vault: Vault, files: ReviewedFiles, changes: readonly ProposedChange[], approved: ReadonlySet<string>, app?: string): Promise<ApplyResult[]> {
+  const by: { by?: Writer } = app === undefined ? {} : { by: { kind: "app", app, via: "assistant" } };
   const results: ApplyResult[] = [];
   for (const change of changes) {
     if (!approved.has(change.path) || !canApply(change)) continue;
@@ -46,11 +47,11 @@ export async function applyChanges(vault: Vault, files: ReviewedFiles, changes: 
       if (isReservedPath(change.path)) throw new Error("Refusing to write into .thoth/");
       if (change.change === "deleted") {
         if (change.beforeHash === null) throw new Error("No staged hash for a deleted file");
-        await vault.deleteFileAtomic(change.path, { expectedHash: change.beforeHash });
+        await vault.deleteFileAtomic(change.path, { expectedHash: change.beforeHash, ...by });
         results.push({ path: change.path, result: "applied", hash: null });
       } else {
         const bytes = await reviewedBytes(files, change);
-        const hash = await vault.writeFileAtomic(change.path, bytes, { expectedHash: change.beforeHash });
+        const hash = await vault.writeFileAtomic(change.path, bytes, { expectedHash: change.beforeHash, ...by });
         results.push({ path: change.path, result: "applied", hash });
       }
     } catch (error) {

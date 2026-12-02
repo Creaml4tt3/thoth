@@ -23,7 +23,7 @@ export function vaultPageStore(vault: Vault, path: string): PageStore {
         throw error;
       }
     },
-    write: (source, expected) => vault.writePage(path, source, { expectedHash: expected }),
+    write: (source, expected, by) => vault.writePage(path, source, { expectedHash: expected, ...(by ? { by } : {}) }),
     async writeCopy(source, now) {
       for (let attempt = 1; attempt <= 50; attempt++) {
         const copy = conflictCopyPath(path, now, attempt);

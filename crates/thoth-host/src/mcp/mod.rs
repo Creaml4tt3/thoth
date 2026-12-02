@@ -1194,8 +1194,9 @@ impl Inner {
             ));
         }
         let commit = match &change.after {
-            Some(after) => json!({ "op": "write", "path": change.path, "text": after, "expected": change.base_hash, "folder": folder }),
-            None => json!({ "op": "trash", "path": change.path, "expected": change.base_hash, "folder": folder }),
+            // `app`: the cleaned name, for the page's history (ADR-0059).
+            Some(after) => json!({ "op": "write", "path": change.path, "text": after, "expected": change.base_hash, "folder": folder, "app": app }),
+            None => json!({ "op": "trash", "path": change.path, "expected": change.base_hash, "folder": folder, "app": app }),
         };
         let written = self.request(target, "memory_commit", commit)?;
         let after_hash = match change.after {
@@ -1327,7 +1328,7 @@ pub(crate) fn private_dir(dir: &Path) -> HostResult<()> {
 }
 
 /// Replaces `path` atomically with an owner-only file.
-fn write_private(path: &Path, bytes: &[u8]) -> HostResult<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> HostResult<()> {
     use std::io::Write;
     let tmp = path.with_extension(format!("tmp-{}", &new_handle("t")?[2..10]));
     let mut options = std::fs::OpenOptions::new();

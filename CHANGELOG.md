@@ -8,6 +8,15 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [0.14.0] - 2026-12-02
+
+### Added
+
+- Page history: open History from a page (the clock button, "Page history" in the command palette, or Alt+Shift+V) to see its earlier versions, compare one with the page as it is now, and restore it. Thoth keeps every version for 7 days and one a day for 90 days, on this computer only, and says who made each change: you, an agent such as Codex, or a change made outside Thoth.
+- Deleted pages keep their history for 90 days: open "Deleted pages" to bring one back, even after it was renamed or moved first.
+- Backups: Settings → Backups saves a ZIP of your Private Space's pages and attachments to a folder you choose (another folder, an external drive, or iCloud Drive or Google Drive) once a day while Thoth is open, keeps the last 10, and shows when the last one ran. "Back up now" makes one at once, and "Restore from a backup" unpacks one into a new folder without touching your current Private Space.
+- Workspace pages have History too, in the desktop and the web app: see every saved revision and who wrote it, compare, and restore one as a new revision.
+
 ## [0.13.1] - 2026-11-30
 
 ### Fixed
@@ -472,6 +481,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
+[0.14.0]: https://github.com/Creaml4tt3/thoth/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/Creaml4tt3/thoth/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/Creaml4tt3/thoth/compare/v0.12.6...v0.13.0
 [0.12.6]: https://github.com/Creaml4tt3/thoth/compare/v0.12.5...v0.12.6

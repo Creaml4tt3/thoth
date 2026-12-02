@@ -109,6 +109,19 @@ describe("the memory folder (ADR-0052)", () => {
 });
 
 describe("remember, update and forget", () => {
+  it("says which app saved or forgot a memory, for page history (ADR-0059)", async () => {
+    const renames: unknown[] = [];
+    const rename = vault.fs.rename.bind(vault.fs);
+    vault.fs.rename = (from, to, options) => (to.startsWith("Memory/") && !to.endsWith("README.md") && !to.endsWith("About me.md") && renames.push(options?.by), rename(from, to, options));
+    const plan = await remember("Prefers tea");
+    await commitMemory(vault, plan.path, plan.after!, plan.baseHash, now, "Memory", "Claude Code");
+    expect(renames).toEqual([{ kind: "app", app: "Claude Code", via: "memory" }]);
+    const trashed: unknown[] = [];
+    const forget = await planForget(vault, { path: plan.path });
+    await commitForget(vault, async (_path, options) => void trashed.push(options?.by), forget.path, forget.baseHash!, now, "Memory", "Claude Code");
+    expect(trashed).toEqual([{ kind: "app", app: "Claude Code", via: "memory" }]);
+  });
+
   it("saves a new memory with its frontmatter, and sets up README and About me the first time", async () => {
     const change = await save(await remember("Put blockers first in status updates.", { topic: "updates/format", tags: ["writing"], title: "Blockers first" }));
     expect(change).toMatchObject({ op: "create", path: "Memory/updates-format.md", before: null, baseHash: null, kind: "preference" });

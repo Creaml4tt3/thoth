@@ -110,6 +110,17 @@
     "allow-mcp-spaceLabel",
     "allow-diag-report",
     "allow-diag-collect",
-    "allow-diag-settings"
+    "allow-diag-settings",
+    "allow-history-list",
+    "allow-history-read",
+    "allow-history-deleted",
+    "allow-history-status",
+    "allow-history-clear",
+    "allow-backup-status",
+    "allow-backup-choose",
+    "allow-backup-stop",
+    "allow-backup-run",
+    "allow-backup-reveal",
+    "allow-backup-restore"
   ]
 }

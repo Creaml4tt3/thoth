@@ -26,6 +26,9 @@ export const DEFAULT_OPTIONS: AppOptions = {
   // it stays open.
   updateDelayMs: 2_000,
   updateIntervalMs: 24 * 60 * 60 * 1000,
+  // Backups (ADR-0059): 2 minutes after the Private Space opens, then every hour; the host backs up once a day.
+  backupDelayMs: 120_000,
+  backupIntervalMs: 3_600_000,
 };
 
 interface Host {

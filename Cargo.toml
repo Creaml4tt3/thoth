@@ -49,6 +49,11 @@ sha2 = "=0.10.9"
 # already locks.
 flate2 = "=1.1.10"
 minisign-verify = "=0.2.5"
+# Backups of a Private Space (ADR-0059): a ZIP written, read back and checked, then restored into a new folder.
+# Exact pin, released 2026-11-10 (three weeks old); deflate through flate2 only, no other method or encryption.
+zip = { version = "=9.5.1", default-features = false, features = ["deflate-flate2"] }
+# The local time in a backup's name; the version `trash` already locks.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # The OS keychain, desktop shell only. Platform-native stores only: macOS Keychain, Windows Credential
 # Manager, Linux kernel keyutils. No Secret Service/D-Bus, no OpenSSL.
 keyring = { version = "=3.6.3", features = ["apple-native", "windows-native", "linux-native"] }

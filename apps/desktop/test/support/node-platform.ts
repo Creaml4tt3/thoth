@@ -3,6 +3,8 @@
  * picker returns a preset path and the watcher is driven by the test.
  */
 import { mkdtemp, rm } from "node:fs/promises";
+import type { FakeHistory } from "./history.ts";
+import type { FakeBackups } from "./backups.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConnectedApps, FolderContents, Links, Modules, Platform, Updates, VaultChangedEvent, VaultConnection, Windows } from "@thoth/platform";
@@ -99,7 +101,9 @@ export function createFakeWindows(): FakeWindows {
   return windows;
 }
 
-export function createNodePlatform(options: { vault?: string | null; servers?: FakeServers; agents?: { dataDir: string; searchDirs: string[] }; windows?: FakeWindows; recent?: string[]; links?: Links; updates?: Updates; connectedApps?: ConnectedApps; modules?: Modules } = {}): NodePlatform {
+export function createNodePlatform(
+  options: { vault?: string | null; servers?: FakeServers; agents?: { dataDir: string; searchDirs: string[] }; windows?: FakeWindows; recent?: string[]; links?: Links; updates?: Updates; connectedApps?: ConnectedApps; modules?: Modules; history?: FakeHistory; backups?: FakeBackups } = {},
+): NodePlatform {
   const listeners = new Set<Listener>();
   const connections: VaultConnection[] = [];
   const open: VaultConnection[] = [];
@@ -131,7 +135,7 @@ export function createNodePlatform(options: { vault?: string | null; servers?: F
       return platform.folderContents ?? { markdown: false, obsidian: false, thoth: false };
     },
     async openVault(root) {
-      const fs = new NodeVaultFs(root);
+      const fs = options.history ? options.history.watch(new NodeVaultFs(root)) : new NodeVaultFs(root);
       await fs.mkdirp(".thoth");
       const sql = new NodeSqlDriver(join(fs.root, ".thoth", "index.sqlite"));
       // Another window of this "app" on the same folder (`sharedWith` stands in for windows a test does not render).
@@ -145,6 +149,8 @@ export function createNodePlatform(options: { vault?: string | null; servers?: F
         isShared: async () => !closed && others() > 0,
         fs,
         sql,
+        ...(options.history ? { history: options.history } : {}),
+        ...(options.backups ? { backups: options.backups } : {}),
         async trash(path, options) {
           if (options?.expectedHash !== undefined && sha256Hex(await fs.readFile(path).catch(() => new Uint8Array())) !== options.expectedHash)
             throw Object.assign(new Error(`"${path}" changed since`), { code: "CONFLICT" });

@@ -54,6 +54,10 @@ export interface CommandActions {
   reorder?(delta: -1 | 1): void;
   /** Star or unstar the open page (ADR-0027); `on`: it is a favorite now. */
   favorite?: { on: boolean; run(): void };
+  /** The open page's History (ADR-0059). */
+  history?(): void;
+  /** Deleted pages that still have history (the desktop, ADR-0059), named for the menu. */
+  deletedPages?: { label: string; run(): void };
   theme: { current: Theme; set(theme: Theme): void };
   openSettings(): void;
   /** Import from Notion or Obsidian (the desktop only): Settings, Import notes, with the wizard started. */
@@ -144,6 +148,8 @@ export function buildCommands(a: CommandActions, strings: Strings, client: Clien
     add("page.moveDown", t.moveDown, () => reorder(1), { shortcut: keys.replace("↑ / ↓", "↓"), keywords: "order reorder later" });
   }
   if (a.favorite) add("page.favorite", a.favorite.on ? strings.favorites.remove : strings.favorites.add, a.favorite.run, { ...key("page.favorite"), keywords: "favourite favorite star bookmark pin sidebar" });
+  if (a.history) add("page.history", strings.history.command, a.history, { ...key("page.history"), keywords: "history versions version restore undo revisions earlier ประวัติ ฉบับ กู้คืน" });
+  if (a.deletedPages) add("history.deleted", a.deletedPages.label, a.deletedPages.run, { keywords: "deleted removed trash bring back restore recover undelete history หน้าที่ลบแล้ว นำกลับมา" });
   for (const theme of THEMES) add(`theme.${theme}`, t.theme(strings.theme[theme]), () => a.theme.set(theme), { keywords: `appearance colour mode ${theme === "dark" ? "night" : ""}`.trim() });
   add("settings.open", t.settings, a.openSettings, { ...key("settings.open"), keywords: "preferences" });
   if (a.importPages) add("import.open", t.importPages, a.importPages, { keywords: "notion obsidian import bring markdown zip export" });

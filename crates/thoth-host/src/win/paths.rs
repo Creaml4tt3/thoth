@@ -88,8 +88,20 @@ pub fn starts_with(path: &Path, base: &Path) -> bool {
     path.len() >= base.len() && path[..base.len()] == base[..]
 }
 
+/// Lowercased components, the drive or share named the same way with or without `\\?\` (`simplify` keeps a path
+/// verbatim when one of its names would change in plain form, so the prefix alone must not tell two paths apart).
 fn key(path: &Path) -> Vec<String> {
-    simplify(path).components().filter(|c| !matches!(c, Component::CurDir)).map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
+    let part = |c: Component<'_>| match c {
+        Component::Prefix(p) => match p.kind() {
+            Prefix::VerbatimDisk(d) | Prefix::Disk(d) => format!("{}:", d as char),
+            Prefix::VerbatimUNC(server, share) | Prefix::UNC(server, share) => {
+                format!(r"\\{}\{}", server.to_string_lossy(), share.to_string_lossy())
+            }
+            _ => c.as_os_str().to_string_lossy().into_owned(),
+        },
+        _ => c.as_os_str().to_string_lossy().into_owned(),
+    };
+    simplify(path).components().filter(|c| !matches!(c, Component::CurDir)).map(|c| part(c).to_lowercase()).collect()
 }
 
 fn env_dir(name: &str) -> Option<PathBuf> {
@@ -172,6 +184,17 @@ mod tests {
         assert!(same_path(Path::new(r"C:\Users\A\notes"), Path::new(r"\\?\c:\users\a\Notes")));
         assert!(starts_with(Path::new(r"C:\Users\A\Notes\x"), Path::new(r"c:\users\a")));
         assert!(!starts_with(Path::new(r"C:\Users\Ab"), Path::new(r"C:\Users\A")));
+    }
+
+    #[test]
+    fn containment_ignores_the_verbatim_prefix() {
+        // A Space root in plain form and a folder in it that stays verbatim (its name ends in a dot), and the other way.
+        assert!(starts_with(Path::new(r"\\?\C:\Notes\Backups."), Path::new(r"C:\Notes")));
+        assert!(starts_with(Path::new(r"C:\Notes\Backups"), Path::new(r"\\?\c:\NOTES")));
+        assert!(starts_with(Path::new(r"\\?\UNC\srv\share\Notes\x."), Path::new(r"\\srv\share\notes")));
+        assert!(same_path(Path::new(r"\\?\C:\Notes"), Path::new(r"c:\notes")));
+        assert!(!starts_with(Path::new(r"\\?\C:\Notes2\x."), Path::new(r"C:\Notes")));
+        assert!(!starts_with(Path::new(r"\\?\D:\Notes\x."), Path::new(r"C:\Notes")));
     }
 
     #[test]

@@ -73,6 +73,15 @@ describe("preview", () => {
 });
 
 describe("Private → Workspace", () => {
+  it("move: the deletes say a transfer made them, for page history (ADR-0059)", async () => {
+    w = await world(FILES);
+    const deletes: unknown[] = [];
+    const rename = w.vault.fs.rename.bind(w.vault.fs);
+    w.vault.fs.rename = (from, to, options) => (to.startsWith(".thoth/tmp/") && deletes.push(options?.by), rename(from, to, options));
+    await send(["Projects/Plan.md"], "move");
+    expect(deletes).toEqual([{ kind: "transfer" }]);
+  });
+
   it("copy: new IDs, links mapped by ID, attachments uploaded, hashes verified, sources untouched but adopted", async () => {
     w = await world(FILES);
     const done = await send(["Projects/Plan.md", "Projects/Notes.md"], "copy");

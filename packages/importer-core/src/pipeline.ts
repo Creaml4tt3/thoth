@@ -608,7 +608,7 @@ export async function runImport(vault: Vault, source: ImportSource, manifest: Im
       const dest = item.destPath!;
       await vault.fs.mkdirp(dirname(dest));
       try {
-        await vault.fs.rename(stagingPath(manifest.jobId, index), dest, { noReplace: true });
+        await vault.fs.rename(stagingPath(manifest.jobId, index), dest, { noReplace: true, by: { kind: "import" } });
         item.state = "committed";
       } catch (error) {
         if ((error as { code?: unknown }).code !== "EEXIST") throw error;

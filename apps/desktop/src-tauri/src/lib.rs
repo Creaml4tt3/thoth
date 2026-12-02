@@ -260,6 +260,15 @@ impl Picker for DialogPicker {
     fn pick_save(&self, name: &str) -> Option<PathBuf> {
         self.app.dialog().file().set_title("Download as Markdown").set_file_name(name).add_filter("Markdown", &["md"]).blocking_save_file()?.into_path().ok()
     }
+
+    fn pick_backup(&self, start: Option<&Path>) -> Option<PathBuf> {
+        let dialog = self.app.dialog().file().set_title("Restore from a Thoth backup").add_filter("Thoth backup", &["zip"]);
+        let dialog = match start {
+            Some(folder) => dialog.set_directory(folder),
+            None => dialog,
+        };
+        dialog.blocking_pick_file()?.into_path().ok()
+    }
 }
 
 /// Workspace-server secrets in the OS keychain (macOS Keychain, Windows Credential Manager, Linux keyutils),

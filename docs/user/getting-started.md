@@ -53,6 +53,9 @@ To open another Private Space or a workspace, click Thoth at the top of the side
 folder you already use…**. **Back to Private Spaces** (Alt/Option+Shift+H) saves your edits and goes back to the
 list of Private Spaces.
 
+Thoth keeps earlier versions of your pages on this computer (see Page history in Using Thoth). For a copy somewhere
+else, turn on Settings → **Backups**.
+
 ## The welcome pages
 
 A new, empty Private Space starts with a few pages in your app's language:

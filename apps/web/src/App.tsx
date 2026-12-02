@@ -169,13 +169,21 @@ function Ready({ env, capabilities, auth, failure, restart }: { env: WebEnv; cap
 
   useEffect(() => {
     if (!directory) return;
-    void directory.start();
-    directory
+    let live = true;
+    // The account first, so the server's info names it (History says "You" for its revisions, spec §3); then the rest.
+    void directory
       .client(SERVER_ID)
       .getMe()
-      .then(setAccount)
-      .catch(() => undefined);
-    return () => directory.dispose();
+      .then((me) => {
+        accountRef.current = me;
+        setAccount(me);
+      })
+      .catch(() => undefined)
+      .finally(() => void (live && directory.start()));
+    return () => {
+      live = false;
+      directory.dispose();
+    };
   }, [directory]);
 
   const signOut = useCallback(async () => {

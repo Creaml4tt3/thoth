@@ -156,6 +156,16 @@ fn query<T: Default>(handle: &OwnedHandle, class: fs::FILE_INFO_BY_HANDLE_CLASS)
     if ok == 0 { Err(OsError::last()) } else { Ok(info) }
 }
 
+/// `(volume serial number, file index)` of an open handle: which file it is on which volume, kept across a rename or
+/// a move on that volume.
+pub fn file_id(handle: &OwnedHandle) -> Result<(u32, u64), OsError> {
+    // SAFETY: an all-zero BY_HANDLE_FILE_INFORMATION is valid, and the call fills it.
+    let mut info: fs::BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: `info` is a properly sized and aligned buffer and the handle is open.
+    let ok = unsafe { fs::GetFileInformationByHandle(raw(handle), &mut info) };
+    if ok == 0 { Err(OsError::last()) } else { Ok((info.dwVolumeSerialNumber, (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow))) }
+}
+
 /// `(FileAttributes, ReparseTag)` of an open handle.
 ///
 /// FAT32 and exFAT (USB sticks, SD cards, many external drives) do not support `FileAttributeTagInfo` and answer

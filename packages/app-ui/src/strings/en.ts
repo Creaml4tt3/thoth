@@ -210,6 +210,64 @@ export const en = {
     } satisfies Record<Where, Record<ConflictChoice, Choice>>,
   },
 
+  /** Page history (ADR-0059): the History dialog of Private Space and workspace pages. */
+  history: {
+    button: "History",
+    /** The "…" button that holds History when the page header has no room for its own button. */
+    more: "More actions",
+    command: "Page history",
+    menu: "History…",
+    /** On the notice that someone changed a workspace page (ADR-0041). */
+    seeChanges: "See what changed",
+    title: (name: string) => `History of ${name}`,
+    versions: "Versions",
+    today: "Today",
+    yesterday: "Yesterday",
+    current: "Current",
+    views: { changes: "Changes to now", version: "This version" },
+    viewsLabel: "Show",
+    summary: (added: number, removed: number) => `${plural(added, "line")} added, ${removed.toLocaleString()} removed`,
+    noChanges: "Same text as the page now.",
+    unchanged: (n: number) => `… ${plural(n, "unchanged line")}`,
+    addedLine: "Added",
+    removedLine: "Removed",
+    compareRegion: "Changes from this version to the page now",
+    versionRegion: "The text of this version",
+    restore: "Restore this version",
+    copy: "Copy text",
+    copied: "Copied the text of this version.",
+    restored: (date: string) => `Restored the version from ${date}.`,
+    undo: "Undo",
+    conflict: "The page changed while restoring, so nothing was restored.",
+    failed: "Could not restore this version. Your page is as it was.",
+    isCurrent: "This is the page as it is now.",
+    empty: "No earlier versions yet. Thoth keeps one each time the page is saved.",
+    tooLarge: "This page is larger than 2 MB, so Thoth doesn't keep its history.",
+    tooDifferent: "Too different to compare line by line. Showing this version instead.",
+    broken: "Page history isn't working right now. Your page is safe.",
+    openSettings: "Open Settings",
+    loading: "Loading…",
+    older: "Show older",
+    sameAs: (date: string) => `Same text as ${date}`,
+    retention: (n: number) => `This server keeps earlier versions for ${plural(n, "day")}.`,
+    /** Who wrote a version (spec §1.3). */
+    by: {
+      you: "You",
+      app: (app: string) => app,
+      proposal: (app: string) => `${app} (proposal you applied)`,
+      assistant: (app: string) => `${app} (assistant)`,
+      import: "Import",
+      transfer: "Moved from a workspace",
+      restore: (date: string) => `You restored the version of ${date}`,
+      outside: "Changed outside Thoth",
+      closed: "Changed while Thoth was closed",
+      first: "First version Thoth saw",
+      formerMember: "A former member",
+    },
+    wasFolder: "This version was a folder, so it can't replace a page.",
+    wasPage: "This version was a page, so it can't replace a folder.",
+  },
+
   modal: { close: "Close" },
 
   workspace: {
@@ -705,6 +763,7 @@ export const en = {
       "folder.new": "New folder",
       "theme.cycle": "Change theme (light, dark, system)",
       "page.favorite": "Add the open page to Favorites, or take it out",
+      "page.history": "Open the page's history",
       "tab.new": "New tab",
       "tab.close": "Close tab",
       "tab.next": "Next tab",
@@ -882,6 +941,9 @@ export const en = {
           ? `${app} forgot ${plural(forgot, "memory", "memories")}`
           : `${app} saved ${plural(saved, "memory", "memories")}`,
     memoriesBody: "Open to see them, or undo.",
+    /** Backups are on and the last good one is old (ADR-0059). */
+    backupStale: (space: string, days: number) => `Your last backup of ${space} was ${plural(days, "day")} ago.`,
+    backupStaleBody: "Open Settings → Backups to back up now.",
   },
 
   /** Favorites (ADR-0027): starred pages, at the top of the sidebar. */

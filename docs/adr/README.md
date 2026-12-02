@@ -44,18 +44,18 @@ trade-off.
 | [0032](0032-first-run-welcome-pages-and-tour.md) | First run: Welcome pages and a tour of the basic tools | Proposed 2026-10-27 |
 | [0033](0033-feedback-from-users.md) | Feedback from users, in the apps and on the website | Proposed 2026-10-27 |
 | [0034](0034-in-app-updates.md) | In-app updates: signed, downloaded when the person clicks Update | Accepted 2026-10-28 |
-| [0035](0035-delete-pages-and-folders.md) | Deleting pages and folders: the system Trash, and workspace pages for everyone | Proposed 2026-10-29 |
+| [0035](0035-delete-pages-and-folders.md) | Deleting pages and folders: the system Trash, and workspace pages for everyone | Proposed 2026-10-29; rule 5 refined by 0059 |
 | [0036](0036-download-a-page-as-markdown.md) | Download a page as Markdown: the host's Save as, the browser's download | Proposed 2026-10-29 |
 | [0037](0037-sidebar-new-items-folder-colors-and-switcher.md) | New items from the trees' menus, the target folder, folder colors and the space switcher | Accepted 2026-10-29 |
 | [0038](0038-moving-between-spaces-and-opening-links.md) | Moving pages between spaces, and opening links in a page | Proposed 2026-10-29 |
 | [0039](0039-public-code-repository-and-private-website.md) | A public code repository, and the website in a private one | Proposed 2026-10-29 |
 | [0040](0040-local-log-and-problem-reports.md) | A local log, and problem reports with it | Accepted 2026-10-31 |
-| [0041](0041-safer-editing-together.md) | Safer editing together: change notices, presence and live updates (CRDT co-editing deferred) | Proposed 2026-11-01 |
+| [0041](0041-safer-editing-together.md) | Safer editing together: change notices, presence and live updates (CRDT co-editing deferred) | Proposed 2026-11-01; open question answered by 0059 |
 | [0042](0042-teams-manager-role-and-folder-visibility.md) | Teams in workspaces, a Manager role, and folder visibility | Proposed 2026-11-01 |
 | [0043](0043-manager-rights-and-page-trash.md) | What managers may do, and a Trash for pages | Proposed 2026-11-01 |
 | [0044](0044-shrinking-images-before-upload.md) | Shrinking images before they are uploaded to a workspace | Proposed 2026-11-02, not scheduled |
 | [0045](0045-switching-from-obsidian-on-thoths-terms.md) | Switching from Obsidian, on Thoth's own terms | Accepted 2026-11-02; "no graph view" amended by 0056 |
-| [0046](0046-index-outside-the-notes-folder.md) | The search index lives outside the notes folder | Accepted 2026-11-02 |
+| [0046](0046-index-outside-the-notes-folder.md) | The search index lives outside the notes folder | Accepted 2026-11-02; the data folder also holds `spaces/` (0059) |
 | [0047](0047-duplicate-pages-and-folders.md) | Duplicating pages and folders | Proposed 2026-11-02 |
 | [0048](0048-connected-apps-propose-changes.md) | Connected apps propose changes, reviewed in Thoth | Accepted 2026-11-02 |
 | [0049](0049-at-links-to-pages-folders-and-people.md) | "@" to link pages, folders and people | Proposed 2026-11-01 |
@@ -68,6 +68,7 @@ trade-off.
 | [0056](0056-board.md) | Board, sticky notes for pages and string for their links (amends 0045's "no graph view") | Proposed 2026-11-20; memories on the Overview by 0058 |
 | [0057](0057-opening-markdown-files-from-the-system.md) | Opening Markdown files from the system (Open With) | Accepted 2026-11-26 |
 | [0058](0058-second-brain.md) | Second brain: agents use Thoth, import, and memories on the Board (amends 0052, 0056) | Accepted 2026-11-30 |
+| [0059](0059-page-history-and-backups.md) | Page history and backups on this computer, and history for workspace pages (refines 0035, 0046) | Proposed 2026-12-01 |
 
 Template: [0000-template.md](0000-template.md).
 

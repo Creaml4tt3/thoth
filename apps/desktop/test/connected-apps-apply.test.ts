@@ -35,6 +35,14 @@ async function kept(kind: "create" | "edit", path: string, after: string): Promi
 const text = (path: string) => readFile(join(root, path), "utf8");
 
 describe("applyProposal", () => {
+  it("says which app's proposal wrote the page, for its history (ADR-0059)", async () => {
+    const renames: unknown[] = [];
+    const rename = vault.fs.rename.bind(vault.fs);
+    vault.fs.rename = (from, to, options) => (renames.push(options?.by), rename(from, to, options));
+    await applyProposal(vault, apps, await kept("edit", "Plan.md", "# Plan\n\nMore.\n"));
+    expect(renames).toEqual([{ kind: "app", app: "Claude", via: "proposal" }]);
+  });
+
   it("writes an unchanged page and records it as applied", async () => {
     const proposal = await kept("edit", "Plan.md", "# Plan\n\nMore.\n");
     expect(await applyProposal(vault, apps, proposal)).toEqual({ status: "applied" });

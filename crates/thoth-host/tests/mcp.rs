@@ -877,7 +877,7 @@ fn an_allowed_app_saves_a_memory_without_review_and_the_host_keeps_its_history()
     let forgot = ask(&socket(&f), "Claude", "forget", json!({ "id": "m1", "reason": "the user asked" }));
     assert_eq!(forgot["result"]["structured"]["status"], "forgotten", "{forgot}");
     let commits: Vec<Value> = f.requests.lock().unwrap().iter().filter(|r| r["tool"] == "memory_commit").map(|r| r["args"].clone()).collect();
-    assert_eq!(commits[2], json!({ "op": "trash", "path": "Memory/blockers-first.md", "expected": "h1", "folder": "Memory" }));
+    assert_eq!(commits[2], json!({ "op": "trash", "path": "Memory/blockers-first.md", "expected": "h1", "folder": "Memory", "app": "Claude" }));
     assert_eq!(f.relay.memory_history("main", None).unwrap()["changes"][0]["action"], "forgot", "newest first");
 
     // Nothing to change: nothing written.

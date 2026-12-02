@@ -23,6 +23,7 @@
  * This module has no filesystem in it, so the web client can share it.
  */
 import { basename, dirname, stripExtension } from "@thoth/domain";
+import type { Writer } from "@thoth/platform";
 import { en } from "../strings/en.ts";
 
 /** One stored version of a page. `hash` identifies it: a content hash for a file, a revision id on a server. */
@@ -51,8 +52,11 @@ export interface PageStore {
   readonly kind: "file" | "workspace";
   /** The current version, or null when the page does not exist. */
   read(): Promise<StoredPage | null>;
-  /** Compare-and-swap write on `expected` (null: the page must not exist). Returns the new hash; a stale write throws an error `isConflict` accepts. */
-  write(source: string, expected: string | null): Promise<string>;
+  /**
+   * Compare-and-swap write on `expected` (null: the page must not exist). Returns the new hash; a stale write throws an
+   * error `isConflict` accepts. `by`: who is writing, for a Private Space page's history (ADR-0059); a server ignores it.
+   */
+  write(source: string, expected: string | null, by?: Writer): Promise<string>;
   /** Keeps `source` as a separate conflict copy. `ref` opens it, `label` names it to the user. */
   writeCopy(source: string, now: Date): Promise<{ ref: string; label: string }>;
   isConflict(error: unknown): boolean;
@@ -98,6 +102,9 @@ export interface PageState {
   dates: PageDates;
 }
 
+/** What `PageSession.restore` did: `replaced` is the text the page had right before it (pending edits saved first). */
+export type RestoreOutcome = { replaced: string } | "conflict" | "error";
+
 export interface PageSessionDeps {
   store: PageStore;
   editor: EditorBridge;
@@ -126,6 +133,12 @@ export interface PageSession {
   flush(): Promise<boolean>;
   /** The text the page last read or wrote (in a conflict: the editor's frozen version); null before it loaded. */
   known(): string | null;
+  /**
+   * Writes an earlier version back (ADR-0059): pending edits are saved first, then `source` is written on the hash this
+   * page knows, by `by`, and loaded into the editor. "conflict": the page changed meanwhile; nothing was written and
+   * the page compares itself with the store again.
+   */
+  restore(source: string, by: Writer): Promise<RestoreOutcome>;
   dispose(): void;
 }
 
@@ -341,6 +354,44 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
       }
     });
 
+  const restore = async (source: string, by: Writer): Promise<RestoreOutcome> => {
+    // Pending edits first, so they are saved (and kept in history) before the old text replaces them.
+    if (!(await flush())) return state.conflict ? "conflict" : "error";
+    const outcome = await enqueue(async (): Promise<RestoreOutcome> => {
+      if (disposed || !base || state.phase !== "ready" || !state.editable || state.conflict) return "error";
+      // The text on the page right before the restore, the just-saved edits included: what an Undo puts back.
+      const replaced = base.source;
+      if (source === replaced) return { replaced };
+      try {
+        if (!serverChecked) {
+          const disk = await readDisk();
+          if (!disk || disk.hash !== base.hash) return "conflict";
+        }
+        const hash = await store.write(source, base.hash, by);
+        base = { source, hash };
+        editor.load(source);
+        set({ save: "saved", error: null, dates: { ...state.dates, updated: deps.now().getTime(), updatedBy: null, updatedByMe: true } });
+        deps.onWritten();
+        return { replaced };
+      } catch (error) {
+        if (store.isConflict(error)) return "conflict";
+        set({ error: message(error) });
+        return "error";
+      }
+    });
+    if (outcome === "conflict") await checkDisk();
+    return outcome;
+  };
+
+  async function flush(): Promise<boolean> {
+    if (state.conflict) return false;
+    if (state.phase !== "ready" || !state.editable) return true;
+    const snapshot = editor.markdown();
+    if (snapshot === null || (state.save !== "dirty" && !hasLocalEdits())) return true;
+    const outcome = await save(snapshot);
+    return outcome === "saved" || outcome === "unchanged" || outcome === "skipped";
+  }
+
   return {
     getState: () => state,
     subscribe(listener) {
@@ -358,15 +409,9 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
     checkDisk,
     resolveConflict,
     dismissChange: () => set({ changed: null }),
-    async flush() {
-      if (state.conflict) return false;
-      if (state.phase !== "ready" || !state.editable) return true;
-      const snapshot = editor.markdown();
-      if (snapshot === null || (state.save !== "dirty" && !hasLocalEdits())) return true;
-      const outcome = await save(snapshot);
-      return outcome === "saved" || outcome === "unchanged" || outcome === "skipped";
-    },
+    flush,
     known: () => state.conflict?.mine ?? base?.source ?? null,
+    restore,
     dispose() {
       disposed = true;
       clearTimer();

@@ -38,6 +38,7 @@ import { PRIVATE_SPACE, privateAcross } from "./space-drop.ts";
 import type { TransferTarget } from "../transfer/TransferDialog.tsx";
 import { currentOs } from "../settings/path.ts";
 import { openBoardFromPage } from "../board/from-page.ts";
+import { requestHistory } from "@thoth/app-ui/history/request.ts";
 
 /** Every page below a folder, at any depth (boards are not pages: they never go to a workspace). */
 const pagesIn = (node: TreeNode): string[] => (node.kind === "page" ? (node.board ? [] : [node.path]) : node.children.flatMap(pagesIn));
@@ -394,6 +395,19 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
       ...(page && favorites ? [{ id: "favorite", label: favorites.has(ref) ? tf.remove : tf.add, onSelect: () => favorites.toggle(ref) }] : []),
       ...(page ? [{ id: "board-from-page", label: tb.fromPage, onSelect: () => void boardFromPage(node.path) }] : []),
       { id: "rename", label: tt.rename, hint: "F2", onSelect: () => setRenaming(node.path) },
+      // Opens the page, whose frame then shows its History (ADR-0059).
+      ...(page && connection.history
+        ? [
+            {
+              id: "history",
+              label: strings.history.menu,
+              onSelect: () => {
+                openPage(node.path);
+                requestHistory(node.path);
+              },
+            },
+          ]
+        : []),
       ...(node.kind === "folder"
         ? [
             { id: "new-page", label: tt.newPageInside, onSelect: () => void newPage(node.path) },

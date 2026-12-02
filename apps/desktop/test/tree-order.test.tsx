@@ -206,7 +206,7 @@ describe("workspace tree: order", () => {
     const { app, group } = await workspace(trio);
     fireEvent.contextMenu(item(group, "Beta"));
     const menu = await screen.findByRole("menu", { name: "Actions for Beta" });
-    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Open in new tabCtrl+Enter", "Add to Favorites", "RenameF2", "New page inside", "New folder inside", "Move up⌥⇧↑", "Move down⌥⇧↓", "Move to…", "DuplicateCtrl+Shift+D", "Duplicate structure only", "Duplicate to…", "Copy to Private Space…", "Move to Private Space…", "Delete…"]);
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Open in new tabCtrl+Enter", "Add to Favorites", "History…", "RenameF2", "New page inside", "New folder inside", "Move up⌥⇧↑", "Move down⌥⇧↓", "Move to…", "DuplicateCtrl+Shift+D", "Duplicate structure only", "Duplicate to…", "Copy to Private Space…", "Move to Private Space…", "Delete…"]);
     await app.user.click(within(menu).getByRole("menuitem", { name: "Move to…" }));
     expect(await screen.findByRole("dialog", { name: "Move “Beta” to…" })).toBeTruthy();
   });
@@ -221,7 +221,7 @@ describe("workspace tree: order", () => {
     await app.user.keyboard(ALT_SHIFT("ArrowUp"));
     fireEvent.contextMenu(beta);
     expect(screen.queryByRole("textbox", { name: /Rename/ })).toBeNull();
-    expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Open in new tabCtrl+Enter", "Add to Favorites", "Copy to Private Space…"]);
+    expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Open in new tabCtrl+Enter", "Add to Favorites", "History…", "Copy to Private Space…"]);
     expect(moves(servers)).toHaveLength(0);
     expect(names(group)).toEqual(["Alpha", "Beta", "Gamma"]);
   });
@@ -621,6 +621,7 @@ describe("in Thai", () => {
     expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
       `${sharedTh.tree.openNewTab}Ctrl+Enter`,
       sharedTh.favorites.add,
+      sharedTh.history.menu,
       `${sharedTh.tree.rename}F2`,
       sharedTh.tree.newPageInside,
       sharedTh.tree.newFolderInside,

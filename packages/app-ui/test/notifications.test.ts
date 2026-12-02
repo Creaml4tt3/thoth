@@ -28,6 +28,7 @@ const EVENTS = {
   saveConflict: { kind: "saveConflict", page: "Alpha", open: { kind: "page", path: "Alpha.md" } },
   update: { kind: "update", version: "0.2.0" },
   memories: { kind: "memories", app: "Claude Code", saved: 3, forgot: 0, pages: ["Blockers first", "Tea"] },
+  backupStale: { kind: "backupStale", space: "Notes", days: 4 },
 } satisfies { [K in NotificationKind]: NotificationEvent & { kind: K } };
 
 function center(options: Partial<NotificationCenterOptions> = {}) {
@@ -58,6 +59,7 @@ describe("notification center: entries", () => {
       saveConflict: { title: "Alpha changed elsewhere while you were editing it", body: "Choose which version to keep." },
       update: { title: "Thoth 0.2.0 is out", body: "Open to download it, read what is new, or skip it." },
       memories: { title: "Claude Code saved 3 memories", body: "Blockers first and 1 more page" },
+      backupStale: { title: "Your last backup of Notes was 4 days ago.", body: "Open Settings → Backups to back up now." },
     });
   });
 

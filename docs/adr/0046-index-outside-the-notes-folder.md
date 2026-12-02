@@ -1,7 +1,7 @@
 # ADR-0046: The search index lives outside the notes folder
 
 - **Status:** Accepted 2026-11-02 (the aim: owner, ADR-0045 step 1); the details marked "(this ADR)" were chosen by the
-  implementation agent and are open to review
+  implementation agent and are open to review; the data folder also holds `spaces/` (page history and backup settings, 0059)
 - **Date:** 2026-11-02
 - **Deciders:** owner (the aim, the migration rule, the notice); implementation agent (the rest, marked "(this ADR)")
 - **Amends:** ADR-0001 §2 (`index.sqlite` is no longer in `.thoth/`), ADR-0008 (where the host opens the index).

@@ -22,10 +22,12 @@
 pub mod agent;
 #[cfg(unix)]
 mod at;
+pub mod backup;
 pub mod data_dir;
 pub mod diagnostics;
 pub mod error;
 mod handles;
+pub mod history;
 pub mod index_home;
 pub mod install;
 pub mod links;
@@ -49,6 +51,7 @@ pub use error::{HostError, HostResult};
 pub use remote::{Browser, KEYCHAIN_SERVICE, LEGACY_KEYCHAIN_SERVICE, MemorySecretStore, MovingSecretStore, SecretStore};
 
 use agent::Agents;
+use history::{History, Writer};
 use links::{LinkOptions, LinkPreviews};
 use modules::{ModuleOptions, Modules};
 use paths::{canonical, canonicalize_path, check_root_policy};
@@ -91,6 +94,8 @@ pub const COMMANDS: &[&str] = &[
     "mcp.mayRemember", "mcp.memoryFolder", "mcp.memoryHistory", "mcp.skillLinks", "mcp.install", "mcp.setupStatus",
     "mcp.spaceLabel",
     "diag.report", "diag.collect", "diag.settings",
+    "history.list", "history.read", "history.deleted", "history.status", "history.clear",
+    "backup.status", "backup.choose", "backup.stop", "backup.run", "backup.reveal", "backup.restore",
 ];
 
 pub const VAULT_CHANGED: &str = "vault.changed";
@@ -125,6 +130,11 @@ pub trait Picker: Send + Sync {
     /// Where to save a downloaded page (`file.save`): a "Save as" dialog that starts with `name`. None: cancelled, or no
     /// dialog (the default).
     fn pick_save(&self, _name: &str) -> Option<PathBuf> {
+        None
+    }
+    /// A Thoth backup to restore (ADR-0059, `backup.restore`), the dialog opening in `start` (the backup folder) when
+    /// given. None: cancelled, or no picker (the default).
+    fn pick_backup(&self, _start: Option<&Path>) -> Option<PathBuf> {
         None
     }
 }
@@ -175,6 +185,8 @@ struct VaultEntry {
     fs: VaultFs,
     sql: Mutex<Sql>,
     watcher: Mutex<Option<Watcher>>,
+    /// The Space's page history (ADR-0059), opened at its first use; None when it is off.
+    history: std::sync::OnceLock<Option<Arc<History>>>,
 }
 
 struct FileEntry {
@@ -219,6 +231,10 @@ pub struct Host {
     replace: Mutex<()>,
     /// Where a host without a usable data folder keeps its indexes (ADR-0046): made on first use, removed with the host.
     scratch_indexes: std::sync::OnceLock<tempfile::TempDir>,
+    /// The open page histories, one per Space however many windows have it open (ADR-0059).
+    histories: history::Histories,
+    /// Backups of the Private Spaces (ADR-0059): one run at a time per Space.
+    backups: backup::Backups,
 }
 
 type Reply = (Value, Option<Vec<u8>>);
@@ -254,6 +270,8 @@ impl Host {
             reported: AtomicUsize::new(0),
             replace: Mutex::new(()),
             scratch_indexes: std::sync::OnceLock::new(),
+            histories: history::Histories::default(),
+            backups: backup::Backups::default(),
         }
     }
 
@@ -375,6 +393,7 @@ impl Host {
             "vault.trash" => {
                 let entry = self.vault(args)?;
                 let path = str_arg(args, "path")?;
+                let by = writer_arg(args)?;
                 let target = revealable(&entry, path)?;
                 match args.get("expectedHash") {
                     None | Some(Value::Null) => self.config.file_manager.trash(&entry.root, &target)?,
@@ -389,6 +408,9 @@ impl Host {
                         self.config.file_manager.trash(&entry.root, &target)?;
                     }
                     Some(_) => return Err(HostError::bad_argument("expectedHash must be a string")),
+                }
+                if let Some(history) = self.history(&entry) {
+                    history.trashed(path, &by);
                 }
                 null()
             }
@@ -424,12 +446,27 @@ impl Host {
             "fs.rename" => {
                 let vault = self.vault(args)?;
                 let (from, to) = (str_arg(args, "from")?, str_arg(args, "to")?);
+                let by = writer_arg(args)?;
+                let history = self.history(&vault);
+                // A save's new text, read from Thoth's staged file before the rename moves it (ADR-0059).
+                let incoming =
+                    history.as_ref().filter(|_| history::sweep::is_staged(from) && history::sweep::is_page(to)).and_then(|_| vault.fs.read(from).ok());
                 match args.get("replaceHash") {
                     None | Some(Value::Null) => vault.fs.rename(from, to, bool_arg(args, "noReplace")?)?,
                     Some(Value::String(expected)) => {
                         let _one_at_a_time = lock(&self.replace);
                         let current = match vault.fs.read(to) {
-                            Ok(bytes) => Some(hex_digest(&bytes)),
+                            Ok(bytes) => {
+                                let hash = hex_digest(&bytes);
+                                if hash == *expected
+                                    && let Some(history) = &history
+                                {
+                                    // Kept before the rename, so a crash between the two cannot lose the text it replaces
+                                    // (an outside edit Thoth had not seen). A history failure is logged, never the save's.
+                                    history.replacing(from, to, &bytes);
+                                }
+                                Some(hash)
+                            }
                             Err(e) if e.code == "ENOENT" => None,
                             Err(e) => return Err(e),
                         };
@@ -439,6 +476,9 @@ impl Host {
                         vault.fs.rename(from, to, false)?;
                     }
                     Some(_) => return Err(HostError::bad_argument("replaceHash must be a string")),
+                }
+                if let Some(history) = history {
+                    history.renamed(&vault.fs, from, to, incoming, &by);
                 }
                 null()
             }
@@ -753,6 +793,71 @@ impl Host {
                 }
                 json(json!({ "enabled": diagnostics::log_enabled() }))
             }
+            // Page history (ADR-0059): read by the window that has the Space open; written by the host only.
+            "history.list" => {
+                let entry = self.vault(args)?;
+                let Some(history) = self.history(&entry) else { return json(json!({ "page": null, "tooLarge": false, "versions": [] })) };
+                let (page, too_large, versions) = match (args.get("path"), args.get("page")) {
+                    (Some(Value::String(path)), None) => history.store().list(path)?,
+                    (None, Some(page)) => history.store().list_page(page.as_i64().ok_or_else(|| HostError::bad_argument("page must be a page id"))?)?,
+                    _ => return Err(HostError::bad_argument("history.list takes a path or a page")),
+                };
+                json(json!({ "page": page, "tooLarge": too_large, "versions": versions }))
+            }
+            "history.read" => {
+                let entry = self.vault(args)?;
+                let version = args.get("version").and_then(Value::as_i64).ok_or_else(|| HostError::bad_argument("version must be a version id"))?;
+                let history = self.history(&entry).ok_or_else(|| HostError::new("ENOENT", "There is no such version"))?;
+                Ok((Value::Null, Some(history.store().read(version)?)))
+            }
+            "history.deleted" => {
+                let entry = self.vault(args)?;
+                json(match self.history(&entry) {
+                    Some(history) => json!(history.store().deleted_pages(history::MAX_DELETED_LISTED)?),
+                    None => json!([]),
+                })
+            }
+            "history.status" => {
+                let entry = self.vault(args)?;
+                json(match self.history(&entry) {
+                    Some(history) => {
+                        let mut status = history.store().status()?;
+                        status["off"] = json!(false);
+                        status["baseline"] = history.progress().map_or(Value::Null, |(done, total)| json!({ "done": done, "total": total }));
+                        status
+                    }
+                    None => json!({ "off": true, "bytes": 0, "pages": 0, "versions": 0, "capped": false, "baseline": null, "brokenAt": null }),
+                })
+            }
+            "history.clear" => {
+                let entry = self.vault(args)?;
+                if let Some(history) = self.history(&entry) {
+                    history.store().clear()?;
+                }
+                null()
+            }
+            // Backups (ADR-0059): the folder is picked in the host's own dialog, so the window never names a path.
+            "backup.status" => json(self.with_backup(&*self.vault(args)?, |t| Ok(self.backups.status(t)))?),
+            "backup.choose" => {
+                let entry = self.vault(args)?;
+                let Some(picked) = self.config.picker.pick_source(true) else { return null() };
+                json(self.with_backup(&entry, |t| self.backups.choose(t, &picked))?)
+            }
+            "backup.stop" => json(self.with_backup(&*self.vault(args)?, |t| self.backups.stop(t))?),
+            "backup.run" => {
+                let auto = bool_arg(args, "auto")?;
+                json(self.with_backup(&*self.vault(args)?, |t| self.backups.run(t, auto, history::sweep::now_ms()))?)
+            }
+            "backup.reveal" => {
+                let folder = self.with_backup(&*self.vault(args)?, |t| Ok(backup::load(t.dir).folder))?;
+                let folder = folder.ok_or_else(|| HostError::bad_argument("Backups are off"))?;
+                self.config.file_manager.reveal(Path::new(&folder), None)?;
+                null()
+            }
+            "backup.restore" => {
+                let entry = self.vault(args)?;
+                json(self.restore_backup(&entry)?)
+            }
             _ => Err(HostError::bad_argument(format!("Unknown command {command:?}"))),
         }
     }
@@ -839,7 +944,14 @@ impl Host {
         let label = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let handle = handles::new_handle("vault")?;
         let shown = root.to_string_lossy().into_owned();
-        let entry = Arc::new(VaultEntry { owner: owner.to_owned(), root: root.clone(), fs, sql: Mutex::new(sql), watcher: Mutex::new(None) });
+        let entry = Arc::new(VaultEntry {
+            owner: owner.to_owned(),
+            root: root.clone(),
+            fs,
+            sql: Mutex::new(sql),
+            watcher: Mutex::new(None),
+            history: std::sync::OnceLock::new(),
+        });
         // Another window has this folder open: it ran recovery, and what is in `.thoth/tmp` may be its work in flight.
         // A handle this owner opened before (its page reloaded) is not another window.
         let shared = {
@@ -903,9 +1015,68 @@ impl Host {
         }
         let events = self.config.events.clone();
         let vault = handle.to_owned();
-        let sink: watch::ChangeSink = Arc::new(move |paths, rescan| events(VAULT_CHANGED, json!({ "vault": vault, "paths": paths, "rescan": rescan })));
+        let history = self.history(&entry);
+        if let Some(history) = &history {
+            history.start(&entry.root);
+        }
+        let history = history.as_ref().map(Arc::downgrade);
+        let sink: watch::ChangeSink = Arc::new(move |paths: Vec<String>, rescan| {
+            if let Some(history) = history.as_ref().and_then(std::sync::Weak::upgrade) {
+                history.changed(paths.clone(), rescan);
+            }
+            events(VAULT_CHANGED, json!({ "vault": vault, "paths": paths, "rescan": rescan }))
+        });
         *slot = Some(Watcher::start(&entry.root, sink)?);
         Ok(())
+    }
+
+    /// The page history of `entry`'s Space, opened at its first use (ADR-0059). None while the window has not written
+    /// the Space's `.thoth/config.json` yet (asked again later), or when history is off (no data folder, or it could not
+    /// be opened: logged by its code).
+    fn history(&self, entry: &VaultEntry) -> Option<Arc<History>> {
+        if let Some(history) = entry.history.get() {
+            return history.clone();
+        }
+        let config = match entry.fs.read(".thoth/config.json") {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.code == "ENOENT" => return None,
+            Err(_) => None,
+        };
+        let opened = self
+            .histories
+            .for_root(self.config.data_dir.as_deref(), &entry.root, config.as_deref(), Some(&entry.fs), history::sweep::now_ms())
+            .unwrap_or_else(|e| {
+                log::warn!("Page history is off for a Private Space ({})", e.code);
+                None
+            });
+        entry.history.get_or_init(|| opened).clone()
+    }
+
+    /// Runs `f` with what a backup of `entry`'s Space needs. Backups keep their settings next to the Space's history, so
+    /// without a data folder there are none.
+    fn with_backup<T>(&self, entry: &VaultEntry, f: impl FnOnce(&backup::Target) -> HostResult<T>) -> HostResult<T> {
+        let history = self.history(entry).ok_or_else(|| HostError::new("UNAVAILABLE", "Backups need Thoth's own folder on this computer"))?;
+        let space = entry.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        f(&backup::Target { dir: &history.dir, fs: &entry.fs, root: &entry.root, data: self.config.data_dir.as_deref(), space: &space, app: &self.version })
+    }
+
+    /// `backup.restore` (spec §2.5): the backup, then the folder to put it in, both from the host's own dialogs. The
+    /// files go into a new folder made there, never into an open Private Space; the new folder may then be opened (it
+    /// joins the picked folders and the recent list, so a new window may open on it). Null: a dialog was cancelled.
+    fn restore_backup(&self, entry: &VaultEntry) -> HostResult<Value> {
+        let start = self.history(entry).and_then(|h| backup::load(&h.dir).folder).map(PathBuf::from);
+        let Some(zip) = self.config.picker.pick_backup(start.as_deref()) else { return Ok(Value::Null) };
+        let Some(parent) = self.config.picker.pick_source(true) else { return Ok(Value::Null) };
+        let parent = canonicalize_path(&parent).map_err(|e| HostError::io(&e, "open", "the folder"))?;
+        if self.state().vaults.values().any(|v| paths::is_within(&parent, &v.root)) {
+            return Err(HostError::new("INSIDE", "Choose a folder outside your open Private Spaces"));
+        }
+        let restored = backup::restore::restore(&zip, &parent, chrono::Local::now().date_naive())?;
+        let shown = restored.root.to_string_lossy().into_owned();
+        self.state().picked_vaults.insert(restored.root.clone());
+        self.remember(&shown);
+        let renamed: Vec<Value> = restored.renamed.iter().map(|(from, to)| json!({ "from": from, "to": to })).collect();
+        Ok(json!({ "root": shown, "files": restored.files, "renamed": renamed }))
     }
 
     // ------------------------------------------------------- in-app updates (ADR-0034)
@@ -1369,6 +1540,20 @@ fn read_many(fs: &vault_fs::VaultFs, args: &Value) -> HostResult<Value> {
     Ok(Value::Array(out))
 }
 
+/// `by` of `fs.rename` and `vault.trash` (ADR-0059): who is writing, "you" when missing. The kinds only the host can
+/// know are refused, and an app's name is cleaned as Connected apps clean it.
+fn writer_arg(args: &Value) -> HostResult<Writer> {
+    let writer = match args.get("by") {
+        None | Some(Value::Null) => return Ok(Writer::You),
+        Some(v) => serde_json::from_value::<Writer>(v.clone()).map_err(|_| HostError::bad_argument("by must be a writer"))?,
+    };
+    match writer {
+        Writer::Outside { .. } | Writer::First => Err(HostError::bad_argument("by cannot name a change only the host sees")),
+        Writer::App { app, via } => Ok(Writer::App { app: mcp::app_name(&app).ok_or_else(|| HostError::bad_argument("by.app must be a name"))?, via }),
+        other => Ok(other),
+    }
+}
+
 fn str_arg<'a>(args: &'a Value, key: &str) -> HostResult<&'a str> {
     args.get(key).and_then(Value::as_str).ok_or_else(|| HostError::bad_argument(format!("{key} must be a string")))
 }
@@ -1408,5 +1593,499 @@ mod save_name_tests {
         assert_eq!(save_name("  "), "Untitled.md");
         assert_eq!(save_name("..."), "Untitled.md");
         assert_eq!(save_name(&"x".repeat(300)), format!("{}.md", "x".repeat(120)));
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use history::Via;
+    use std::time::{Duration, Instant};
+
+    struct None_;
+    impl Picker for None_ {
+        fn pick_vault(&self) -> Option<PathBuf> {
+            None
+        }
+        fn pick_source(&self, _: bool) -> Option<PathBuf> {
+            None
+        }
+    }
+    impl Browser for None_ {
+        fn open(&self, _: &str) -> HostResult<()> {
+            Ok(())
+        }
+    }
+    impl FileManager for None_ {
+        fn reveal(&self, _: &Path, _: Option<&Path>) -> HostResult<()> {
+            Ok(())
+        }
+        fn trash(&self, _: &Path, entry: &Path) -> HostResult<()> {
+            std::fs::remove_file(entry).map_err(|e| HostError::io(&e, "trash", ""))
+        }
+    }
+
+    struct Space {
+        _dirs: (tempfile::TempDir, tempfile::TempDir),
+        root: PathBuf,
+        host: Host,
+        vault: String,
+    }
+
+    fn space_with(data: bool) -> Space {
+        space_picking(data, Arc::new(None_))
+    }
+
+    fn space_picking(data: bool, picker: Arc<dyn Picker>) -> Space {
+        let base = tempfile::tempdir().unwrap();
+        let data_dir = tempfile::tempdir().unwrap();
+        let root = base.path().canonicalize().unwrap().join("Notes");
+        std::fs::create_dir_all(root.join(".thoth/tmp")).unwrap();
+        std::fs::write(root.join(".thoth/config.json"), r#"{"configVersion":1,"vaultId":"01TEST"}"#).unwrap();
+        let host = Host::new(HostConfig {
+            data_dir: data.then(|| data_dir.path().to_owned()),
+            allow_roots: vec![root.clone()],
+            picker,
+            events: Arc::new(|_, _| {}),
+            disable_hardlink: false,
+            secrets: Arc::new(MemorySecretStore::default()),
+            browser: Arc::new(None_),
+            file_manager: Arc::new(None_),
+            agent_search_dirs: Some(Vec::new()),
+            link_preview_loopback: false,
+        });
+        let vault = host.call("vault.open", &json!({ "root": root.to_string_lossy() }), None).unwrap().0["vault"].as_str().unwrap().to_owned();
+        Space { _dirs: (base, data_dir), root, host, vault }
+    }
+
+    fn space() -> Space {
+        space_with(true)
+    }
+
+    impl Space {
+        fn history(&self) -> Arc<History> {
+            let entry = self.host.state().vaults.get(&self.vault).cloned().unwrap();
+            self.host.history(&entry).unwrap()
+        }
+        /// A save as `writeFileAtomic` makes it: a staged file renamed onto the page.
+        fn save(&self, path: &str, text: &str, expected: Option<&str>, by: Value) -> HostResult<Reply> {
+            std::fs::write(self.root.join(".thoth/tmp/x.tmp"), text).unwrap();
+            let mut args = json!({ "vault": self.vault, "from": ".thoth/tmp/x.tmp", "to": path, "by": by });
+            match expected {
+                Some(old) => args["replaceHash"] = json!(hex_digest(old.as_bytes())),
+                None => args["noReplace"] = json!(true),
+            }
+            self.host.call("fs.rename", &args, None)
+        }
+        fn versions(&self, path: &str) -> Vec<history::VersionSummary> {
+            self.history().store().list(path).unwrap().2
+        }
+        fn sweep(&self, at_open: bool) -> history::sweep::SweepReport {
+            let fs = VaultFs::new(open_root_dir(&self.root).unwrap(), false);
+            history::sweep::sweep(&self.history(), &fs, &self.root, at_open, history::sweep::now_ms()).unwrap()
+        }
+    }
+
+    fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Answers the backup dialog and the folder dialog.
+    struct Picks {
+        zip: PathBuf,
+        parent: Mutex<PathBuf>,
+    }
+    impl Picker for Picks {
+        fn pick_vault(&self) -> Option<PathBuf> {
+            None
+        }
+        fn pick_source(&self, _: bool) -> Option<PathBuf> {
+            Some(self.parent.lock().unwrap().clone())
+        }
+        fn pick_backup(&self, _: Option<&Path>) -> Option<PathBuf> {
+            Some(self.zip.clone())
+        }
+    }
+
+    fn backup_zip(dir: &Path) -> PathBuf {
+        use std::io::Write as _;
+        let path = dir.join("Notes - Thoth backup.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        // The counts a backup records in its archive comment, which a restore checks.
+        zip.set_comment(r#"{"files":1,"bytes":3}"#).unwrap();
+        for (name, data) in [("a.md", "# A"), (".thoth/backup.json", r#"{"format":1,"space":"Notes","files":1}"#)] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(data.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn the_restored_root_is_allowed_to_open() {
+        let elsewhere = tempfile::tempdir().unwrap();
+        // As the folder dialog gives it and the host shows it (on Windows without `\\?\`).
+        let parent = canonicalize_path(elsewhere.path()).unwrap();
+        let s = space_picking(true, Arc::new(Picks { zip: backup_zip(&parent), parent: Mutex::new(parent.clone()) }));
+        let restored = s.host.call("backup.restore", &json!({ "vault": s.vault }), None).unwrap().0;
+        let root = restored["root"].as_str().unwrap().to_owned();
+        assert!(Path::new(&root).starts_with(&parent) && root.contains("Notes (restored "), "{root}");
+        assert_eq!(restored["files"], 1);
+        assert_eq!(restored["renamed"], json!([]));
+        // Outside the allowed roots, yet it opens, and a new window may open on it (the recent list).
+        let opened = s.host.call("vault.open", &json!({ "root": root }), None).unwrap().0;
+        assert!(opened["vault"].is_string());
+        assert!(s.host.recent().contains(&root));
+    }
+
+    #[test]
+    fn a_restore_never_goes_into_an_open_space() {
+        let elsewhere = tempfile::tempdir().unwrap();
+        let picks = Arc::new(Picks { zip: backup_zip(&elsewhere.path().canonicalize().unwrap()), parent: Mutex::new(PathBuf::new()) });
+        let s = space_picking(true, picks.clone());
+        std::fs::create_dir(s.root.join("sub")).unwrap();
+        *picks.parent.lock().unwrap() = s.root.join("sub");
+        let refused = s.host.call("backup.restore", &json!({ "vault": s.vault }), None).unwrap_err();
+        assert_eq!(refused.code, "INSIDE");
+        assert_eq!(std::fs::read_dir(s.root.join("sub")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn the_text_a_save_replaces_is_kept_before_the_rename() {
+        let s = space();
+        s.save("Plan.md", "one", None, Value::Null).unwrap();
+        // An outside editor changes the page; Thoth's save of it then stops between the check and the rename (here the
+        // rename fails, as a crash there would leave it): the outside text is in history already.
+        std::fs::write(s.root.join("Plan.md"), "outside").unwrap();
+        let args = json!({ "vault": s.vault, "from": ".thoth/tmp/gone.tmp", "to": "Plan.md", "replaceHash": hex_digest(b"outside"), "by": Value::Null });
+        assert!(s.host.call("fs.rename", &args, None).is_err());
+        let texts: Vec<Vec<u8>> = s.versions("Plan.md").iter().map(|v| s.history().store().read(v.id).unwrap()).collect();
+        assert!(texts.contains(&b"outside".to_vec()), "{texts:?}");
+    }
+
+    #[test]
+    fn a_cas_rename_records_the_new_text_by_you() {
+        let s = space();
+        s.save("Plan.md", "one", None, Value::Null).unwrap();
+        s.save("Plan.md", "two", Some("one"), Value::Null).unwrap();
+        let versions = s.versions("Plan.md");
+        assert_eq!(versions.len(), 1, "grouped: the same writer a moment later");
+        assert_eq!(s.history().store().read(versions[0].id).unwrap(), b"two");
+        assert_eq!(versions[0].by, Writer::You);
+    }
+
+    #[test]
+    fn a_create_records_a_first_version() {
+        let s = space();
+        s.save("New.md", "hello", None, json!({ "kind": "import" })).unwrap();
+        assert_eq!(s.versions("New.md")[0].by, Writer::Import);
+    }
+
+    #[test]
+    fn by_app_proposal_is_kept() {
+        let s = space();
+        s.save("Plan.md", "one", None, Value::Null).unwrap();
+        s.save("Plan.md", "two", Some("one"), json!({ "kind": "app", "app": " Codex\u{200B} ", "via": "proposal" })).unwrap();
+        assert_eq!(s.versions("Plan.md")[0].by, Writer::App { app: "Codex".into(), via: Via::Proposal });
+    }
+
+    #[test]
+    fn a_window_cannot_claim_outside() {
+        let s = space();
+        for by in [
+            json!({ "kind": "outside", "closed": false }),
+            json!({ "kind": "first" }),
+            json!({ "kind": "nope" }),
+            json!({ "kind": "app", "app": "\u{200B}", "via": "memory" }),
+        ] {
+            assert_eq!(s.save("Plan.md", "one", None, by).unwrap_err().code, "BAD_ARGUMENT");
+        }
+        assert!(!s.root.join("Plan.md").exists(), "refused before anything moved");
+    }
+
+    #[test]
+    fn the_old_text_is_kept_when_thoth_never_saw_it() {
+        let s = space();
+        std::fs::write(s.root.join("Made elsewhere.md"), "old").unwrap();
+        s.save("Made elsewhere.md", "new", Some("old"), Value::Null).unwrap();
+        let versions = s.versions("Made elsewhere.md");
+        assert_eq!(versions.len(), 2);
+        assert_eq!((versions[1].by.clone(), s.history().store().read(versions[1].id).unwrap()), (Writer::First, b"old".to_vec()));
+    }
+
+    #[test]
+    fn a_page_to_page_rename_moves_history() {
+        let s = space();
+        s.save("a.md", "one", None, Value::Null).unwrap();
+        std::fs::create_dir(s.root.join("d")).unwrap();
+        s.host.call("fs.rename", &json!({ "vault": s.vault, "from": "a.md", "to": "d/b.md", "noReplace": true }), None).unwrap();
+        assert_eq!(s.versions("d/b.md").len(), 1);
+        s.host.call("fs.rename", &json!({ "vault": s.vault, "from": "d", "to": "e", "noReplace": false }), None).unwrap();
+        assert_eq!(s.versions("e/b.md").len(), 1);
+    }
+
+    #[test]
+    fn a_rename_into_thoth_tmp_marks_deleted() {
+        let s = space();
+        s.save("a.md", "one", None, Value::Null).unwrap();
+        s.host.call("fs.rename", &json!({ "vault": s.vault, "from": "a.md", "to": ".thoth/tmp/gone.tmp", "by": { "kind": "transfer" } }), None).unwrap();
+        let gone = s.history().store().deleted_pages(10).unwrap();
+        assert_eq!((gone[0].path.as_str(), gone[0].deleted_by.clone()), ("a.md", Some(Writer::Transfer)));
+    }
+
+    #[test]
+    fn vault_trash_marks_deleted() {
+        let s = space();
+        s.save("a.md", "one", None, Value::Null).unwrap();
+        s.host.call("vault.trash", &json!({ "vault": s.vault, "path": "a.md" }), None).unwrap();
+        assert_eq!(s.history().store().deleted_pages(10).unwrap()[0].deleted_by, Some(Writer::You));
+    }
+
+    #[test]
+    fn a_read_only_history_never_fails_the_rename() {
+        let s = space();
+        s.save("a.md", "one", None, Value::Null).unwrap();
+        s.history().break_for_test();
+        s.save("a.md", "two", Some("one"), Value::Null).unwrap();
+        s.host.call("fs.rename", &json!({ "vault": s.vault, "from": "a.md", "to": "b.md" }), None).unwrap();
+        s.host.call("vault.trash", &json!({ "vault": s.vault, "path": "b.md" }), None).unwrap();
+        assert!(!s.root.join("b.md").exists());
+    }
+
+    #[test]
+    fn no_data_folder_keeps_no_history_and_saves_as_before() {
+        let s = space_with(false);
+        s.save("a.md", "one", None, Value::Null).unwrap();
+        let entry = s.host.state().vaults.get(&s.vault).cloned().unwrap();
+        assert!(s.host.history(&entry).is_none());
+    }
+
+    #[test]
+    fn the_watcher_records_an_outside_change() {
+        let s = space();
+        s.save("a.md", "one", None, Value::Null).unwrap();
+        s.host.call("watch.start", &json!({ "vault": s.vault }), None).unwrap();
+        // The worker's first sweep has finished when the baseline is set.
+        wait_for("the first sweep", || s.history().store().meta("baseline").unwrap().is_some());
+        std::fs::write(s.root.join("a.md"), "edited in another app").unwrap();
+        wait_for("the outside change", || s.versions("a.md").first().is_some_and(|v| v.by == Writer::Outside { closed: false }));
+        std::fs::write(s.root.join("b.md"), "made in another app").unwrap();
+        wait_for("the outside create", || s.versions("b.md").len() == 1);
+        // A path the watcher reports gone is a delete. (FSEvents may fold a recent file's create and remove into
+        // nothing; the next sweep catches those.)
+        std::fs::remove_file(s.root.join("a.md")).unwrap();
+        let fs = VaultFs::new(open_root_dir(&s.root).unwrap(), false);
+        s.history().outside(&fs, "a.md", history::sweep::now_ms()).unwrap();
+        assert_eq!(s.history().store().deleted_pages(10).unwrap()[0].deleted_by, Some(Writer::Outside { closed: false }));
+    }
+
+    fn page_id(s: &Space, path: &str) -> Option<i64> {
+        s.history().store().list(path).unwrap().0
+    }
+
+    #[test]
+    fn an_outside_rename_keeps_the_history_whatever_order_the_paths_come_in() {
+        let s = space();
+        let fs = VaultFs::new(open_root_dir(&s.root).unwrap(), false);
+        std::fs::write(s.root.join("z.md"), "---\nthoth_id: p1\n---\none").unwrap();
+        s.history().outside(&fs, "z.md", history::sweep::now_ms()).unwrap();
+        let before = page_id(&s, "z.md").unwrap();
+        std::fs::rename(s.root.join("z.md"), s.root.join("a.md")).unwrap();
+        // The watcher's batch is sorted: the new path comes first.
+        s.history().outside_batch(&fs, &["a.md".into(), "z.md".into()], history::sweep::now_ms());
+        assert_eq!(page_id(&s, "a.md"), Some(before));
+        assert!(s.history().store().deleted_pages(10).unwrap().is_empty());
+        // And when the old path comes in a later batch than the new one.
+        std::fs::rename(s.root.join("a.md"), s.root.join("m.md")).unwrap();
+        s.history().outside_batch(&fs, &["m.md".into()], history::sweep::now_ms());
+        s.history().outside_batch(&fs, &["a.md".into()], history::sweep::now_ms());
+        assert_eq!(page_id(&s, "m.md"), Some(before));
+        assert!(s.history().store().deleted_pages(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_outside_folder_rename_moves_its_pages() {
+        let s = space();
+        let fs = VaultFs::new(open_root_dir(&s.root).unwrap(), false);
+        std::fs::create_dir_all(s.root.join("z/sub")).unwrap();
+        std::fs::write(s.root.join("z/plain.md"), "no id").unwrap();
+        std::fs::write(s.root.join("z/sub/b.md"), "---\nthoth_id: p2\n---\nb").unwrap();
+        s.sweep(true);
+        let (plain, b) = (page_id(&s, "z/plain.md").unwrap(), page_id(&s, "z/sub/b.md").unwrap());
+        std::fs::rename(s.root.join("z"), s.root.join("a")).unwrap();
+        // A folder rename is reported as the two folders, the new one first.
+        s.history().outside_batch(&fs, &["a".into(), "z".into()], history::sweep::now_ms());
+        assert_eq!((page_id(&s, "a/plain.md"), page_id(&s, "a/sub/b.md")), (Some(plain), Some(b)));
+        assert!(s.history().store().deleted_pages(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_new_folder_with_the_same_file_names_takes_only_the_pages_it_proves() {
+        let s = space();
+        let fs = VaultFs::new(open_root_dir(&s.root).unwrap(), false);
+        std::fs::create_dir_all(s.root.join("Old")).unwrap();
+        for (name, text) in [("a.md", "the same text"), ("b.md", "old b"), ("c.md", "---\nthoth_id: c1\n---\nold c")] {
+            std::fs::write(s.root.join("Old").join(name), text).unwrap();
+        }
+        s.sweep(true);
+        let (a, b, c) = (page_id(&s, "Old/a.md").unwrap(), page_id(&s, "Old/b.md").unwrap(), page_id(&s, "Old/c.md").unwrap());
+        // Old is deleted and an unrelated New made with the same names, in one batch.
+        std::fs::remove_dir_all(s.root.join("Old")).unwrap();
+        std::fs::create_dir_all(s.root.join("New")).unwrap();
+        for (name, text) in [("a.md", "the same text"), ("b.md", "another page"), ("c.md", "---\nthoth_id: c1\n---\nedited c")] {
+            std::fs::write(s.root.join("New").join(name), text).unwrap();
+        }
+        s.history().outside_batch(&fs, &["New".into(), "Old".into()], history::sweep::now_ms());
+        // The same text and the same thoth_id are proof; the same name alone is not.
+        assert_eq!((page_id(&s, "New/a.md"), page_id(&s, "New/c.md")), (Some(a), Some(c)));
+        let new_b = page_id(&s, "New/b.md").unwrap();
+        assert_ne!(new_b, b);
+        assert_eq!(s.history().store().versions(new_b).unwrap().len(), 1);
+        let deleted: Vec<String> = s.history().store().deleted_pages(10).unwrap().into_iter().map(|d| d.path).collect();
+        assert_eq!(deleted, ["Old/b.md"]);
+    }
+
+    #[test]
+    fn two_missing_pages_with_one_thoth_id_are_never_picked_between_by_chance() {
+        let s = space();
+        let fs = VaultFs::new(open_root_dir(&s.root).unwrap(), false);
+        for (name, text) in [("d1.md", "one"), ("d2.md", "two")] {
+            std::fs::write(s.root.join(name), format!("---\nthoth_id: p9\n---\n{text}")).unwrap();
+        }
+        s.sweep(true);
+        let (d1, d2) = (page_id(&s, "d1.md").unwrap(), page_id(&s, "d2.md").unwrap());
+        std::fs::remove_file(s.root.join("d1.md")).unwrap();
+        std::fs::remove_file(s.root.join("d2.md")).unwrap();
+        // The new paths come before the old ones are reported gone.
+        std::fs::write(s.root.join("n.md"), "---\nthoth_id: p9\n---\nunrelated").unwrap();
+        s.history().outside_batch(&fs, &["n.md".into()], history::sweep::now_ms());
+        let n = page_id(&s, "n.md").unwrap();
+        assert!(n != d1 && n != d2);
+        std::fs::write(s.root.join("m.md"), "---\nthoth_id: p9\n---\ntwo").unwrap();
+        s.history().outside_batch(&fs, &["m.md".into()], history::sweep::now_ms());
+        assert_eq!(page_id(&s, "m.md"), Some(d2));
+    }
+
+    #[test]
+    fn an_outside_folder_rename_does_not_move_a_page_whose_id_and_text_a_live_copy_shares() {
+        let s = space();
+        let fs = VaultFs::new(open_root_dir(&s.root).unwrap(), false);
+        std::fs::create_dir_all(s.root.join("z")).unwrap();
+        let text = "---\nthoth_id: p4\n---\nsame";
+        std::fs::write(s.root.join("z/a.md"), text).unwrap();
+        std::fs::write(s.root.join("copy.md"), text).unwrap();
+        s.sweep(true);
+        let a = page_id(&s, "z/a.md").unwrap();
+        std::fs::rename(s.root.join("z"), s.root.join("y")).unwrap();
+        s.history().outside_batch(&fs, &["y".into(), "z".into()], history::sweep::now_ms());
+        // The file could be a copy of copy.md: a new history, and z/a.md's stays under Deleted pages.
+        assert_ne!(page_id(&s, "y/a.md"), Some(a));
+        let deleted: Vec<String> = s.history().store().deleted_pages(10).unwrap().into_iter().map(|d| d.path).collect();
+        assert_eq!(deleted, ["z/a.md"]);
+    }
+
+    #[test]
+    fn a_sweep_after_an_outside_rename_keeps_the_history() {
+        let s = space();
+        std::fs::write(s.root.join("z.md"), "---\nthoth_id: p3\n---\none").unwrap();
+        s.sweep(true);
+        let before = page_id(&s, "z.md").unwrap();
+        std::fs::rename(s.root.join("z.md"), s.root.join("a.md")).unwrap();
+        s.sweep(false);
+        assert_eq!(page_id(&s, "a.md"), Some(before));
+        assert!(s.history().store().deleted_pages(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_watcher_ignores_thoths_own_write() {
+        let s = space();
+        s.host.call("watch.start", &json!({ "vault": s.vault }), None).unwrap();
+        wait_for("the first sweep", || s.history().store().meta("baseline").unwrap().is_some());
+        s.save("a.md", "one", None, Value::Null).unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+        assert_eq!(s.versions("a.md").iter().map(|v| v.by.clone()).collect::<Vec<_>>(), vec![Writer::You]);
+    }
+
+    #[test]
+    fn the_baseline_records_every_page_once() {
+        let s = space();
+        for i in 0..300 {
+            std::fs::write(s.root.join(format!("{i}.md")), format!("page {i}")).unwrap();
+        }
+        std::fs::create_dir_all(s.root.join(".obsidian")).unwrap();
+        std::fs::write(s.root.join(".obsidian/x.md"), "settings").unwrap();
+        std::fs::write(s.root.join("photo.png"), "not a page").unwrap();
+        let report = s.sweep(true);
+        assert_eq!((report.read, report.recorded), (300, 300));
+        assert_eq!(s.versions("7.md")[0].by, Writer::First);
+        assert!(s.history().progress().is_none());
+        assert_eq!(s.sweep(true), history::sweep::SweepReport::default());
+    }
+
+    #[test]
+    fn the_sweep_reads_only_changed_files() {
+        let s = space();
+        for i in 0..20 {
+            std::fs::write(s.root.join(format!("{i}.md")), format!("page {i}")).unwrap();
+        }
+        s.sweep(true);
+        std::fs::write(s.root.join("3.md"), "changed while closed, and longer").unwrap();
+        let report = s.sweep(true);
+        assert_eq!((report.read, report.recorded), (1, 1));
+        // A save through Thoth notes what it wrote, so the next sweep does not read it again.
+        s.save("4.md", "saved in Thoth", Some("page 4"), Value::Null).unwrap();
+        assert_eq!(s.sweep(true).read, 0);
+    }
+
+    #[test]
+    fn the_sweep_labels_closed() {
+        let s = space();
+        std::fs::write(s.root.join("a.md"), "one").unwrap();
+        std::fs::write(s.root.join("b.md"), "one").unwrap();
+        s.sweep(true);
+        std::fs::write(s.root.join("a.md"), "two, longer").unwrap();
+        std::fs::remove_file(s.root.join("b.md")).unwrap();
+        let report = s.sweep(true);
+        assert_eq!(report.deleted, 1);
+        assert_eq!(s.versions("a.md")[0].by, Writer::Outside { closed: true });
+        assert_eq!(s.history().store().deleted_pages(10).unwrap()[0].deleted_by, Some(Writer::Outside { closed: true }));
+    }
+
+    #[test]
+    fn a_rescan_runs_the_sweep() {
+        let s = space();
+        s.host.call("watch.start", &json!({ "vault": s.vault }), None).unwrap();
+        wait_for("the first sweep", || s.history().store().meta("baseline").unwrap().is_some());
+        std::fs::write(s.root.join("late.md"), "arrived").unwrap();
+        s.history().changed(Vec::new(), true);
+        wait_for("the rescan", || s.versions("late.md").first().is_some_and(|v| v.by == Writer::Outside { closed: false }));
+    }
+
+    /// The save budget (spec, Performance): history adds at most 5 ms at p95 to a 20 KB page's save.
+    #[test]
+    #[ignore = "timing; run by hand: cargo test -p thoth-host history_tests -- --ignored a_save_adds_under_5_ms"]
+    fn a_save_adds_under_5_ms() {
+        let p95 = |s: &Space| {
+            let page: String = "lorem ipsum dolor sit amet ".repeat(760);
+            s.save("p.md", &page, None, Value::Null).unwrap();
+            let mut last = page;
+            let mut times = Vec::new();
+            for i in 0..200 {
+                let next = format!("{i} {last}");
+                let start = Instant::now();
+                s.save("p.md", &next[..20_000.min(next.len())], Some(&last), Value::Null).unwrap();
+                times.push(start.elapsed());
+                last = next[..20_000.min(next.len())].to_owned();
+            }
+            times.sort();
+            times[189]
+        };
+        let (with, without) = (p95(&space()), p95(&space_with(false)));
+        eprintln!("p95 save: {with:?} with history, {without:?} without");
+        assert!(with.saturating_sub(without) < Duration::from_millis(5));
     }
 }

@@ -19,6 +19,8 @@ export interface StdioTransportOptions {
   pickImage?: string;
   /** The folder "Save as" saves into (`--pick-save`). */
   pickSave?: string;
+  /** The backup "Restore from a backup" picks (`--pick-backup`, ADR-0059). */
+  pickBackup?: string;
   dataDir?: string;
   /** Test hook: look for agent CLIs only in these folders (`--agent-search-dir`). */
   agentSearchDirs?: string[];
@@ -54,7 +56,7 @@ interface Pending {
 }
 
 /** Commands whose result is raw bytes (out of band). */
-const BYTE_RESULTS = new Set<CommandName>(["fs.read", "source.file.read", "agent.fs.read", "agent.history.read", "image.read"]);
+const BYTE_RESULTS = new Set<CommandName>(["fs.read", "source.file.read", "agent.fs.read", "agent.history.read", "image.read", "history.read"]);
 
 export class StdioTransport implements Transport {
   private readonly child: ChildProcessWithoutNullStreams;
@@ -73,6 +75,7 @@ export class StdioTransport implements Transport {
     if (options.pickSource !== undefined) args.push("--pick-source", options.pickSource);
     if (options.pickImage !== undefined) args.push("--pick-image", options.pickImage);
     if (options.pickSave !== undefined) args.push("--pick-save", options.pickSave);
+    if (options.pickBackup !== undefined) args.push("--pick-backup", options.pickBackup);
     if (options.dataDir !== undefined) args.push("--data-dir", options.dataDir);
     for (const dir of options.agentSearchDirs ?? []) args.push("--agent-search-dir", dir);
     if (options.secretsFile !== undefined) args.push("--secrets-file", options.secretsFile);

@@ -473,6 +473,15 @@ fn frontmatter(source: &str) -> (Vec<(String, Y)>, &str) {
     (Vec::new(), s)
 }
 
+/// A string field of `source`'s frontmatter (the page's `thoth_id`, for page history); None when it is missing, not a
+/// string, or the frontmatter is malformed.
+pub(crate) fn frontmatter_string(source: &str, key: &str) -> Option<String> {
+    frontmatter(source).0.into_iter().find_map(|(k, v)| match v {
+        Y::Str(s) if k == key => Some(s),
+        _ => None,
+    })
+}
+
 fn yaml_map(lines: &[&str]) -> Vec<(String, Y)> {
     let mut out = Vec::new();
     let mut i = 0;

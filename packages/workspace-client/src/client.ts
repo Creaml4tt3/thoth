@@ -37,6 +37,7 @@ import {
   MemberListSchema,
   MemberSchema,
   PresenceListSchema,
+  RevisionListSchema,
   TransferResourceSchema,
   TreeNodeSchema,
   TreePageSchema,
@@ -70,6 +71,7 @@ import {
   type InviteLinkCreated,
   type Member,
   type PresenceEntry,
+  type RevisionList,
   type Role,
   type ShareLink,
   type ShareLinkCreated,
@@ -238,6 +240,14 @@ export class WorkspaceClient {
 
   async deletePage(workspaceId: string, pageId: string, expected: string): Promise<void> {
     await this.request(null, { method: "DELETE", path: `/workspaces/${seg(workspaceId)}/pages/${seg(pageId)}`, headers: { "if-match": formatEtag(expected) }, ok: [204] });
+  }
+
+  /** One page of a page's revisions, newest first (ADR-0059: the History of a workspace page). */
+  async listPageRevisions(workspaceId: string, pageId: string, options: { cursor?: string; limit?: number } = {}): Promise<RevisionList> {
+    const query: Record<string, string> = {};
+    if (options.cursor !== undefined) query["cursor"] = options.cursor;
+    if (options.limit !== undefined) query["limit"] = String(options.limit);
+    return (await this.request(RevisionListSchema, { method: "GET", path: `/workspaces/${seg(workspaceId)}/pages/${seg(pageId)}/revisions`, query })).data;
   }
 
   /** One page of the change feed after `cursor` (from the start of retained history when omitted). */

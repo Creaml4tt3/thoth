@@ -19,6 +19,7 @@ import { z } from "zod";
 import { encodeText, parseFrontmatter, splitFrontmatter, updateFrontmatter, FrontmatterError } from "@thoth/content";
 import { collisionKey, newStableId, normalizeVaultPath, sha256Hex, type PageSummary } from "@thoth/domain";
 import { ConflictError } from "./errors.ts";
+import type { Writer } from "./ports.ts";
 import type { Vault } from "./vault.ts";
 
 /** The memory folder unless the user chose another. */
@@ -539,11 +540,13 @@ export async function commitMemory(
   expected: string | null,
   now: Date,
   folder: string = MEMORY_FOLDER,
+  /** The app that saved it, for the page's history (ADR-0059). */
+  app?: string,
 ): Promise<string> {
   if (!inMemoryFolder(path, folder) || isReadme(path, folder)) throw new MemoryError("BAD_ARGUMENT", `${path} is not in the memory folder`);
   await setUpFolder(vault, now, folder);
   try {
-    return await vault.writePage(path, source, { expectedHash: expected });
+    return await vault.writePage(path, source, { expectedHash: expected, ...(app === undefined ? {} : { by: { kind: "app", app, via: "memory" } }) });
   } catch (error) {
     if (error instanceof ConflictError) throw new MemoryError("CONFLICT", `${path} changed while it was saved: try again`);
     throw error;
@@ -556,11 +559,13 @@ export async function commitMemory(
  */
 export async function commitForget(
   vault: Pick<Vault, "readPage" | "readRecordText" | "writeRecordIfUnchanged" | "reconcile">,
-  trash: (path: string) => Promise<void>,
+  trash: (path: string, options?: { by?: Writer }) => Promise<void>,
   path: string,
   expected: string,
   now: Date,
   folder: string = MEMORY_FOLDER,
+  /** The app that forgot it, for the page's history (ADR-0059). */
+  app?: string,
 ): Promise<void> {
   if (!inMemoryFolder(path, folder) || isReadme(path, folder) || isAboutMe(path, folder)) throw new MemoryError("BAD_ARGUMENT", `${path} is not a memory`);
   const read = await vault.readPage(path).catch(() => {
@@ -569,7 +574,7 @@ export async function commitForget(
   if (read.hash !== expected) throw new MemoryError("CONFLICT", `${path} changed meanwhile: recall it again, then forget it`);
   const memory = parseMemory(read.path, read.source, read.hash, { id: "", fileTime: localIso(now) }, folder);
   await addForgotten(vault, { topic: memory.topic, hash: memoryTextHash(memory.text), at: localIso(now) });
-  await trash(read.path);
+  await trash(read.path, app === undefined ? undefined : { by: { kind: "app", app, via: "memory" } });
   await vault.reconcile({ changed: [read.path] }).catch(() => undefined);
 }
 

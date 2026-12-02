@@ -41,6 +41,9 @@ export interface AppOptions {
   /** The update notice (ADR-0022): time from the start to its first check, and between checks after that. */
   updateDelayMs: number;
   updateIntervalMs: number;
+  /** Backups (ADR-0059): time from the start to the first daily check, and between checks after that. */
+  backupDelayMs: number;
+  backupIntervalMs: number;
 }
 
 export interface Session {
@@ -64,7 +67,7 @@ export interface Session {
   /** Opens a page in the current tab, or in a new one (`newTab`: Cmd/Ctrl+click, middle-click, Cmd/Ctrl+Enter). */
   openPage(path: string, options?: OpenOptions): void;
   /** Opens Settings as a tab (one only), optionally scrolled to a section. */
-  openSettings(section?: "servers" | "agents" | "import" | "today" | "modules"): void;
+  openSettings(section?: "servers" | "agents" | "import" | "today" | "modules" | "backup"): void;
   /** The window's tabs (ADR-0016 rule 5). */
   tabs: TabsController;
   /** Workspace servers: the host holds the credentials; this is the app's view of them. */
