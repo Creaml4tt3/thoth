@@ -224,6 +224,8 @@ test("a breadcrumb too long for the page scrolls sideways on its own row: it sta
   // No room for the clock at this width: History is in the "…" menu instead, and the clock is not in the page at all.
   await expect(page.getByRole("button", { name: "More actions" })).toBeVisible();
   await expect(page.getByRole("button", { name: "History", exact: true })).toHaveCount(0);
+  // Blocks / Plain show only their icons too: their names would take the crumb's room (Linux fonts run wider).
+  await expect(page.locator(".mode-option-label").first()).toBeHidden();
   await settled(page);
   const row = () => trail.evaluate((el) => ({ scroll: el.scrollWidth - el.clientWidth, left: Math.round(el.scrollLeft), height: Math.round(el.getBoundingClientRect().height) }));
   const first = await row();

@@ -114,7 +114,7 @@ function Breadcrumbs({ badge, parts, onCrumb, onBadge, status, announce, onHisto
     event.currentTarget.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1);
   };
   return (
-    <header ref={header} className="crumbs">
+    <header ref={header} className={compact ? "crumbs crumbs-compact" : "crumbs"}>
       <nav ref={trail} aria-label={t.breadcrumb} className="crumb-trail" onWheel={wheel} {...(onCrumb || onBadge ? {} : { tabIndex: 0 })}>
         <ol>
           <li>

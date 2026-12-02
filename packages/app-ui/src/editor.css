@@ -171,6 +171,9 @@
 .save-status:empty { display: none; }
 /* The clock or "…" sits as close to the page's own actions as they sit to each other (.page-actions: 4px). */
 .crumb-tools > .history-ctl { margin-inline-end: calc(4px - var(--thoth-space-3)); }
+/* A narrow header keeps the room for the page's crumb: Blocks / Plain show only their icons (names stay in the tooltip). */
+.crumbs-compact .mode-option-label { display: none; }
+.crumbs-compact .mode-option { width: 28px; padding: 0; justify-content: center; }
 .save-status[data-state="error"] { color: var(--thoth-danger); }
 
 .readonly-note { margin-bottom: var(--thoth-space-4); }
