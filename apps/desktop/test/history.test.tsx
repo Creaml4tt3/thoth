@@ -117,7 +117,8 @@ describe("History of a Private Space page", () => {
     await app.user.click(within(box).getByRole("button", { name: "Restore this version" }));
     await waitFor(async () => expect(await disk()).toBe(EARLIER));
     expect(history.versions.at(-1)?.by).toEqual({ kind: "restore", from: 1, at: history.versions[0]!.saved });
-    expect((await labels())[0]).toMatch(/^You restored the version of /);
+    // The dialog lists the versions again after the write: wait for that list, not the one from before.
+    await waitFor(async () => expect((await labels())[0]).toMatch(/^You restored the version of /));
     await app.user.click(within(await dialog()).getByRole("button", { name: "Undo" }));
     await waitFor(async () => expect(await disk()).toBe(ALPHA));
   });
