@@ -696,6 +696,7 @@ export const en = {
       conflictExists: "A file is at this path now, so this new page cannot be made. Decline it, and ask the app for another path.",
       applied: (path: string) => `Applied to ${path}.`,
       failed: (message: string) => `Could not apply it: ${message}`,
+      declineFailed: (message: string) => `Could not decline it: ${message}`,
     },
     /** The Memories view (ADR-0052): what agents remember, by kind, and their recent writes with Undo. */
     memoriesView: {

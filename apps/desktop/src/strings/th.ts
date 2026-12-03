@@ -654,6 +654,7 @@ export const th: DesktopStrings = {
       conflictExists: "ตอนนี้มีไฟล์อยู่ที่ตำแหน่งนี้แล้ว จึงสร้างหน้าใหม่นี้ไม่ได้ ให้ปฏิเสธ แล้วขอให้แอปใช้ตำแหน่งอื่น", // REVIEW
       applied: (path) => `ใช้กับ ${path} แล้ว`, // REVIEW
       failed: (message) => `ใช้ไม่ได้: ${message}`, // REVIEW
+      declineFailed: (message) => `ปฏิเสธไม่ได้: ${message}`,
     },
     memoriesView: {
       title: "ความจำ", // REVIEW

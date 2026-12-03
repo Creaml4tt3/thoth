@@ -74,10 +74,15 @@ export function ProposalsReview({ connectedApps, onClose }: { connectedApps: Con
       setBusy(false);
     }
   };
+  // The proposal stays, with why, until the host confirms the Decline: else it would come back next time unseen.
   const decline = (item: Item) =>
     run(async () => {
-      await connectedApps.settle(item.proposal.id, "declined").catch(() => undefined);
-      update(item.proposal.id, null);
+      try {
+        await connectedApps.settle(item.proposal.id, "declined");
+        update(item.proposal.id, null);
+      } catch (error) {
+        update(item.proposal.id, { error: t.declineFailed(error instanceof Error ? error.message : String(error)) });
+      }
     });
   const applyAll = (app: string) =>
     run(async () => {
