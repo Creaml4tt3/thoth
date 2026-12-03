@@ -1,8 +1,9 @@
 /**
  * Answering the shell's close request (ADR-0019, amendment of 2026-12-03). The window locks itself (`inert`: no typing,
  * no clicks, no tab switch) before its edits are read, so nothing typed after can be left out of the save. Saved: it
- * answers the request by its number and stays locked while the shell closes it (or, in a Quit, waits for the others);
- * it unlocks when the request is over without closing it (an older request's answer), or when the Quit stops. Not
+ * answers the request by its number and stays locked while the shell closes it (or, in a Quit, waits for the others).
+ * Only that request's outcome unlocks it: the shell refusing the answer, the shell giving the request up
+ * (`thoth:close-cancelled` with its number: Keep open, a Quit that stopped), or no close for `safetyMs`. Not
  * saved: it unlocks, says which pages, and offers to close anyway, losing them (a save that can never work must not
  * trap the window).
  */
@@ -12,10 +13,24 @@ import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { useDesktopStrings } from "../strings/index.ts";
 import type { CloseFlush } from "./context.ts";
 
-const lock = (locked: boolean) => (locked ? document.body.setAttribute("inert", "") : document.body.removeAttribute("inert"));
+/** The close request the window is locked for: only that request's outcome unlocks it. */
+let lockedFor: number | null = null;
+const lock = (request: number) => {
+  lockedFor = request;
+  document.body.setAttribute("inert", "");
+};
+const unlock = (request: number | null) => {
+  if (request !== lockedFor) return;
+  lockedFor = null;
+  document.body.removeAttribute("inert");
+};
 
-/** Listens for close requests; `unsaved` names the pages a failed save left (empty: unknown), null when none failed. */
-export function useCloseRequests(windows: Windows | undefined, flush: () => Promise<CloseFlush>) {
+/**
+ * Listens for close requests; `unsaved` names the pages a failed save left (empty: unknown), null when none failed.
+ * `safetyMs`: a saved answer that no close follows within this long unlocks the window anyway (the shell's word that it
+ * gave up the request may never come).
+ */
+export function useCloseRequests(windows: Windows | undefined, flush: () => Promise<CloseFlush>, safetyMs = 10_000) {
   const [unsaved, setUnsaved] = useState<string[] | null>(null);
   const write = useRef(flush);
   write.current = flush;
@@ -23,35 +38,39 @@ export function useCloseRequests(windows: Windows | undefined, flush: () => Prom
     if (!windows) return;
     let live = true;
     const stops: (() => void)[] = [];
+    const timers = new Set<ReturnType<typeof setTimeout>>();
     const keep = (remove: () => void) => (live ? stops.push(remove) : remove());
     void windows
       .onCloseRequested((request) => {
         setUnsaved(null);
-        lock(true);
+        lock(request);
         void write
           .current()
           .catch((): CloseFlush => ({ saved: false, pages: [] }))
           .then(async (result) => {
             if (result.saved) {
-              if (!(await windows.closeThis({ evenIfLast: true, request }))) lock(false);
+              if (!(await windows.closeThis({ evenIfLast: true, request }))) return unlock(request);
+              const timer = setTimeout(() => (timers.delete(timer), unlock(request)), safetyMs);
+              timers.add(timer);
               return;
             }
-            lock(false);
+            unlock(request);
             if (live) setUnsaved(result.pages);
             await windows.keepOpen?.(request);
           })
-          .catch(() => lock(false));
+          .catch(() => unlock(request));
       })
       .then(keep, () => undefined);
     void windows
-      .onCloseCancelled?.(() => lock(false))
+      .onCloseCancelled?.((request) => unlock(request))
       .then(keep, () => undefined);
     return () => {
       live = false;
       for (const stop of stops) stop();
-      lock(false);
+      for (const timer of timers) clearTimeout(timer);
+      unlock(lockedFor);
     };
-  }, [windows]);
+  }, [windows, safetyMs]);
   return { unsaved, dismiss: () => setUnsaved(null) };
 }
 

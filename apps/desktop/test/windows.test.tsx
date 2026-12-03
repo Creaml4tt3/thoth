@@ -275,16 +275,46 @@ describe("the window's close button", () => {
     expect(windows.language).toBe("en");
   });
 
-  it("stays locked while a Quit waits for the other windows, and unlocks when it stops", async () => {
+  it("stays locked while a Quit waits for the other windows, and unlocks when the shell gives up that request", async () => {
     await openApp(root, { autosaveMs: 60_000 }, createNodePlatform({ vault: root, windows }));
     await editorBox();
     // The shell keeps the window until every window has saved (true, but it is not destroyed yet).
-    windows.closesOnAnswer = false;
+    windows.closeThis = async (options) => (windows.answers.push({ request: options?.request, saved: true }), true);
+    windows.emitCloseRequested(4);
+    await waitFor(() => expect(windows.answers).toHaveLength(1));
+    expect(document.body.hasAttribute("inert")).toBe(true);
+    // A cancellation of another request does not unlock this one.
+    windows.emitCloseCancelled(3);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.body.hasAttribute("inert")).toBe(true);
+    windows.emitCloseCancelled(4);
+    await waitFor(() => expect(document.body.hasAttribute("inert")).toBe(false));
+  });
+
+  it("a late answer to an older request never unlocks a newer one", async () => {
+    await openApp(root, { autosaveMs: 60_000 }, createNodePlatform({ vault: root, windows }));
+    await editorBox();
+    const replies: ((closes: boolean) => void)[] = [];
+    windows.closeThis = (options) => (windows.answers.push({ request: options?.request, saved: true }), new Promise<boolean>((r) => replies.push(r)));
+    windows.emitCloseRequested(1);
+    await waitFor(() => expect(replies).toHaveLength(1));
+    windows.emitCloseRequested(2);
+    await waitFor(() => expect(replies).toHaveLength(2));
+    // The shell refuses the first answer (it is for an older request): the window stays locked for the second.
+    replies[0]!(false);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.body.hasAttribute("inert")).toBe(true);
+    replies[1]!(false);
+    await waitFor(() => expect(document.body.hasAttribute("inert")).toBe(false));
+  });
+
+  it("unlocks by itself when no close follows a saved answer for a while", async () => {
+    await openApp(root, { autosaveMs: 60_000, closeSafetyMs: 100 }, createNodePlatform({ vault: root, windows }));
+    await editorBox();
     windows.closeThis = async (options) => (windows.answers.push({ request: options?.request, saved: true }), true);
     windows.emitCloseRequested();
     await waitFor(() => expect(windows.answers).toHaveLength(1));
     expect(document.body.hasAttribute("inert")).toBe(true);
-    windows.emitCloseCancelled();
     await waitFor(() => expect(document.body.hasAttribute("inert")).toBe(false));
   });
 

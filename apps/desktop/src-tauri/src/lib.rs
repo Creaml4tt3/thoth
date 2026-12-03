@@ -928,7 +928,7 @@ fn release_in_background(label: &str, then: impl FnOnce() + Send + 'static) {
     locked(&RELEASING).push(task);
 }
 
-/// What the shell does with a window's answer to a close request (ADR-0019).
+/// What the shell does with a window's answer to a close request (ADR-0019). `(label, request)` pairs name a request.
 #[derive(Debug, PartialEq)]
 enum Answer {
     /// The window was not asked this request (another window's, or an older one), or answered it already: nothing happens.
@@ -937,21 +937,25 @@ enum Answer {
     Close(String),
     /// A Quit waits for the other windows to save.
     Wait,
-    /// Its edits could not be saved: it stays open.
-    Stay,
-    /// Its edits could not be saved during a Quit: every window stays open; these had saved and wait to be told.
-    QuitStopped(Vec<String>),
+    /// Its edits could not be saved (or the person kept it open): it stays open, and its request is given up.
+    Stay(u64),
+    /// Its edits could not be saved during a Quit: every window stays open, and every request of the Quit is given up
+    /// (the windows that saved, and the ones still saving), the answering window's too.
+    QuitStopped(Vec<(String, u64)>),
     /// Every window asked by the Quit saved: these close (unless a window the Quit did not ask is open, `Closing::rejoin`).
-    QuitDone(Vec<String>),
+    QuitDone(Vec<(String, u64)>),
 }
 
 /// The windows asked to close, each with its request's number (the page sends it back with its answer, so a late answer
 /// to an older request, or a timer of one, never acts on a newer one), and during a Quit (or a restart into an update,
-/// ADR-0034) the windows that saved and wait for the others. No window closes for a Quit until every window has saved.
+/// ADR-0034) the windows that saved, with their requests, waiting for the others. No window closes for a Quit until every
+/// window has saved. A window whose page reloads is asked again: what it saved before counts no more.
 #[derive(Debug)]
 struct Closing {
     asked: BTreeMap<String, u64>,
-    quit: Option<BTreeSet<String>>,
+    quit: Option<BTreeMap<String, u64>>,
+    /// Windows asked again because their page reloaded: the request goes out once the new page has loaded.
+    reloading: BTreeSet<String>,
     asks: u64,
 }
 
@@ -963,7 +967,7 @@ impl Default for Closing {
 
 impl Closing {
     const fn new() -> Self {
-        Self { asked: BTreeMap::new(), quit: None, asks: 0 }
+        Self { asked: BTreeMap::new(), quit: None, reloading: BTreeSet::new(), asks: 0 }
     }
 
     fn next(&mut self, label: &str) -> u64 {
@@ -983,7 +987,7 @@ impl Closing {
         if self.quit.is_some() {
             return None;
         }
-        self.quit = Some(BTreeSet::new());
+        self.quit = Some(BTreeMap::new());
         let mut sent = Vec::new();
         for label in labels {
             if !self.asked.contains_key(label) {
@@ -1009,31 +1013,53 @@ impl Closing {
         self.asked.remove(label);
         match (&mut self.quit, saved) {
             (None, true) => Answer::Close(label.to_owned()),
-            (None, false) => Answer::Stay,
+            (None, false) => Answer::Stay(request),
             (Some(ready), true) => {
-                ready.insert(label.to_owned());
+                ready.insert(label.to_owned(), request);
                 self.finish_quit().map_or(Answer::Wait, Answer::QuitDone)
             }
             (Some(ready), false) => {
-                let saved = ready.iter().cloned().collect();
-                // The windows still saving for this Quit are not asked any more: their answers close nothing.
+                // Every request of this Quit is given up: the windows still saving answer nothing any more.
+                let mut given_up: Vec<(String, u64)> = std::mem::take(ready).into_iter().chain(std::mem::take(&mut self.asked)).collect();
+                given_up.push((label.to_owned(), request));
                 self.quit = None;
-                self.asked.clear();
-                Answer::QuitStopped(saved)
+                self.reloading.clear();
+                Answer::QuitStopped(given_up)
             }
         }
     }
 
     /// The window was destroyed. During a Quit it no longer holds the others up: the Quit's windows, if it is done.
-    fn gone(&mut self, label: &str) -> Option<Vec<String>> {
+    fn gone(&mut self, label: &str) -> Option<Vec<(String, u64)>> {
         self.asked.remove(label);
+        self.reloading.remove(label);
         self.quit.as_mut()?.remove(label);
         self.finish_quit()
     }
 
+    /// The window's page started loading again: an answer it gave, or a request it had, belonged to the old page. It is
+    /// asked again (`after_reload`) once the new page has loaded. True when it was part of a close.
+    fn reloaded(&mut self, label: &str) -> bool {
+        let saved = self.quit.as_mut().is_some_and(|ready| ready.remove(label).is_some());
+        if !saved && !self.asked.contains_key(label) {
+            return false;
+        }
+        self.next(label);
+        self.reloading.insert(label.to_owned());
+        true
+    }
+
+    /// The new page of a window asked again (`reloaded`) has loaded: the request to send it.
+    fn after_reload(&mut self, label: &str) -> Option<u64> {
+        if !self.reloading.remove(label) {
+            return None;
+        }
+        self.asked.get(label).copied()
+    }
+
     /// The Quit was done, but `extra` windows it never asked are open (one opened meanwhile): it goes on, with `ready`
     /// saved, and asks those. The requests to send.
-    fn rejoin(&mut self, ready: Vec<String>, extra: &[String]) -> Vec<(String, u64)> {
+    fn rejoin(&mut self, ready: Vec<(String, u64)>, extra: &[String]) -> Vec<(String, u64)> {
         self.quit = Some(ready.into_iter().collect());
         let mut sent = Vec::new();
         for label in extra {
@@ -1044,7 +1070,7 @@ impl Closing {
         sent
     }
 
-    fn finish_quit(&mut self) -> Option<Vec<String>> {
+    fn finish_quit(&mut self) -> Option<Vec<(String, u64)>> {
         if !self.asked.is_empty() {
             return None;
         }
@@ -1127,24 +1153,32 @@ fn destroy<R: tauri::Runtime>(app: &AppHandle<R>, label: &str) {
     }
 }
 
-/// Acts on a window's answer (`Closing::answer`). A stopped Quit is no longer one: the app stays, a restart into an
-/// update is ready again, the windows that saved are told, and the window that needs attention comes to the front (its
-/// page says what was not saved). Not under the `CLOSING` lock: destroying a window runs the Destroyed handler, which
-/// takes it.
+/// Tells the window that the shell gave up its close request `request`: it unlocks.
+fn give_up<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, request: u64) {
+    let _ = app.emit_to(label, CLOSE_CANCELLED_EVENT, serde_json::json!({ "window": label, "request": request }));
+}
+
+/// Acts on a window's answer (`Closing::answer`). Every request given up is told to its window, so it unlocks. A stopped
+/// Quit is no longer one: the app stays, a restart into an update is ready again, and the window that needs attention
+/// comes to the front (its page says what was not saved). Not under the `CLOSING` lock: destroying a window runs the
+/// Destroyed handler, which takes it.
 fn settle<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, answer: Answer) {
     match answer {
         Answer::NotAsked | Answer::Wait => {}
         Answer::Close(label) => destroy(app, &label),
-        Answer::Stay => show_window(app, label),
-        Answer::QuitStopped(saved) => {
+        Answer::Stay(request) => {
+            give_up(app, label, request);
+            show_window(app, label);
+        }
+        Answer::QuitStopped(given_up) => {
             EXITING.store(false, Ordering::SeqCst);
             if RESTARTING.swap(false, Ordering::SeqCst)
                 && let Some(host) = HOST.get()
             {
                 host.restart_stopped();
             }
-            for window in saved {
-                let _ = app.emit_to(window.as_str(), CLOSE_CANCELLED_EVENT, window.as_str());
+            for (window, request) in given_up {
+                give_up(app, &window, request);
             }
             show_window(app, label);
             let deferred = std::mem::take(&mut *locked(&DEFERRED));
@@ -1153,9 +1187,9 @@ fn settle<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, answer: Answer) {
             }
         }
         Answer::QuitDone(ready) => {
-            let extra: Vec<String> = app.webview_windows().keys().filter(|l| !ready.contains(l)).cloned().collect();
+            let extra: Vec<String> = app.webview_windows().keys().filter(|l| !ready.iter().any(|(r, _)| r == *l)).cloned().collect();
             if extra.is_empty() {
-                for label in ready {
+                for (label, _) in ready {
                     destroy(app, &label);
                 }
             } else {
@@ -1387,6 +1421,13 @@ pub fn run(files: Vec<PathBuf>) {
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Started {
                 release_in_background(webview.label(), || ());
+                // A close request, or a Quit answer, belonged to the old page: the new one is asked again once loaded.
+                locked(&CLOSING).reloaded(webview.label());
+            } else {
+                let request = locked(&CLOSING).after_reload(webview.label());
+                if let Some(request) = request {
+                    send_close_request(webview.app_handle(), webview.label(), request);
+                }
             }
         })
         .on_window_event(|window, event| match event {
@@ -1622,6 +1663,10 @@ mod tests {
         closing.start_quit(&labels(names)).unwrap().into_iter().collect()
     }
 
+    fn pairs(list: &[(&str, u64)]) -> Vec<(String, u64)> {
+        list.iter().map(|(l, n)| ((*l).to_owned(), *n)).collect()
+    }
+
     #[test]
     fn only_the_window_asked_to_close_closes_when_it_answers_that_request() {
         let mut closing = Closing::default();
@@ -1639,8 +1684,8 @@ mod tests {
     fn a_late_answer_never_closes_a_newer_request() {
         let mut closing = Closing::default();
         let first = closing.ask("main").unwrap();
-        // Not answering: the person kept it open, typed on, and closed it again.
-        assert_eq!(closing.answer("main", first, false), Answer::Stay);
+        // Not answering: the person kept it open (its request is given up), typed on, and closed it again.
+        assert_eq!(closing.answer("main", first, false), Answer::Stay(first));
         let second = closing.ask("main").unwrap();
         // The first request's save ends late, with an older snapshot: it does not answer the second.
         assert_eq!(closing.answer("main", first, true), Answer::NotAsked);
@@ -1649,10 +1694,10 @@ mod tests {
     }
 
     #[test]
-    fn a_window_whose_save_failed_stays_open() {
+    fn a_window_whose_save_failed_stays_open_and_its_request_is_given_up() {
         let mut closing = Closing::default();
         let ask = closing.ask("main").unwrap();
-        assert_eq!(closing.answer("main", ask, false), Answer::Stay);
+        assert_eq!(closing.answer("main", ask, false), Answer::Stay(ask));
         assert!(!closing.waiting("main", ask));
     }
 
@@ -1662,7 +1707,8 @@ mod tests {
         let asks = quit_of(&mut closing, &["main", "space-b", "space-c"]);
         assert_eq!(closing.answer("space-b", asks["space-b"], true), Answer::Wait);
         assert_eq!(closing.answer("main", asks["main"], true), Answer::Wait);
-        assert_eq!(closing.answer("space-c", asks["space-c"], true), Answer::QuitDone(labels(&["main", "space-b", "space-c"])));
+        let done = pairs(&[("main", asks["main"]), ("space-b", asks["space-b"]), ("space-c", asks["space-c"])]);
+        assert_eq!(closing.answer("space-c", asks["space-c"], true), Answer::QuitDone(done));
         assert!(!closing.quitting());
     }
 
@@ -1675,7 +1721,7 @@ mod tests {
         assert!(!asks.contains_key("main"), "main keeps the request it has");
         // main's save ends: space-b is still to answer, so nothing closes yet; then space-b fails.
         assert_eq!(closing.answer("main", main, true), Answer::Wait);
-        assert_eq!(closing.answer("space-b", asks["space-b"], false), Answer::QuitStopped(labels(&["main"])));
+        assert_eq!(closing.answer("space-b", asks["space-b"], false), Answer::QuitStopped(pairs(&[("main", main), ("space-b", asks["space-b"])])));
     }
 
     #[test]
@@ -1683,21 +1729,43 @@ mod tests {
         let mut closing = Closing::default();
         let asks = quit_of(&mut closing, &["main"]);
         assert!(closing.start_quit(&labels(&["main", "space-b"])).is_none());
-        assert_eq!(closing.answer("main", asks["main"], true), Answer::QuitDone(labels(&["main"])));
+        assert_eq!(closing.answer("main", asks["main"], true), Answer::QuitDone(pairs(&[("main", asks["main"])])));
     }
 
     #[test]
-    fn quit_stops_when_one_window_could_not_save_and_the_ones_that_saved_are_told() {
+    fn a_stopped_quit_gives_up_every_request_the_saved_and_the_still_saving() {
         let mut closing = Closing::default();
         let asks = quit_of(&mut closing, &["main", "space-b", "space-c"]);
         assert_eq!(closing.answer("main", asks["main"], true), Answer::Wait);
-        assert_eq!(closing.answer("space-b", asks["space-b"], false), Answer::QuitStopped(labels(&["main"])));
+        // space-c is still saving when space-b fails: it is told too, so it unlocks.
+        assert_eq!(
+            closing.answer("space-b", asks["space-b"], false),
+            Answer::QuitStopped(pairs(&[("main", asks["main"]), ("space-c", asks["space-c"]), ("space-b", asks["space-b"])]))
+        );
         assert!(!closing.quitting());
         // The window still saving answers later: the quit is over, so it stays, and its timer does nothing.
         assert!(!closing.waiting("space-c", asks["space-c"]));
         assert_eq!(closing.answer("space-c", asks["space-c"], true), Answer::NotAsked);
         // A new Quit asks every window again.
         assert!(closing.start_quit(&labels(&["main"])).is_some());
+    }
+
+    #[test]
+    fn a_window_whose_page_reloads_during_a_quit_is_asked_again() {
+        let mut closing = Closing::default();
+        let asks = quit_of(&mut closing, &["main", "space-b"]);
+        assert_eq!(closing.answer("main", asks["main"], true), Answer::Wait);
+        // main reloads: what it saved belonged to the old page, so the Quit cannot end without it.
+        assert!(closing.reloaded("main"));
+        assert_eq!(closing.answer("space-b", asks["space-b"], true), Answer::Wait);
+        let again = closing.after_reload("main").unwrap();
+        assert_ne!(again, asks["main"]);
+        assert_eq!(closing.after_reload("main"), None, "sent once");
+        assert_eq!(closing.answer("main", asks["main"], true), Answer::NotAsked, "the old page's answer");
+        assert_eq!(closing.answer("main", again, true), Answer::QuitDone(pairs(&[("main", again), ("space-b", asks["space-b"])])));
+        // A page that loads with no close going is nothing to ask.
+        assert!(!closing.reloaded("space-new"));
+        assert_eq!(closing.after_reload("space-new"), None);
     }
 
     #[test]
@@ -1708,7 +1776,10 @@ mod tests {
         // At the end, a window the quit did not ask is there (Open With, a tab torn off): it is asked first.
         let late: BTreeMap<String, u64> = closing.rejoin(ready, &labels(&["space-new"])).into_iter().collect();
         assert!(closing.quitting());
-        assert_eq!(closing.answer("space-new", late["space-new"], false), Answer::QuitStopped(labels(&["main"])));
+        assert_eq!(
+            closing.answer("space-new", late["space-new"], false),
+            Answer::QuitStopped(pairs(&[("main", asks["main"]), ("space-new", late["space-new"])]))
+        );
     }
 
     #[test]
@@ -1716,7 +1787,7 @@ mod tests {
         let mut closing = Closing::default();
         let asks = quit_of(&mut closing, &["main", "space-b"]);
         assert_eq!(closing.answer("main", asks["main"], true), Answer::Wait);
-        assert_eq!(closing.gone("space-b"), Some(labels(&["main"])));
+        assert_eq!(closing.gone("space-b"), Some(pairs(&[("main", asks["main"])])));
         // Outside a quit a window that goes just leaves.
         let mut closing = Closing::default();
         let ask = closing.ask("main").unwrap();
@@ -1728,7 +1799,7 @@ mod tests {
     fn a_timer_from_an_earlier_ask_does_not_act_on_a_later_one() {
         let mut closing = Closing::default();
         let first = closing.ask("main").unwrap();
-        assert_eq!(closing.answer("main", first, false), Answer::Stay);
+        assert_eq!(closing.answer("main", first, false), Answer::Stay(first));
         let second = closing.ask("main").unwrap();
         assert!(!closing.waiting("main", first));
         assert!(closing.waiting("main", second));

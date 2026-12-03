@@ -166,9 +166,11 @@ export function tauriWindows(api: TauriApi = internalsApi()): Windows {
       return () => void unlisten();
     },
     async onCloseCancelled(listener) {
-      const unlisten = await api.listen<string>(CLOSE_CANCELLED_EVENT, (e) => {
+      const unlisten = await api.listen<{ window?: unknown; request?: unknown } | null>(CLOSE_CANCELLED_EVENT, (e) => {
         const mine = api.label?.();
-        if (mine === undefined || e.payload === mine) listener();
+        const { window, request } = e.payload ?? {};
+        if (typeof request !== "number" || (typeof window === "string" && mine !== undefined && window !== mine)) return;
+        listener(request);
       });
       return () => void unlisten();
     },

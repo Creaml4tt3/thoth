@@ -64,8 +64,8 @@ export interface FakeWindows extends Windows {
   emitClosed(id: string): void;
   /** The window's close button (or Quit) was used: the shell asks the page to write its edits and close. */
   emitCloseRequested(request?: number): void;
-  /** A Quit this window saved for stopped. */
-  emitCloseCancelled(): void;
+  /** The shell gave up the close request `request` of this window (Keep open, a Quit stopped). */
+  emitCloseCancelled(request: number): void;
   /** The system asked to open `page` of the Private Space at `root` (ADR-0057). */
   emitOpenPage(request: { window: string; root: string; page: string }): void;
 }
@@ -73,7 +73,7 @@ export interface FakeWindows extends Windows {
 export function createFakeWindows(): FakeWindows {
   const listeners = new Set<(id: string) => void>();
   const closeListeners = new Set<(request: number) => void>();
-  const cancelListeners = new Set<() => void>();
+  const cancelListeners = new Set<(request: number) => void>();
   const openPageListeners = new Set<(request: { window: string; root: string; page: string }) => void>();
   let requests = 0;
   const windows: FakeWindows = {
@@ -126,8 +126,8 @@ export function createFakeWindows(): FakeWindows {
     emitCloseRequested(request = ++requests) {
       for (const listener of [...closeListeners]) listener(request);
     },
-    emitCloseCancelled() {
-      for (const listener of [...cancelListeners]) listener();
+    emitCloseCancelled(request) {
+      for (const listener of [...cancelListeners]) listener(request);
     },
     async onOpenPage(listener) {
       openPageListeners.add(listener);

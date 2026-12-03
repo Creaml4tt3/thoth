@@ -23,6 +23,7 @@ export const DEFAULT_OPTIONS: AppOptions = {
   starterServer: STARTER_SERVER,
   notifier: NO_SYSTEM_NOTIFIER,
   messageMs: 6000,
+  closeSafetyMs: 10_000,
   // The update notice (ADR-0022): right after the app opens (2 s, once the window has settled), then every 24 h while
   // it stays open.
   updateDelayMs: 2_000,
@@ -146,7 +147,7 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
   // window whose edits could not be written stays open and says which pages (Quit then stops too, in the shell).
   const flushOnClose = useRef<() => Promise<CloseFlush>>(async () => ({ saved: true, pages: [] }));
   const windows = platform.windows;
-  const { unsaved, dismiss } = useCloseRequests(windows, () => flushOnClose.current());
+  const { unsaved, dismiss } = useCloseRequests(windows, () => flushOnClose.current(), merged.closeSafetyMs);
 
   /** Leaves this Private Space: to the picker, or straight into `next` (the switcher, 0.2.6). */
   const switchVault = useCallback(

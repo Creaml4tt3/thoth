@@ -245,8 +245,8 @@ export interface Windows {
   onCloseRequested(listener: (request: number) => void): Promise<() => void>;
   /** The answer to `onCloseRequested` when the edits could not be written: the window stays open and a Quit stops. */
   keepOpen?(request: number): Promise<void>;
-  /** A Quit this window saved for stopped (another window could not save): it unlocks. Returns the remover. */
-  onCloseCancelled?(listener: () => void): Promise<() => void>;
+  /** The shell gave up this window's close request `request` (Keep open, a Quit that stopped): it unlocks. Returns the remover. */
+  onCloseCancelled?(listener: (request: number) => void): Promise<() => void>;
   /** Tells the shell the page's language, for its own question if the page stops answering. */
   setLanguage?(lang: "en" | "th"): Promise<void>;
   /**

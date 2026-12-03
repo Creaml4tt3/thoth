@@ -236,7 +236,14 @@ describe("Thoth's windows over Tauri (ADR-0019)", () => {
     // The page's language, for the shell's own question if the page stops answering.
     await windows.setLanguage!("th");
     expect(calls.at(-1)).toEqual(["window_language", { args: { lang: "th" } }]);
+    // The shell giving a request up names it: only that request's lock goes.
+    const cancelled: number[] = [];
+    await windows.onCloseCancelled!((n) => cancelled.push(n));
+    requested!({ payload: { window: "main", request: 7 } });
+    requested!({ payload: { window: "main" } });
+    expect(cancelled).toEqual([7]);
     const shell = readFileSync(join(import.meta.dirname, "../../apps/desktop/src-tauri/src/lib.rs"), "utf8");
+    expect(shell).toContain(`app.emit_to(label, CLOSE_CANCELLED_EVENT, serde_json::json!({ "window": label, "request": request }))`);
     expect(shell).toContain(`flag("saved", true)`);
     expect(shell).toContain(`"request": request`);
   });

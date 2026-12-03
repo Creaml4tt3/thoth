@@ -250,9 +250,12 @@ page that did not answer within 4 s. Now:
 - Each close request has a number (`thoth:close-requested` carries `{ window, request }`), and the page's answer
   (`window_close` with `evenIfLast` and `request`) counts only for that request: a late answer to an older request never
   closes the window.
-- The page locks itself (`inert`: no typing, clicks or tab switches) before it reads its edits, and stays locked while
-  the shell closes it or a Quit waits for the other windows. It unlocks when its answer came too late, when its save
-  failed, and when a Quit it saved for stops (`thoth:close-cancelled`).
+- The page locks itself (`inert`: no typing, clicks or shortcuts) before it reads its edits, and stays locked while
+  the shell closes it or a Quit waits for the other windows. Only the outcome of that request unlocks it: its answer
+  refused, its save failed, or the shell giving the request up (`thoth:close-cancelled` with the request's number),
+  which the shell does for every request it drops: Keep open, and every window of a Quit that stopped, the ones still
+  saving included. As a last resort a page that answered and was not closed within 10 s unlocks itself.
+- A page that reloads during a close is asked again once it has loaded: an answer from the old page counts no more.
 - A page whose edits could not be written answers with `saved: false`: the window stays open, comes to the front and
   says which pages were not saved, with "Discard edits and close" (`window_close` with `discard`) so a save that can
   never work (a read-only folder) does not trap it. A clean window still closes at once.
