@@ -8,6 +8,23 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Added
+
+- Templates: a page you just made offers "Start from a template" under its title, and "New page from template…" is in the command palette (Cmd+Option+N on a Mac, Ctrl+Alt+N elsewhere) and the page tree's menus. Templates are ordinary pages in your Templates folder, filled in with the date, time and page name the way Obsidian fills them. Seven starters come with Thoth (meeting notes, daily note, project brief, weekly review, person, reading notes, to-do list), in English and Thai; Thoth adds one to your Templates folder only when you first use it, and never changes it after that. A plain new page (Cmd/Ctrl+N) is unchanged.
+- Settings → Import notes now has "Import memories from Claude Code or Codex".
+
+### Changed
+
+- Thoth's skills are added to a Private Space as soon as you share it with connected apps.
+- Import memories no longer shares the Private Space for you: a Space that is not shared shows "Share this Private Space" as its own step first.
+
+### Fixed
+
+- Connected apps: an agent you allow right away no longer waits up to a minute before its first answer.
+- Connected apps: a second Settings window no longer shares a Private Space again after you stopped sharing it in the first.
+
 ## [0.14.0] - 2026-12-02
 
 ### Added
@@ -481,6 +498,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
+[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.14.0...HEAD
 [0.14.0]: https://github.com/Creaml4tt3/thoth/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/Creaml4tt3/thoth/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/Creaml4tt3/thoth/compare/v0.12.6...v0.13.0
