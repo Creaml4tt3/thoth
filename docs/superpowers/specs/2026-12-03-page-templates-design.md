@@ -8,9 +8,28 @@
 - **Background:** ADR-0050 (Today from `Templates/Daily.md`), ADR-0051 rule 10 (placeholders, implemented in
   `packages/content/src/placeholders.ts`) and its follow-up "New page from template", and the backlog line
   "'New page from template' command (S), ADR-0051".
-- **Decision record:** ADR-0060 (`docs/adr/0060-page-templates.md`, Proposed).
+- **Decision record:** ADR-0060 (`docs/adr/0060-page-templates.md`, Accepted).
 - **Plan:** `docs/superpowers/plans/2026-12-03-0-14-1-templates.md` (also carries four unrelated 0.14.1 fixes).
-- **Status:** draft for the owner. Calls marked "(my call)" are the design agent's and open to review.
+- **Status:** decided by the owner on 2026-12-03 (see "Owner's final decisions"), with the fixes from an independent
+  review of the plan. Calls still marked "(my call)" are the design agent's.
+
+## Owner's final decisions (2026-12-03)
+
+1. **Seven starters:** Decision is dropped.
+2. **The Daily starter is `Templates/Daily.md`.** The note "Today's page starts from this template too." shows only
+   when Today's template setting is that file.
+3. **The folder is fixed to `Templates`.**
+4. **Starters are written in the app's language of that moment.** Thoth knows both the English and the Thai file name
+   of each starter, so a starter already written in one language is never offered again in the other.
+5. **The template row shows only on a page just made** (by New page), not on every empty page. It stays through the
+   first rename in the tree and goes away once the person types in the page.
+6. **A shortcut for "New page from template…":** Cmd+Option+N on a Mac, Ctrl+Alt+N elsewhere (`code: "KeyN", mod:
+   true, alt: true`). Option+Shift+N is not used: on Mac keyboard layouts it types a character.
+7. **`Templates/` is left out of Timeline and of `[[` link suggestions.** Search, the tree and link resolution still
+   see templates.
+8. **No class notes starter.**
+9. **Hidden starters are a setting of this computer** (per Space), not of the Space.
+10. **Workspaces and the web app come after 0.15.0.**
 
 ## Intent
 
@@ -34,13 +53,14 @@ has the agenda, notes, decisions and action items sections with today's date fil
 
 - Template or blank with no extra step for blank.
 - Templates are `.md` pages in `Templates/` (Obsidian's usual folder name), with Obsidian's placeholder syntax.
-- Eight built-in starters, in English and Thai, written into the Space only when the person uses or edits one.
-- A built-in that the person changed is never overwritten; one left exactly as Thoth wrote it is kept up to date.
+- Seven built-in starters, in English and Thai, written into the Space only when the person uses or edits one.
+- A file in `Templates/` is never overwritten by Thoth. Starters are written only by an exclusive create, and 0.14.1
+  never updates a starter it wrote: a name and bytes cannot prove Thoth wrote a file.
 - Keyboard and screen reader use on equal terms with the mouse (WCAG 2.2 AA, as the rest of the app).
 
 ## Non-goals (this version)
 
-- Templates in workspaces and the web app (§7, later).
+- Templates in workspaces and the web app (§7, after 0.15.0).
 - A default template per folder (OneNote, Notion databases, Templater folder templates). Listed as later.
 - Templater-style scripts or prompts (`<% … %>`, "ask for a value"). ADR-0051 rule 10 stays: nothing runs code.
 - A template gallery online, template sharing, or importing Notion's template gallery.
@@ -52,8 +72,9 @@ has the agenda, notes, decisions and action items sections with today's date fil
 - **A slower or different blank page.** Cmd/Ctrl+N waits for a template list, opens a dialog, or makes anything but
   `# Untitled` in 0.14.1.
 - **Files appear that the person did not ask for.** Opening the app, a page or the picker writes nothing.
-- **An edit is lost.** Applying a template to a page that changed since it was shown as empty, or updating a
-  built-in the person edited.
+- **An edit is lost.** Applying a template (or its Undo) over text the person typed, another window wrote, or an
+  agent saved since the picker opened; dropping a page's own frontmatter properties; or replacing a file in
+  `Templates/`.
 - **A hidden format.** Template metadata in `.thoth/`, or a template that only Thoth can read.
 
 ## Research
@@ -127,7 +148,7 @@ No Thai-specific usage data turned up; Thai search results pointed back to Notio
 | 9 | Class or lecture notes | Lecture 21, Course 19 | Evernote Class Notes and Cornell Notes; Notion Student Planner and Assignment Tracker | No (open question 8) |
 | 10 | Journal (apart from the daily note) | Journal 16 | Evernote Daily Journaling (a daily page) | No: the daily note covers it |
 | 11 | Idea or brainstorm | Idea 14 | Evernote Ideas Brainstorming | No: a blank page does it |
-| 12 | Decision record | Decision 11 (2,436 Markdown files named "Decision…" under any `templates` path, mostly software ADR templates) | Michael Nygard's ADR form (title, status, context, decision, consequences) is common in teams ([summary](https://www.ciopages.com/toolbox/architecture-decision-record-template)) | **Yes**, (my call) |
+| 12 | Decision record | Decision 11 (2,436 Markdown files named "Decision…" under any `templates` path, mostly software ADR templates) | Michael Nygard's ADR form (title, status, context, decision, consequences) is common in teams ([summary](https://www.ciopages.com/toolbox/architecture-decision-record-template)) | No (owner's decision 1) |
 | 13 | Habit, finance and other trackers | Habit 3 | Notion's top 10 (Personal Finance Tracker, Habit tracker) | No: they need databases, not a page |
 | — | One-on-one | 1on1 13 (any `templates` path) | — | No: Person page keeps the 1:1 log; Meeting notes covers the meeting |
 
@@ -139,12 +160,11 @@ Evernote put in front, and Capacities documents it as a use case of its own. Dai
 **Where built-in templates come from.**
 
 - **A. Write all built-ins into `Templates/` when a Space opens** (as Thoth's skills are written at Set up).
-  Simple, and Obsidian sees them at once, but eight files appear that nobody asked for, beside an Obsidian user's own
+  Simple, and Obsidian sees them at once, but seven files appear that nobody asked for, beside an Obsidian user's own
   templates, and a deleted one comes back. Fails the "files nobody asked for" anti-goal.
 - **B. Keep built-ins in the app only, never as files.** No clutter, but a built-in cannot be edited, Obsidian never
   sees it, and it is a hidden format. Fails an owner's decision.
-- **C. Offer built-ins from the app, write one into `Templates/` the first time it is used or edited (chosen, my
-  call).** The folder holds only what the person used; each written built-in is an ordinary page from then on; a page
+- **C. Offer built-ins from the app, write one into `Templates/` the first time it is used or edited (chosen).** The folder holds only what the person used; each written built-in is an ordinary page from then on; a page
   in `Templates/` with the same name always wins, so an Obsidian user's own `Meeting notes.md` is never shadowed. A
   deleted built-in goes back to being offered, which is what a person who deleted a template they used expects.
 
@@ -171,15 +191,30 @@ Evernote put in front, and Capacities documents it as a use case of its own. Dai
    - placeholders are filled (`fillPlaceholders`): `{{title}}` is the new page's name, `{{date}}` and `{{time}}` the
      local date and time, with patterns as in ADR-0051 rule 10; code is left alone;
    - the template's own title is replaced by the page's (`retitle`);
-   - `thoth_id` is new for a new page; when a template is applied to an existing empty page, that page keeps its
-     `thoth_id` (or gets a new one when it had none). A template's own `thoth_id` is never copied.
+   - A template's own `thoth_id` is never copied: it is removed from the text. A new page gets its `thoth_id` once,
+     when it is created (`Vault.createPage`); a template applied to an existing page keeps that page's valid
+     `thoth_id` (or gets a new one when it had none).
+   - `{{title}}` in the frontmatter is written so the YAML stays valid: a title with an apostrophe, a quote or a
+     colon is escaped for the quoted value it is in, and a plain value holding it becomes a double-quoted one.
    - Images a template shows are linked, not copied, as for Today (ADR-0050).
-4. **Templates are ordinary pages everywhere else:** search, links, the tree, Timeline, history and backups treat them
-   like any page (open question 7 asks whether Timeline should leave them out).
+4. **Templates are ordinary pages almost everywhere:** search, the tree, link resolution, history and backups treat
+   them like any page. Timeline and `[[` link suggestions leave out pages under `Templates/` (owner's decision 7),
+   filtered where each one starts (`Shell.tsx`'s Timeline source, `createLinkSuggester` in
+   `packages/app-ui/src/editor/link-suggest.ts`).
+5. **Where `Templates/` is on disk** is found when a template is picked, not assumed: the folder's real spelling (a
+   `templates/` folder is used as it is), and names are compared with `collisionKey` (case and Unicode form), so
+   `templates/meeting notes.md` is the Meeting notes template. Two files that fold to the same name are reported as
+   ambiguous and neither is replaced. Edge cases:
+   - no `Templates` folder: it is made when a starter is first written;
+   - the folder was renamed: its pages are no longer templates and the starters are offered again;
+   - a plain file named `Templates`: a plain message, nothing is written;
+   - `.canvas` and other files that are not `.md` pages are never listed;
+   - a starter was written but applying it failed: the message says the starter was saved and the page was not
+     changed.
 
 ### 2. The starter set
 
-Eight starters, chosen from the ranking above for individuals and small teams, people moving from Notion and
+Seven starters, chosen from the ranking above for individuals and small teams, people moving from Notion and
 Obsidian, and people who work with AI agents:
 
 | Starter | File | Why it is in |
@@ -191,10 +226,9 @@ Obsidian, and people who work with AI agents:
 | Person | `Templates/Person.md` | Rank 3; replaces a separate one-on-one template (its 1:1 log is a section). |
 | Reading notes | `Templates/Reading notes.md` | Rank 5 (books, articles, literature notes together). |
 | To-do list | `Templates/To-do list.md` | The most installed kind on Notion and the 4th most downloaded Obsidian plugin (Tasks). |
-| Decision | `Templates/Decision.md` | (My call, the weakest evidence in notes apps.) Small teams and agent users need a place for "what we chose and why"; Thoth's own memory guidance tells agents to save decisions. Drop it first if the owner wants seven. |
 
-Dropped, with the evidence: monthly, quarterly and yearly notes (ranks 8, later with periodic pages); class notes
-(rank 9, students are not the core audience, open question 8); a separate journal (the daily note covers it); idea
+Dropped, with the evidence: decision records (owner's decision 1, the weakest evidence in notes apps); monthly, quarterly and yearly notes (ranks 8, later with periodic pages); class notes
+(rank 9, students are not the core audience, owner's decision 8); a separate journal (the daily note covers it); idea
 (a blank page does it); trackers (they need databases); one-on-one (Person and Meeting notes cover it).
 
 Every starter uses only Markdown that Obsidian and Thoth both read: frontmatter with `tags`, headings, lists and
@@ -378,62 +412,37 @@ tags: [todo]
 - [ ] 
 ```
 
-**Decision** (`Decision.md`)
-
-```markdown
----
-date: "{{date}}"
-status: proposed
-tags: [decision]
----
-# {{title}}
-
-## Context
-
-
-## Options
-1. 
-2. 
-
-## Decision
-
-
-## Consequences
-
-
-## Decided by
-- 
-```
-
 **Thai versions** are a task (plan Task 2): the same structure with Thai headings, the same tags in English (tags
-are identifiers that agents and Obsidian searches share), reviewed by a Thai speaker (`<!-- REVIEW -->` in each
-file until then). Thai file names, my call (open question 4): บันทึกการประชุม, สรุปโครงการ, ทบทวนประจำสัปดาห์,
-บุคคล, บันทึกการอ่าน, รายการสิ่งที่ต้องทำ, บันทึกการตัดสินใจ; the daily note stays `Daily.md` in both languages
-because Today's default template path is `Templates/Daily.md`.
+are identifiers that agents and Obsidian searches share), read by the Head of Development before release. Thai file
+names (owner's decision 4): บันทึกการประชุม, สรุปโครงการ, ทบทวนประจำสัปดาห์, บุคคล, บันทึกการอ่าน,
+รายการสิ่งที่ต้องทำ; the daily note stays `Daily.md` in both languages because Today's default template path is
+`Templates/Daily.md`. Dates filled into a Thai page are Gregorian, and `{{date:dddd}}`-style day and month names stay
+English (ADR-0051 rule 10 has no Thai names); the starters use only numeric dates.
 
-### 3. How built-ins are offered, written and updated
+### 3. How built-ins are offered and written
 
-1. **Offered.** A starter is listed (in the empty-page row and the picker) while no page in `Templates/` has its file
-   name in the current UI language (case and Unicode form ignored), and the person has not hidden the starters.
-   Listing never writes anything.
-2. **Written on first use.** Picking a starter, or choosing "Edit" on it, first writes it as
-   `Templates/<name>.md` with an exclusive create (`expectedHash: null`), in the UI language of that moment, then uses
-   it. If the create meets a file (another window made it a moment ago), that file is used instead, as Today does. The
-   first write says so once: "Added Templates/Meeting notes.md. Change it like any page." For the daily note it adds:
-   "Today's page starts from this template too."
-3. **Updated only when untouched.** Each starter ships with every text Thoth shipped before (per language), as
-   `thoth-skills.ts` does. When a written starter is about to be used and its file is exactly an older shipped text,
-   it is replaced by the current one with compare-and-swap on its hash, then used. A file that differs in any byte is
-   the person's and is never changed. The state function is the skills one (`skillState`), generalised to
-   `{ text, past }`.
+1. **Offered.** A starter is listed (in the empty-page row and the picker) while no page in `Templates/` has its
+   English or its Thai file name (case and Unicode form ignored), and the person has not hidden the starters. Listing
+   never writes anything. A person who wrote "Meeting notes" in English and then switched Thoth to Thai sees
+   `Templates/Meeting notes.md` under "Your templates", not a second, Thai-named starter.
+2. **Written on first use.** Picking a starter, or choosing "Edit" on it, first writes it as `<Templates>/<name>.md`
+   (the folder as it is spelled on disk, §1 rule 5; made if missing) with an exclusive create
+   (`expectedHash: null`), in the UI language of that moment, then uses it. If the create meets a file (another
+   window made it a moment ago), that file is used instead, as Today does; it is never replaced. The first write says
+   so once: "Added Templates/Meeting notes.md. Change it like any page." For the daily note it adds "Today's page
+   starts from this template too." only when Today's template setting is that file.
+3. **Never updated in 0.14.1.** Once written, a starter is the person's page. Thoth does not compare it with texts it
+   shipped before and does not replace it: the file name and its bytes cannot prove Thoth wrote it. A later version
+   that wants to update starters needs a record of what it wrote.
 4. **Deleted.** A written starter that the person deletes is offered again as a starter (rule 1). Nothing is recorded
    in the Space about built-ins.
 5. **Hidden.** The picker has "Hide starter templates" (and "Show Thoth's starter templates" when hidden). It is a
-   preference of this computer for this Space (stored like the sidebar's state, keyed by the Space's root), my call
-   (open question 9): it changes what Thoth shows, not the person's files.
+   preference of this computer for this Space (stored like the sidebar's state, keyed by the Space's root), owner's
+   decision 9: it changes what Thoth shows, not the person's files.
 6. **Today is unchanged** (ADR-0050 rule 13, refined): Today reads only the file `Templates/Daily.md` (or the
    template set in Settings → Today). An unwritten Daily starter does not change Today's pages; once the person writes
-   it (rule 2), Today uses it, which is what the file name means in Thoth and in Obsidian (open question 2).
+   it (rule 2), Today uses it when Today's template setting is that file, which is what the file name means in Thoth
+   and in Obsidian.
 
 ### 4. Template or blank: the desktop interface
 
@@ -441,13 +450,16 @@ because Today's default template path is `Templates/Daily.md`.
 palette's "New page" make `# Untitled` exactly as in 0.14.0 (`PrivateTree.newPage`), open it and put its name into
 rename. No template list is read on this path.
 
-**4.2 The empty-page row.** Under the title of a Private Space page whose body is empty, the page shows one quiet row:
+**4.2 The empty-page row.** Under the title of a Private Space page that was just made by New page in this window
+(owner's decision 5) and is still empty, the page shows one quiet row:
 
 > Start from a template: **Meeting notes** · **Daily note** · **Project brief** · **More templates…**
 
-- *Empty* means: after the frontmatter, the text is nothing, or one level-1 heading and white space. Any other
-  character makes the page non-empty and the row goes away; it comes back if the body is emptied again (my call; Loop
-  and Evernote do the same).
+- *Empty* means: the frontmatter holds nothing but `thoth_id` (a page with properties of its own, such as `x: 1`,
+  is not empty), and after it the text is nothing, or one level-1 heading and white space.
+- *Just made* means: New page made it in this window. The mark follows the first rename in the tree (Untitled →
+  Design sync) and is dropped once the person types in the page, or the window closes. Other empty pages do not
+  show the row; "Start this page from a template…" (4.5) reaches them.
 - The row shows up to three templates: the person's own templates first (by name), then starters in the order of the
   table in §2. "More templates…" opens the picker (4.3).
 - It is drawn by the page frame, outside the document, so it is the same in Blocks and Markdown mode, never saved,
@@ -455,11 +467,13 @@ rename. No template list is read on this path.
   (`FileWindow`), or workspace pages.
 - The list is read from the index (`vault.listPages()`) after the page is on screen; the row appears when it is ready,
   below the title, so nothing above it moves.
-- **Choosing a template here** fills the page through the page session's `restore` (ADR-0059: pending edits saved,
-  the new text written on the hash the session knows, loaded into the editor). If the page changed meanwhile
-  (another window, an agent, disk), nothing is written and the page says "The page changed, so the template was not
-  used." Afterwards a notice says "Started from Meeting notes." with **Undo**, which restores the text from before
-  (`replaced`), the same way History's Undo works. The page's history records "you".
+- **Choosing a template here** fills the page through the page session's `restore` (ADR-0059), with the text the
+  picker saw as a condition: at write time the page's last read text, the live editor text and the hash on disk must
+  all still be that version. If any differs (the person typed, another window or an agent wrote, the file changed on
+  disk), nothing is written and the page says "The page changed, so the template was not used." Afterwards a notice
+  says "Started from Meeting notes." with **Undo**, which puts the text from before back only while the page is
+  still exactly the applied text; otherwise Undo writes nothing and says the page changed. The page's history
+  records "you".
 - The caret goes to the start of the body, after the title.
 
 **4.3 The picker.** A dialog "Choose a template", from "More templates…", from the palette and from the tree's
@@ -468,24 +482,28 @@ menus:
 - A filter field ("Find a template") over a list in two groups, "Your templates" (`Templates/`) and "Thoth's starter
   templates" (offered starters), each item with its name and, for starters, a one-line description. Filtering
   matches names in Thai and English with the app's existing `searchable()` folding.
-- Up and Down move, Enter uses the highlighted template, Escape closes without doing anything. Each item has an
-  "Edit" button: it writes the starter first if needed (§3 rule 2) and opens the template page in a tab.
+- Up and Down move, Enter uses the highlighted template, Escape closes without doing anything. An "Edit <name>"
+  button after the list edits the highlighted template: it writes the starter first if needed (§3 rule 2) and opens
+  the template page in a tab.
 - Footer: "Hide starter templates" or "Show Thoth's starter templates".
 - With no templates at all (starters hidden, folder empty) the list says "No templates yet. Add a page to the
   Templates folder, or show Thoth's starters."
 
-**4.4 New page from a template.** A palette command "New page from template…" and an item of the same name after
-"New page" in the tree's folder menu and the Private Space header menu. It opens the picker; picking
-makes a page named "Untitled" (then "Untitled 2"…) in the same folder New page would use (`contextFolder`), with
-the template's text for that name, opens it and puts the name into rename, exactly like New page. Renaming updates the
-title heading as it does today; other `{{title}}` spots keep "Untitled" (a documented limit; the empty-page path
-fills the real name).
+**4.4 New page from a template.** A palette command "New page from template…" (Cmd+Option+N on a Mac, Ctrl+Alt+N
+elsewhere) and an item of the same name after "New page" in the tree's folder menu and the Private Space header menu.
+It opens the picker; picking makes the page exactly as New page does ("Untitled", then "Untitled 2"…, in the folder
+New page would use, `contextFolder`; `Vault.createPage` gives it its `thoth_id`), opens it and puts the name into
+rename. When the rename ends (a new name, or the name kept), the template is applied to the page under its final
+name, as 4.2 applies it: links are rewritten for the final file and `{{title}}` is the final name everywhere. If the
+person already changed the page, nothing is applied and the page says so. Escape in the picker makes nothing.
 
 **4.5 This page from a template.** A palette command "Start this page from a template…" is offered only while the
 active page is empty (4.2). It opens the picker and applies like 4.2. It is the keyboard path to the row.
 
-**4.6 No new shortcut in 0.14.1** (my call, open question 6). Cmd/Ctrl+Shift+N is New folder; the palette reaches both
-commands by name. Alt+Shift+N is free on the desktop if the owner wants one.
+**4.6 A shortcut** (owner's decision 6): Cmd+Option+N on a Mac, Ctrl+Alt+N elsewhere, for "New page from
+template…" (`page.newFromTemplate` in `packages/app-ui/src/keyboard/shortcuts.ts`, `code: "KeyN"` so a Mac's Option
+key, which changes the character typed, still matches). Cmd/Ctrl+Shift+N stays New folder. Option+Shift+N is not used:
+it types ˜, ˆ or ı on Mac layouts.
 
 ### 5. Accessibility
 
@@ -494,7 +512,7 @@ commands by name. Alt+Shift+N is free on the desktop if the owner wants one.
   region, so it does not interrupt someone typing.
 - The picker is the app's `Modal` with the combobox pattern the search palette uses: the filter is a `combobox` that
   controls a `listbox` through `aria-activedescendant`; groups are `group`s with their headings as names; a starter's
-  description is its option's `aria-describedby`. "Edit" buttons are reachable with Tab, not inside the option name.
+  description is its option's `aria-describedby`. The "Edit" button is reachable with Tab, outside the options.
 - Results are announced politely through the app's existing status line: "Started from Meeting notes.", "Added
   Templates/Meeting notes.md…", the conflict message. Undo is a real button in the notice.
 - Focus: closing the picker returns focus to what opened it; using a template moves focus to the editor.
@@ -505,14 +523,17 @@ commands by name. Alt+Shift+N is free on the desktop if the owner wants one.
 ### 6. Obsidian compatibility
 
 - `Templates/` is the folder Obsidian users most often set, and the starters use only `{{title}}`, `{{date}}` and
-  `{{time}}`, which Obsidian's core plugin fills the same way. A person who sets Obsidian's template folder to
-  `Templates` gets Thoth's written starters in "Insert template".
+  `{{time}}`, which Obsidian's core plugin fills the same way. Obsidian uses the folder only if its Templates plugin
+  is set to it: a person who sets Obsidian's template folder to `Templates` gets Thoth's written starters in "Insert
+  template".
+- A template of the person's own that has a `thoth_id` (because Thoth adopted it) is copied with that `thoth_id` when
+  Obsidian inserts it; Thoth's own path removes it. Thoth's starters have no `thoth_id` when written.
 - Thoth never writes `.obsidian/` (ADR-0045, ADR-0051 rule 5). Reading Obsidian's template folder setting once, as
   ADR-0051 rule 11 does for daily notes, is open question 3; its file and keys must be checked against Obsidian
   before relying on them.
 - Templater syntax in a person's own template is left as written (ADR-0051 rule 10).
 
-### 7. Workspaces and the web app: later
+### 7. Workspaces and the web app: after 0.15.0
 
 Not small enough for 0.14.1:
 
@@ -546,8 +567,8 @@ systems (a `templates/` folder on Windows or macOS is the same folder). Nothing 
 
 ## Tests
 
-Listed per task in the plan. In short: unit tests for empty-page detection, the starter state machine and the shared
-"text from a template" function; component tests for the row, the picker's keyboard and filter, and Undo; an e2e run
+Listed per task in the plan. In short: unit tests for empty-page detection, starter creation and the
+shared "text from a template" function; component tests for the row, the picker's keyboard and filter, and Undo; an e2e run
 in English and Thai with axe on the row and the picker, which also checks that Cmd/Ctrl+N still makes `# Untitled`
 with no dialog.
 
@@ -556,7 +577,7 @@ with no dialog.
 - `docs/user/using-thoth.md` and `.th.md`: a "Templates" section (the row, the picker, the folder, starters, Obsidian).
 - `docs/user/getting-started.md` and `.th.md`: one line under making pages.
 - `docs/backlog.md`: remove "'New page from template' command (S), ADR-0051"; add "Templates in workspaces and the web
-  app (S–M), ADR-0060" and "A default template per folder (S), ADR-0060".
+  app (S–M, after 0.15.0), ADR-0060" and "A default template per folder (S), ADR-0060".
 
 ## CHANGELOG lines
 
@@ -564,13 +585,13 @@ with no dialog.
 
 - Templates: a new, empty page offers "Start from a template" under its title, and "New page from template…" is in
   the command palette and the page tree's menus. Templates are ordinary pages in your Templates folder, filled in with
-  the date, time and page name the way Obsidian fills them. Eight starters come with Thoth (meeting notes, daily note,
-  project brief, weekly review, person, reading notes, to-do list, decision), in English and Thai; Thoth adds one to
-  your Templates folder only when you first use it. A plain new page (Cmd/Ctrl+N) is unchanged.
+  the date, time and page name the way Obsidian fills them. Seven starters come with Thoth (meeting notes, daily
+  note, project brief, weekly review, person, reading notes, to-do list), in English and Thai; Thoth adds one to your
+  Templates folder only when you first use it. A plain new page (Cmd/Ctrl+N) is unchanged.
 
 ## Strings (English and Thai)
 
-Thai marked `// REVIEW`. Thai uses "แม่แบบ" for template, as Settings → Today already does.
+Thai is read by the Head of Development; no markers. Thai uses "แม่แบบ" for template, as Settings → Today already does.
 
 | Key (desktop unless noted) | English | Thai |
 | --- | --- | --- |
@@ -590,36 +611,24 @@ Thai marked `// REVIEW`. Thai uses "แม่แบบ" for template, as Setting
 | `templates.today` | Today's page starts from this template too. | หน้าของวันนี้จะเริ่มจากแม่แบบนี้ด้วย |
 | `templates.changed` | The page changed, so the template was not used. | หน้านี้เปลี่ยนไปแล้ว จึงไม่ได้ใช้แม่แบบ |
 | `templates.failed(detail)` | Could not use the template: ${detail} | ใช้แม่แบบไม่ได้: ${detail} |
+| `templates.savedNotUsed(path, detail)` | Added ${path}, but could not use it on this page: ${detail} | เพิ่ม ${path} แล้ว แต่ใช้กับหน้านี้ไม่ได้: ${detail} |
+| `templates.notFolder` | Templates is a file, not a folder, so no template was added. Rename that file to use templates. | Templates เป็นไฟล์ ไม่ใช่โฟลเดอร์ จึงเพิ่มแม่แบบไม่ได้ เปลี่ยนชื่อไฟล์นั้นก่อนเพื่อใช้แม่แบบ |
+| `templates.ambiguous(name)` | More than one file in Templates is called ${name}. Rename one of them. | ในโฟลเดอร์ Templates มีไฟล์ชื่อ ${name} มากกว่าหนึ่งไฟล์ เปลี่ยนชื่อไฟล์หนึ่งก่อน |
+| `templates.undoChanged` | The page changed after the template was used, so Undo did nothing. | หน้านี้เปลี่ยนไปหลังจากใช้แม่แบบ จึงเลิกทำไม่ได้ |
 | `commands.pageFromTemplate` (app-ui) | New page from template… | หน้าใหม่จากแม่แบบ… |
 | `commands.applyTemplate` (app-ui) | Start this page from a template… | เริ่มหน้านี้จากแม่แบบ… |
 | `tree.newPageFromTemplate` (app-ui) | New page from template… | หน้าใหม่จากแม่แบบ… |
-| starter names | Meeting notes, Daily note, Project brief, Weekly review, Person, Reading notes, To-do list, Decision | บันทึกการประชุม, บันทึกประจำวัน, สรุปโครงการ, ทบทวนประจำสัปดาห์, บุคคล, บันทึกการอ่าน, รายการสิ่งที่ต้องทำ, บันทึกการตัดสินใจ |
-| starter descriptions | Agenda, notes, decisions and action items · Plan, notes and what got done · Why, scope, people and milestones · Wins, lessons and next week's top three · Who they are, with a running log · Key ideas, quotes and what to do next · Now, next, later and waiting · Context, options, the choice and its consequences | วาระ บันทึก ข้อสรุป และงานที่ต้องทำ · แผน บันทึก และสิ่งที่ทำเสร็จ · เหตุผล ขอบเขต คน และหมุดหมาย · สิ่งที่ดี บทเรียน และสามเรื่องหลักของสัปดาห์หน้า · เขาเป็นใคร พร้อมบันทึกต่อเนื่อง · แนวคิดหลัก คำพูด และสิ่งที่จะทำต่อ · ตอนนี้ ถัดไป ภายหลัง และรออยู่ · บริบท ทางเลือก สิ่งที่เลือก และผลที่ตามมา |
+| starter names | Meeting notes, Daily note, Project brief, Weekly review, Person, Reading notes, To-do list | บันทึกการประชุม, บันทึกประจำวัน, สรุปโครงการ, ทบทวนประจำสัปดาห์, บุคคล, บันทึกการอ่าน, รายการสิ่งที่ต้องทำ |
+| starter descriptions | Agenda, notes, decisions and action items · Plan, notes and what got done · Why, scope, people and milestones · Wins, lessons and next week's top three · Who they are, with a running log · Key ideas, quotes and what to do next · Now, next, later and waiting | วาระ บันทึก ข้อสรุป และงานที่ต้องทำ · แผน บันทึก และสิ่งที่ทำเสร็จ · เหตุผล ขอบเขต คน และหมุดหมาย · สิ่งที่ดี บทเรียน และสามเรื่องหลักของสัปดาห์หน้า · เขาเป็นใคร พร้อมบันทึกต่อเนื่อง · แนวคิดหลัก คำพูด และสิ่งที่จะทำต่อ · ตอนนี้ ถัดไป ภายหลัง และรออยู่ |
 
 ## Left to the builder
 
 - Where the "empty body" check runs (the editor's update event or the session's text), as long as typing stays as
   fast as it is.
-- `createUniquePage` takes a synchronous text callback: prepare the relinked template for the folder first, then
-  fill `{{title}}` and the title per candidate name in the callback.
 - Exact wording of descriptions, within the table's meaning.
 
 ## Open questions
 
-1. **The starter set.** Eight as in §2? Decision is the weakest by usage data; To-do list overlaps a blank page with a
-   task list. Blocks: Task 2's files only.
-2. **The Daily starter and Today.** Writing `Templates/Daily.md` (first use of the Daily starter) makes Today start
-   from it. My call: yes, and say so in the notice. The alternative is a different file name, which Obsidian users
-   would not expect. Blocks: nothing; it is the file name.
-3. **The template folder.** Fixed `Templates` in 0.14.1 (my call). A setting, or reading Obsidian's template folder
-   once as ADR-0051 rule 11 does for daily notes, is a small later task; which one? Blocks: nothing in 0.14.1.
-4. **Thai file names for starters** when the UI is Thai (my call: yes; Craft's gallery follows the app language).
-   Always-English names would keep one name per template across languages. Blocks: Task 2.
-5. **The row on every empty page,** not only pages just made (my call: every empty page; it is quiet and stateless).
-   Blocks: Task 5's empty-page rule.
-6. **A shortcut** for "New page from template…": none (my call) or Alt+Shift+N on the desktop. Blocks: nothing.
-7. **Leave `Templates/` out of Timeline and link suggestions?** My call: no, they are ordinary pages, and a person may
-   look for one. Blocks: nothing.
-8. **A class notes starter** for students (rank 9). My call: not in the first set. Blocks: nothing.
-9. **Hidden starters:** per computer (my call) or recorded in the Space so every computer agrees? Blocks: Task 3.
-10. **Workspaces and the web app** (§7): 0.15 or later? Blocks: nothing in 0.14.1.
+All ten were answered by the owner on 2026-12-03 ("Owner's final decisions" at the top). Still open for a later
+version: a template folder setting or reading Obsidian's setting once, a default template per folder, and updating
+starters (which needs a record of what Thoth wrote).
