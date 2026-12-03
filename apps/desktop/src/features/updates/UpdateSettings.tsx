@@ -48,7 +48,13 @@ function Section({ host, service }: { host: NonNullable<ReturnType<typeof useSes
           role="switch"
           checked={settings.notify}
           aria-describedby="update-notify-hint"
-          onChange={(e) => void host.setNotify(e.target.checked).then(setSettings, () => undefined)}
+          onChange={(e) =>
+            void host.setNotify(e.target.checked).then((next) => {
+              setSettings(next);
+              // Off: the popup a check already showed goes too (it comes back only once the person turns it on).
+              if (!next.notify) service.later();
+            }, () => undefined)
+          }
         />
         <label htmlFor="update-notify">{t.notify}</label>
         <small id="update-notify-hint" className="muted">

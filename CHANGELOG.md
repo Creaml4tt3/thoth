@@ -20,6 +20,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - Page history and Deleted pages: Restore and Bring back now wait until the text of the version you picked has loaded, so a quick click or arrow key can no longer restore the version before it, or bring back one page's text under another page's name.
 - Proposed changes: a Decline that did not go through no longer hides the proposal. It stays in the list with the reason, so you can decline it again.
 - Closing a window, Quit and "Restart now" no longer lose edits that could not be saved: the window stays open and says which page was not saved, and Quit or the restart goes ahead only once every window has saved. A window that does not answer is no longer closed without asking you (in English or Thai), and a window whose edits can never be saved can still be closed with "Discard edits and close". A board saved while you close it counts too.
+- Turning off "Tell me when a new version is out" now closes an update popup already showing, and a check that was on its way when you turned it off shows nothing.
 
 ## [0.14.0] - 2026-12-02
 

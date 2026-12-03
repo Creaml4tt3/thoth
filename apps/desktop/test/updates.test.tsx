@@ -317,6 +317,17 @@ describe("Settings → Updates", () => {
     expect((screen.getByRole("button", { name: "Check now" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("turning it off closes a popup the first check already showed", async () => {
+    updates.answer = newer();
+    const app = await start();
+    await findPopup();
+    const toggle = (await openSettings(app)) as HTMLInputElement;
+    await waitFor(() => expect(toggle.checked).toBe(true));
+    await app.user.click(toggle);
+    await waitFor(() => expect(updates.notify).toBe(false));
+    await waitFor(() => expect(popup()).toBeNull());
+  });
+
   it("shows the switch as it is in the host", async () => {
     updates.notify = false;
     const app = await start();
