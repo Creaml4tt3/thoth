@@ -371,11 +371,15 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
     if (!(await flush())) return state.conflict ? "conflict" : "error";
     const outcome = await enqueue(async (): Promise<RestoreOutcome> => {
       if (disposed || !base || state.phase !== "ready" || !state.editable || state.conflict) return "error";
-      if (changed()) return "conflict";
-      // The text on the page right before the restore, the just-saved edits included: what an Undo puts back.
-      const replaced = base.source;
-      if (source === replaced) return { replaced };
+      // Read-only (in every pane: the bridge reaches them all) from the last check until the new text is loaded, so
+      // nothing typed meanwhile is replaced by `editor.load`. Opened again however this ends.
+      editor.setEditable(false);
       try {
+        // Typing that came after the flush is not part of what the page is about to replace.
+        if (changed() || editor.markdown() !== base.source) return "conflict";
+        // The text on the page right before the restore, the just-saved edits included: what an Undo puts back.
+        const replaced = base.source;
+        if (source === replaced) return { replaced };
         if (!serverChecked) {
           const disk = await readDisk();
           if (!disk || disk.hash !== base.hash) return "conflict";
@@ -390,6 +394,8 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
         if (store.isConflict(error)) return "conflict";
         set({ error: message(error) });
         return "error";
+      } finally {
+        if (!disposed && !state.conflict) editor.setEditable(state.editable);
       }
     });
     if (outcome === "conflict") await checkDisk();
