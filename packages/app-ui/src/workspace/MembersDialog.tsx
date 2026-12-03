@@ -126,6 +126,8 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
   }, [confirm]);
   /** The list shows this person as the only owner: leaving is refused by the server, so it is not offered. */
   const onlyOwner = members !== null && members.some((m) => m.userId === me && m.role === "owner") && members.filter((m) => m.role === "owner").length === 1;
+  /** Leaving is offered only once the list shows this person is not the only owner. */
+  const canLeave = me !== null && members !== null && !onlyOwner;
 
   const room = maxMembers === undefined || members === null ? Infinity : Math.max(0, maxMembers - members.length);
   useEffect(() => {
@@ -164,7 +166,7 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
   const leave = async () => {
     setConfirm(null);
     setError(null);
-    if (me === null) return;
+    if (me === null || !canLeave) return;
     try {
       await client.removeMember(workspace.id, me);
       if (live.current) onLeft();
@@ -226,7 +228,7 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
           <Button ref={cancelButton} variant="quiet" small onClick={() => setConfirm(null)}>
             {t.cancel}
           </Button>
-          <Button variant="danger" small onClick={() => void (confirm.kind === "remove" ? remove(confirm.member) : leave())}>
+          <Button variant="danger" small disabled={confirm.kind === "leave" && !canLeave} onClick={() => void (confirm.kind === "remove" ? remove(confirm.member) : leave())}>
             {confirm.kind === "remove" ? t.removeConfirm : t.leaveConfirm}
           </Button>
         </div>
@@ -267,7 +269,7 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
         {!admin && <p className="share-note">{t.readOnlyNote}</p>}
         {admin && !owner && <p className="share-note">{t.ownersNote}</p>}
         <div className="members-leave">
-          <Button variant="danger" small disabled={me === null || onlyOwner} aria-describedby={onlyOwner ? ids.onlyOwner : undefined} onClick={() => setConfirm({ kind: "leave" })}>
+          <Button variant="danger" small disabled={!canLeave} aria-describedby={onlyOwner ? ids.onlyOwner : undefined} onClick={() => setConfirm({ kind: "leave" })}>
             {t.leave}
           </Button>
           {onlyOwner && (
