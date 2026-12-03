@@ -56,7 +56,7 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
   const [members, setMembers] = useState<Member[] | null>(null);
   const [links, setLinks] = useState<InviteLink[] | null>(null);
   const [created, setCreated] = useState<InviteLinkCreated | null>(null);
-  const [role, setRole] = useState<InviteRole>("editor");
+  const [role, setRole] = useState<InviteRole>("viewer");
   const [expiry, setExpiry] = useState<InviteExpiry>(7);
   const [uses, setUses] = useState<InviteUses>(1);
   const [busy, setBusy] = useState(false);
@@ -323,7 +323,7 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
             </fieldset>
             <div className="move-actions">
               <Button variant="primary" type="submit" disabled={busy || room < 1}>
-                {busy ? t.creating : t.create}
+                {busy ? t.creating : t.create(t.roles[role])}
               </Button>
             </div>
           </form>

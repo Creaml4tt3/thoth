@@ -46,10 +46,10 @@ describe("Members… in the web client", () => {
     // Owners first, then by name.
     await waitFor(() => expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringMatching(/^Ada Lovelace \(you\)/), expect.stringMatching(/^Kim/)]));
     const invite = within(dialog).getByRole("region", { name: "Invite people" });
-    await browser.user.click(within(invite).getByRole("button", { name: "Create invite link" }));
+    await browser.user.click(within(invite).getByRole("button", { name: "Create viewer invite link" }));
     const field = (await within(invite).findByRole("textbox", { name: "Invite link" })) as HTMLInputElement;
     expect(field.value).toBe(`${SERVER}/i/${browser.ws.invites[0]!.token}`);
-    expect([browser.ws.invites[0]!.role, browser.ws.invites[0]!.maxUses]).toEqual(["editor", 1]);
+    expect([browser.ws.invites[0]!.role, browser.ws.invites[0]!.maxUses]).toEqual(["viewer", 1]);
     expect(within(invite).getByText(/shown only this once/)).toBeTruthy();
     expect(await axeViolations(dialog)).toEqual([]);
   });

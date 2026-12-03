@@ -77,13 +77,17 @@ describe("Members… for an owner", () => {
     const { app, ws } = await workspace();
     const dialog = await openMembers(app);
     const invite = within(dialog).getByRole("region", { name: "Invite people" });
-    expect((within(invite).getByRole("radio", { name: "Editor" }) as HTMLInputElement).checked).toBe(true);
+    // The least access by default, and the button says which role the link gives.
+    expect((within(invite).getByRole("radio", { name: "Viewer" }) as HTMLInputElement).checked).toBe(true);
     expect((within(invite).getByRole("radio", { name: "7 days" }) as HTMLInputElement).checked).toBe(true);
     expect((within(invite).getByRole("radio", { name: "1 person" }) as HTMLInputElement).checked).toBe(true);
+    expect(within(invite).getByRole("button", { name: "Create viewer invite link" })).toBeTruthy();
+    await app.user.click(within(invite).getByRole("radio", { name: "Editor" }));
+    expect(within(invite).queryByRole("button", { name: "Create viewer invite link" })).toBeNull();
     await app.user.click(within(invite).getByRole("radio", { name: "Viewer" }));
     await app.user.click(within(invite).getByRole("radio", { name: "30 days" }));
     await app.user.click(within(invite).getByRole("radio", { name: "5 people" }));
-    await app.user.click(within(invite).getByRole("button", { name: "Create invite link" }));
+    await app.user.click(within(invite).getByRole("button", { name: "Create viewer invite link" }));
     const field = (await within(invite).findByRole("textbox", { name: "Invite link" })) as HTMLInputElement;
     const link = ws.invites[0]!;
     expect(field.value).toBe(`http://127.0.0.1:8080/i/${link.token}`);
@@ -283,7 +287,7 @@ describe("Teams and Visible to…", () => {
     expect(within(dialog).getByRole("button", { name: "Remove Cy from the workspace" })).toBeTruthy();
     expect(within(dialog).getByText("Only an owner can make someone an owner, or change or remove an owner.")).toBeTruthy();
     const invite = within(dialog).getByRole("region", { name: "Invite people" });
-    await app.user.click(within(invite).getByRole("button", { name: "Create invite link" }));
+    await app.user.click(within(invite).getByRole("button", { name: "Create viewer invite link" }));
     await waitFor(() => expect(ws.invites).toHaveLength(1));
   });
 
