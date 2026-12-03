@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 function Keys({ onClose }: { onClose(): void }) {
-  useShortcuts("desktop", { "tab.close": onClose }, "linux");
+  useShortcuts("desktop", { "tab.close": onClose }, "other");
   return null;
 }
 
