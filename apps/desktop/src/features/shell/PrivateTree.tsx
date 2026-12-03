@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
+import { requestShowSidebar } from "@thoth/app-ui/ui/sidebar-hidden.ts";
+import { loadSidebarLayout, saveSectionCollapsed } from "../../app/sidebar-store.ts";
+import { PRIVATE_SECTION } from "./sections.ts";
 import { basename, dirname, extname, stripExtension } from "@thoth/domain";
 import { roleCan } from "@thoth/workspace-protocol";
 import type { OrderRecord } from "@thoth/local-store";
@@ -739,15 +743,22 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
           {error}
         </p>
       )}
-      {picking !== null && (
-        <DesktopTemplatePicker
-          onPick={(id) => {
-            setPicking(null);
-            void newPage(picking, id);
-          }}
-          onClose={() => setPicking(null)}
-        />
-      )}
+      {/* Outside the sidebar: it may be hidden (inert) or this section folded, and the picker must still be usable. */}
+      {picking !== null &&
+        createPortal(
+          <DesktopTemplatePicker
+            onPick={(id) => {
+              setPicking(null);
+              // The rename field that follows is in this tree: show the sidebar and unfold the section first.
+              requestShowSidebar();
+              const { collapsed } = loadSidebarLayout(connection.root);
+              if (collapsed.includes(PRIVATE_SECTION)) saveSectionCollapsed(connection.root, collapsed.filter((c) => c !== PRIVATE_SECTION));
+              void newPage(picking, id);
+            }}
+            onClose={() => setPicking(null)}
+          />,
+          document.body,
+        )}
       {menu && menu.path === null && (
         <ContextMenu
           label={t.pagesInSpace}

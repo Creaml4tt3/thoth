@@ -100,6 +100,21 @@ describe("New page from template…", () => {
     expect(await app.read("Docs/Untitled.md")).toBe("# Untitled\n");
   });
 
+  it("with the sidebar hidden, the picker still opens where it can be used, and the rename field is shown after a choice", async () => {
+    const app = await openApp(root);
+    await tree();
+    await app.user.click(screen.getByRole("button", { name: "Hide sidebar" }));
+    await waitFor(() => expect(document.querySelector(".sidebar")?.hasAttribute("inert")).toBe(true));
+    await app.user.keyboard("{Control>}{Alt>}n{/Alt}{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Choose a template" });
+    expect(dialog.closest(".sidebar")).toBeNull();
+    expect(document.activeElement).toBe(within(dialog).getByRole("combobox", { name: "Find a template" }));
+    await app.user.keyboard("{Enter}");
+    const field = await screen.findByRole("textbox", { name: "Rename Untitled" });
+    await waitFor(() => expect(document.querySelector(".sidebar")?.hasAttribute("inert")).toBe(false));
+    expect(field.closest("[hidden]")).toBeNull();
+  });
+
   it("the plain New page is unchanged", async () => {
     const app = await openApp(root);
     await tree();
