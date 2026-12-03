@@ -34,6 +34,8 @@ enum Answer {
     Drip,
     /// Accepts and never answers.
     Silent,
+    /// Waits, then answers as `Full`: a request still on its way when the test does something else.
+    Late(Duration, u16, Vec<(&'static str, String)>, Vec<u8>),
 }
 
 type Routes = Arc<Mutex<HashMap<String, Answer>>>;
@@ -136,6 +138,11 @@ fn serve(stream: TcpStream, routes: &Routes, seen: &Arc<Mutex<Vec<String>>>) {
             }
         }
         Answer::Silent => std::thread::sleep(Duration::from_secs(20)),
+        Answer::Late(wait, status, headers, body) => {
+            std::thread::sleep(wait);
+            write_head(&mut out, status, &headers, Some(body.len()));
+            let _ = out.write_all(&body);
+        }
     }
 }
 
@@ -767,6 +774,26 @@ fn a_clock_set_back_does_not_stop_the_checks_for_ever() {
     clock.back(10 * 24 * 3600);
     assert_eq!(state(&notice.check(false)), "available");
     assert_eq!(server.count(), 2);
+}
+
+#[test]
+fn a_check_on_its_way_when_the_notice_is_turned_off_tells_of_nothing() {
+    let server = Server::start();
+    server
+        .route("/latest.json", Answer::Late(Duration::from_millis(600), 200, vec![("content-type", "application/json".into())], latest("0.2.0").into_bytes()));
+    let notice = Arc::new(updates("0.1.3", &server.url("/latest.json"), true, &Clock::new(), None));
+    let checking = std::thread::spawn({
+        let notice = notice.clone();
+        move || notice.check(false)
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while server.count() == 0 {
+        assert!(std::time::Instant::now() < deadline, "the check never asked");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The person turns the notice off while the answer is still on its way: no popup comes of it.
+    assert_eq!(notice.settings(&json!({ "notify": false })).unwrap()["notify"], false);
+    assert_eq!(state(&checking.join().unwrap()), "off");
 }
 
 #[test]

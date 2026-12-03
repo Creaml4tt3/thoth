@@ -367,7 +367,8 @@ impl Updates {
     ///
     /// The answer's `state` is one of:
     /// - `unavailable`: this build has no update notice; nothing was requested.
-    /// - `off`: the person turned the notice off (a forced check too); nothing was requested.
+    /// - `off`: the person turned the notice off (a forced check too); nothing was requested, or the answer of a
+    ///   request already on its way is dropped.
     /// - `waiting`: this run of the app asked less than 24 hours ago (from any window); nothing was requested
     ///   (`force` skips this wait). The first check after the app starts is never `waiting`.
     /// - `failed`: the request or the file was not good. It counts as a check: the next one in this run is 24 hours
@@ -397,7 +398,12 @@ impl Updates {
             (state.skipped.clone(), state.install && self.can_install())
         };
         let Some(current) = &self.current else { return json!({ "state": "unavailable" }) };
-        let Some(latest) = self.fetch() else { return json!({ "state": "failed", "checkedAt": now }) };
+        let fetched = self.fetch();
+        // Turned off while the answer was on its way: it tells of nothing (no popup comes of a choice already made).
+        if !locked(&self.state).notify {
+            return json!({ "state": "off" });
+        }
+        let Some(latest) = fetched else { return json!({ "state": "failed", "checkedAt": now }) };
         if !is_offered(current, &latest.version) {
             return json!({ "state": "current", "checkedAt": now });
         }
