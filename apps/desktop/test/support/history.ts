@@ -57,11 +57,16 @@ export class FakeHistory implements PageHistory {
   watch<T extends VaultFs>(fs: T): T {
     const rename: VaultFs["rename"] = fs.rename.bind(fs);
     (fs as VaultFs).rename = async (from, to, options) => {
-      // The text is read before the rename and recorded right after it, with no await between: a test that sees the
-      // new file on disk always sees its version too.
+      // Recorded before the rename, and taken back if it fails: a no-replace rename (link, then unlink) shows the new
+      // file before it resolves, and a test that sees the file must see its version too.
       const saved = from.startsWith(".thoth/tmp/") && /\.md$/.test(to) ? decodeText(await fs.readFile(from)).text : null;
-      await rename(from, to, options);
-      if (saved !== null) this.record(to, saved, options?.by ?? { kind: "you" }, 10);
+      const version = saved === null ? null : this.record(to, saved, options?.by ?? { kind: "you" }, 10);
+      try {
+        await rename(from, to, options);
+      } catch (error) {
+        if (version) this.versions = this.versions.filter((v) => v.id !== version.id);
+        throw error;
+      }
     };
     return fs;
   }
