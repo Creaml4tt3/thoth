@@ -47,6 +47,11 @@ export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggle
   const index = Math.min(active, Math.max(0, shown.length - 1));
   const current = shown[index];
   const optionId = (i: number) => `${listId}-${i}`;
+  // The highlighted option stays in view as the keys move it (the list scrolls).
+  const activeId = current ? optionId(index) : null;
+  useEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const last = shown.length - 1;

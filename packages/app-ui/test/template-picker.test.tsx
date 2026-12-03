@@ -10,6 +10,8 @@ import { StringsContext } from "../src/strings/index.ts";
 import { th } from "../src/strings/th.ts";
 
 afterEach(() => cleanup());
+// jsdom has no scrollIntoView; the picker calls it on the highlighted option.
+Element.prototype.scrollIntoView ??= function () {};
 
 const ITEMS: PickerItem[] = [
   { id: "page:Templates/Retro.md", name: "Retro", group: "yours", folder: "Work" },
@@ -42,6 +44,19 @@ describe("TemplatePicker", () => {
     await userEvent.keyboard("{ArrowDown}{Enter}");
     expect(on.pick).toHaveBeenCalledWith("starter:meeting");
     expect(screen.getByRole("option", { name: "Meeting notes" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("scrolls the highlighted option into view as it moves", async () => {
+    const seen: string[] = [];
+    const spy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      seen.push(this.querySelector(".result-title")?.textContent ?? "");
+    });
+    setup();
+    await userEvent.keyboard("{End}");
+    expect(seen.at(-1)).toBe("Daily note");
+    await userEvent.keyboard("{ArrowUp}");
+    expect(seen.at(-1)).toBe("Meeting notes");
+    spy.mockRestore();
   });
 
   it("Escape closes and does nothing else", async () => {
