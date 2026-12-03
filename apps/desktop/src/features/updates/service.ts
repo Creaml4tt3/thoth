@@ -90,6 +90,8 @@ function statusOf(answer: Exclude<UpdateCheck, { state: "available" }>): CheckSt
 export function createUpdateService(updates: Updates, links: Links | undefined, options: UpdateServiceOptions): UpdateService {
   let state: UpdateServiceState = { offer: null, latest: null, status: "idle", install: { phase: "idle" }, problem: null };
   let running: Promise<void> | null = null;
+  /** Counts the host's progress events: an answer to a call made before the latest one must not cover it. */
+  let heard = 0;
   const listeners = new Set<() => void>();
   const set = (next: Partial<UpdateServiceState>) => {
     state = { ...state, ...next };
@@ -145,7 +147,10 @@ export function createUpdateService(updates: Updates, links: Links | undefined, 
       let stopEvents: (() => void) | undefined;
       // The host's update, at once (another window may have started it) and then as it changes.
       void updates
-        .onProgress((install) => live && follow(install))
+        .onProgress((install) => {
+          heard++;
+          if (live) follow(install);
+        })
         .then((remove) => (live ? (stopEvents = remove) : remove()))
         .catch(() => undefined);
       void updates
@@ -195,10 +200,12 @@ export function createUpdateService(updates: Updates, links: Links | undefined, 
       set({ problem: null });
       const saved = await (options.flush ?? (async () => true))().catch(() => false);
       if (!saved) return set({ problem: { kind: "save" } });
+      const before = heard;
       const answer = await updates.restart({ ...restartOptions, ...(options.root ? { reopen: options.root } : {}) }).catch(() => null);
       if (answer === null) return follow({ phase: "failed", reason: "failed" });
       if (answer.state === "busy") return set({ problem: { kind: "busy", runs: answer.runs } });
-      follow({ phase: "restarting" });
+      // The host tells "restarting" (and "ready" again if the shell stopped it) as events too: those are newer.
+      if (heard === before) follow({ phase: "restarting" });
     },
   };
 }

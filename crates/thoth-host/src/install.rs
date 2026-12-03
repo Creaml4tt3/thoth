@@ -202,11 +202,12 @@ impl InApp {
         }
         *phase = Phase::Restarting(fetched.clone());
         drop(phase);
+        // Told before the shell starts: it may stop the restart (`stopped`, "ready") before `restart` returns.
+        (self.events)(PROGRESS_EVENT, json!({ "phase": "restarting" }));
         if let Err(error) = self.installer.restart() {
-            *locked(&self.phase) = Phase::Ready(fetched);
+            self.set(Phase::Ready(fetched));
             return Err(error);
         }
-        (self.events)(PROGRESS_EVENT, json!({ "phase": "restarting" }));
         Ok(json!({ "state": "restarting" }))
     }
 
@@ -310,5 +311,35 @@ impl Installer for ScriptedInstaller {
             f();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::OnceLock;
+
+    #[test]
+    fn a_restart_the_shell_stops_while_it_starts_ends_on_ready_for_every_window() {
+        // The shell can stop the quit (a window could not save) before `restart` returns: the last word must be "ready".
+        let me: Arc<OnceLock<Arc<InApp>>> = Arc::default();
+        let hook = me.clone();
+        let installer = ScriptedInstaller::new(Ok(Fetched { version: "0.2.4".into(), installed: true })).on_restart(move || {
+            hook.get().unwrap().stopped();
+        });
+        let events: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let sink = events.clone();
+        let in_app = InApp::new(Arc::new(installer), Some(Arc::new(move |_: &str, v: Value| locked(&sink).push(v))));
+        let _ = me.set(in_app.clone());
+        in_app.start();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while in_app.status()["phase"] != "ready" {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(in_app.restart(false, 0).unwrap()["state"], "restarting");
+        let ready = json!({ "phase": "ready", "version": "0.2.4", "installed": true });
+        assert_eq!(in_app.status(), ready);
+        assert_eq!(locked(&events).last(), Some(&ready));
     }
 }
