@@ -1,7 +1,7 @@
 // Template placeholders (ADR-0051 rule 10): date, time and title filled with Obsidian's defaults or a pattern; unknown
 // placeholders, unsupported patterns, Templater code and anything in code blocks or inline code left exactly as written.
 import { describe, expect, it } from "vitest";
-import { fillPlaceholders } from "../src/index.ts";
+import { fillPlaceholders, parseFrontmatter } from "../src/index.ts";
 
 const NOV_4 = new Date(2026, 10, 4, 9, 5); // a Wednesday
 
@@ -34,5 +34,33 @@ describe("fillPlaceholders, more code", () => {
   it("changes nothing without placeholders", () => {
     const text = "# Plain\n\n{ { date } } and {date}\n";
     expect(fill(text)).toBe(text);
+  });
+});
+
+describe("fillPlaceholders, a title in the frontmatter", () => {
+  const title = `Bob's: "plan" \\ #1`;
+  const fill = (source: string) => fillPlaceholders(source, { now: NOV_4, title });
+  it.each([
+    ["plain", "title: {{title}}"],
+    ["plain, with more text", "title: Notes {{title}}"],
+    ["double-quoted", 'title: "{{title}}"'],
+    ["single-quoted", "title: '{{title}}'"],
+    ["in a list", 'aliases: ["{{title}}"]'],
+  ])("keeps the YAML valid when %s", (_, line) => {
+    const out = fill(`---\n${line}\ndate: "{{date}}"\n---\n# {{title}}\n`);
+    const parsed = parseFrontmatter(out);
+    expect(parsed.error).toBeUndefined();
+    const value = parsed.data["title"] ?? (parsed.data["aliases"] as string[])[0];
+    expect(value).toBe(line.includes("Notes") ? `Notes ${title}` : title);
+    expect(parsed.data["date"]).toBe("2026-11-04");
+    expect(out.endsWith(`---\n# ${title}\n`)).toBe(true);
+  });
+
+  it("leaves a title that needs no quoting as it is", () => {
+    expect(fillPlaceholders("---\ntitle: {{title}}\n---\n", { now: NOV_4, title: "Design sync" })).toBe("---\ntitle: Design sync\n---\n");
+  });
+
+  it("never fills placeholders that come in with the title", () => {
+    expect(fillPlaceholders("---\ntitle: \"{{title}}\"\n---\n{{title}}", { now: NOV_4, title: "{{date}}" })).toBe('---\ntitle: "{{date}}"\n---\n{{date}}');
   });
 });

@@ -3,12 +3,10 @@
  * the daily notes setting (`.thoth/daily.json`; 0.6.0's `Daily/YYYY-MM-DD.md` by default), made on first use from the
  * setting's template when it exists. An existing page (in any letter case or Unicode form) is opened, never changed.
  */
-import { fillPlaceholders, LinkResolver, updateFrontmatter } from "@thoth/content";
+import { updateFrontmatter } from "@thoth/content";
 import { basename, collisionKey, newStableId, stripExtension } from "@thoth/domain";
 import { ConflictError, dailyPath, readDailySettings, type DailySettings, type Vault } from "@thoth/local-store";
-import { applyRewrites } from "@thoth/transfer";
-import { relinked } from "./duplicate.ts";
-import { retitle } from "./rename.ts";
+import { textFromTemplate } from "./from-template.ts";
 
 /** Milliseconds until the next local midnight: when the card's date changes. */
 export function msUntilMidnight(now: Date): number {
@@ -27,14 +25,7 @@ async function todayText(vault: Vault, settings: DailySettings, path: string, no
   const title = stripExtension(basename(path));
   const template = settings.template ? await vault.readPage(settings.template).catch(() => null) : null;
   if (!settings.template || !template?.editable) return updateFrontmatter(`# ${title}\n`, { thoth_id: newStableId() });
-  const [scan, pages, folders] = await Promise.all([vault.scanFiles(), vault.listPages(), vault.listFolders()]);
-  const resolvable = pages.map((p) => ({ path: p.path, aliases: p.aliases }));
-  const before = new LinkResolver(scan.files, resolvable, folders);
-  const after = new LinkResolver([...scan.files, path], [...resolvable, { path, aliases: [] }], folders);
-  let text = applyRewrites(template.source, relinked(settings.template, path, template.source, before, after, (p) => p), { labelBareWikilinks: true });
-  text = fillPlaceholders(text, { now, title });
-  text = retitle(path, text, stripExtension(basename(settings.template)), title);
-  return updateFrontmatter(text, { thoth_id: newStableId() });
+  return textFromTemplate(vault, { path: settings.template, source: template.source }, path, { title, now, thothId: newStableId() });
 }
 
 /** Today's page: the existing one, or where it would go and the text it would start with. Nothing is written. */
