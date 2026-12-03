@@ -447,6 +447,11 @@ impl Updates {
         self.in_app.restart(even_if_running, running)
     }
 
+    /// The shell stopped the restart: the update is ready again. False when no restart was going.
+    pub fn restart_stopped(&self) -> bool {
+        self.in_app.stopped()
+    }
+
     /// The request: `None` for any failure (the reason would only echo what a server sent).
     fn fetch(&self) -> Option<Latest> {
         let url = Url::parse(&self.options.url).ok()?;

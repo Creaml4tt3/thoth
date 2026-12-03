@@ -242,6 +242,20 @@ Consequences of the amendment: the dragged tab no longer shows where it lands wi
 Private Space's header now scrolls with the sidebar's list (it is a section like the others); the stored sidebar value
 changed shape (read back compatible, not forward: an older build reads a v2 value as the default width).
 
+## Amendment 2026-12-03: closing never drops edits that could not be saved
+
+Rule 13 closed a window after its page answered the close request, whether or not the edits were written, and closed a
+page that did not answer within 4 s. Now:
+
+- A page whose edits could not be written answers `window_close` with `saved: false`: the window stays open, comes to
+  the front, and says which pages were not saved. A clean window still closes at once.
+- Quit (and "Restart now", ADR-0034) asks every window first and closes none until every one has saved. One that could
+  not save stops the Quit: every window stays open, a restart's update is ready again, and that window comes to the
+  front.
+- A page that does not answer within 4 s is not closed silently: the shell asks "Close anyway" or "Keep open" (Keep
+  open stops a Quit). The question is in English, like the shell's other native dialogs: a hung page cannot give its
+  own language.
+
 ## Consequences
 
 - Positive:

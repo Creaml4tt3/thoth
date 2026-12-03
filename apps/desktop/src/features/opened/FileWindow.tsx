@@ -17,7 +17,7 @@ export function FileWindow({ platform, token }: { platform: Platform; token: str
 }
 
 function FileWindowBody({ platform, token }: { platform: Platform; token: string }) {
-  const { opened: t, page } = useDesktopStrings();
+  const { opened: t, page, shell } = useDesktopStrings();
   const files = platform.openedFile;
   const [info, setInfo] = useState<OpenedFileInfo | null>(null);
   const [failed, setFailed] = useState(false);
@@ -74,14 +74,25 @@ function FileWindowBody({ platform, token }: { platform: Platform; token: string
     if (!windows?.onCloseRequested) return;
     let stop: (() => void) | undefined;
     let live = true;
+    // Edits that could not be written keep the window open, and say so (Quit then stops too, in the shell).
     void windows
-      .onCloseRequested(() => void pageHost.flushAll!().finally(() => void windows.closeThis({ evenIfLast: true })))
+      .onCloseRequested(() => {
+        setProblem(null);
+        void pageHost.flushAll!()
+          .catch(() => false)
+          .then(async (saved): Promise<unknown> => {
+            if (saved) return windows.closeThis({ evenIfLast: true });
+            if (live) setProblem(shell.closeUnsaved(info ? [info.name] : []));
+            return windows.keepOpen?.();
+          })
+          .catch(() => undefined);
+      })
       .then((remove) => (live ? (stop = remove) : remove()));
     return () => {
       live = false;
       stop?.();
     };
-  }, [platform.windows, pageHost]);
+  }, [platform.windows, pageHost, shell, info]);
 
   if (failed) return <main className="file-window" role="alert">{t.loadFailed}</main>;
   if (!store || !info) return <main className="file-window" aria-busy="true" />;

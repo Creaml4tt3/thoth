@@ -270,6 +270,23 @@ describe("the window's close button", () => {
     expect(await app.read("Alpha.md")).toContain("First paragraph stays exactly. Typed just before closing.");
   });
 
+  it("keeps the window open, and names the page, when its edits could not be saved", async () => {
+    const app = await openApp(root, { autosaveMs: 60_000 }, createNodePlatform({ vault: root, windows }));
+    const box = await editorBox();
+    await waitFor(() => expect(box.textContent).toContain("First paragraph stays exactly."));
+    box.focus();
+    caretAtEnd(paragraph(box, "First paragraph stays exactly."));
+    await app.user.keyboard(" Typed just before closing.");
+    // Changed on disk meanwhile: the save is refused (a conflict), so the edits are not written.
+    await app.external("Alpha.md", ALPHA.replace("First paragraph stays exactly.", "Rewritten elsewhere."));
+    windows.emitCloseRequested();
+    await waitFor(() => expect(windows.keptOpen).toBe(1));
+    expect(windows.closed).toBe(0);
+    const alert = await screen.findByText(/could not be saved, so this window stayed open/);
+    expect(alert.textContent).toContain("Alpha.md");
+    expect(box.textContent).toContain("Typed just before closing.");
+  });
+
   it("closes a window that has no Private Space open at once", async () => {
     render(<App platform={createNodePlatform({ vault: root, windows })} options={{ ...DEFAULT_OPTIONS, ...TEST_OPTIONS }} />);
     await screen.findByRole("button", { name: /start a new private space/i });

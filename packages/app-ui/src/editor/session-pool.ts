@@ -22,7 +22,7 @@ export interface PoolOptions {
   autosaveMs: number;
   now(): Date;
   /** The window's `registerFlush`: one per page, not one per editor. */
-  registerFlush(flush: () => Promise<boolean>): () => void;
+  registerFlush(flush: () => Promise<boolean>, name?: string): () => void;
   /** How long after an edit the other editors catch up. */
   syncMs?: number;
 }
@@ -33,6 +33,8 @@ export interface MemberOptions {
   editor: { readonly current: EditorBridge | null };
   onWritten(): void;
   changedAgain?: PageSessionDeps["changedAgain"];
+  /** What to call the page when its edits could not be saved (the first editor's). */
+  name?: string;
 }
 
 /** One editor's hold on the shared session of its page. */
@@ -123,7 +125,7 @@ export function createSessionPool(options: PoolOptions): SessionPool {
       ...(first.changedAgain ? { changedAgain: first.changedAgain } : {}),
     });
     entries.set(key, entry);
-    entry.unregister = options.registerFlush(() => entry.session.flush());
+    entry.unregister = options.registerFlush(() => entry.session.flush(), first.name);
     void entry.session.open();
     return entry;
   };
@@ -132,7 +134,7 @@ export function createSessionPool(options: PoolOptions): SessionPool {
     const existing = entries.get(key);
     const entry = existing ?? create(key, opts);
     const joining = existing !== undefined;
-    if (joining && entry.unregister === null) entry.unregister = options.registerFlush(() => entry.session.flush());
+    if (joining && entry.unregister === null) entry.unregister = options.registerFlush(() => entry.session.flush(), opts.name);
     const member: MemberImpl = {
       session: entry.session,
       editor: opts.editor,

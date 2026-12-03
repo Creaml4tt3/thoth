@@ -235,10 +235,13 @@ export interface Windows {
   /** Another window was closed by the user (not by quitting the app); its id. Returns the remover. */
   onClosed(listener: (id: string) => void): Promise<() => void>;
   /**
-   * The window's close button, or Quit, was used. The page writes its edits, then calls `closeThis({ evenIfLast: true })`;
-   * a page that does not answer within a few seconds is closed anyway. Returns the remover.
+   * The window's close button, or Quit, was used. The page writes its edits, then calls `closeThis({ evenIfLast: true })`,
+   * or `keepOpen()` when they could not be written. Quit closes the windows only once every one has saved; a page that
+   * does not answer within a few seconds is closed only if the person says so. Returns the remover.
    */
   onCloseRequested(listener: () => void): Promise<() => void>;
+  /** The answer to `onCloseRequested` when the edits could not be written: the window stays open and a Quit stops. */
+  keepOpen?(): Promise<void>;
   /**
    * The system asked to open a Markdown file of a Private Space (Open With, ADR-0057): the window the shell chose, the
    * Space's root and the page path. Every window hears it; only the one named acts. Optional: a shell without file opening never sends it. Returns the remover.

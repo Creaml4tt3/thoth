@@ -268,7 +268,7 @@ function PageFrameReady(props: PageFrameProps) {
     [t, client, links, pickImage, ocr],
   );
   // One session per page per window (ADR-0030): an editor of the same page in the other pane shares it.
-  const { session, state, member, owner } = usePageSession(store, handle, { checkTick: props.checkTick, onWritten: props.onWritten }, pageKey(store, modeKey.space, modeKey.page));
+  const { session, state, member, owner } = usePageSession(store, handle, { checkTick: props.checkTick, onWritten: props.onWritten }, pageKey(store, modeKey.space, modeKey.page), props.label);
   const paneActive = usePaneActive();
   const [historyOpen, setHistoryOpen] = useState<{ select?: string } | null>(null);
   const history = props.history;

@@ -54,6 +54,13 @@ the Tauri updater plugin signs updates with its own key (minisign), separate fro
 11. **Local testing** (this ADR). A debug build may set `THOTH_UPDATE_URL=http://127.0.0.1:<port>/latest.json` to
     serve an update locally. `build.rs` refuses `http` in a release build, and the updater client is https only there.
 
+## Amendment 2026-12-03: every window saves before a restart
+
+Rule 2 wrote only the asking window's edits before the restart. The restart now goes through Quit as amended in
+ADR-0019: no window closes until every window has saved. If one could not, the restart stops, the update is ready
+again (`Host::restart_stopped`, which also forgets the Private Space to reopen), the window that needs attention comes
+to the front, and the asking window says Thoth did not restart.
+
 ## Consequences
 
 - Positive: an update is one click and a restart, and only a file signed with Thoth's key installs.

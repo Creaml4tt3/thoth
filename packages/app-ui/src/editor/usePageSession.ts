@@ -15,6 +15,8 @@ export function usePageSession(
   editor: React.RefObject<PageEditorHandle | null>,
   sync: { checkTick: number; onWritten(): void },
   key: string,
+  /** What to call the page when its edits could not be saved. */
+  name?: string,
 ): { session: PageSession | null; state: PageState; member: Member | null; owner: boolean } {
   const host = usePageHost();
   const { autosaveMs, now, registerFlush } = host;
@@ -27,14 +29,15 @@ export function usePageSession(
   useLayoutEffect(() => {
     // The pool reads the handle lazily (Blocks and Plain swap it).
     const pool = poolFor(host, { autosaveMs, now, registerFlush });
-    const held = pool.acquire(key, { store, editor, onWritten: () => written(), changedAgain });
+    const held = pool.acquire(key, { store, editor, onWritten: () => written(), changedAgain, ...(name !== undefined ? { name } : {}) });
     setMember(held);
     return () => {
       // Leaving the page: its text goes to the other editor, or (the last one) is written before the session goes.
       held.release();
       setMember(null);
     };
-    // `written` changes with every render of some callers; the pool keeps the latest it was given.
+    // `written` changes with every render of some callers; the pool keeps the latest it was given. `name` only labels a
+    // failed save: a new title (a workspace page's, once loaded) must not start the session again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host, store, editor, autosaveMs, now, registerFlush, changedAgain, key]);
 

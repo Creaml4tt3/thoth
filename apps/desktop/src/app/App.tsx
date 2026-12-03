@@ -8,7 +8,9 @@ import { openImportSource } from "../features/import/open-source.ts";
 import { STARTER_SERVER } from "@thoth/app-ui/workspace/starter.ts";
 import { NO_SYSTEM_NOTIFIER } from "@thoth/app-ui/notifications/core.ts";
 import { VaultHost } from "./VaultHost.tsx";
-import type { AppOptions } from "./context.ts";
+import type { AppOptions, CloseFlush } from "./context.ts";
+import { Button } from "@thoth/app-ui/ui/Button.tsx";
+import { useDesktopStrings } from "../strings/index.ts";
 import { MAIN_WINDOW, type Launch } from "./windows.ts";
 import { loadLastSpace, saveLastSpace } from "./last-space.ts";
 import "./app.css";
@@ -139,9 +141,10 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
       });
   }, [launch, platform, openRoot, options?.reopenLast]);
 
-  // The window's close button, or Quit (ADR-0019): write the open page's edits, then close, even the last window. The
-  // shell closes a window that does not answer within a few seconds.
-  const flushOnClose = useRef<() => Promise<boolean>>(async () => true);
+  // The window's close button, or Quit (ADR-0019): write the open page's edits, then close, even the last window. A
+  // window whose edits could not be written stays open and says which pages (Quit then stops too, in the shell).
+  const flushOnClose = useRef<() => Promise<CloseFlush>>(async () => ({ saved: true, pages: [] }));
+  const [unsaved, setUnsaved] = useState<string[] | null>(null);
   const windows = platform.windows;
   useEffect(() => {
     if (!windows) return;
@@ -149,10 +152,15 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
     let stop: (() => void) | undefined;
     void windows
       .onCloseRequested(() => {
+        setUnsaved(null);
         void flushOnClose
           .current()
-          .catch(() => false)
-          .then(() => windows.closeThis({ evenIfLast: true }))
+          .catch((): CloseFlush => ({ saved: false, pages: [] }))
+          .then(async (result): Promise<unknown> => {
+            if (result.saved) return windows.closeThis({ evenIfLast: true });
+            if (live) setUnsaved(result.pages);
+            return windows.keepOpen?.();
+          })
           .catch(() => undefined);
       })
       .then((remove) => {
@@ -193,19 +201,35 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
 
   if (!host) return <Onboarding platform={platform} busy={busy} error={error} left={left} onOpen={openRoot} />;
   return (
-    <VaultHost
-      key={host.connection.root}
-      platform={platform}
-      connection={host.connection}
-      vault={host.vault}
-      options={merged}
-      intro={host.empty && launch.root === null}
-      switchVault={switchVault}
-      windowId={launch.id}
-      startTabs={host.connection.root === launch.root ? launchTabs : null}
-      startPage={host.connection.root === launch.root ? (launch.page ?? null) : null}
-      onStarted={() => setLaunchTabs(null)}
-      flushOnClose={flushOnClose}
-    />
+    <>
+      <VaultHost
+        key={host.connection.root}
+        platform={platform}
+        connection={host.connection}
+        vault={host.vault}
+        options={merged}
+        intro={host.empty && launch.root === null}
+        switchVault={switchVault}
+        windowId={launch.id}
+        startTabs={host.connection.root === launch.root ? launchTabs : null}
+        startPage={host.connection.root === launch.root ? (launch.page ?? null) : null}
+        onStarted={() => setLaunchTabs(null)}
+        flushOnClose={flushOnClose}
+      />
+      {unsaved && <CloseUnsaved pages={unsaved} onDismiss={() => setUnsaved(null)} />}
+    </>
+  );
+}
+
+/** Said when the close button or Quit found edits that could not be written: the window stayed open. */
+function CloseUnsaved({ pages, onDismiss }: { pages: string[]; onDismiss(): void }) {
+  const t = useDesktopStrings();
+  return (
+    <p role="alert" className="alert alert-danger close-unsaved">
+      {t.shell.closeUnsaved(pages)}{" "}
+      <Button variant="quiet" small onClick={onDismiss}>
+        {t.transfer.dismiss}
+      </Button>
+    </p>
   );
 }

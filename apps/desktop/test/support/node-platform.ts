@@ -52,6 +52,8 @@ export interface FakeWindows extends Windows {
   /** How many other windows `closeThis` sees (0: this is the last one, it stays). */
   others: number;
   closed: number;
+  /** How many times the page answered a close request with `keepOpen` (its edits could not be written). */
+  keptOpen: number;
   /** The shell reports that the window `id` was closed. */
   emitClosed(id: string): void;
   /** The window's close button (or Quit) was used: the shell asks the page to write its edits and close. */
@@ -68,6 +70,10 @@ export function createFakeWindows(): FakeWindows {
     opened: [],
     others: 0,
     closed: 0,
+    keptOpen: 0,
+    async keepOpen() {
+      windows.keptOpen++;
+    },
     async open(request) {
       windows.opened.push(request);
     },

@@ -23,8 +23,11 @@ export interface UpdateOffer {
   inApp: boolean;
 }
 
-/** Why "Restart now" did not restart: a save failed, or assistant runs are going (the person may restart anyway). */
-export type RestartProblem = { kind: "save" } | { kind: "busy"; runs: number };
+/**
+ * Why "Restart now" did not restart: a save failed, assistant runs are going (the person may restart anyway), or the
+ * restart stopped because another window could not save its edits (the shell brings that window to the front).
+ */
+export type RestartProblem = { kind: "save" } | { kind: "busy"; runs: number } | { kind: "stopped" };
 
 /** What the last check found, for Settings. `idle`: none yet in this window. */
 export type CheckStatus = "idle" | "checking" | "current" | "available" | "failed" | "off";
@@ -102,7 +105,9 @@ export function createUpdateService(updates: Updates, links: Links | undefined, 
   /** The host's update changed. A finished or failed one brings the popup back (it may have been closed with Later). */
   const follow = (install: InstallState) => {
     const ended = (install.phase === "ready" || install.phase === "failed") && install.phase !== state.install.phase;
-    set({ install, ...(ended && state.latest ? { offer: state.latest } : {}) });
+    // Ready again after restarting: the shell stopped the restart (a window could not save its edits).
+    const stopped = install.phase === "ready" && state.install.phase === "restarting";
+    set({ install, ...(ended && state.latest ? { offer: state.latest } : {}), ...(stopped ? { problem: { kind: "stopped" as const } } : {}) });
   };
 
   /** One check. `manual`: the person asked, so the wait is skipped and a skipped version is shown anyway. */

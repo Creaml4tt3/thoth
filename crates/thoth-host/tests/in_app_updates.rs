@@ -222,6 +222,26 @@ fn restart_needs_a_ready_update() {
 }
 
 #[test]
+fn a_restart_the_shell_stopped_is_ready_again_and_reopens_nothing() {
+    let vault = tempfile::tempdir().unwrap();
+    let f = fixture(works());
+    let root = thoth_host::paths::canonicalize_path(vault.path()).unwrap().to_string_lossy().into_owned();
+    std::fs::write(f.data.path().join("recent-vaults.json"), json!({ "roots": [root] }).to_string()).unwrap();
+    call(&f, "update.install", json!({}));
+    let ready = settled(&f);
+    assert_eq!(call(&f, "update.restart", json!({ "reopen": root }))["state"], "restarting");
+    // A window could not save its edits, so the shell stopped the quit: the update is ready again, said to every window.
+    f.host.restart_stopped();
+    assert_eq!(call(&f, "update.status", json!({})), ready);
+    assert_eq!(progress(&f).last().unwrap(), &ready);
+    assert_eq!(call(&f, "update.status", json!({ "reopen": true }))["reopen"], Value::Null, "no restart, so nothing to reopen");
+    // Stopping again (or with no restart going) changes nothing; Restart now works again.
+    f.host.restart_stopped();
+    assert_eq!(call(&f, "update.restart", json!({}))["state"], "restarting");
+    assert_eq!(f.installer.restarts(), 2);
+}
+
+#[test]
 fn the_private_space_open_at_restart_opens_again_once_after_it() {
     let vault = tempfile::tempdir().unwrap();
     let f = fixture(works());

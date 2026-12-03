@@ -81,10 +81,14 @@ impl Installer for NoInstaller {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Phase {
     Idle,
-    Downloading { received: u64, total: Option<u64> },
+    Downloading {
+        received: u64,
+        total: Option<u64>,
+    },
     Ready(Fetched),
     Failed(Failure),
-    Restarting,
+    /// The update it restarts into: ready again if the shell stops the restart.
+    Restarting(Fetched),
 }
 
 impl Phase {
@@ -97,7 +101,7 @@ impl Phase {
             },
             Self::Ready(f) => json!({ "phase": "ready", "version": f.version, "installed": f.installed }),
             Self::Failed(why) => json!({ "phase": "failed", "reason": why.reason() }),
-            Self::Restarting => json!({ "phase": "restarting" }),
+            Self::Restarting(_) => json!({ "phase": "restarting" }),
         }
     }
 }
@@ -138,7 +142,7 @@ impl InApp {
     /// Starts the download, unless one is going or done: then its state, so a second window joins it.
     pub(crate) fn start(self: &Arc<Self>) -> Value {
         let mut phase = locked(&self.phase);
-        if matches!(*phase, Phase::Downloading { .. } | Phase::Ready(_) | Phase::Restarting) {
+        if matches!(*phase, Phase::Downloading { .. } | Phase::Ready(_) | Phase::Restarting(_)) {
             return phase.to_json();
         }
         *phase = Phase::Downloading { received: 0, total: None };
@@ -189,20 +193,33 @@ impl InApp {
     /// `busy` and nothing happens, so the person can choose.
     pub(crate) fn restart(&self, even_if_running: bool, running: usize) -> HostResult<Value> {
         let mut phase = locked(&self.phase);
-        if !matches!(*phase, Phase::Ready(_)) {
+        let Phase::Ready(fetched) = &*phase else {
             return Err(HostError::not_allowed("No update is ready to restart into"));
-        }
+        };
+        let fetched = fetched.clone();
         if running > 0 && !even_if_running {
             return Ok(json!({ "state": "busy", "runs": running }));
         }
-        let ready = std::mem::replace(&mut *phase, Phase::Restarting);
+        *phase = Phase::Restarting(fetched.clone());
         drop(phase);
         if let Err(error) = self.installer.restart() {
-            *locked(&self.phase) = ready;
+            *locked(&self.phase) = Phase::Ready(fetched);
             return Err(error);
         }
-        (self.events)(PROGRESS_EVENT, Phase::Restarting.to_json());
+        (self.events)(PROGRESS_EVENT, json!({ "phase": "restarting" }));
         Ok(json!({ "state": "restarting" }))
+    }
+
+    /// The shell stopped the restart (a window could not save its edits): the update is ready again. False when no
+    /// restart was going.
+    pub(crate) fn stopped(&self) -> bool {
+        let mut phase = locked(&self.phase);
+        let Phase::Restarting(fetched) = &*phase else { return false };
+        *phase = Phase::Ready(fetched.clone());
+        let value = phase.to_json();
+        drop(phase);
+        (self.events)(PROGRESS_EVENT, value);
+        true
     }
 }
 

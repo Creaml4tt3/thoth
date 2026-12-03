@@ -9,7 +9,7 @@ import { createAgentsService } from "../features/agents/service.ts";
 import { createAssistantController } from "../features/mascot/controller.ts";
 import { Shell } from "../features/shell/Shell.tsx";
 import { requestFirstRunTour } from "../features/tour/store.ts";
-import { SessionContext, type AppOptions, type Session } from "./context.ts";
+import { SessionContext, type AppOptions, type CloseFlush, type Session } from "./context.ts";
 import { createReconciler } from "./reconciler.ts";
 import { ServerDirectory } from "@thoth/app-ui/workspace/directory.ts";
 import { PageHostContext, type PageHost } from "@thoth/app-ui/editor/host.ts";
@@ -52,7 +52,7 @@ interface Props {
   startPage?: string | null;
   onStarted?(): void;
   /** Set to this window's `flushAll` while it is shown: the app calls it before the window closes (its close button). */
-  flushOnClose?: { current: () => Promise<boolean> };
+  flushOnClose?: { current: () => Promise<CloseFlush> };
 }
 
 /** Owns the live Session of one open Private Space: revision counter, watcher, import service. */
@@ -65,13 +65,19 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   /** The Memories view (ADR-0052), from the bell or Settings → Connected apps. */
   const [memoriesOpen, setMemoriesOpen] = useState(false);
 
-  const flushers = useRef(new Set<() => Promise<boolean>>());
-  const registerFlush = useCallback((flush: () => Promise<boolean>) => {
-    flushers.current.add(flush);
+  /** Each open page's flush, with what to call the page if it fails. */
+  const flushers = useRef(new Map<() => Promise<boolean>, string | undefined>());
+  const registerFlush = useCallback((flush: () => Promise<boolean>, name?: string) => {
+    flushers.current.set(flush, name);
     return () => void flushers.current.delete(flush);
   }, []);
   /** A failed flush (for example the vault closed underneath it) counts as "not saved": stay where you are. */
-  const flushAll = useCallback(async () => (await Promise.all([...flushers.current].map((f) => f().catch(() => false)))).every(Boolean), []);
+  const flushNamed = useCallback(async (): Promise<CloseFlush> => {
+    const all = [...flushers.current];
+    const saved = await Promise.all(all.map(([flush]) => flush().catch(() => false)));
+    return { saved: saved.every(Boolean), pages: all.flatMap(([, name], i) => (saved[i] || name === undefined ? [] : [name])) };
+  }, []);
+  const flushAll = useCallback(async () => (await flushNamed()).saved, [flushNamed]);
 
   /** The revision views last rendered: bumps after it and before the next render are one batch. */
   const rendered = useRef(0);
@@ -86,11 +92,11 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   }, []);
   useEffect(() => {
     if (!flushOnClose) return;
-    flushOnClose.current = flushAll;
+    flushOnClose.current = flushNamed;
     return () => {
-      if (flushOnClose.current === flushAll) flushOnClose.current = async () => true;
+      if (flushOnClose.current === flushNamed) flushOnClose.current = async () => ({ saved: true, pages: [] });
     };
-  }, [flushOnClose, flushAll]);
+  }, [flushOnClose, flushNamed]);
 
   // Tabs: restored per Private Space and window, saved on every change. Leaving the page on screen writes its edits first.
   const pageTabs = useTabs({

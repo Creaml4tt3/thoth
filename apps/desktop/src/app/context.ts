@@ -46,6 +46,12 @@ export interface AppOptions {
   backupIntervalMs: number;
 }
 
+/** What writing a window's edits before it closes found: `pages` names the pages that could not be saved. */
+export interface CloseFlush {
+  saved: boolean;
+  pages: string[];
+}
+
 export interface Session {
   platform: Platform;
   connection: VaultConnection;
@@ -98,8 +104,8 @@ export interface Session {
    */
   openFolder(path: string, options?: { openFirstPage?: boolean; keepCurrent?: boolean }): void;
   reveal: { path: string; nonce: number } | null;
-  /** The open page registers how to write its pending edits; returns the unregister function. */
-  registerFlush(flush: () => Promise<boolean>): () => void;
+  /** The open page registers how to write its pending edits, and `name`s itself for "could not be saved"; returns the unregister function. */
+  registerFlush(flush: () => Promise<boolean>, name?: string): () => void;
   /** Writes every pending edit. False when something (a conflict, an error) still needs the user. */
   flushAll(): Promise<boolean>;
   /** The pages opened last in this Private Space (ADR-0029), for a new tab. */

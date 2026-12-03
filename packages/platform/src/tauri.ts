@@ -129,6 +129,13 @@ export function tauriWindows(api: TauriApi = internalsApi()): Windows {
         throw toError(error);
       }
     },
+    async keepOpen() {
+      try {
+        await api.invoke("window_close", { args: { evenIfLast: true, saved: false } });
+      } catch (error) {
+        throw toError(error);
+      }
+    },
     async onClosed(listener) {
       const unlisten = await api.listen<string>(WINDOW_CLOSED_EVENT, (e) => listener(e.payload));
       return () => void unlisten();

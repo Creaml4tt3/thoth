@@ -15,7 +15,7 @@ const encode = (text: string) => new TextEncoder().encode(text);
 const failure = (code: string) => Object.assign(new Error(code), { code });
 
 function setup(text = "# Plan\n\nShip it.\n") {
-  const state = { file: encode(text) as Uint8Array | null, writes: [] as string[], promoted: [] as string[] };
+  const state = { file: encode(text) as Uint8Array | null, writes: [] as string[], promoted: [] as string[], closed: 0, keptOpen: 0, askClose: () => undefined as void };
   const openedFile: OpenedFiles = {
     async stat() {
       return { name: "Plan.md", folder: "Downloads", mtimeMs: 1, size: 0 };
@@ -44,6 +44,17 @@ function setup(text = "# Plan\n\nShip it.\n") {
     windows: {
       async promoteFile(token: string) {
         state.promoted.push(token);
+      },
+      async onCloseRequested(listener: () => void) {
+        state.askClose = listener;
+        return () => undefined;
+      },
+      async closeThis() {
+        state.closed++;
+        return true;
+      },
+      async keepOpen() {
+        state.keptOpen++;
       },
     },
     openVault: forbidden,
@@ -75,6 +86,21 @@ describe("a file window", () => {
     state.file = null;
     await act(async () => void window.dispatchEvent(new Event("focus")));
     expect(await screen.findByText("This file is gone")).toBeTruthy();
+  });
+
+  it("closes after writing its edits, and stays open, naming the file, when they could not be written", async () => {
+    const { state, user } = setup();
+    const box = await screen.findByRole("textbox", { name: /page content/i });
+    await waitFor(() => expect(box.textContent).toContain("Ship it."));
+    box.focus();
+    caretAtEnd(paragraph(box, "Ship it."));
+    await user.keyboard("!");
+    // Changed by another app meanwhile: the write is refused.
+    state.file = encode("# Plan\n\nChanged elsewhere.\n");
+    await act(async () => state.askClose());
+    await waitFor(() => expect(state.keptOpen).toBe(1));
+    expect(state.closed).toBe(0);
+    expect((await screen.findByText(/could not be saved, so this window stayed open/)).textContent).toContain("Plan.md");
   });
 
   it("opens its folder as a Private Space through the shell, by token, after writing pending edits", async () => {

@@ -223,6 +223,10 @@ describe("Thoth's windows over Tauri (ADR-0019)", () => {
     expect(asked).toBe(1);
     expect(await windows.closeThis({ evenIfLast: true })).toBe(true);
     expect(calls[1]).toEqual(["window_close", { args: { evenIfLast: true } }]);
+    // Or, when its edits could not be written, it says it stays (the shell reads the `saved` flag of window_close).
+    await windows.keepOpen!();
+    expect(calls[2]).toEqual(["window_close", { args: { evenIfLast: true, saved: false } }]);
+    expect(readFileSync(join(import.meta.dirname, "../../apps/desktop/src-tauri/src/lib.rs"), "utf8")).toContain(`flag("saved", true)`);
   });
 
   it("answers only a close request that names this window: closing one window leaves the others open", async () => {
@@ -248,6 +252,6 @@ describe("Thoth's windows over Tauri (ADR-0019)", () => {
   it("the shell sends the close request with the window's label, and refuses an answer from a window it did not ask", () => {
     const shell = readFileSync(join(import.meta.dirname, "../../apps/desktop/src-tauri/src/lib.rs"), "utf8");
     expect(shell).toContain("app.emit_to(label, CLOSE_REQUESTED_EVENT, label)");
-    expect(shell).toContain("closes_window(even_if_last, asked,");
+    expect(shell).toContain("locked(&CLOSING).answer(&caller, saved)");
   });
 });
