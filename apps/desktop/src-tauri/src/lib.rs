@@ -1007,10 +1007,16 @@ impl Closing {
     }
 
     fn answer(&mut self, label: &str, request: u64, saved: bool) -> Answer {
-        if !self.waiting(label, request) {
+        // A window that saved for a Quit and then unlocked itself (no close came) takes its answer back: what it holds
+        // now may not be saved, so the Quit stops rather than close it.
+        let withdrawn = !saved && self.quit.as_ref().is_some_and(|ready| ready.get(label) == Some(&request));
+        if withdrawn {
+            self.quit.as_mut().map(|ready| ready.remove(label));
+        } else if self.waiting(label, request) {
+            self.asked.remove(label);
+        } else {
             return Answer::NotAsked;
         }
-        self.asked.remove(label);
         match (&mut self.quit, saved) {
             (None, true) => Answer::Close(label.to_owned()),
             (None, false) => Answer::Stay(request),
@@ -1748,6 +1754,17 @@ mod tests {
         assert_eq!(closing.answer("space-c", asks["space-c"], true), Answer::NotAsked);
         // A new Quit asks every window again.
         assert!(closing.start_quit(&labels(&["main"])).is_some());
+    }
+
+    #[test]
+    fn a_window_that_saved_for_a_quit_and_unlocked_itself_stops_the_quit() {
+        let mut closing = Closing::default();
+        let asks = quit_of(&mut closing, &["main", "space-b"]);
+        assert_eq!(closing.answer("main", asks["main"], true), Answer::Wait);
+        // space-b does not answer; main unlocks itself and takes its answer back: nothing it holds is closed.
+        assert_eq!(closing.answer("main", asks["main"], false), Answer::QuitStopped(pairs(&[("space-b", asks["space-b"]), ("main", asks["main"])])));
+        assert!(!closing.quitting());
+        assert_eq!(closing.answer("space-b", asks["space-b"], true), Answer::NotAsked);
     }
 
     #[test]

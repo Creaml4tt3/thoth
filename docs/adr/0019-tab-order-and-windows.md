@@ -254,7 +254,8 @@ page that did not answer within 4 s. Now:
   the shell closes it or a Quit waits for the other windows. Only the outcome of that request unlocks it: its answer
   refused, its save failed, or the shell giving the request up (`thoth:close-cancelled` with the request's number),
   which the shell does for every request it drops: Keep open, and every window of a Quit that stopped, the ones still
-  saving included. As a last resort a page that answered and was not closed within 10 s unlocks itself.
+  saving included. As a last resort a page that answered and was not closed within 30 s unlocks itself and takes its answer back
+  (`keepOpen`), so a Quit still waiting stops instead of closing a window that may have been typed in.
 - A page that reloads during a close is asked again once it has loaded: an answer from the old page counts no more.
 - A page whose edits could not be written answers with `saved: false`: the window stays open, comes to the front and
   says which pages were not saved, with "Discard edits and close" (`window_close` with `discard`) so a save that can

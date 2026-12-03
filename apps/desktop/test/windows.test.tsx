@@ -316,6 +316,8 @@ describe("the window's close button", () => {
     await waitFor(() => expect(windows.answers).toHaveLength(1));
     expect(document.body.hasAttribute("inert")).toBe(true);
     await waitFor(() => expect(document.body.hasAttribute("inert")).toBe(false));
+    // It takes its answer back, so a Quit still waiting stops rather than close what is typed now.
+    await waitFor(() => expect(windows.answers).toEqual([{ request: 1, saved: true }, { request: 1, saved: false }]));
   });
 
   it("unlocks when the shell says its answer came too late for the request", async () => {

@@ -23,7 +23,7 @@ export const DEFAULT_OPTIONS: AppOptions = {
   starterServer: STARTER_SERVER,
   notifier: NO_SYSTEM_NOTIFIER,
   messageMs: 6000,
-  closeSafetyMs: 10_000,
+  closeSafetyMs: 30_000,
   // The update notice (ADR-0022): right after the app opens (2 s, once the window has settled), then every 24 h while
   // it stays open.
   updateDelayMs: 2_000,

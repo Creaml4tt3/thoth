@@ -3,7 +3,7 @@
  * no clicks, no tab switch) before its edits are read, so nothing typed after can be left out of the save. Saved: it
  * answers the request by its number and stays locked while the shell closes it (or, in a Quit, waits for the others).
  * Only that request's outcome unlocks it: the shell refusing the answer, the shell giving the request up
- * (`thoth:close-cancelled` with its number: Keep open, a Quit that stopped), or no close for `safetyMs`. Not
+ * (`thoth:close-cancelled` with its number: Keep open, a Quit that stopped), or no close for `safetyMs` (it then takes its answer back). Not
  * saved: it unlocks, says which pages, and offers to close anyway, losing them (a save that can never work must not
  * trap the window).
  */
@@ -30,7 +30,7 @@ const unlock = (request: number | null) => {
  * `safetyMs`: a saved answer that no close follows within this long unlocks the window anyway (the shell's word that it
  * gave up the request may never come).
  */
-export function useCloseRequests(windows: Windows | undefined, flush: () => Promise<CloseFlush>, safetyMs = 10_000) {
+export function useCloseRequests(windows: Windows | undefined, flush: () => Promise<CloseFlush>, safetyMs = 30_000) {
   const [unsaved, setUnsaved] = useState<string[] | null>(null);
   const write = useRef(flush);
   write.current = flush;
@@ -50,7 +50,13 @@ export function useCloseRequests(windows: Windows | undefined, flush: () => Prom
           .then(async (result) => {
             if (result.saved) {
               if (!(await windows.closeThis({ evenIfLast: true, request }))) return unlock(request);
-              const timer = setTimeout(() => (timers.delete(timer), unlock(request)), safetyMs);
+              const timer = setTimeout(() => {
+                timers.delete(timer);
+                if (lockedFor !== request) return;
+                unlock(request);
+                // Unlocked, it may be typed in: it takes its answer back, so a Quit still waiting stops and never closes it.
+                void windows.keepOpen?.(request)?.catch(() => undefined);
+              }, safetyMs);
               timers.add(timer);
               return;
             }
