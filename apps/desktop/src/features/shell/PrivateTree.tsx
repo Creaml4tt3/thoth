@@ -40,6 +40,7 @@ import { currentOs } from "../settings/path.ts";
 import { openBoardFromPage } from "../board/from-page.ts";
 import { requestHistory } from "@thoth/app-ui/history/request.ts";
 import { markFresh, moveFresh, renameEnded } from "../templates/fresh.ts";
+import { DesktopTemplatePicker } from "../templates/TemplateRow.tsx";
 
 /** Every page below a folder, at any depth (boards are not pages: they never go to a workspace). */
 const pagesIn = (node: TreeNode): string[] => (node.kind === "page" ? (node.board ? [] : [node.path]) : node.children.flatMap(pagesIn));
@@ -258,17 +259,21 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
       }
     });
 
+  /** "New page from template…": the folder the page goes into while the picker is open. */
+  const [picking, setPicking] = useState<string | null>(null);
+
   /**
    * Creates a page "Untitled" (or "Untitled 2"…) in `parent` ("" is the top level), opens it and puts its name into
-   * rename in the tree, like a new folder (0.2.6).
+   * rename in the tree, like a new folder (0.2.6). `template`: the picker's choice, filled in once the rename ends, so
+   * links and `{{title}}` follow the final name (ADR-0060 rule 6); the page itself is made exactly as a blank one.
    */
-  const newPage = (parent: string) =>
+  const newPage = (parent: string, template?: string) =>
     enqueue(async () => {
       setError(null);
       try {
         const path = await vault.createUniquePage(parent, t.untitledPage, (name) => `# ${name}\n`);
         // Just made: it offers templates while it is empty (ADR-0060 rule 4).
-        markFresh(path);
+        markFresh(path, template);
         if (parent !== "") setFolder(parent, true);
         await refresh();
         openPage(path);
@@ -296,7 +301,8 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     if (!folderRequest) return;
     clearNewFolder();
     const parent = folderRequest.parent ?? contextFolder();
-    void (folderRequest.kind === "page" ? newPage(parent) : newFolder(parent));
+    if (folderRequest.kind === "page" && folderRequest.template) setPicking(parent);
+    else void (folderRequest.kind === "page" ? newPage(parent) : newFolder(parent));
     // `newFolder` and `newPage` read the current tree; the request is what triggers this.
   }, [folderRequest]);
 
@@ -416,6 +422,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
       ...(node.kind === "folder"
         ? [
             { id: "new-page", label: tt.newPageInside, onSelect: () => void newPage(node.path) },
+            { id: "new-page-template", label: tt.newPageFromTemplate, onSelect: () => setPicking(node.path) },
             { id: "new-folder", label: tt.newFolderInside, onSelect: () => void newFolder(node.path) },
             { id: "color", label: tt.color, onSelect: () => setColoring(node.path) },
           ]
@@ -731,12 +738,22 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
           {error}
         </p>
       )}
+      {picking !== null && (
+        <DesktopTemplatePicker
+          onPick={(id) => {
+            setPicking(null);
+            void newPage(picking, id);
+          }}
+          onClose={() => setPicking(null)}
+        />
+      )}
       {menu && menu.path === null && (
         <ContextMenu
           label={t.pagesInSpace}
           at={menu.at}
           items={[
             { id: "new-page", label: tt.newPage, onSelect: () => void newPage("") },
+            { id: "new-page-template", label: tt.newPageFromTemplate, onSelect: () => setPicking("") },
             { id: "new-folder", label: t.newFolder, onSelect: () => void newFolder("") },
           ]}
           onClose={() => setMenu(null)}

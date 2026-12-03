@@ -297,6 +297,7 @@ export function Shell() {
   };
   const makeActions = (): CommandActions => ({
     newPage: () => requestNewPage(),
+    newPageFromTemplate: () => requestNewPage({ template: true }),
     ...(applyTemplate && target.kind === "page" ? { applyTemplate } : {}),
     // The Private Space, like New page; with a workspace page open, "New folder in <workspace>" is offered as well.
     newFolder: { run: () => requestNewFolder() },
@@ -397,6 +398,7 @@ export function Shell() {
     "theme.cycle": cycle,
     "settings.open": () => openSettings(),
     "page.new": () => requestNewPage(),
+    "page.newFromTemplate": () => requestNewPage({ template: true }),
     "folder.new": () => requestNewFolder(),
     "tab.new": () => tabs.newTab(),
     "tab.close": closeTab,

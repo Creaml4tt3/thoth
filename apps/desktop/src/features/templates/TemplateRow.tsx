@@ -121,7 +121,8 @@ export function PageTemplates({ path, session, focus }: { path: string; session:
   const undo = (applied: { text: string; replaced: string }) =>
     void undoTemplate(session, applied, t).then((text) => setSaid({ text, alert: text === t.undoChanged }));
 
-  const row = fresh && empty && items && items.length > 0 && !waiting;
+  // A template picked with "New page from template…" is on its way: no row meanwhile.
+  const row = fresh && fresh.template === undefined && empty && items && items.length > 0;
   return (
     <>
       {row && (

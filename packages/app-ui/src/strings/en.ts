@@ -304,6 +304,7 @@ export const en = {
     renameLabel: (title: string) => `Rename ${title}`,
     menuLabel: (title: string) => `Actions for ${title}`,
     newPageInside: "New page inside",
+    newPageFromTemplate: "New page from template…",
     newFolderInside: "New folder inside",
     /** A page or folder at the top level, from a section's or the empty area's menu. */
     newPage: "New page",
@@ -704,6 +705,7 @@ export const en = {
     /** Names of the palette's commands. */
     commands: {
       newPage: "New page",
+      pageFromTemplate: "New page from template…",
       applyTemplate: "Start this page from a template…",
       newPageIn: (workspace: string) => `New page in ${workspace}`,
       newFolder: "New folder",
@@ -761,6 +763,7 @@ export const en = {
       "shortcuts.open": "Show keyboard shortcuts",
       "settings.open": "Open Settings",
       "page.new": "New page",
+      "page.newFromTemplate": "New page from template",
       "folder.new": "New folder",
       "theme.cycle": "Change theme (light, dark, system)",
       "page.favorite": "Add the open page to Favorites, or take it out",

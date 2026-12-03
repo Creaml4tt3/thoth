@@ -6,6 +6,7 @@
  *     requestNewFolder();                  // inside the target folder (the last one clicked, 0.2.6), else the top level
  *     requestNewFolder({ parent: "Docs" }); // inside that folder ("" is the top level)
  *     requestNewPage();                    // a page "Untitled", the same way
+ *     requestNewPage({ template: true });  // the same after the template picker
  *
  * A request nobody serves (the tree is not on screen) is dropped by the tree that receives it; nothing is queued.
  */
@@ -16,6 +17,8 @@ export interface NewFolderRequest {
   kind?: "folder" | "page";
   /** The folder to create it in; omitted: the target folder, else the top level. */
   parent?: string;
+  /** "New page from template…" (ADR-0060 rule 6): the tree asks which template first; Escape there makes nothing. */
+  template?: true;
   /** Tells two identical requests apart, so asking twice creates two folders. */
   nonce: number;
 }
@@ -32,8 +35,8 @@ export function requestNewFolder(options: { parent?: string } = {}): void {
   emit();
 }
 
-export function requestNewPage(options: { parent?: string } = {}): void {
-  current = { kind: "page", ...(options.parent !== undefined ? { parent: options.parent } : {}), nonce: ++seq };
+export function requestNewPage(options: { parent?: string; template?: true } = {}): void {
+  current = { kind: "page", ...(options.parent !== undefined ? { parent: options.parent } : {}), ...(options.template ? { template: true as const } : {}), nonce: ++seq };
   emit();
 }
 

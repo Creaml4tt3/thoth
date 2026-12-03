@@ -374,3 +374,16 @@ describe("templates (ADR-0060)", () => {
     expect(titles(buildCommands({ ...actions, applyTemplate: () => {} }, th, "desktop", "mac"))).toContain("เริ่มหน้านี้จากแม่แบบ…");
   });
 });
+
+describe("New page from template (ADR-0060 rule 6)", () => {
+  it("is offered with its shortcut where the app can make one", () => {
+    const { actions, log } = spies();
+    expect(find(buildCommands(actions, en, "desktop", "mac"), "page.newFromTemplate")).toBeUndefined();
+    const list = buildCommands({ ...actions, newPageFromTemplate: vi.fn(() => void log.push("fromTemplate")) }, en, "desktop", "mac");
+    expect(find(list, "page.newFromTemplate")).toMatchObject({ title: "New page from template…", shortcut: "Cmd+Option+N" });
+    expect(filterCommands("> new page", list).map((c) => c.id).slice(0, 2)).toEqual(["page.new", "page.newFromTemplate"]);
+    find(list, "page.newFromTemplate")!.run();
+    expect(log).toEqual(["fromTemplate"]);
+    expect(titles(buildCommands({ ...actions, newPageFromTemplate: () => {} }, th, "desktop", "other"))).toContain("หน้าใหม่จากแม่แบบ…");
+  });
+});
