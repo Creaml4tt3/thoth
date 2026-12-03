@@ -9,6 +9,7 @@ import { useDesktopStrings } from "../../strings/index.ts";
 import { answerRequest } from "./answer.ts";
 import { TEAM_MEMORY_CHANGED } from "./TeamMemory.tsx";
 import { folderName } from "./names.ts";
+import { offerSkills } from "./skills-offered.ts";
 
 /**
  * Connected apps in one window (ADR-0021): answers the requests the host sends this window, from its open Vault, and
@@ -29,6 +30,8 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
   const [linksOn, setLinksOn] = useState(false);
   /** The skills the links were last brought up to date with (ADR-0052 rule 7). */
   const linkedSkills = useRef<string | null>(null);
+  /** Thoth's skills were offered to this window's Space, opened while it was already shared (plan Task 9). */
+  const skillsOffered = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -92,6 +95,14 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
       setShared(s.spaces);
       setFolders(s.folders ?? []);
       setLinksOn((s.skillLinks ?? []).includes(connection.root));
+      // Once per window: sharing does not tell the windows, so a Space shared earlier, or from another window, gets its
+      // skills when its window opens; Settings writes them right after a share from here.
+      if (!skillsOffered.current && s.spaces.includes(connection.root)) {
+        skillsOffered.current = true;
+        void offerSkills(vault, connection.root)
+          .then((written) => (written.length > 0 ? refreshRef.current(written) : undefined))
+          .catch(() => undefined);
+      }
     };
     // Who waits for which question is in the settings.
     const show = () => void connectedApps.settings().then(shown, () => undefined);
@@ -102,7 +113,7 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
       live = false;
       stop?.();
     };
-  }, [connectedApps, connection.root]);
+  }, [connectedApps, connection.root, vault]);
 
   // With the skills linked, a skill added, renamed or removed here is linked or unlinked too.
   useEffect(() => {

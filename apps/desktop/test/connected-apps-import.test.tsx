@@ -4,7 +4,7 @@
  * host's count), Import writes Thoth's own skill into the Space and copies the line to paste, and Set up adds Thoth's
  * skills and links the Space's skills.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, openApp, openSettingsAt, screen, waitFor, within, type Harness } from "./support/render.tsx";
@@ -34,8 +34,8 @@ afterEach(async () => {
 /** The root as the window shows it. */
 const shownRoot = async () => resolve(root);
 
-async function open(): Promise<{ app: Harness; shown: string; card: (name: string) => ReturnType<typeof within> }> {
-  const platform = createNodePlatform({ vault: root, connectedApps: apps });
+async function open(recent: string[] = []): Promise<{ app: Harness; shown: string; card: (name: string) => ReturnType<typeof within> }> {
+  const platform = createNodePlatform({ vault: root, connectedApps: apps, recent });
   const app = await openApp(root, {}, platform);
   await screen.findByRole("tree");
   // After the app opens: user-event puts its own clipboard in place when it is set up.
@@ -99,7 +99,10 @@ describe("Your old memories", () => {
     expect(apps.state.spaces).toEqual(["/Users/someone/Other", shown]);
     // Sharing is all that button does; Import is the next step, pressed by the person.
     expect(writeText).not.toHaveBeenCalled();
-    await app.user.click(await row.findByRole("button", { name: "Import" }));
+    const importButton = (await row.findByRole("button", { name: "Import" })) as HTMLButtonElement;
+    // Sharing from here also writes Thoth's skills; the card's buttons wait for that.
+    await waitFor(() => expect(importButton.disabled).toBe(false));
+    await app.user.click(importButton);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^Import my memories into Thoth/)));
   });
 
@@ -159,5 +162,50 @@ describe("Set up adds Thoth's skills", () => {
     await app.user.click(await claude.findByRole("button", { name: /^Set up/ }));
     expect(await claude.findByText(/You changed thoth-import-memories, so Thoth left it as it is\./)).toBeTruthy();
     expect(await readFile(join(root, SKILL), "utf8")).toBe("My own version\n");
+  });
+});
+
+describe("Thoth's skills when a Private Space is shared", () => {
+  const skillThere = () => readFile(join(root, SKILL), "utf8").then(() => true, () => false);
+
+  it("switching this Space's share on writes the import skill, with no other button", async () => {
+    const { app } = await open();
+    expect(await skillThere()).toBe(false);
+    const section = within(await screen.findByTestId("connected-apps-settings"));
+    await app.user.click(section.getByRole("checkbox", { name: new RegExp(root.split("/").pop()!) }));
+    await waitFor(async () => expect(await readFile(join(root, SKILL), "utf8")).toBe(THOTH_SKILLS[0]!.text));
+  });
+
+  it("sharing another Space from this window writes nothing here, and a Space not shared gets nothing", async () => {
+    const { app } = await open(["/Users/someone/Other"]);
+    const section = within(await screen.findByTestId("connected-apps-settings"));
+    await app.user.click(section.getByRole("checkbox", { name: /Other/ }));
+    await waitFor(() => expect(apps.calls).toContainEqual(["configure", { share: "/Users/someone/Other" }]));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await skillThere()).toBe(false);
+  });
+
+  it("a window opened on a Space already shared writes it once; deleted on purpose, it does not come back", async () => {
+    apps.state.spaces = [await shownRoot()];
+    await open();
+    await waitFor(async () => expect(await skillThere()).toBe(true));
+    cleanup();
+    await rm(join(root, "Skills"), { recursive: true, force: true });
+    apps.setup["claude-code"].memories = 1;
+    const { app, card } = await open();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await skillThere()).toBe(false);
+    // Import still writes it: the person asked.
+    await app.user.click(await memories(card("Claude Code"), "claude-code").findByRole("button", { name: "Import" }));
+    await waitFor(async () => expect(await skillThere()).toBe(true));
+  });
+
+  it("never changes a skill the person edited", async () => {
+    await mkdir(join(root, "Skills/thoth-import-memories"), { recursive: true });
+    await writeFile(join(root, SKILL), "Mine\n");
+    apps.state.spaces = [await shownRoot()];
+    await open();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await readFile(join(root, SKILL), "utf8")).toBe("Mine\n");
   });
 });

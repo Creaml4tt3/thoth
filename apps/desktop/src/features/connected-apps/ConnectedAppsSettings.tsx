@@ -9,6 +9,7 @@ import { displayPath } from "../settings/path.ts";
 import { folderName } from "./names.ts";
 import { TeamMemorySettings } from "./TeamMemory.tsx";
 import { installThothSkills, skillPath, skillState, THOTH_SKILLS } from "./thoth-skills.ts";
+import { offerSkills } from "./skills-offered.ts";
 import "./connected-apps.css";
 
 /**
@@ -42,7 +43,7 @@ function markNoticeSeen() {
  * log. An app's name is the one it gave; the section says so.
  */
 export function ConnectedAppsSettings({ connectedApps }: { connectedApps: ConnectedApps }) {
-  const { platform, connection, openMemories } = useSession();
+  const { platform, connection, openMemories, vault, refresh } = useSession();
   const t = useDesktopStrings().connectedApps;
   const [settings, setSettings] = useState<Settings | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
@@ -77,6 +78,10 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
     setNotice(false);
   };
 
+  const shareSkills = () =>
+    offerSkills(vault, connection.root)
+      .then((written) => (written.length > 0 ? refresh(written) : undefined))
+      .catch(() => undefined);
   const change = async (run: () => Promise<Settings>) => {
     setFailure(null);
     try {
@@ -99,7 +104,13 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
 
   const roots = [...new Set([connection.root, ...recent, ...settings.spaces])];
   // One Space changed on the host's list as it is now: this window's copy may be older than another window's change.
-  const toggleSpace = (root: string, on: boolean) => void change(() => connectedApps.configure(on ? { share: root } : { unshare: root }));
+  const toggleSpace = (root: string, on: boolean) =>
+    void change(async () => {
+      const next = await connectedApps.configure(on ? { share: root } : { unshare: root });
+      // Shared from here: this window writes Thoth's skills into its own Space (another Space's window does on open).
+      if (on && root === connection.root) void shareSkills();
+      return next;
+    });
   const setup = settings.setup ? JSON.stringify({ mcpServers: { thoth: { command: settings.setup.command, args: settings.setup.args } } }, null, 2) : null;
   const copySetup = async () => {
     if (!setup) return;
@@ -491,6 +502,8 @@ function SetupCards({
     try {
       await connectedApps.configure({ share: root });
       onSettings();
+      const written = await offerSkills(vault, root);
+      if (written.length > 0) await refresh(written);
     } catch (error) {
       say(app, t.failed(error instanceof Error ? error.message : String(error)), { alert: true });
     } finally {

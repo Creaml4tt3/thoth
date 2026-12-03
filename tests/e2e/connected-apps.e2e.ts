@@ -152,8 +152,10 @@ test("switch on, allow an app, and it searches and reads through thoth-mcp; the 
   } finally {
     await client.close();
   }
-  // The vault holds only what it held: nothing of Connected apps is written there.
-  expect((await readdir(vault)).sort()).toEqual([".thoth", "Inbox.md", "Plan.md"]);
+  // The vault holds only what it held, and Thoth's import skill, written when the Space was shared (plan 2026-12-03
+  // Task 9): nothing else of Connected apps is written there.
+  expect((await readdir(vault)).sort()).toEqual([".thoth", "Inbox.md", "Plan.md", "Skills"]);
+  expect(await readdir(join(vault, "Skills"), { recursive: true })).toEqual(["thoth-import-memories", join("thoth-import-memories", "SKILL.md")]);
 });
 
 test("after the identifier change, someone with apps set up is told once to copy the setup again (ADR-0031)", async ({ page, context }) => {
