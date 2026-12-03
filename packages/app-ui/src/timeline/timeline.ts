@@ -3,6 +3,7 @@
  * rows come from what the index (`listPages`) or the workspace tree already holds; nothing here opens a page. Pure, so
  * dates, grouping and the filter are tested without a browser.
  */
+import { isTemplatePath } from "../templates/folder.ts";
 import type { PageSummary } from "@thoth/domain";
 import type { TreeNode } from "@thoth/workspace-protocol";
 import { folderOf } from "../home/rows.ts";
@@ -103,7 +104,8 @@ export const timeLabel = (ms: number, lang: string): string => new Intl.DateTime
  */
 export function privateTimelineItems(pages: readonly PageSummary[], daily: { folder: string; pattern: string } = DEFAULT_DAILY): TimelineItem[] {
   // `daily` is the Private Space's daily setting (`.thoth/daily.json`, ADR-0051 rule 15); the defaults are 0.6.0's.
-  return pages.map((page) => {
+  // Templates are pages to start from, not pages written on a day (ADR-0060 rule 11).
+  return pages.filter((page) => !isTemplatePath(page.path)).map((page) => {
     const folder = folderOf(page.path);
     const date = page.date ?? dateFromDailyName(page.path, daily.folder, daily.pattern);
     return { id: page.path, title: page.title, ...(folder ? { folder } : {}), tags: page.tags, editedMs: page.mtimeMs, ...(date ? { date } : {}) };

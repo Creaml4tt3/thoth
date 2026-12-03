@@ -9,6 +9,7 @@
  */
 import { LinkResolver } from "@thoth/content";
 import { basename, collisionKey, stripExtension, type PageSummary } from "@thoth/domain";
+import { isTemplatePath } from "../templates/folder.ts";
 
 export interface LinkSuggestion {
   kind: "page" | "folder" | "person";
@@ -95,7 +96,7 @@ const parentOf = (path: string): string => {
   return slash < 0 ? "" : path.slice(0, slash);
 };
 
-/** The Private Space: vault pages and folders (no people, ADR-0049). */
+/** The Private Space: vault pages and folders (no people, ADR-0049). Templates are not offered (ADR-0060 rule 11); links to them still resolve. */
 export function createLinkSuggester(fromPath: string, pages: readonly PageSummary[], folders: readonly string[] = []): LinkSuggester {
   const resolver = new LinkResolver(
     pages.map((p) => p.path),
@@ -106,13 +107,15 @@ export function createLinkSuggester(fromPath: string, pages: readonly PageSummar
   const all = (): Candidate[] =>
     (candidates ??= [
       ...pages
-        .filter((p) => p.path !== fromPath)
+        .filter((p) => p.path !== fromPath && !isTemplatePath(p.path))
         .map((p): Candidate => ({
           item: { kind: "page", path: p.path, title: p.title, folder: parentOf(p.path), alias: null, target: linkTarget(p.path, fromPath, resolver) },
           fields: [[p.title, 0, null], [stripExtension(basename(p.path)), 1, null], ...p.aliases.map((a): Field => [a, 2, a]), [stripExtension(p.path), 3, null]],
           recency: p.mtimeMs,
         })),
-      ...folders.map((f): Candidate => ({
+      ...folders
+        .filter((f) => !isTemplatePath(`${f}/`))
+        .map((f): Candidate => ({
         item: { kind: "folder", path: `${f}/`, title: basename(f), folder: parentOf(f), alias: null, target: folderTarget(f, fromPath, resolver) },
         fields: [[basename(f), 1, null], [f, 3, null]],
         recency: 0,
