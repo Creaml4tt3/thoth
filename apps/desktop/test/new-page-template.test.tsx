@@ -68,6 +68,23 @@ describe("New page from template…", () => {
     expect(await app.read("Templates/Retro.md")).toBe(RETRO);
   });
 
+  it("never replaces what another window wrote to the new page before its rename ended", async () => {
+    const app = await openApp(root);
+    await palette(app);
+    await app.user.keyboard("{Enter}");
+    const field = await screen.findByRole("textbox", { name: "Rename Untitled" });
+    await waitFor(async () => expect(await app.read("Untitled.md")).toMatch(/# Untitled\n$/));
+    const id = /thoth_id: (\S+)/.exec(await app.read("Untitled.md"))![1];
+    const theirs = `---\nthoth_id: ${id}\n---\n# Their notes\n`;
+    await app.external("Untitled.md", theirs);
+    app.platform.emit({ paths: ["Untitled.md"] });
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Their notes" })).toBeTruthy());
+    await app.user.clear(field);
+    await app.user.keyboard("Kept{Enter}");
+    await screen.findByText(/The page changed, so the template was not used\./);
+    expect(await app.read("Kept.md")).toBe(theirs);
+  });
+
   it("from a folder's menu makes it in that folder, and a taken name gets a number", async () => {
     await seed(root, { "Docs/Untitled.md": "# Untitled\n" });
     const app = await openApp(root);

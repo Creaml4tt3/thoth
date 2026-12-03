@@ -271,9 +271,10 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     enqueue(async () => {
       setError(null);
       try {
-        const path = await vault.createUniquePage(parent, t.untitledPage, (name) => `# ${name}\n`);
+        let blank: string | undefined;
+        const path = await vault.createUniquePage(parent, t.untitledPage, (name) => `# ${name}\n`, (made) => void (blank = made.source));
         // Just made: it offers templates while it is empty (ADR-0060 rule 4).
-        markFresh(path, template);
+        markFresh(path, template, blank);
         if (parent !== "") setFolder(parent, true);
         await refresh();
         openPage(path);

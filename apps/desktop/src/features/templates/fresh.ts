@@ -4,12 +4,19 @@
  * picked with "New page from template…" waits here until that rename ends, so it is filled in under the final name.
  */
 import { useSyncExternalStore } from "react";
+import { basename, stripExtension } from "@thoth/domain";
+import { retitle } from "../shell/rename.ts";
 
 export interface Fresh {
   /** Still in the tree's rename field. */
   renaming: boolean;
   /** The picker's id of a template to apply once the rename ends. */
   template?: string;
+  /**
+   * The text the page was made with, as the tree's rename leaves it (its heading follows the new name): the only text
+   * the waiting template may replace. Anything else on the page was written by someone else.
+   */
+  blank?: string;
 }
 
 const fresh = new Map<string, Fresh>();
@@ -23,14 +30,16 @@ const update = (path: string, next: Fresh | undefined) => {
   emit();
 };
 
-export const markFresh = (path: string, template?: string): void => update(path, { renaming: true, ...(template ? { template } : {}) });
+export const markFresh = (path: string, template?: string, blank?: string): void =>
+  update(path, { renaming: true, ...(template ? { template } : {}), ...(blank !== undefined ? { blank } : {}) });
 
 /** The page was renamed: its mark goes with it. */
 export function moveFresh(from: string, to: string): void {
   const mark = fresh.get(from);
   if (!mark || from === to) return;
   fresh.delete(from);
-  update(to, mark);
+  const stem = (p: string) => stripExtension(basename(p));
+  update(to, mark.blank === undefined ? mark : { ...mark, blank: retitle(to, mark.blank, stem(from), stem(to)) });
 }
 
 export function renameEnded(path: string): void {
@@ -40,12 +49,12 @@ export function renameEnded(path: string): void {
 
 export const dropFresh = (path: string): void => void (fresh.has(path) && update(path, undefined));
 
-/** The waiting template, once: the caller applies it. */
-export function takeTemplate(path: string): string | undefined {
+/** The waiting template, once, and the only text it may replace: the caller applies it. */
+export function takeTemplate(path: string): { id: string; blank: string | undefined } | undefined {
   const mark = fresh.get(path);
   if (!mark?.template || mark.renaming) return undefined;
   update(path, { renaming: false });
-  return mark.template;
+  return { id: mark.template, blank: mark.blank };
 }
 
 export const freshMark = (path: string): Fresh | undefined => fresh.get(path);

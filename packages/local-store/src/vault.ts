@@ -1375,12 +1375,13 @@ export class Vault {
    * Creates `<folder>/<name>.md`, else `<name> 2.md`, `<name> 3.md`…: the first name no file has, taken exclusively, so
    * two windows never both get one. `body` gets the chosen name. Returns the path.
    */
-  async createUniquePage(folder: string, name: string, body: (name: string) => string): Promise<string> {
+  async createUniquePage(folder: string, name: string, body: (name: string) => string, created?: (page: { id: string; hash: string; source: string }) => void): Promise<string> {
     const base = folder === "" ? "" : `${normalizeVaultPath(folder)}/`;
     for (let n = 1; n < 1000; n++) {
       const candidate = n === 1 ? name : `${name} ${n}`;
       try {
-        await this.createPage(`${base}${candidate}.md`, body(candidate));
+        const page = await this.createPage(`${base}${candidate}.md`, body(candidate));
+        created?.(page);
         return `${base}${candidate}.md`;
       } catch (error) {
         if (!(error instanceof ConflictError)) throw error;
@@ -1390,11 +1391,11 @@ export class Vault {
   }
 
   /** Creates a new page with a stable `thoth_id`. Refuses to replace an existing file. */
-  async createPage(path: string, body: string, frontmatter: Record<string, unknown> = {}): Promise<{ id: string; hash: string }> {
+  async createPage(path: string, body: string, frontmatter: Record<string, unknown> = {}): Promise<{ id: string; hash: string; source: string }> {
     const id = newStableId(this.now());
     const source = updateFrontmatter(body, { thoth_id: id, ...frontmatter });
     const hash = await this.writePage(path, source, { expectedHash: null });
-    return { id, hash };
+    return { id, hash, source };
   }
 
   /**

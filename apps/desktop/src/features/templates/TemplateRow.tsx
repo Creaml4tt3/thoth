@@ -111,8 +111,9 @@ export function PageTemplates({ path, session, focus }: { path: string; session:
   const waiting = fresh?.template !== undefined && !fresh.renaming;
   useEffect(() => {
     if (!waiting || state.phase !== "ready") return;
-    const id = takeTemplate(path);
-    if (id) use(id);
+    const taken = takeTemplate(path);
+    // What Thoth wrote, not what the page holds now: another window may have written it meanwhile.
+    if (taken) use(taken.id, taken.blank ?? null);
   }, [waiting, state.phase, path, use]);
 
   // The palette's "Start this page from a template…", while this is the active page and it is empty.
