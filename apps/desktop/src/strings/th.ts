@@ -126,6 +126,7 @@ export const th: DesktopStrings = {
     importExport: "นำเข้าโน้ต",
     importNote: "นำหน้าเข้ามาจาก Notion หรือ Obsidian Thoth แค่อ่านต้นฉบับของคุณเท่านั้น",
     importFrom: "นำเข้าจาก Notion หรือ Obsidian",
+    importMemories: "นำเข้าความจำจาก Claude Code หรือ Codex",
     gettingStarted: "เริ่มต้นใช้งาน",
     tourNote: "ทัวร์สั้น ๆ ของแถบด้านข้าง การค้นหา ตัวแก้ไข แท็บ และการกลับไปที่ Private Space", // REVIEW
     showTour: "แสดงทัวร์อีกครั้ง",

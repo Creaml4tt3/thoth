@@ -94,7 +94,9 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
 
   const section = (body: React.ReactNode) => (
     <section aria-labelledby="set-connected-apps" className="set-section connected-apps" data-testid="connected-apps-settings">
-      <h2 id="set-connected-apps">{t.title}</h2>
+      <h2 id="set-connected-apps" tabIndex={-1}>
+        {t.title}
+      </h2>
       <p className="muted">{t.intro}</p>
       {body}
     </section>
@@ -280,7 +282,9 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
 
       {setup && (
         <>
-          <h3>{t.setup}</h3>
+          <h3 id="set-mcp-setup" tabIndex={-1}>
+            {t.setup}
+          </h3>
           {settings.setup && <SetupCards connectedApps={connectedApps} setup={settings.setup} settings={settings} onSettings={() => void reload()} />}
           <p className="muted small">{t.setupHint}</p>
           <pre className="mcp-setup mono" data-testid="mcp-setup" tabIndex={0}>

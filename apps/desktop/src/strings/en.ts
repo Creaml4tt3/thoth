@@ -155,6 +155,7 @@ export const en = {
     importExport: "Import notes",
     importNote: "Bring pages in from Notion or Obsidian. Your originals are only ever read.",
     importFrom: "Import from Notion or Obsidian",
+    importMemories: "Import memories from Claude Code or Codex",
     gettingStarted: "Getting started",
     tourNote: "A short tour of the sidebar, search, the editor, tabs and getting back to your Private Spaces.",
     showTour: "Show the tour again",

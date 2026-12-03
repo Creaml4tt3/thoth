@@ -209,3 +209,37 @@ describe("Thoth's skills when a Private Space is shared", () => {
     expect(await readFile(join(root, SKILL), "utf8")).toBe("Mine\n");
   });
 });
+
+describe("Settings → Import notes", () => {
+  async function openImport(lang?: "th") {
+    if (lang) localStorage.setItem("thoth.desktop.lang", lang);
+    const platform = createNodePlatform({ vault: root, connectedApps: apps });
+    const app = await openApp(root, {}, platform);
+    await screen.findByRole("tree");
+    await openSettingsAt(app, lang ? "นำเข้าโน้ต" : "Import notes", lang ? "การตั้งค่า" : "Settings");
+    return app;
+  }
+
+  it("leads to importing memories: the Set up an app heading of Connected apps gets focus, the cards follow", async () => {
+    const app = await openImport();
+    await app.user.click(await screen.findByRole("button", { name: "Import memories from Claude Code or Codex" }));
+    const heading = await screen.findByRole("heading", { level: 3, name: "Set up an app" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    await app.user.tab();
+    expect(document.activeElement?.closest("li")?.getAttribute("aria-labelledby")).toBe("mcp-card-claude-code");
+  });
+
+  it("goes to the Connected apps heading when they cannot run on this computer", async () => {
+    apps.state.available = false;
+    const app = await openImport();
+    await app.user.click(await screen.findByRole("button", { name: "Import memories from Claude Code or Codex" }));
+    const heading = await screen.findByRole("heading", { level: 2, name: "Connected apps" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it("speaks Thai", async () => {
+    await openImport("th");
+    expect(await screen.findByRole("button", { name: "นำเข้าความจำจาก Claude Code หรือ Codex" })).toBeTruthy();
+    localStorage.removeItem("thoth.desktop.lang");
+  });
+});

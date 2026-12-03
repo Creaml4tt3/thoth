@@ -88,6 +88,23 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
     { id: "set-feedback", label: d.helpFeedback.title, icon: "speech" },
   ];
 
+  /**
+   * Import memories lives in Connected apps' Set up cards (spec 2026-11-25 §2): its section is shown and its Set up
+   * heading gets focus, with the cards after it; where Connected apps cannot run, its heading, which says why.
+   */
+  const toMemoryImport = () => {
+    document.getElementById("set-connected-apps-tab")?.click();
+    let tries = 40;
+    const focus = () => {
+      const target = document.getElementById("set-mcp-setup") ?? document.getElementById("set-connected-apps");
+      if (target && !target.closest("[hidden]")) {
+        target.scrollIntoView?.({ block: "start" });
+        target.focus();
+      } else if (--tries > 0) setTimeout(focus, 30);
+    };
+    focus();
+  };
+
   return (
     <SettingsLayout sections={sections} initial={section === "top" ? undefined : `set-${section}`} request={request}>
       <h1 className="page-title">{t.title}</h1>
@@ -204,6 +221,11 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
               <Button variant="primary" small onClick={() => setImporting(true)}>
                 {t.importFrom}
               </Button>
+              {platform.connectedApps && (
+                <Button variant="ghost" small onClick={toMemoryImport}>
+                  {t.importMemories}
+                </Button>
+              )}
             </div>
           </>
         )}
