@@ -81,6 +81,19 @@ describe("the template row", () => {
     expect(await app.read("Design sync.md")).toBe(before);
   });
 
+  it("hiding the starters in the picker hides them from the row on the same page too", async () => {
+    const app = await openApp(root);
+    await screen.findByRole("tree");
+    await newPage(app);
+    const group = await screen.findByRole("group", { name: "Start from a template" });
+    await app.user.click(within(group).getByRole("button", { name: "More templates…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Choose a template" });
+    await app.user.click(within(dialog).getByRole("button", { name: "Hide starter templates" }));
+    await app.user.keyboard("{Escape}");
+    // No template of the person's own either: no row at all.
+    await waitFor(() => expect(row()).toBeNull());
+  });
+
   it("goes once the person types, and is not on an empty page that was not just made", async () => {
     const app = await openApp(root);
     await screen.findByRole("tree");

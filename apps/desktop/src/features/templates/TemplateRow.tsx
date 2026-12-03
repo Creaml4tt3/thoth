@@ -14,7 +14,7 @@ import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { applyTemplate, failureText, templateFile, undoTemplate, type Applied } from "./apply.ts";
 import { dropFresh, takeTemplate, useFresh } from "./fresh.ts";
-import { setStartersHidden, startersHidden } from "./hidden.ts";
+import { setStartersHidden, useStartersHidden } from "./hidden.ts";
 import { templateItems, type TemplateItem } from "./list.ts";
 import { registerApplyTemplate } from "./page-action.ts";
 
@@ -28,7 +28,7 @@ const pickerItem = (item: TemplateItem): PickerItem =>
 function useTemplateList(): { items: TemplateItem[] | null; hidden: boolean; toggle(): void } {
   const { vault, connection, revision } = useSession();
   const lang = useStrings().lang;
-  const [hidden, setHidden] = useState(() => startersHidden(connection.root));
+  const hidden = useStartersHidden(connection.root);
   const [items, setItems] = useState<TemplateItem[] | null>(null);
   useEffect(() => {
     let live = true;
@@ -38,10 +38,7 @@ function useTemplateList(): { items: TemplateItem[] | null; hidden: boolean; tog
     );
     return () => void (live = false);
   }, [vault, lang, hidden, revision]);
-  const toggle = () => {
-    setStartersHidden(connection.root, !hidden);
-    setHidden(!hidden);
-  };
+  const toggle = () => setStartersHidden(connection.root, !hidden);
   return { items, hidden, toggle };
 }
 
