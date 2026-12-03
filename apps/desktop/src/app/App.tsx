@@ -9,8 +9,7 @@ import { STARTER_SERVER } from "@thoth/app-ui/workspace/starter.ts";
 import { NO_SYSTEM_NOTIFIER } from "@thoth/app-ui/notifications/core.ts";
 import { VaultHost } from "./VaultHost.tsx";
 import type { AppOptions, CloseFlush } from "./context.ts";
-import { Button } from "@thoth/app-ui/ui/Button.tsx";
-import { useDesktopStrings } from "../strings/index.ts";
+import { CloseUnsaved, useCloseRequests } from "./close.tsx";
 import { MAIN_WINDOW, type Launch } from "./windows.ts";
 import { loadLastSpace, saveLastSpace } from "./last-space.ts";
 import "./app.css";
@@ -46,7 +45,7 @@ async function closeHost(host: Host): Promise<void> {
 }
 
 /** The UI language: the system's unless one was chosen in Settings, for both the shared and the desktop text. */
-export function LanguageRoot({ children }: { children: ReactNode }) {
+export function LanguageRoot({ children, platform }: { children: ReactNode; platform?: Platform }) {
   const [preference, setPreferenceState] = useState<LangPreference>(langPreference);
   const lang = resolveLang(preference, systemLanguages());
   const setPreference = useCallback((next: LangPreference) => {
@@ -56,7 +55,9 @@ export function LanguageRoot({ children }: { children: ReactNode }) {
   const choice = useMemo(() => ({ preference, setPreference }), [preference, setPreference]);
   useEffect(() => {
     document.documentElement.lang = lang;
-  }, [lang]);
+    // The shell asks in this language if the page ever stops answering a close request.
+    void platform?.windows?.setLanguage?.(lang).catch(() => undefined);
+  }, [lang, platform]);
   return (
     <LangPreferenceContext.Provider value={choice}>
       <StringsContext.Provider value={STRINGS[lang]}>
@@ -71,7 +72,7 @@ const MAIN_LAUNCH: Launch = { id: MAIN_WINDOW, root: null, tabs: null };
 /** `launch`: which window this is and what it opens at once (ADR-0019); the main window by default. */
 export function App({ platform, options, launch = MAIN_LAUNCH }: { platform: Platform; options?: Partial<AppOptions>; launch?: Launch }) {
   return (
-    <LanguageRoot>
+    <LanguageRoot platform={platform}>
       <AppBody platform={platform} options={options} launch={launch} />
     </LanguageRoot>
   );
@@ -144,35 +145,8 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
   // The window's close button, or Quit (ADR-0019): write the open page's edits, then close, even the last window. A
   // window whose edits could not be written stays open and says which pages (Quit then stops too, in the shell).
   const flushOnClose = useRef<() => Promise<CloseFlush>>(async () => ({ saved: true, pages: [] }));
-  const [unsaved, setUnsaved] = useState<string[] | null>(null);
   const windows = platform.windows;
-  useEffect(() => {
-    if (!windows) return;
-    let live = true;
-    let stop: (() => void) | undefined;
-    void windows
-      .onCloseRequested(() => {
-        setUnsaved(null);
-        void flushOnClose
-          .current()
-          .catch((): CloseFlush => ({ saved: false, pages: [] }))
-          .then(async (result): Promise<unknown> => {
-            if (result.saved) return windows.closeThis({ evenIfLast: true });
-            if (live) setUnsaved(result.pages);
-            return windows.keepOpen?.();
-          })
-          .catch(() => undefined);
-      })
-      .then((remove) => {
-        if (live) stop = remove;
-        else remove();
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [windows]);
+  const { unsaved, dismiss } = useCloseRequests(windows, () => flushOnClose.current());
 
   /** Leaves this Private Space: to the picker, or straight into `next` (the switcher, 0.2.6). */
   const switchVault = useCallback(
@@ -216,20 +190,7 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
         onStarted={() => setLaunchTabs(null)}
         flushOnClose={flushOnClose}
       />
-      {unsaved && <CloseUnsaved pages={unsaved} onDismiss={() => setUnsaved(null)} />}
+      {unsaved && <CloseUnsaved pages={unsaved} windows={windows} onDismiss={dismiss} />}
     </>
-  );
-}
-
-/** Said when the close button or Quit found edits that could not be written: the window stayed open. */
-function CloseUnsaved({ pages, onDismiss }: { pages: string[]; onDismiss(): void }) {
-  const t = useDesktopStrings();
-  return (
-    <p role="alert" className="alert alert-danger close-unsaved">
-      {t.shell.closeUnsaved(pages)}{" "}
-      <Button variant="quiet" small onClick={onDismiss}>
-        {t.transfer.dismiss}
-      </Button>
-    </p>
   );
 }

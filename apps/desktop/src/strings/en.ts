@@ -86,6 +86,7 @@ export const en = {
       all: "All Private Spaces",
     },
     leaveFailed: "Your edits could not be saved yet, so this Private Space stays open. Check the open page, then try again.",
+    discardAndClose: "Discard edits and close",
     /** The close button or Quit found edits that could not be written (`pages`: their names, when known). */
     closeUnsaved: (pages: string[]) =>
       `${pages.length > 0 ? `Your edits to ${pages.map((p) => `“${p}”`).join(", ")} could not be saved` : "Some edits in this window could not be saved"}, so this window stayed open. Check the page, or copy your text somewhere safe, then close the window again.`,

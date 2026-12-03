@@ -21,6 +21,7 @@ export const VAULT_CHANGED_EVENT = "vault:changed";
 export const WINDOW_CLOSED_EVENT = "thoth:window-closed";
 /** Sent by the shell to a window whose close button (or Quit) was used: write the edits, then `window_close` (ADR-0019). */
 export const CLOSE_REQUESTED_EVENT = "thoth:close-requested";
+export const CLOSE_CANCELLED_EVENT = "thoth:close-cancelled";
 /** Sent by the shell to the window that has a Private Space open, to open one of its pages (Open With, ADR-0057). */
 export const OPEN_PAGE_EVENT = "thoth:open-page";
 /** Connected apps (ADR-0021): a request for one window to answer, and the apps waiting for Allow or Deny. */
@@ -124,14 +125,15 @@ export function tauriWindows(api: TauriApi = internalsApi()): Windows {
     },
     async closeThis(options) {
       try {
-        return (await api.invoke("window_close", { args: options?.evenIfLast === true ? { evenIfLast: true } : {} })) === true;
+        const args = options?.discard === true ? { discard: true } : options?.evenIfLast === true ? { evenIfLast: true, request: options.request ?? 0 } : {};
+        return (await api.invoke("window_close", { args })) === true;
       } catch (error) {
         throw toError(error);
       }
     },
-    async keepOpen() {
+    async keepOpen(request) {
       try {
-        await api.invoke("window_close", { args: { evenIfLast: true, saved: false } });
+        await api.invoke("window_close", { args: { evenIfLast: true, request, saved: false } });
       } catch (error) {
         throw toError(error);
       }
@@ -153,13 +155,29 @@ export function tauriWindows(api: TauriApi = internalsApi()): Windows {
       }
     },
     async onCloseRequested(listener) {
-      // Every window hears the request; only the one it names answers (the shell also refuses any other answer).
-      const unlisten = await api.listen<string | null>(CLOSE_REQUESTED_EVENT, (e) => {
+      // Every window hears the request; only the one it names answers, with the request's number (the shell refuses
+      // any other answer, and an answer to an older request).
+      const unlisten = await api.listen<{ window?: unknown; request?: unknown } | null>(CLOSE_REQUESTED_EVENT, (e) => {
         const mine = api.label?.();
-        if (typeof e.payload === "string" && mine !== undefined && e.payload !== mine) return;
-        listener();
+        const { window, request } = e.payload ?? {};
+        if (typeof window === "string" && mine !== undefined && window !== mine) return;
+        listener(typeof request === "number" ? request : 0);
       });
       return () => void unlisten();
+    },
+    async onCloseCancelled(listener) {
+      const unlisten = await api.listen<string>(CLOSE_CANCELLED_EVENT, (e) => {
+        const mine = api.label?.();
+        if (mine === undefined || e.payload === mine) listener();
+      });
+      return () => void unlisten();
+    },
+    async setLanguage(lang) {
+      try {
+        await api.invoke("window_language", { args: { lang } });
+      } catch (error) {
+        throw toError(error);
+      }
     },
   };
 }

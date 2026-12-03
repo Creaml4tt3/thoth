@@ -51,7 +51,7 @@ pub const TAURI_COMMANDS: &[&str] = &[
     // Backups (ADR-0059): the host picks the folder in its own dialog, writes and checks the ZIP, and rotates old ones.
     "backup_status", "backup_choose", "backup_stop", "backup_run", "backup_reveal", "backup_restore",
     // The shell's own commands (src/lib.rs `SHELL_COMMANDS`): Thoth's windows on a Private Space (ADR-0019).
-    "window_open", "window_close",
+    "window_open", "window_close", "window_language",
     // A file window opens its file's folder as a Private Space (ADR-0057); granted to file-* windows only.
     "file_promote",
 ];

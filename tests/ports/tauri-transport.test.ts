@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HostCallError } from "@thoth/platform/remote";
-import { ARGS_HEADER, CLOSE_REQUESTED_EVENT, TauriTransport, VAULT_CHANGED_EVENT, WINDOW_CLOSED_EVENT, createTauriPlatform, internalsApi, tauriWindows, type TauriApi } from "@thoth/platform/tauri";
+import { ARGS_HEADER, CLOSE_CANCELLED_EVENT, CLOSE_REQUESTED_EVENT, TauriTransport, VAULT_CHANGED_EVENT, WINDOW_CLOSED_EVENT, createTauriPlatform, internalsApi, tauriWindows, type TauriApi } from "@thoth/platform/tauri";
 
 function fakeApi(reply: (command: string, args: unknown, options?: { headers: Record<string, string> }) => unknown): { api: TauriApi; calls: unknown[][] } {
   const calls: unknown[][] = [];
@@ -199,6 +199,7 @@ describe("Thoth's windows over Tauri (ADR-0019)", () => {
     const shell = readFileSync(join(import.meta.dirname, "../../apps/desktop/src-tauri/src/lib.rs"), "utf8");
     expect(shell).toContain(`pub const WINDOW_CLOSED_EVENT: &str = "${WINDOW_CLOSED_EVENT}";`);
     expect(shell).toContain(`pub const CLOSE_REQUESTED_EVENT: &str = "${CLOSE_REQUESTED_EVENT}";`);
+    expect(shell).toContain(`pub const CLOSE_CANCELLED_EVENT: &str = "${CLOSE_CANCELLED_EVENT}";`);
   });
 
   it("hears its close button and then closes itself, even as the last window", async () => {
@@ -217,16 +218,27 @@ describe("Thoth's windows over Tauri (ADR-0019)", () => {
     };
     const windows = tauriWindows(api);
     let asked = 0;
-    await windows.onCloseRequested(() => asked++);
+    let request = -1;
+    await windows.onCloseRequested((n) => (asked++, (request = n)));
     expect(calls).toEqual([["listen", CLOSE_REQUESTED_EVENT]]);
-    requested!({ payload: null });
+    requested!({ payload: { window: "main", request: 7 } });
     expect(asked).toBe(1);
-    expect(await windows.closeThis({ evenIfLast: true })).toBe(true);
-    expect(calls[1]).toEqual(["window_close", { args: { evenIfLast: true } }]);
+    // The answer carries the request's number: a late answer to an older request never closes the window.
+    expect(request).toBe(7);
+    expect(await windows.closeThis({ evenIfLast: true, request })).toBe(true);
+    expect(calls.at(-1)).toEqual(["window_close", { args: { evenIfLast: true, request: 7 } }]);
     // Or, when its edits could not be written, it says it stays (the shell reads the `saved` flag of window_close).
-    await windows.keepOpen!();
-    expect(calls[2]).toEqual(["window_close", { args: { evenIfLast: true, saved: false } }]);
-    expect(readFileSync(join(import.meta.dirname, "../../apps/desktop/src-tauri/src/lib.rs"), "utf8")).toContain(`flag("saved", true)`);
+    await windows.keepOpen!(7);
+    expect(calls.at(-1)).toEqual(["window_close", { args: { evenIfLast: true, request: 7, saved: false } }]);
+    // Or the person chose to lose them and close.
+    await windows.closeThis({ discard: true });
+    expect(calls.at(-1)).toEqual(["window_close", { args: { discard: true } }]);
+    // The page's language, for the shell's own question if the page stops answering.
+    await windows.setLanguage!("th");
+    expect(calls.at(-1)).toEqual(["window_language", { args: { lang: "th" } }]);
+    const shell = readFileSync(join(import.meta.dirname, "../../apps/desktop/src-tauri/src/lib.rs"), "utf8");
+    expect(shell).toContain(`flag("saved", true)`);
+    expect(shell).toContain(`"request": request`);
   });
 
   it("answers only a close request that names this window: closing one window leaves the others open", async () => {
@@ -241,9 +253,9 @@ describe("Thoth's windows over Tauri (ADR-0019)", () => {
     };
     let asked = 0;
     await tauriWindows(api).onCloseRequested(() => asked++);
-    requested!({ payload: "main" });
+    requested!({ payload: { window: "main", request: 1 } });
     expect(asked, "a request for another window").toBe(0);
-    requested!({ payload: "space-ab12" });
+    requested!({ payload: { window: "space-ab12", request: 2 } });
     expect(asked).toBe(1);
     // The label comes from Tauri's own window metadata when the app passes none.
     expect(internalsApi({ __TAURI_INTERNALS__: { invoke: async () => 1, transformCallback: () => 1, metadata: { currentWindow: { label: "space-x" } } } }).label!()).toBe("space-x");
@@ -251,7 +263,7 @@ describe("Thoth's windows over Tauri (ADR-0019)", () => {
 
   it("the shell sends the close request with the window's label, and refuses an answer from a window it did not ask", () => {
     const shell = readFileSync(join(import.meta.dirname, "../../apps/desktop/src-tauri/src/lib.rs"), "utf8");
-    expect(shell).toContain("app.emit_to(label, CLOSE_REQUESTED_EVENT, label)");
-    expect(shell).toContain("locked(&CLOSING).answer(&caller, saved)");
+    expect(shell).toContain(`app.emit_to(label, CLOSE_REQUESTED_EVENT, serde_json::json!({ "window": label, "request": request }))`);
+    expect(shell).toContain("locked(&CLOSING).answer(&caller, request, saved)");
   });
 });

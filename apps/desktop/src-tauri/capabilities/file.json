@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "file",
-  "description": "Least privilege for a window on one Markdown file the system handed to Thoth (file-*, ADR-0057): it reads and writes that file through its token (opened-*), closes itself, opens the file's folder as a Private Space (file-promote, which the shell checks), listens for events, zooms and follows the theme. No vault, fs, sql, agent, server, update, module, Connected apps or diagnostics command.",
+  "description": "Least privilege for a window on one Markdown file the system handed to Thoth (file-*, ADR-0057): it reads and writes that file through its token (opened-*), closes itself, tells the shell its language, opens the file's folder as a Private Space (file-promote, which the shell checks), listens for events, zooms and follows the theme. No vault, fs, sql, agent, server, update, module, Connected apps or diagnostics command.",
   "windows": [
     "file-*"
   ],
@@ -15,6 +15,7 @@
     "allow-opened-write",
     "allow-opened-copy",
     "allow-window-close",
+    "allow-window-language",
     "allow-file-promote"
   ]
 }

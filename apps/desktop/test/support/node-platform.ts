@@ -52,33 +52,56 @@ export interface FakeWindows extends Windows {
   /** How many other windows `closeThis` sees (0: this is the last one, it stays). */
   others: number;
   closed: number;
+  /** Every answer to a close request (`closeThis` with `evenIfLast`), with its request's number. */
+  answers: { request: number | undefined; saved: boolean }[];
   /** How many times the page answered a close request with `keepOpen` (its edits could not be written). */
   keptOpen: number;
+  /** What an answer with `evenIfLast` gets: true (closed, or waiting in a Quit), false (that request is over). */
+  closesOnAnswer: boolean;
+  /** The language the page last told the shell. */
+  language: string | null;
   /** The shell reports that the window `id` was closed. */
   emitClosed(id: string): void;
   /** The window's close button (or Quit) was used: the shell asks the page to write its edits and close. */
-  emitCloseRequested(): void;
+  emitCloseRequested(request?: number): void;
+  /** A Quit this window saved for stopped. */
+  emitCloseCancelled(): void;
   /** The system asked to open `page` of the Private Space at `root` (ADR-0057). */
   emitOpenPage(request: { window: string; root: string; page: string }): void;
 }
 
 export function createFakeWindows(): FakeWindows {
   const listeners = new Set<(id: string) => void>();
-  const closeListeners = new Set<() => void>();
+  const closeListeners = new Set<(request: number) => void>();
+  const cancelListeners = new Set<() => void>();
   const openPageListeners = new Set<(request: { window: string; root: string; page: string }) => void>();
+  let requests = 0;
   const windows: FakeWindows = {
     opened: [],
     others: 0,
     closed: 0,
+    answers: [],
     keptOpen: 0,
-    async keepOpen() {
+    closesOnAnswer: true,
+    language: null,
+    async keepOpen(request) {
+      windows.answers.push({ request, saved: false });
       windows.keptOpen++;
     },
     async open(request) {
       windows.opened.push(request);
     },
     async closeThis(options) {
-      if (windows.others === 0 && options?.evenIfLast !== true) return false;
+      if (options?.discard === true) {
+        windows.closed++;
+        return true;
+      }
+      if (options?.evenIfLast === true) {
+        windows.answers.push({ request: options.request, saved: true });
+        if (windows.closesOnAnswer) windows.closed++;
+        return windows.closesOnAnswer;
+      }
+      if (windows.others === 0) return false;
       windows.closed++;
       return true;
     },
@@ -90,11 +113,21 @@ export function createFakeWindows(): FakeWindows {
       closeListeners.add(listener);
       return () => void closeListeners.delete(listener);
     },
+    async onCloseCancelled(listener) {
+      cancelListeners.add(listener);
+      return () => void cancelListeners.delete(listener);
+    },
+    async setLanguage(lang) {
+      windows.language = lang;
+    },
     emitClosed(id) {
       for (const listener of [...listeners]) listener(id);
     },
-    emitCloseRequested() {
-      for (const listener of [...closeListeners]) listener();
+    emitCloseRequested(request = ++requests) {
+      for (const listener of [...closeListeners]) listener(request);
+    },
+    emitCloseCancelled() {
+      for (const listener of [...cancelListeners]) listener();
     },
     async onOpenPage(listener) {
       openPageListeners.add(listener);

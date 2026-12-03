@@ -265,9 +265,37 @@ describe("the window's close button", () => {
     box.focus();
     caretAtEnd(paragraph(box, "First paragraph stays exactly."));
     await app.user.keyboard(" Typed just before closing.");
-    windows.emitCloseRequested();
+    windows.emitCloseRequested(7);
+    // Locked at once, before its edits are read: nothing typed now could be left out of what is saved.
+    expect(document.body.hasAttribute("inert")).toBe(true);
     await waitFor(() => expect(windows.closed).toBe(1));
     expect(await app.read("Alpha.md")).toContain("First paragraph stays exactly. Typed just before closing.");
+    // The answer names the request it answers.
+    expect(windows.answers).toEqual([{ request: 7, saved: true }]);
+    expect(windows.language).toBe("en");
+  });
+
+  it("stays locked while a Quit waits for the other windows, and unlocks when it stops", async () => {
+    await openApp(root, { autosaveMs: 60_000 }, createNodePlatform({ vault: root, windows }));
+    await editorBox();
+    // The shell keeps the window until every window has saved (true, but it is not destroyed yet).
+    windows.closesOnAnswer = false;
+    windows.closeThis = async (options) => (windows.answers.push({ request: options?.request, saved: true }), true);
+    windows.emitCloseRequested();
+    await waitFor(() => expect(windows.answers).toHaveLength(1));
+    expect(document.body.hasAttribute("inert")).toBe(true);
+    windows.emitCloseCancelled();
+    await waitFor(() => expect(document.body.hasAttribute("inert")).toBe(false));
+  });
+
+  it("unlocks when the shell says its answer came too late for the request", async () => {
+    await openApp(root, { autosaveMs: 60_000 }, createNodePlatform({ vault: root, windows }));
+    await editorBox();
+    windows.closesOnAnswer = false;
+    windows.emitCloseRequested();
+    await waitFor(() => expect(windows.answers).toHaveLength(1));
+    await waitFor(() => expect(document.body.hasAttribute("inert")).toBe(false));
+    expect(windows.closed).toBe(0);
   });
 
   it("keeps the window open, and names the page, when its edits could not be saved", async () => {
@@ -285,6 +313,10 @@ describe("the window's close button", () => {
     const alert = await screen.findByText(/could not be saved, so this window stayed open/);
     expect(alert.textContent).toContain("Alpha.md");
     expect(box.textContent).toContain("Typed just before closing.");
+    expect(document.body.hasAttribute("inert")).toBe(false);
+    // A save that can never work (a read-only folder) must not trap the window: the person may choose to lose the edits.
+    await app.user.click(screen.getByRole("button", { name: "Discard edits and close" }));
+    await waitFor(() => expect(windows.closed).toBe(1));
   });
 
   it("closes a window that has no Private Space open at once", async () => {

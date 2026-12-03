@@ -57,9 +57,11 @@ the Tauri updater plugin signs updates with its own key (minisign), separate fro
 ## Amendment 2026-12-03: every window saves before a restart
 
 Rule 2 wrote only the asking window's edits before the restart. The restart now goes through Quit as amended in
-ADR-0019: no window closes until every window has saved. If one could not, the restart stops, the update is ready
-again (`Host::restart_stopped`, which also forgets the Private Space to reopen), the window that needs attention comes
-to the front, and the asking window says Thoth did not restart.
+ADR-0019: no window closes until every window has saved. The host tells every window "restarting" before the shell
+starts the Quit. If one window could not save, the restart stops, the update is ready again
+(`Host::restart_stopped`, which also forgets the Private Space to reopen, and tells every window "ready"), the window
+that needs attention comes to the front, and the asking window says Thoth did not restart. A window ignores the answer
+to its own "Restart now" when a newer progress event came in meanwhile, so it never sticks on "Restarting".
 
 ## Consequences
 
