@@ -380,7 +380,8 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   const flush = (): Promise<boolean> => {
     clearTimeout(timer.current);
     timer.current = undefined;
-    if (path === undefined || queue.current.length === 0) return slot.saving.then(() => true);
+    // Nothing queued: the answer is the save still running (a failed one puts its changes back in the queue).
+    if (path === undefined || queue.current.length === 0) return slot.saving.then((ok) => ok !== false);
     const changes = queue.current.splice(0);
     inflight.current++;
     const done = slot.saving.then(async () => {
@@ -409,7 +410,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   // Switching or closing tabs, windows or the Private Space writes what is queued first (flushAll); so does unmounting.
   const flushRef = useRef(flush);
   flushRef.current = flush;
-  useEffect(() => registerFlush(() => flushRef.current()), [registerFlush]);
+  useEffect(() => registerFlush(() => flushRef.current(), path === undefined ? undefined : stem(path)), [registerFlush, path]);
   useEffect(() => () => void flushRef.current(), []);
 
   const canvasNow = (): CanvasFile | null => (loaded.kind === "ready" ? loaded.canvas : null);
