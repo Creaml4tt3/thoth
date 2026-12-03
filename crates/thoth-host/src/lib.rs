@@ -1364,6 +1364,16 @@ impl Host {
         Detached { vaults, runs: self.agents.detach(owner) }
     }
 
+    /// The shell stopped a restart into an update (ADR-0034): a window could not save its edits, so the app stays open.
+    /// The update is ready again in every window, and the Private Space named for the new version is not opened later.
+    pub fn restart_stopped(&self) {
+        if self.updates.restart_stopped()
+            && let Some(path) = self.reopen_path()
+        {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     /// Closes every vault (stopping watchers) and source (deleting temp files), cancels server sign-ins, and stops
     /// every agent run (deleting its working directory), and stops listening for connected apps (ADR-0021; their
     /// settings are kept for the next start).

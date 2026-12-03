@@ -23,8 +23,11 @@ export interface UpdateOffer {
   inApp: boolean;
 }
 
-/** Why "Restart now" did not restart: a save failed, or assistant runs are going (the person may restart anyway). */
-export type RestartProblem = { kind: "save" } | { kind: "busy"; runs: number };
+/**
+ * Why "Restart now" did not restart: a save failed, assistant runs are going (the person may restart anyway), or the
+ * restart stopped because another window could not save its edits (the shell brings that window to the front).
+ */
+export type RestartProblem = { kind: "save" } | { kind: "busy"; runs: number } | { kind: "stopped" };
 
 /** What the last check found, for Settings. `idle`: none yet in this window. */
 export type CheckStatus = "idle" | "checking" | "current" | "available" | "failed" | "off";
@@ -87,6 +90,8 @@ function statusOf(answer: Exclude<UpdateCheck, { state: "available" }>): CheckSt
 export function createUpdateService(updates: Updates, links: Links | undefined, options: UpdateServiceOptions): UpdateService {
   let state: UpdateServiceState = { offer: null, latest: null, status: "idle", install: { phase: "idle" }, problem: null };
   let running: Promise<void> | null = null;
+  /** Counts the host's progress events: an answer to a call made before the latest one must not cover it. */
+  let heard = 0;
   const listeners = new Set<() => void>();
   const set = (next: Partial<UpdateServiceState>) => {
     state = { ...state, ...next };
@@ -102,7 +107,9 @@ export function createUpdateService(updates: Updates, links: Links | undefined, 
   /** The host's update changed. A finished or failed one brings the popup back (it may have been closed with Later). */
   const follow = (install: InstallState) => {
     const ended = (install.phase === "ready" || install.phase === "failed") && install.phase !== state.install.phase;
-    set({ install, ...(ended && state.latest ? { offer: state.latest } : {}) });
+    // Ready again after restarting: the shell stopped the restart (a window could not save its edits).
+    const stopped = install.phase === "ready" && state.install.phase === "restarting";
+    set({ install, ...(ended && state.latest ? { offer: state.latest } : {}), ...(stopped ? { problem: { kind: "stopped" as const } } : {}) });
   };
 
   /** One check. `manual`: the person asked, so the wait is skipped and a skipped version is shown anyway. */
@@ -140,7 +147,10 @@ export function createUpdateService(updates: Updates, links: Links | undefined, 
       let stopEvents: (() => void) | undefined;
       // The host's update, at once (another window may have started it) and then as it changes.
       void updates
-        .onProgress((install) => live && follow(install))
+        .onProgress((install) => {
+          heard++;
+          if (live) follow(install);
+        })
         .then((remove) => (live ? (stopEvents = remove) : remove()))
         .catch(() => undefined);
       void updates
@@ -190,10 +200,12 @@ export function createUpdateService(updates: Updates, links: Links | undefined, 
       set({ problem: null });
       const saved = await (options.flush ?? (async () => true))().catch(() => false);
       if (!saved) return set({ problem: { kind: "save" } });
+      const before = heard;
       const answer = await updates.restart({ ...restartOptions, ...(options.root ? { reopen: options.root } : {}) }).catch(() => null);
       if (answer === null) return follow({ phase: "failed", reason: "failed" });
       if (answer.state === "busy") return set({ problem: { kind: "busy", runs: answer.runs } });
-      follow({ phase: "restarting" });
+      // The host tells "restarting" (and "ready" again if the shell stopped it) as events too: those are newer.
+      if (heard === before) follow({ phase: "restarting" });
     },
   };
 }

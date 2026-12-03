@@ -242,6 +242,36 @@ Consequences of the amendment: the dragged tab no longer shows where it lands wi
 Private Space's header now scrolls with the sidebar's list (it is a section like the others); the stored sidebar value
 changed shape (read back compatible, not forward: an older build reads a v2 value as the default width).
 
+## Amendment 2026-12-03: closing never drops edits that could not be saved
+
+Rule 13 closed a window after its page answered the close request, whether or not the edits were written, and closed a
+page that did not answer within 4 s. Now:
+
+- Each close request has a number (`thoth:close-requested` carries `{ window, request }`), and the page's answer
+  (`window_close` with `evenIfLast` and `request`) counts only for that request: a late answer to an older request never
+  closes the window.
+- The page locks itself (`inert`: no typing, clicks or shortcuts) before it reads its edits, and stays locked while
+  the shell closes it or a Quit waits for the other windows. Only the outcome of that request unlocks it: its answer
+  refused, its save failed, or the shell giving the request up (`thoth:close-cancelled` with the request's number),
+  which the shell does for every request it drops: Keep open, and every window of a Quit that stopped, the ones still
+  saving included. As a last resort a page that answered and was not closed within 30 s unlocks itself and takes its answer back
+  (`keepOpen`), so a Quit still waiting stops instead of closing a window that may have been typed in.
+- A page that reloads during a close is asked again once it has loaded: an answer from the old page counts no more.
+- A page whose edits could not be written answers with `saved: false`: the window stays open, comes to the front and
+  says which pages were not saved, with "Discard edits and close" (`window_close` with `discard`) so a save that can
+  never work (a read-only folder) does not trap it. A clean window still closes at once.
+- Quit (and "Restart now", ADR-0034) asks every window at once, under one lock, before any answer counts, and closes
+  none until every one has saved. A second Quit while one is going is that one. One window that could not save stops
+  the Quit: every window stays open, a restart's update is ready again, and that window comes to the front.
+- During a Quit no window opens: `window_open` and `file_promote` refuse, and files the system asks to open wait until
+  the Quit stops. A window that still appears is asked before the Quit ends.
+- A page that does not answer within 4 s is not closed silently: the shell asks "Keep open" (the default, Return),
+  "Close anyway" (a click only) or "Cancel" (keeps it). Keep open stops a Quit. The question is in the language the page
+  last told the shell (`window_language`, English or Thai): a hung page cannot say it then.
+- An exit the app is asked for while windows are open (`RunEvent::ExitRequested`) is held and becomes a Quit.
+- Limit: macOS's Dock Quit, logging out and shutting down end the app through `applicationWillTerminate`, which Tauri
+  (tao) does not let the app refuse: those still end without the windows saving. Autosave (1 s) bounds what is lost.
+
 ## Consequences
 
 - Positive:

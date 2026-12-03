@@ -105,6 +105,22 @@ describe("Proposed changes, under the bell", () => {
     await waitFor(() => expect(dialog.queryByRole("listitem")).toBeNull());
   });
 
+  it("a Decline the host did not confirm keeps the proposal, with why, until a Decline works", async () => {
+    const { app, shown } = await open();
+    const made = proposeEdit(shown, "# Plan\n\nGone.\n");
+    const dialog = await review(app);
+    const settle = apps.settle.bind(apps);
+    apps.settle = async () => {
+      throw new Error("the host is busy");
+    };
+    await app.user.click((await waitFor(() => item(dialog, "Plan.md"))).getByRole("button", { name: "Decline" }));
+    expect((await item(dialog, "Plan.md").findByRole("alert")).textContent).toBe("Could not decline it: the host is busy");
+    apps.settle = settle;
+    await app.user.click(item(dialog, "Plan.md").getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(apps.calls).toContainEqual(["settle", made, "declined"]));
+    await waitFor(() => expect(dialog.queryByRole("listitem")).toBeNull());
+  });
+
   it("Apply all from an app applies each one, checked on its own", async () => {
     const { app, shown } = await open();
     const edit = proposeEdit(shown, `${PLAN}\n- one more\n`);

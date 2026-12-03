@@ -86,6 +86,10 @@ export const en = {
       all: "All Private Spaces",
     },
     leaveFailed: "Your edits could not be saved yet, so this Private Space stays open. Check the open page, then try again.",
+    discardAndClose: "Discard edits and close",
+    /** The close button or Quit found edits that could not be written (`pages`: their names, when known). */
+    closeUnsaved: (pages: string[]) =>
+      `${pages.length > 0 ? `Your edits to ${pages.map((p) => `“${p}”`).join(", ")} could not be saved` : "Some edits in this window could not be saved"}, so this window stayed open. Check the page, or copy your text somewhere safe, then close the window again.`,
     /** Said after a rename when the page changed meanwhile, so the title inside it was left alone. */
     titleNotUpdated: (name: string) => `Renamed to ${name}. The title inside the page was not updated because the page changed.`,
     unsavedChanges: "The open page has changes that could not be saved yet.",
@@ -370,6 +374,7 @@ export const en = {
     restarting: "Restarting…",
     saveFailed: "Some changes could not be saved, so Thoth did not restart. Check the page for the problem, then try again.",
     tryAgain: "Try again",
+    stopped: "Thoth did not restart because edits in another window could not be saved. That window is in front now and says which page.",
     busy: (runs: number) => `${runs === 1 ? "An assistant is" : `${runs} assistants are`} still working. Restarting stops ${runs === 1 ? "it" : "them"}.`,
     restartAnyway: "Restart anyway",
     failedTitle: (version: string) => `Thoth ${version} was not installed`,
@@ -696,6 +701,7 @@ export const en = {
       conflictExists: "A file is at this path now, so this new page cannot be made. Decline it, and ask the app for another path.",
       applied: (path: string) => `Applied to ${path}.`,
       failed: (message: string) => `Could not apply it: ${message}`,
+      declineFailed: (message: string) => `Could not decline it: ${message}`,
     },
     /** The Memories view (ADR-0052): what agents remember, by kind, and their recent writes with Undo. */
     memoriesView: {

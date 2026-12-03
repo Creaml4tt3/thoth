@@ -158,6 +158,61 @@ describe("HistoryDialog", () => {
     expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
   });
 
+  it("does not offer Restore while the keyboard highlight is ahead of the compare side, then restores the highlighted version", async () => {
+    const user = userEvent.setup();
+    const f = fake(["one\n", "two\n", "three\n"]);
+    open(f.source);
+    await screen.findByText("1 line added, 1 removed");
+    const restore = () => screen.getByRole("button", { name: "Restore this version" }) as HTMLButtonElement;
+    expect(restore().disabled).toBe(false);
+    screen.getByRole("listbox").focus();
+    await user.keyboard("{ArrowDown}");
+    // The highlight is on "one" at once; the compare side still shows "two" until it settles.
+    expect(options()[2]!.getAttribute("aria-selected")).toBe("true");
+    expect(restore().disabled).toBe(true);
+    await waitFor(() => expect(screen.getByRole("region").textContent).toContain("Removed: one"));
+    await waitFor(() => expect(restore().disabled).toBe(false));
+    await user.click(restore());
+    await waitFor(() => expect(f.restored).toEqual([{ id: "1", text: "one\n" }]));
+  });
+
+  it("a click on the shown version right after an arrow key brings Restore back", async () => {
+    const user = userEvent.setup();
+    const f = fake(["one\n", "two\n", "three\n"]);
+    open(f.source);
+    await screen.findByText("1 line added, 1 removed");
+    const restore = () => screen.getByRole("button", { name: "Restore this version" }) as HTMLButtonElement;
+    screen.getByRole("listbox").focus();
+    await user.keyboard("{ArrowDown}");
+    // Back to the version shown, by click, before the arrow key's move settled.
+    await user.click(options()[1]!);
+    expect(options()[1]!.getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(restore().disabled).toBe(false));
+    await user.click(restore());
+    await waitFor(() => expect(f.restored).toEqual([{ id: "2", text: "two\n" }]));
+  });
+
+  it("does not offer Restore while the chosen version's text is loading", async () => {
+    const user = userEvent.setup();
+    const f = fake(["one\n", "two\n", "three\n"]);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const read = f.source.read.bind(f.source);
+    f.source.read = async (id) => {
+      if (id === "1") await held;
+      return read(id);
+    };
+    open(f.source);
+    await screen.findByText("1 line added, 1 removed");
+    await user.click(options()[2]!);
+    const restore = () => screen.getByRole("button", { name: "Restore this version" }) as HTMLButtonElement;
+    expect(restore().disabled).toBe(true);
+    await act(async () => release());
+    await waitFor(() => expect(restore().disabled).toBe(false));
+    await user.click(restore());
+    await waitFor(() => expect(f.restored).toEqual([{ id: "1", text: "one\n" }]));
+  });
+
   it("closes on Esc and passes axe", async () => {
     const user = userEvent.setup();
     const { onClose } = open(fake(["one\n", "two\n"]).source);

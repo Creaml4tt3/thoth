@@ -5,12 +5,13 @@ import type { OpenedFileInfo, Platform } from "@thoth/platform";
 import { PageFrame } from "@thoth/app-ui/editor/PageFrame.tsx";
 import { PageHostContext, type PageHost } from "@thoth/app-ui/editor/host.ts";
 import { LanguageRoot } from "../../app/App.tsx";
+import { CloseUnsaved, useCloseRequests } from "../../app/close.tsx";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { openedFileStore } from "./opened-store.ts";
 
 export function FileWindow({ platform, token }: { platform: Platform; token: string }) {
   return (
-    <LanguageRoot>
+    <LanguageRoot platform={platform}>
       <FileWindowBody platform={platform} token={token} />
     </LanguageRoot>
   );
@@ -69,19 +70,9 @@ function FileWindowBody({ platform, token }: { platform: Platform; token: string
       })
       .catch(() => setProblem(t.openFolderFailed));
   }, [pageHost, platform.windows, token, t.openFolderFailed]);
-  useEffect(() => {
-    const windows = platform.windows;
-    if (!windows?.onCloseRequested) return;
-    let stop: (() => void) | undefined;
-    let live = true;
-    void windows
-      .onCloseRequested(() => void pageHost.flushAll!().finally(() => void windows.closeThis({ evenIfLast: true })))
-      .then((remove) => (live ? (stop = remove) : remove()));
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [platform.windows, pageHost]);
+  // The close button: edits that could not be written keep the window open, and say so (Quit then stops too).
+  const name = info?.name;
+  const { unsaved, dismiss } = useCloseRequests(platform.windows, async () => ({ saved: await pageHost.flushAll!(), pages: name ? [name] : [] }));
 
   if (failed) return <main className="file-window" role="alert">{t.loadFailed}</main>;
   if (!store || !info) return <main className="file-window" aria-busy="true" />;
@@ -108,7 +99,9 @@ function FileWindowBody({ platform, token }: { platform: Platform; token: string
               </button>
             </span>
           }
-          footer={problem ? <p role="alert">{problem}</p> : undefined}
+          footer={
+            unsaved ? <CloseUnsaved pages={unsaved} windows={platform.windows} onDismiss={dismiss} /> : problem ? <p role="alert">{problem}</p> : undefined
+          }
         />
       </PageHostContext.Provider>
     </main>

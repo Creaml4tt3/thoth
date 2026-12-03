@@ -91,6 +91,10 @@ something ("later", "no", "yes, next"), write it on the line. New ideas go in th
 - A benchmark with 10k and 50k-page Private Spaces and a CI budget; a bundle-size budget; a typing-latency test (M).
 - Checks in a real window that no person has done yet (S), listed in the ADRs and implementation-plan.md.
 - Inline suggestions as you type (bring your own key) (M): researched, no decision.
+- Quit: a window whose opening was already under way after the Quit's last look at the windows can be missed and outlive it (S) (`apps/desktop/src-tauri/src/lib.rs`, `QuitDone` and `refuse_while_quitting`).
+- Open With during a Quit: the waiting files and a Quit that stops at the same moment can race, so a file may not open (S) (`open_paths`, `DEFERRED`).
+- Open With replayed into a window whose save failed is dropped instead of opened after the person resolves it (S) (`apps/desktop/src/app/VaultHost.tsx`).
+- macOS Dock Quit, logging out and shutting down end Thoth without the windows saving: needs `applicationShouldTerminate` in tao (M) (ADR-0019, amendment of 2026-12-03).
 
 ## Waiting on the owner
 

@@ -374,16 +374,21 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
-   * Writes what is queued, after any save still running (each save starts from the base the one before left). Resolves
-   * true once it is written (or nothing was queued), false when the save failed.
+   * Writes what is queued, after any save still running (each save starts from the base the one before left; a failed
+   * one puts its changes back in the queue, so they are written here too). Resolves true once it is written (or nothing
+   * was queued), false when the save failed.
    */
-  const flush = (): Promise<boolean> => {
+  const flush = async (): Promise<boolean> => {
     clearTimeout(timer.current);
     timer.current = undefined;
-    if (path === undefined || queue.current.length === 0) return slot.saving.then(() => true);
+    // Wait for the save running now, and any started meanwhile, before taking the queue.
+    let running = slot.saving;
+    let last = await running;
+    while (slot.saving !== running) last = await (running = slot.saving);
+    if (path === undefined || queue.current.length === 0) return last !== false;
     const changes = queue.current.splice(0);
     inflight.current++;
-    const done = slot.saving.then(async () => {
+    const done = (async () => {
       try {
         if (!base.current) throw new Error(t.saveFailed);
         base.current = await store.save(path, base.current, changes);
@@ -399,7 +404,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
       } finally {
         inflight.current--;
       }
-    });
+    })();
     slot.saving = done;
     void done.then((ok) => {
       if (!ok || (stale.current && !busy())) reread();
@@ -409,7 +414,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   // Switching or closing tabs, windows or the Private Space writes what is queued first (flushAll); so does unmounting.
   const flushRef = useRef(flush);
   flushRef.current = flush;
-  useEffect(() => registerFlush(() => flushRef.current()), [registerFlush]);
+  useEffect(() => registerFlush(() => flushRef.current(), path === undefined ? undefined : stem(path)), [registerFlush, path]);
   useEffect(() => () => void flushRef.current(), []);
 
   const canvasNow = (): CanvasFile | null => (loaded.kind === "ready" ? loaded.canvas : null);

@@ -36,6 +36,8 @@ export interface AppOptions {
   notifier: SystemNotifier;
   /** How long the mascot's message after a run stays up. */
   messageMs: number;
+  /** A window that answered a close request and was not closed this long after unlocks itself (ADR-0019). */
+  closeSafetyMs: number;
   /** Open the Private Space of the last session at launch (ADR-0029, 2026-11-20); tests of the picker turn it off. */
   reopenLast?: boolean;
   /** The update notice (ADR-0022): time from the start to its first check, and between checks after that. */
@@ -44,6 +46,12 @@ export interface AppOptions {
   /** Backups (ADR-0059): time from the start to the first daily check, and between checks after that. */
   backupDelayMs: number;
   backupIntervalMs: number;
+}
+
+/** What writing a window's edits before it closes found: `pages` names the pages that could not be saved. */
+export interface CloseFlush {
+  saved: boolean;
+  pages: string[];
 }
 
 export interface Session {
@@ -98,8 +106,8 @@ export interface Session {
    */
   openFolder(path: string, options?: { openFirstPage?: boolean; keepCurrent?: boolean }): void;
   reveal: { path: string; nonce: number } | null;
-  /** The open page registers how to write its pending edits; returns the unregister function. */
-  registerFlush(flush: () => Promise<boolean>): () => void;
+  /** The open page registers how to write its pending edits, and `name`s itself for "could not be saved"; returns the unregister function. */
+  registerFlush(flush: () => Promise<boolean>, name?: string): () => void;
   /** Writes every pending edit. False when something (a conflict, an error) still needs the user. */
   flushAll(): Promise<boolean>;
   /** The pages opened last in this Private Space (ADR-0029), for a new tab. */

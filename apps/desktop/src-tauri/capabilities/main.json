@@ -24,6 +24,7 @@
     "allow-vault-trash",
     "allow-window-open",
     "allow-window-close",
+    "allow-window-language",
     "allow-fs-stat",
     "allow-fs-read",
     "allow-fs-readMany",

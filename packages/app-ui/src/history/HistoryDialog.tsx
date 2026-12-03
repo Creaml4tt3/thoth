@@ -116,13 +116,20 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
 
   const choose = (id: string, wait: boolean) => {
     if (settle.current) clearTimeout(settle.current);
-    if (!wait) return setSelected(id);
+    // A click selects at once: a keyboard move still waiting is dropped (it may be on another version).
+    if (!wait) {
+      setPending(null);
+      return setSelected(id);
+    }
     settle.current = setTimeout(() => setSelected(id), SETTLE_MS);
     setPending(id);
   };
   const active = pending ?? selected;
   useEffect(() => setPending(null), [selected]);
   useEffect(() => () => void (settle.current && clearTimeout(settle.current)), []);
+
+  /** Restore acts only on what is shown: the highlighted version, with its own text loaded (not the one before it). */
+  const ready = entry && !entry.current && active === entry.id && shown?.id === entry.id ? { entry, text: shown.text } : null;
 
   const onListKey = (event: React.KeyboardEvent) => {
     const ids = entries.map((e) => e.id);
@@ -313,7 +320,7 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
           {t.copy}
         </Button>
         {canRestore && (
-          <Button variant="primary" disabled={!entry || entry.current || busy || broken} onClick={() => entry && void restore(entry, false)}>
+          <Button variant="primary" disabled={!ready || busy || broken} onClick={() => ready && void restore(ready.entry, false, ready.text)}>
             {t.restore}
           </Button>
         )}

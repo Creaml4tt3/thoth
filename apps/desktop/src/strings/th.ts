@@ -62,6 +62,9 @@ export const th: DesktopStrings = {
       all: "Private Space ทั้งหมด", // REVIEW
     },
     leaveFailed: "ยังบันทึกการแก้ไขไม่ได้ จึงยังเปิด Private Space นี้ไว้ ตรวจสอบหน้าที่เปิดอยู่ แล้วลองอีกครั้ง", // REVIEW
+    discardAndClose: "ทิ้งการแก้ไขแล้วปิด",
+    closeUnsaved: (pages) =>
+      `${pages.length > 0 ? `บันทึกการแก้ไขใน ${pages.map((p) => `“${p}”`).join(", ")} ไม่ได้` : "บันทึกการแก้ไขบางส่วนในหน้าต่างนี้ไม่ได้"} หน้าต่างนี้จึงยังเปิดอยู่ ตรวจดูหน้านั้น หรือคัดลอกข้อความเก็บไว้ที่อื่นก่อน แล้วค่อยปิดหน้าต่างอีกครั้ง`,
     titleNotUpdated: (name) => `เปลี่ยนชื่อเป็น ${name} แล้ว แต่ไม่ได้อัปเดตชื่อภายในหน้า เพราะหน้านี้มีการเปลี่ยนแปลง`,
     unsavedChanges: "หน้าที่เปิดอยู่มีการเปลี่ยนแปลงที่ยังบันทึกไม่ได้",
     settings: "การตั้งค่า",
@@ -335,6 +338,7 @@ export const th: DesktopStrings = {
     restarting: "กำลังรีสตาร์ต…", // REVIEW
     saveFailed: "บันทึกการแก้ไขบางส่วนไม่ได้ Thoth จึงยังไม่รีสตาร์ต ตรวจดูปัญหาในหน้านั้นแล้วลองใหม่", // REVIEW
     tryAgain: "ลองอีกครั้ง",
+    stopped: "Thoth ยังไม่รีสตาร์ต เพราะบันทึกการแก้ไขในหน้าต่างอื่นไม่ได้ หน้าต่างนั้นแสดงอยู่ด้านหน้าแล้ว และบอกว่าเป็นหน้าไหน",
     busy: (runs) => `ผู้ช่วย ${runs} รายการยังทำงานอยู่ การรีสตาร์ตจะหยุดงานนั้น`, // REVIEW
     restartAnyway: "รีสตาร์ตเลย", // REVIEW
     failedTitle: (version) => `ไม่ได้ติดตั้ง Thoth ${version}`, // REVIEW
@@ -654,6 +658,7 @@ export const th: DesktopStrings = {
       conflictExists: "ตอนนี้มีไฟล์อยู่ที่ตำแหน่งนี้แล้ว จึงสร้างหน้าใหม่นี้ไม่ได้ ให้ปฏิเสธ แล้วขอให้แอปใช้ตำแหน่งอื่น", // REVIEW
       applied: (path) => `ใช้กับ ${path} แล้ว`, // REVIEW
       failed: (message) => `ใช้ไม่ได้: ${message}`, // REVIEW
+      declineFailed: (message) => `ปฏิเสธไม่ได้: ${message}`,
     },
     memoriesView: {
       title: "ความจำ", // REVIEW
