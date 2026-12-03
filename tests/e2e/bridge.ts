@@ -24,6 +24,8 @@ const BYTE_RESULTS = new Set<string>(["fs.read", "source.file.read", "agent.fs.r
 export interface Bridge {
   url: string;
   token: string;
+  /** The host's home folder: the one given in `host.env.HOME`, else the temporary one the transport made. */
+  home: string;
   /** The page script that injects the bridge platform before the app starts. */
   initScript: string;
   /**
@@ -135,6 +137,7 @@ export async function startBridge(options: { dist: string; bridgeDir: string; ho
       hold = { command, when, arrive, gate };
       return { reached, release };
     },
+    home: options.host.env?.["HOME"] ?? transport.home!,
     async close() {
       unlisten();
       for (const res of streams) res.end();

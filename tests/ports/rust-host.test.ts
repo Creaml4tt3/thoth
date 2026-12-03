@@ -92,8 +92,11 @@ describe("allow-list", () => {
 
   it("refuses the filesystem root, home and system directories even when allow-listed", async () => {
     const windows = process.platform === "win32";
-    const t = await transport({ allowRoots: [windows ? "C:\\" : "/"] });
-    const roots = windows ? ["C:\\", process.env.USERPROFILE!, "C:\\Windows", "C:\\Program Files", "C:\\Users"] : ["/", process.env.HOME!, "/usr", "/etc", ...(process.platform === "darwin" ? ["/System"] : [])];
+    // The host's home folder is refused: one of its own, as every test host has (never the real one).
+    const home = join(base, "home");
+    await mkdir(home);
+    const t = await transport({ allowRoots: [windows ? "C:\\" : "/"], env: { HOME: home } });
+    const roots = windows ? ["C:\\", home, "C:\\Windows", "C:\\Program Files", "C:\\Users"] : ["/", home, "/usr", "/etc", ...(process.platform === "darwin" ? ["/System"] : [])];
     for (const root of roots) {
       await expect(openRemoteVault(t, root), root).rejects.toMatchObject({ code: "NOT_ALLOWED" });
     }

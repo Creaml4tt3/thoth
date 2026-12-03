@@ -25,6 +25,8 @@ let mcp: string;
 let scratch: string;
 let vault: string;
 let data: string;
+/** The host's home folder: never the real one (the test transport refuses it), so the cards count only these. */
+let home: string;
 let bridge: Bridge;
 
 test.use({ viewport: { width: 1200, height: 900 } });
@@ -43,7 +45,10 @@ test.beforeEach(async ({ page, context }) => {
   await mkdir(vault);
   await writeFile(join(vault, "Plan.md"), PLAN);
   await writeFile(join(vault, "Inbox.md"), "# Inbox\n\nSee [[Plan]] for next year.\n");
-  bridge = await startBridge({ dist: built.dist, bridgeDir: built.bridgeDir, host: { binary: built.binary, pickVault: vault, dataDir: data } });
+  home = join(scratch, "home");
+  await mkdir(join(home, ".claude/projects/p/memory"), { recursive: true });
+  for (const name of ["a.md", "b.md", "MEMORY.md"]) await writeFile(join(home, ".claude/projects/p/memory", name), "A memory.\n");
+  bridge = await startBridge({ dist: built.dist, bridgeDir: built.bridgeDir, host: { binary: built.binary, pickVault: vault, dataDir: data, env: { HOME: home } } });
   await context.route((url) => !url.href.startsWith(bridge.url), (route) => route.abort());
   await page.addInitScript(bridge.initScript);
   await page.goto(bridge.url);
@@ -79,6 +84,14 @@ async function shoot(page: Page, target: Locator, name: string) {
   await theme(page, false);
   await page.setViewportSize(before);
 }
+
+test("the Claude Code card counts the memories in the host's own home folder, not the developer's", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings" }).first().click();
+  await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Connected apps" }).click();
+  const section = page.getByTestId("connected-apps-settings");
+  // Two memories; MEMORY.md is Claude Code's index, not a memory.
+  await expect(section.getByTestId("mcp-memories-claude-code")).toContainText("2 found");
+});
 
 type ToolResult = { content: { type: string; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 const result = (message: Record<string, unknown>) => message.result as ToolResult;
