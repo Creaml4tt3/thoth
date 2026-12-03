@@ -89,7 +89,9 @@ export function DeletedPages({ history, vault, onOpen, onWritten, onClose }: Pro
   }, [history, selected]);
 
   useEffect(() => {
-    if (version === null) return setLoaded(null);
+    // Text read for this version before does not count: only this read, once it worked, offers Bring back.
+    setLoaded(null);
+    if (version === null) return;
     let live = true;
     void history.read(version).then(
       (bytes) => live && setLoaded({ version, text: decodeText(bytes).text }),

@@ -110,4 +110,32 @@ describe("Deleted pages", () => {
     await app.user.click(bringBack());
     await waitFor(async () => expect(await readFile(join(root, "Taken 2.md"), "utf8")).toBe("# Taken, the deleted one\n"));
   });
+
+  it("offers Bring back only after the chosen version's own read worked, not with text read for it before", async () => {
+    history.record("Old/Gone.md", "# Gone\n\nA later version.\n", { kind: "you" }); // version 4, newest
+    const read = history.read.bind(history);
+    let gate: Promise<void> = Promise.resolve();
+    let fail = false;
+    history.read = async (version) => {
+      await gate;
+      if (fail) throw Object.assign(new Error("disk"), { code: "EIO" });
+      return read(version);
+    };
+    const app = await start();
+    const dialog = await openDeleted(app);
+    const bringBack = () => within(dialog).getByRole("button", { name: "Bring back" }) as HTMLButtonElement;
+    await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(2));
+    await app.user.click(within(dialog).getAllByRole("radio")[1]!);
+    await waitFor(() => expect(within(dialog).getByRole("region", { name: "The text of this version" }).textContent).toContain("Kept in history."));
+    // The newest again, then the first again: this time its read waits, then fails.
+    let release: () => void = () => undefined;
+    gate = new Promise((r) => (release = r));
+    await app.user.click(within(dialog).getAllByRole("radio")[0]!);
+    fail = true;
+    await app.user.click(within(dialog).getAllByRole("radio")[1]!);
+    expect(bringBack().disabled).toBe(true);
+    release();
+    await waitFor(() => expect(within(dialog).queryByRole("region", { name: "The text of this version" })).toBeNull());
+    expect(bringBack().disabled).toBe(true);
+  });
 });
