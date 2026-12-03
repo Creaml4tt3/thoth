@@ -489,7 +489,8 @@ export const th: DesktopStrings = {
         found: (count) => (count === "999+" ? "พบมากกว่า 999 รายการ" : `พบ ${count.toLocaleString("th")} รายการ`), // REVIEW
         importFound: "นำเข้า", // REVIEW
         importQuiet: "นำเข้าความจำ", // REVIEW
-        shareAndImport: "แชร์ Private Space นี้แล้วนำเข้า", // REVIEW
+        needsShare: "หากต้องการนำเข้า ให้แชร์ Private Space นี้กับแอปที่เชื่อมต่อก่อน",
+        share: "แชร์ Private Space นี้",
         prompt: "Import my memories into Thoth",
         promptIn: (space) => `Import my memories into Thoth, into the Private Space ${space}`,
         paste: (name) => `คัดลอกแล้ว วางใน ${name} ได้เลย เอเจนต์จะถามก่อนอ่านอะไรก็ตาม และไม่ลบความจำเดิมของคุณ`, // REVIEW

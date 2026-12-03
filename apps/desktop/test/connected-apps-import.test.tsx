@@ -85,14 +85,21 @@ describe("Your old memories", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("Import my memories into Thoth, into the Private Space Notes (2)"));
   });
 
-  it("shares the Private Space first when it is not shared, keeping the others", async () => {
+  it("never shares the Private Space itself: it says the import needs it shared and offers that as its own step", async () => {
     apps.setup["claude-code"].memories = 5;
     apps.state.spaces = ["/Users/someone/Other"];
     const { app, shown, card } = await open();
     const row = memories(card("Claude Code"), "claude-code");
-    await app.user.click(await row.findByRole("button", { name: "Share this Private Space and import" }));
+    expect(await row.findByText("To import, share this Private Space with connected apps first.")).toBeTruthy();
+    expect(row.queryByRole("button", { name: /^Import/ })).toBeNull();
+    expect(apps.calls.filter((c) => c[0] === "configure")).toEqual([]);
+    expect(writeText).not.toHaveBeenCalled();
+    await app.user.click(row.getByRole("button", { name: "Share this Private Space" }));
     await waitFor(() => expect(apps.calls).toContainEqual(["configure", { share: shown }]));
     expect(apps.state.spaces).toEqual(["/Users/someone/Other", shown]);
+    // Sharing is all that button does; Import is the next step, pressed by the person.
+    expect(writeText).not.toHaveBeenCalled();
+    await app.user.click(await row.findByRole("button", { name: "Import" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^Import my memories into Thoth/)));
   });
 
