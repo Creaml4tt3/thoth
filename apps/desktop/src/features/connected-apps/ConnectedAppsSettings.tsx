@@ -98,10 +98,8 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
   if (!settings.available) return section(<p className="muted">{t.unavailable}</p>);
 
   const roots = [...new Set([connection.root, ...recent, ...settings.spaces])];
-  const toggleSpace = (root: string, on: boolean) => {
-    const spaces = on ? [...settings.spaces, root] : settings.spaces.filter((s) => s !== root);
-    void change(() => connectedApps.configure({ spaces }));
-  };
+  // One Space changed on the host's list as it is now: this window's copy may be older than another window's change.
+  const toggleSpace = (root: string, on: boolean) => void change(() => connectedApps.configure(on ? { share: root } : { unshare: root }));
   const setup = settings.setup ? JSON.stringify({ mcpServers: { thoth: { command: settings.setup.command, args: settings.setup.args } } }, null, 2) : null;
   const copySetup = async () => {
     if (!setup) return;

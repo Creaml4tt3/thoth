@@ -1274,6 +1274,24 @@ fn sharing_one_more_space_keeps_what_another_window_shared_meanwhile() {
     assert_eq!(f.relay.configure(&json!({ "share": "/elsewhere" }), &opened).unwrap_err().code, "NOT_ALLOWED");
 }
 
+#[test]
+fn unsharing_one_space_keeps_what_another_window_shared_meanwhile() {
+    let f = fixture(fast());
+    let opened = [NOTES.to_owned(), WORK.to_owned(), "/Users/someone/Third".to_owned()];
+    f.relay.configure(&json!({ "enabled": true, "spaces": [NOTES, WORK] }), &opened).unwrap();
+    // A second window, which still shows [NOTES, WORK], shares the third while the first unshares NOTES: in any order,
+    // NOTES stays unshared and the third stays shared.
+    assert_eq!(f.relay.configure(&json!({ "unshare": NOTES }), &opened).unwrap()["spaces"], json!([WORK]));
+    assert_eq!(f.relay.configure(&json!({ "share": "/Users/someone/Third" }), &opened).unwrap()["spaces"], json!([WORK, "/Users/someone/Third"]));
+    assert_eq!(f.relay.configure(&json!({ "unshare": NOTES }), &opened).unwrap()["spaces"], json!([WORK, "/Users/someone/Third"]), "a no-op");
+    // Unsharing never needs the Space to be open: taking access away is always allowed.
+    assert_eq!(f.relay.configure(&json!({ "unshare": WORK }), &[]).unwrap()["spaces"], json!(["/Users/someone/Third"]));
+    assert_eq!(f.relay.configure(&json!({ "unshare": 3 }), &opened).unwrap_err().code, "BAD_ARGUMENT");
+    // Kept on disk like any change of the list.
+    let again = Relay::new(Some(f.dir.clone()), Arc::new(|_: &str, _: Value| {}), Arc::new(Vec::new), fast());
+    assert_eq!(again.settings()["spaces"], json!(["/Users/someone/Third"]));
+}
+
 /// True when the windows are told `name` waits in `queue` (`apps`, `proposers` or `folders`).
 fn told_of(payload: &Value, queue: &str, name: &str) -> bool {
     payload[queue].as_array().is_some_and(|list| list.iter().any(|x| x == name))

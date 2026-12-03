@@ -60,9 +60,23 @@ describe("Settings → Connected apps", () => {
     await app.user.click(space);
     await waitFor(() => expect(checked(space)).toBe(true));
     expect(apps.state.spaces).toEqual([apps.state.spaces[0]]);
-    expect(apps.calls.at(-1)).toEqual(["configure", { spaces: [expect.stringContaining(root.split("/").pop()!)] }]);
+    expect(apps.calls.at(-1)).toEqual(["configure", { share: expect.stringContaining(root.split("/").pop()!) }]);
     await app.user.click(space);
     await waitFor(() => expect(apps.state.spaces).toEqual([]));
+    expect(apps.calls.at(-1)).toEqual(["configure", { unshare: expect.stringContaining(root.split("/").pop()!) }]);
+  });
+
+  it("changes one Space on the host's list, so a window showing an older list never shares one again", async () => {
+    apps.state = { ...apps.state, enabled: true, listening: true, spaces: ["/Users/someone/Other"] };
+    const app = await open();
+    const section = await openSettings(app);
+    const space = section.getByRole("checkbox", { name: new RegExp(root.split("/").pop()!) });
+    // Another window unshares Other after this one read the list.
+    apps.state.spaces = [];
+    await app.user.click(space);
+    await waitFor(() => expect(checked(space)).toBe(true));
+    expect(apps.state.spaces).toEqual([expect.stringContaining(root.split("/").pop()!)]);
+    expect(apps.calls.filter((c) => c[0] === "configure").every((c) => !("spaces" in (c[1] as object)))).toBe(true);
   });
 
   it("lists the apps by the names they give, which it says are not checked, and revokes or removes one", async () => {
