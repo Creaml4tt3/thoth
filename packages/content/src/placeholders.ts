@@ -37,38 +37,50 @@ function plainSafe(text: string): boolean {
   return value === text;
 }
 
+/** A double-quoted YAML string for `text`: JSON's escapes are YAML's, so any title reads back exactly. */
+const quoted = (text: string): string => JSON.stringify(text);
+
 /**
- * `{{title}}` in the frontmatter, written so the YAML still reads back the title: escaped for the quoted value it is
- * in, and a plain value holding it double-quoted when the title would change its meaning (`'`, `:`, `#`…).
+ * `{{title}}` in the frontmatter, written so the YAML still reads back the title. Each scalar's value is worked out from
+ * its parsed text, each placeholder in it replaced once, and written back in a form that holds it: the scalar's own style
+ * when that can (a plain value that stays plain, a single-quoted one without line breaks), else double-quoted. Every
+ * edit is made from the original text in one pass, so a title that itself holds `{{title}}` is never filled again.
  */
 function fillFrontmatterTitle(source: string, title: string): string {
   const split = splitFrontmatter(source);
   if (!split.present || !hasTitle(split.yaml)) return source;
   const yamlStart = split.bomLength + (/^---[ \t]*\r?\n/.exec(source.slice(split.bomLength))?.[0].length ?? 0);
-  const doc = parseDocument(split.yaml, { uniqueKeys: false });
+  const yaml = split.yaml;
+  const doc = parseDocument(yaml, { uniqueKeys: false });
   const edits: { from: number; to: number; text: string }[] = [];
   if (doc.errors.length === 0) {
     visit(doc, {
       Scalar(_, node: Scalar) {
-        const [from, to] = node.range ?? [];
-        if (from === undefined || to === undefined || !isScalar(node)) return;
-        const raw = split.yaml.slice(from, to);
-        if (!hasTitle(raw)) return;
-        const filled = (escaped: string) => raw.replace(TITLE, () => escaped);
-        if (node.type === "QUOTE_DOUBLE") edits.push({ from, to, text: filled(JSON.stringify(title).slice(1, -1)) });
-        else if (node.type === "QUOTE_SINGLE") edits.push({ from, to, text: filled(title.replaceAll("'", "''")) });
-        else if (node.type === "PLAIN") {
-          const plain = filled(title);
-          edits.push({ from, to, text: plainSafe(plain) ? plain : JSON.stringify(plain) });
-        } else edits.push({ from, to, text: filled(title) });
+        const [from, end] = node.range ?? [];
+        if (from === undefined || end === undefined || !isScalar(node) || typeof node.value !== "string") return;
+        let to = end;
+        const raw = yaml.slice(from, to);
+        if (!hasTitle(node.value)) return;
+        const value = node.value.replace(TITLE, () => title);
+        let text: string;
+        if (node.type === "PLAIN" && plainSafe(value)) text = value;
+        else if (node.type === "QUOTE_SINGLE" && !/[\r\n]/.test(value)) text = `'${value.replaceAll("'", "''")}'`;
+        else text = quoted(value);
+        // A block's range takes its last line break; the line after it stays a line of its own.
+        if (raw.endsWith("\n")) to -= 1;
+        edits.push({ from, to, text });
       },
     });
   }
-  let yaml = split.yaml;
-  for (const edit of edits.sort((a, b) => b.from - a.from)) yaml = yaml.slice(0, edit.from) + edit.text + yaml.slice(edit.to);
   // Left over outside any scalar (`title: {{title}}` reads as a flow mapping): a whole value.
-  yaml = yaml.replace(TITLE, () => (plainSafe(title) ? title : JSON.stringify(title)));
-  return source.slice(0, yamlStart) + yaml + source.slice(yamlStart + split.yaml.length);
+  for (const match of yaml.matchAll(TITLE)) {
+    const at = match.index;
+    if (edits.some((e) => at >= e.from && at < e.to)) continue;
+    edits.push({ from: at, to: at + match[0].length, text: plainSafe(title) ? title : quoted(title) });
+  }
+  let out = yaml;
+  for (const edit of edits.sort((a, b) => b.from - a.from)) out = out.slice(0, edit.from) + edit.text + out.slice(edit.to);
+  return source.slice(0, yamlStart) + out + source.slice(yamlStart + yaml.length);
 }
 
 /** `source` with its placeholders filled for `now` (local time) and `title`. */

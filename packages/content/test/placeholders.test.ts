@@ -64,3 +64,28 @@ describe("fillPlaceholders, a title in the frontmatter", () => {
     expect(fillPlaceholders("---\ntitle: \"{{title}}\"\n---\n{{title}}", { now: NOV_4, title: "{{date}}" })).toBe('---\ntitle: "{{date}}"\n---\n{{date}}');
   });
 });
+
+describe("fillPlaceholders, titles YAML cannot hold as written (review of PR #98)", () => {
+  const read = (source: string, title: string, key = "t") => {
+    const parsed = parseFrontmatter(fillPlaceholders(source, { now: NOV_4, title }));
+    expect(parsed.error).toBeUndefined();
+    return parsed.data[key];
+  };
+  it.each([
+    ["single-quoted", "t: '{{title}}'\n"],
+    ["plain", "t: {{title}}\n"],
+    ["plain, with more text", "t: x {{title}}\n"],
+    ["a block", "t: |\n  {{title}}\nnext: 1\n"],
+  ])("keeps a line break in the title when %s", (name, line) => {
+    const value = read(`---\n${line}---\n`, "Line one\nLine two");
+    const expected = name.includes("more") ? "x Line one\nLine two" : name === "a block" ? "Line one\nLine two\n" : "Line one\nLine two";
+    expect(value).toBe(expected);
+  });
+
+  it("fills each placeholder once: a title holding {{title}} stays as it is", () => {
+    for (const line of ["t: {{title}}\n", "t: '{{title}}'\n", 't: "{{title}}"\n', "t: |\n  {{title}}\n"]) {
+      expect(String(read(`---\n${line}---\n`, "{{title}} 2")).trimEnd()).toBe("{{title}} 2");
+    }
+    expect(fillPlaceholders("---\nt: {{title}}\n---\n# {{title}}\n", { now: NOV_4, title: "{{title}}" })).toContain("# {{title}}\n");
+  });
+});
