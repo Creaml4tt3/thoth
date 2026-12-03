@@ -10,14 +10,15 @@ import { chooseOption } from "./support/select.ts";
 
 afterEach(() => cleanup());
 
-function client(members: Member[], options: { hold?: boolean } = {}) {
+function client(members: Member[], options: { hold?: boolean; fail?: boolean } = {}) {
   const roster = members.map((m) => ({ ...m }));
   const removed: string[] = [];
   return {
     removed,
     client: {
       getMe: async () => ({ id: "usr_me", displayName: "Ada" }),
-      listMembers: () => (options.hold ? new Promise<Member[]>(() => undefined) : Promise.resolve(roster.map((m) => ({ ...m })))),
+      listMembers: () =>
+        options.fail ? Promise.reject(new Error("offline")) : options.hold ? new Promise<Member[]>(() => undefined) : Promise.resolve(roster.map((m) => ({ ...m }))),
       setMemberRole: async (_ws: string, user: string, role: Role) => {
         roster.find((m) => m.userId === user)!.role = role;
       },
@@ -40,6 +41,12 @@ describe("Leave workspace", () => {
     const leave = (await screen.findByRole("button", { name: "Leave workspace" })) as HTMLButtonElement;
     expect(screen.getByText("Loading members…")).toBeTruthy();
     expect(leave.disabled).toBe(true);
+  });
+
+  it("is not offered when the members could not be read", async () => {
+    open(client([member("usr_me", "Ada", "owner")], { fail: true }).client);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Leave workspace" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("an open question stops working once the list shows this person is the only owner", async () => {

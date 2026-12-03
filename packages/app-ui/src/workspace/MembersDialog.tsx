@@ -54,6 +54,8 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
   const choices = owner ? ROLES : ROLES.filter((r) => r !== "owner");
   const [me, setMe] = useState<string | null>(knownMe ?? null);
   const [members, setMembers] = useState<Member[] | null>(null);
+  /** The last read of the members worked: only then does the list say who the owners are. */
+  const [rosterRead, setRosterRead] = useState(false);
   const [links, setLinks] = useState<InviteLink[] | null>(null);
   const [created, setCreated] = useState<InviteLinkCreated | null>(null);
   const [role, setRole] = useState<InviteRole>("viewer");
@@ -83,10 +85,13 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
   const reloadMembers = useCallback(async () => {
     try {
       const next = await client.listMembers(workspace.id);
-      if (live.current) setMembers(next.sort(byRoleThenName));
+      if (!live.current) return;
+      setMembers(next.sort(byRoleThenName));
+      setRosterRead(true);
     } catch (e) {
       if (!live.current) return;
       setMembers((prev) => prev ?? []);
+      setRosterRead(false);
       fail(e, t.loadFailed);
     }
   }, [client, workspace.id, fail, t]);
@@ -127,7 +132,7 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
   /** The list shows this person as the only owner: leaving is refused by the server, so it is not offered. */
   const onlyOwner = members !== null && members.some((m) => m.userId === me && m.role === "owner") && members.filter((m) => m.role === "owner").length === 1;
   /** Leaving is offered only once the list shows this person is not the only owner. */
-  const canLeave = me !== null && members !== null && !onlyOwner;
+  const canLeave = me !== null && members !== null && rosterRead && !onlyOwner;
 
   const room = maxMembers === undefined || members === null ? Infinity : Math.max(0, maxMembers - members.length);
   useEffect(() => {
