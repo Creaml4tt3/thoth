@@ -207,25 +207,31 @@ test("a popup right after the app opens for a newer version; Skip is remembered 
 
 test("turned off in Settings: no request at all, not even Check now", async ({ browser }) => {
   const app = await launch(browser, T0);
+  // The first check (2 s after the app opens) is let through first, as it is for anyone who opens Settings later than
+  // that: from then on, nothing. (Waiting for it keeps the test the same on a fast machine and on a slow runner.)
+  await expect.poll(() => asked.length, { timeout: 25_000 }).toBe(1);
+  await expect(popup(app.page)).toBeVisible();
+  const first = [...asked];
   const toggle = await openSettings(app.page);
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await expect(app.page.getByRole("button", { name: "Check now" })).toBeDisabled();
   expect(JSON.parse(await readFile(join(scratch, "data", "update.json"), "utf8"))).toMatchObject({ notify: false });
-  // Well past the first check's 2 seconds.
+  // Turning it off closes the popup, and no request follows.
+  await expect(popup(app.page)).toBeHidden();
   await app.page.waitForTimeout(5_000);
   await expect(popup(app.page)).toBeHidden();
-  expect(asked).toEqual([]);
+  expect(asked).toEqual(first);
 
-  // It stays off after a restart.
+  // It stays off after a restart: no request at all.
   const port = Number(new URL(bridge!.url).port);
   await app.close();
   await bridge!.close();
   const again = await launch(browser, T0 + 25 * 3600, port);
   await again.page.waitForTimeout(5_000);
   await expect(popup(again.page)).toBeHidden();
-  expect(asked).toEqual([]);
+  expect(asked).toEqual(first);
   await expect(await openSettings(again.page)).not.toBeChecked();
   await again.close();
 });

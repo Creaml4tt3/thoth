@@ -52,7 +52,9 @@ function setup(path?: string, options: { tabId?: string } = {}) {
   });
   // The session's flush registry, as VaultHost keeps it.
   const flushers = new Set<() => Promise<boolean>>();
-  const registerFlush = (f: () => Promise<boolean>) => (flushers.add(f), () => void flushers.delete(f));
+  /** What each registered flush calls its board, for "could not be saved". */
+  const names: (string | undefined)[] = [];
+  const registerFlush = (f: () => Promise<boolean>, name?: string) => (flushers.add(f), names.push(name), () => void flushers.delete(f));
   const flushAll = async () => (await Promise.all([...flushers].map((f) => f().catch(() => false)))).every(Boolean);
   const tabs = { open: vi.fn(), layout: { panes: [{ tabs: [{ id: tabId, target: path === undefined ? { kind: "board" } : { kind: "board", path } }] }] } };
   const openPage = vi.fn();
@@ -68,6 +70,7 @@ function setup(path?: string, options: { tabId?: string } = {}) {
     openPage,
     flushAll,
     flushers,
+    names,
     rerender: (revision: number) => view.rerender(ui(revision)),
     /** Another tab becomes current (this one unmounts), then this one again. */
     unmount: () => view.rerender(ui(1, false)),
@@ -262,6 +265,43 @@ describe("BoardTab: saves and history across tabs and windows", () => {
     spy.mockRejectedValueOnce(new Error("disk full"));
     await moveA();
     expect(await flushAll()).toBe(false);
+  });
+
+  it("flushAll says false when the save already running fails and so does the retry of its batch, and names the board", async () => {
+    const { flushAll, names, user } = setup(BOARD);
+    await selectA(user);
+    fake();
+    let fail!: () => void;
+    const held = new Promise<void>((r) => (fail = r));
+    vi.spyOn(vault, "writeFileAtomic").mockImplementation(async () => {
+      await held;
+      throw new Error("disk full");
+    });
+    await moveA();
+    await advance(500); // the autosave starts and waits: nothing is queued any more
+    const all = flushAll();
+    fail();
+    expect(await all).toBe(false);
+    expect(names).toContain(BOARD.replace(/^.*\//, "").replace(/\.canvas$/, ""));
+  });
+
+  it("a close during a failing autosave writes the batch it put back, after that save ends", async () => {
+    const { flushAll, user } = setup(BOARD);
+    await selectA(user);
+    fake();
+    let fail!: () => void;
+    const held = new Promise<void>((r) => (fail = r));
+    vi.spyOn(vault, "writeFileAtomic").mockImplementationOnce(async () => {
+      await held;
+      throw new Error("disk full");
+    });
+    await moveA();
+    await advance(500); // the autosave starts and waits
+    const all = flushAll(); // the window closes meanwhile
+    fail();
+    // The failed batch went back in the queue; the close writes it.
+    expect(await all).toBe(true);
+    expect((await nodes(BOARD))[0]).toMatchObject({ x: 8 });
   });
 
   it("a failed save says so and keeps the note where it was moved; the next good save clears the message", async () => {

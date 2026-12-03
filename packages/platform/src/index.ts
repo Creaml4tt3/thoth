@@ -230,16 +230,26 @@ export interface Windows {
   open(request: { id: string; root: string; tabs: string; at?: { x: number; y: number } }): Promise<void>;
   /**
    * Closes this window if another window of the app is open, and says whether it did (the last window stays). With
-   * `evenIfLast` (the answer to `onCloseRequested`) it closes anyway; closing the last window quits the app.
+   * `evenIfLast` it answers `onCloseRequested`'s `request` after the edits were written: it closes (during a Quit, once
+   * every window has saved), and says true; false when that request is no longer open. `discard`: the person chose to
+   * close it and lose what could not be saved; closing the last window quits the app.
    */
-  closeThis(options?: { evenIfLast?: boolean }): Promise<boolean>;
+  closeThis(options?: { evenIfLast?: boolean; request?: number; discard?: boolean }): Promise<boolean>;
   /** Another window was closed by the user (not by quitting the app); its id. Returns the remover. */
   onClosed(listener: (id: string) => void): Promise<() => void>;
   /**
-   * The window's close button, or Quit, was used. The page writes its edits, then calls `closeThis({ evenIfLast: true })`;
-   * a page that does not answer within a few seconds is closed anyway. Returns the remover.
+   * The window's close button, or Quit, was used (`request`: this request's number). The page locks itself, writes its
+   * edits, then calls `closeThis({ evenIfLast: true, request })`, or `keepOpen(request)` when they could not be written.
+   * Quit closes the windows only once every one has saved; a page that does not answer within a few seconds is closed
+   * only if the person says so. Returns the remover.
    */
-  onCloseRequested(listener: () => void): Promise<() => void>;
+  onCloseRequested(listener: (request: number) => void): Promise<() => void>;
+  /** The answer to `onCloseRequested` when the edits could not be written: the window stays open and a Quit stops. */
+  keepOpen?(request: number): Promise<void>;
+  /** The shell gave up this window's close request `request` (Keep open, a Quit that stopped): it unlocks. Returns the remover. */
+  onCloseCancelled?(listener: (request: number) => void): Promise<() => void>;
+  /** Tells the shell the page's language, for its own question if the page stops answering. */
+  setLanguage?(lang: "en" | "th"): Promise<void>;
   /**
    * The system asked to open a Markdown file of a Private Space (Open With, ADR-0057): the window the shell chose, the
    * Space's root and the page path. Every window hears it; only the one named acts. Optional: a shell without file opening never sends it. Returns the remover.

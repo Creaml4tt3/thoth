@@ -265,9 +265,90 @@ describe("the window's close button", () => {
     box.focus();
     caretAtEnd(paragraph(box, "First paragraph stays exactly."));
     await app.user.keyboard(" Typed just before closing.");
-    windows.emitCloseRequested();
+    windows.emitCloseRequested(7);
+    // Locked at once, before its edits are read: nothing typed now could be left out of what is saved.
+    expect(document.body.hasAttribute("inert")).toBe(true);
     await waitFor(() => expect(windows.closed).toBe(1));
     expect(await app.read("Alpha.md")).toContain("First paragraph stays exactly. Typed just before closing.");
+    // The answer names the request it answers.
+    expect(windows.answers).toEqual([{ request: 7, saved: true }]);
+    expect(windows.language).toBe("en");
+  });
+
+  it("stays locked while a Quit waits for the other windows, and unlocks when the shell gives up that request", async () => {
+    await openApp(root, { autosaveMs: 60_000 }, createNodePlatform({ vault: root, windows }));
+    await editorBox();
+    // The shell keeps the window until every window has saved (true, but it is not destroyed yet).
+    windows.closeThis = async (options) => (windows.answers.push({ request: options?.request, saved: true }), true);
+    windows.emitCloseRequested(4);
+    await waitFor(() => expect(windows.answers).toHaveLength(1));
+    expect(document.body.hasAttribute("inert")).toBe(true);
+    // A cancellation of another request does not unlock this one.
+    windows.emitCloseCancelled(3);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.body.hasAttribute("inert")).toBe(true);
+    windows.emitCloseCancelled(4);
+    await waitFor(() => expect(document.body.hasAttribute("inert")).toBe(false));
+  });
+
+  it("a late answer to an older request never unlocks a newer one", async () => {
+    await openApp(root, { autosaveMs: 60_000 }, createNodePlatform({ vault: root, windows }));
+    await editorBox();
+    const replies: ((closes: boolean) => void)[] = [];
+    windows.closeThis = (options) => (windows.answers.push({ request: options?.request, saved: true }), new Promise<boolean>((r) => replies.push(r)));
+    windows.emitCloseRequested(1);
+    await waitFor(() => expect(replies).toHaveLength(1));
+    windows.emitCloseRequested(2);
+    await waitFor(() => expect(replies).toHaveLength(2));
+    // The shell refuses the first answer (it is for an older request): the window stays locked for the second.
+    replies[0]!(false);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.body.hasAttribute("inert")).toBe(true);
+    replies[1]!(false);
+    await waitFor(() => expect(document.body.hasAttribute("inert")).toBe(false));
+  });
+
+  it("unlocks by itself when no close follows a saved answer for a while", async () => {
+    await openApp(root, { autosaveMs: 60_000, closeSafetyMs: 100 }, createNodePlatform({ vault: root, windows }));
+    await editorBox();
+    windows.closeThis = async (options) => (windows.answers.push({ request: options?.request, saved: true }), true);
+    windows.emitCloseRequested();
+    await waitFor(() => expect(windows.answers).toHaveLength(1));
+    expect(document.body.hasAttribute("inert")).toBe(true);
+    await waitFor(() => expect(document.body.hasAttribute("inert")).toBe(false));
+    // It takes its answer back, so a Quit still waiting stops rather than close what is typed now.
+    await waitFor(() => expect(windows.answers).toEqual([{ request: 1, saved: true }, { request: 1, saved: false }]));
+  });
+
+  it("unlocks when the shell says its answer came too late for the request", async () => {
+    await openApp(root, { autosaveMs: 60_000 }, createNodePlatform({ vault: root, windows }));
+    await editorBox();
+    windows.closesOnAnswer = false;
+    windows.emitCloseRequested();
+    await waitFor(() => expect(windows.answers).toHaveLength(1));
+    await waitFor(() => expect(document.body.hasAttribute("inert")).toBe(false));
+    expect(windows.closed).toBe(0);
+  });
+
+  it("keeps the window open, and names the page, when its edits could not be saved", async () => {
+    const app = await openApp(root, { autosaveMs: 60_000 }, createNodePlatform({ vault: root, windows }));
+    const box = await editorBox();
+    await waitFor(() => expect(box.textContent).toContain("First paragraph stays exactly."));
+    box.focus();
+    caretAtEnd(paragraph(box, "First paragraph stays exactly."));
+    await app.user.keyboard(" Typed just before closing.");
+    // Changed on disk meanwhile: the save is refused (a conflict), so the edits are not written.
+    await app.external("Alpha.md", ALPHA.replace("First paragraph stays exactly.", "Rewritten elsewhere."));
+    windows.emitCloseRequested();
+    await waitFor(() => expect(windows.keptOpen).toBe(1));
+    expect(windows.closed).toBe(0);
+    const alert = await screen.findByText(/could not be saved, so this window stayed open/);
+    expect(alert.textContent).toContain("Alpha.md");
+    expect(box.textContent).toContain("Typed just before closing.");
+    expect(document.body.hasAttribute("inert")).toBe(false);
+    // A save that can never work (a read-only folder) must not trap the window: the person may choose to lose the edits.
+    await app.user.click(screen.getByRole("button", { name: "Discard edits and close" }));
+    await waitFor(() => expect(windows.closed).toBe(1));
   });
 
   it("closes a window that has no Private Space open at once", async () => {

@@ -480,7 +480,7 @@ export const th: Strings = {
     days: (n) => `${count(n)} วัน`,
     people: (n) => `${count(n)} คน`,
     noRoom: "เวิร์กสเปซนี้ไม่มีที่ว่างสำหรับสมาชิกเพิ่มแล้ว",
-    create: "สร้างลิงก์เชิญ",
+    create: (role) => `สร้างลิงก์เชิญสำหรับ${role}`,
     creating: "กำลังสร้าง…",
     newLink: "ลิงก์เชิญ",
     copy: "คัดลอกลิงก์",

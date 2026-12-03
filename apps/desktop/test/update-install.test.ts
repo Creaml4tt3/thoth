@@ -128,6 +128,37 @@ describe("the update service, in the app", () => {
     broken.stop();
   });
 
+  it("says so when the restart stopped because another window could not save its edits", async () => {
+    const { host, service, stop } = await ready();
+    host.emit({ phase: "ready", version: "0.2.4", installed: true });
+    await service.restart();
+    host.emit({ phase: "restarting" });
+    // The shell stopped the quit: the host's update is ready again.
+    host.emit({ phase: "ready", version: "0.2.4", installed: true });
+    expect(service.getState().problem).toEqual({ kind: "stopped" });
+    // Trying again clears it.
+    await service.restart();
+    expect(service.getState().problem).toBeNull();
+    expect(host.calls).toEqual(["restart", "restart"]);
+    stop();
+  });
+
+  it("an answer to Restart now never covers a newer event: a restart stopped at once stays stopped", async () => {
+    const { host, service, stop } = await ready();
+    host.emit({ phase: "ready", version: "0.2.4", installed: true });
+    const restart = host.restart.bind(host);
+    host.restart = async (options) => {
+      // The shell started the quit and stopped it again before the host answered.
+      host.emit({ phase: "restarting" });
+      host.emit({ phase: "ready", version: "0.2.4", installed: true });
+      return restart(options);
+    };
+    await service.restart();
+    expect(service.getState().install.phase).toBe("ready");
+    expect(service.getState().problem).toEqual({ kind: "stopped" });
+    stop();
+  });
+
   it("lets the person choose while an assistant run is going", async () => {
     const { host, service, stop } = await ready();
     host.restartAnswer = { state: "busy", runs: 2 };

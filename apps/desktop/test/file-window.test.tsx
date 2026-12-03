@@ -15,7 +15,7 @@ const encode = (text: string) => new TextEncoder().encode(text);
 const failure = (code: string) => Object.assign(new Error(code), { code });
 
 function setup(text = "# Plan\n\nShip it.\n") {
-  const state = { file: encode(text) as Uint8Array | null, writes: [] as string[], promoted: [] as string[] };
+  const state = { file: encode(text) as Uint8Array | null, writes: [] as string[], promoted: [] as string[], closed: 0, keptOpen: 0, discarded: 0, answers: [] as (number | undefined)[], askClose: (_request: number) => undefined as void };
   const openedFile: OpenedFiles = {
     async stat() {
       return { name: "Plan.md", folder: "Downloads", mtimeMs: 1, size: 0 };
@@ -44,6 +44,20 @@ function setup(text = "# Plan\n\nShip it.\n") {
     windows: {
       async promoteFile(token: string) {
         state.promoted.push(token);
+      },
+      async onCloseRequested(listener: (request: number) => void) {
+        state.askClose = listener;
+        return () => undefined;
+      },
+      async closeThis(options?: { request?: number; discard?: boolean }) {
+        if (options?.discard) state.discarded++;
+        else state.answers.push(options?.request);
+        state.closed++;
+        return true;
+      },
+      async keepOpen(request: number) {
+        state.answers.push(request);
+        state.keptOpen++;
       },
     },
     openVault: forbidden,
@@ -75,6 +89,24 @@ describe("a file window", () => {
     state.file = null;
     await act(async () => void window.dispatchEvent(new Event("focus")));
     expect(await screen.findByText("This file is gone")).toBeTruthy();
+  });
+
+  it("closes after writing its edits, and stays open, naming the file, when they could not be written", async () => {
+    const { state, user } = setup();
+    const box = await screen.findByRole("textbox", { name: /page content/i });
+    await waitFor(() => expect(box.textContent).toContain("Ship it."));
+    box.focus();
+    caretAtEnd(paragraph(box, "Ship it."));
+    await user.keyboard("!");
+    // Changed by another app meanwhile: the write is refused.
+    state.file = encode("# Plan\n\nChanged elsewhere.\n");
+    await act(async () => state.askClose(3));
+    await waitFor(() => expect(state.keptOpen).toBe(1));
+    expect(state.answers).toEqual([3]);
+    expect(state.closed).toBe(0);
+    expect((await screen.findByText(/could not be saved, so this window stayed open/)).textContent).toContain("Plan.md");
+    await user.click(screen.getByRole("button", { name: "Discard edits and close" }));
+    await waitFor(() => expect(state.discarded).toBe(1));
   });
 
   it("opens its folder as a Private Space through the shell, by token, after writing pending edits", async () => {

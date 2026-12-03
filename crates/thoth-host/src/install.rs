@@ -81,10 +81,14 @@ impl Installer for NoInstaller {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Phase {
     Idle,
-    Downloading { received: u64, total: Option<u64> },
+    Downloading {
+        received: u64,
+        total: Option<u64>,
+    },
     Ready(Fetched),
     Failed(Failure),
-    Restarting,
+    /// The update it restarts into: ready again if the shell stops the restart.
+    Restarting(Fetched),
 }
 
 impl Phase {
@@ -97,7 +101,7 @@ impl Phase {
             },
             Self::Ready(f) => json!({ "phase": "ready", "version": f.version, "installed": f.installed }),
             Self::Failed(why) => json!({ "phase": "failed", "reason": why.reason() }),
-            Self::Restarting => json!({ "phase": "restarting" }),
+            Self::Restarting(_) => json!({ "phase": "restarting" }),
         }
     }
 }
@@ -138,7 +142,7 @@ impl InApp {
     /// Starts the download, unless one is going or done: then its state, so a second window joins it.
     pub(crate) fn start(self: &Arc<Self>) -> Value {
         let mut phase = locked(&self.phase);
-        if matches!(*phase, Phase::Downloading { .. } | Phase::Ready(_) | Phase::Restarting) {
+        if matches!(*phase, Phase::Downloading { .. } | Phase::Ready(_) | Phase::Restarting(_)) {
             return phase.to_json();
         }
         *phase = Phase::Downloading { received: 0, total: None };
@@ -189,20 +193,34 @@ impl InApp {
     /// `busy` and nothing happens, so the person can choose.
     pub(crate) fn restart(&self, even_if_running: bool, running: usize) -> HostResult<Value> {
         let mut phase = locked(&self.phase);
-        if !matches!(*phase, Phase::Ready(_)) {
+        let Phase::Ready(fetched) = &*phase else {
             return Err(HostError::not_allowed("No update is ready to restart into"));
-        }
+        };
+        let fetched = fetched.clone();
         if running > 0 && !even_if_running {
             return Ok(json!({ "state": "busy", "runs": running }));
         }
-        let ready = std::mem::replace(&mut *phase, Phase::Restarting);
+        *phase = Phase::Restarting(fetched.clone());
         drop(phase);
+        // Told before the shell starts: it may stop the restart (`stopped`, "ready") before `restart` returns.
+        (self.events)(PROGRESS_EVENT, json!({ "phase": "restarting" }));
         if let Err(error) = self.installer.restart() {
-            *locked(&self.phase) = ready;
+            self.set(Phase::Ready(fetched));
             return Err(error);
         }
-        (self.events)(PROGRESS_EVENT, Phase::Restarting.to_json());
         Ok(json!({ "state": "restarting" }))
+    }
+
+    /// The shell stopped the restart (a window could not save its edits): the update is ready again. False when no
+    /// restart was going.
+    pub(crate) fn stopped(&self) -> bool {
+        let mut phase = locked(&self.phase);
+        let Phase::Restarting(fetched) = &*phase else { return false };
+        *phase = Phase::Ready(fetched.clone());
+        let value = phase.to_json();
+        drop(phase);
+        (self.events)(PROGRESS_EVENT, value);
+        true
     }
 }
 
@@ -293,5 +311,35 @@ impl Installer for ScriptedInstaller {
             f();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::OnceLock;
+
+    #[test]
+    fn a_restart_the_shell_stops_while_it_starts_ends_on_ready_for_every_window() {
+        // The shell can stop the quit (a window could not save) before `restart` returns: the last word must be "ready".
+        let me: Arc<OnceLock<Arc<InApp>>> = Arc::default();
+        let hook = me.clone();
+        let installer = ScriptedInstaller::new(Ok(Fetched { version: "0.2.4".into(), installed: true })).on_restart(move || {
+            hook.get().unwrap().stopped();
+        });
+        let events: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let sink = events.clone();
+        let in_app = InApp::new(Arc::new(installer), Some(Arc::new(move |_: &str, v: Value| locked(&sink).push(v))));
+        let _ = me.set(in_app.clone());
+        in_app.start();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while in_app.status()["phase"] != "ready" {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(in_app.restart(false, 0).unwrap()["state"], "restarting");
+        let ready = json!({ "phase": "ready", "version": "0.2.4", "installed": true });
+        assert_eq!(in_app.status(), ready);
+        assert_eq!(locked(&events).last(), Some(&ready));
     }
 }

@@ -116,9 +116,10 @@ test.describe("members and invite links (ADR-0024)", () => {
     await expect(dialog.getByRole("list", { name: "Members" }).getByRole("listitem")).toHaveCount(1);
     await expect(dialog.getByRole("list", { name: "Members" })).toContainText("Grace Hopper (you)");
     const invite = dialog.getByRole("region", { name: "Invite people" });
-    await expect(invite.getByRole("radio", { name: "Editor" })).toBeChecked();
+    await expect(invite.getByRole("radio", { name: "Viewer" })).toBeChecked();
+    await invite.getByRole("radio", { name: "Editor" }).check();
     await invite.getByRole("radio", { name: "5 people" }).check();
-    await invite.getByRole("button", { name: "Create invite link" }).click();
+    await invite.getByRole("button", { name: "Create editor invite link" }).click();
     const field = invite.getByRole("textbox", { name: "Invite link" });
     await expect(field).toBeVisible();
     const url = await field.inputValue();

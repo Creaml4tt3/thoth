@@ -539,7 +539,7 @@ export const en = {
     days: (n: number) => plural(n, "day"),
     people: (n: number) => plural(n, "person", "people"),
     noRoom: "The workspace has no room for more members.",
-    create: "Create invite link",
+    create: (role: string) => `Create ${role.toLowerCase()} invite link`,
     creating: "Creating…",
     newLink: "Invite link",
     copy: "Copy link",

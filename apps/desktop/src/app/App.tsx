@@ -8,7 +8,8 @@ import { openImportSource } from "../features/import/open-source.ts";
 import { STARTER_SERVER } from "@thoth/app-ui/workspace/starter.ts";
 import { NO_SYSTEM_NOTIFIER } from "@thoth/app-ui/notifications/core.ts";
 import { VaultHost } from "./VaultHost.tsx";
-import type { AppOptions } from "./context.ts";
+import type { AppOptions, CloseFlush } from "./context.ts";
+import { CloseUnsaved, useCloseRequests } from "./close.tsx";
 import { MAIN_WINDOW, type Launch } from "./windows.ts";
 import { loadLastSpace, saveLastSpace } from "./last-space.ts";
 import "./app.css";
@@ -22,6 +23,7 @@ export const DEFAULT_OPTIONS: AppOptions = {
   starterServer: STARTER_SERVER,
   notifier: NO_SYSTEM_NOTIFIER,
   messageMs: 6000,
+  closeSafetyMs: 30_000,
   // The update notice (ADR-0022): right after the app opens (2 s, once the window has settled), then every 24 h while
   // it stays open.
   updateDelayMs: 2_000,
@@ -44,7 +46,7 @@ async function closeHost(host: Host): Promise<void> {
 }
 
 /** The UI language: the system's unless one was chosen in Settings, for both the shared and the desktop text. */
-export function LanguageRoot({ children }: { children: ReactNode }) {
+export function LanguageRoot({ children, platform }: { children: ReactNode; platform?: Platform }) {
   const [preference, setPreferenceState] = useState<LangPreference>(langPreference);
   const lang = resolveLang(preference, systemLanguages());
   const setPreference = useCallback((next: LangPreference) => {
@@ -54,7 +56,9 @@ export function LanguageRoot({ children }: { children: ReactNode }) {
   const choice = useMemo(() => ({ preference, setPreference }), [preference, setPreference]);
   useEffect(() => {
     document.documentElement.lang = lang;
-  }, [lang]);
+    // The shell asks in this language if the page ever stops answering a close request.
+    void platform?.windows?.setLanguage?.(lang).catch(() => undefined);
+  }, [lang, platform]);
   return (
     <LangPreferenceContext.Provider value={choice}>
       <StringsContext.Provider value={STRINGS[lang]}>
@@ -69,7 +73,7 @@ const MAIN_LAUNCH: Launch = { id: MAIN_WINDOW, root: null, tabs: null };
 /** `launch`: which window this is and what it opens at once (ADR-0019); the main window by default. */
 export function App({ platform, options, launch = MAIN_LAUNCH }: { platform: Platform; options?: Partial<AppOptions>; launch?: Launch }) {
   return (
-    <LanguageRoot>
+    <LanguageRoot platform={platform}>
       <AppBody platform={platform} options={options} launch={launch} />
     </LanguageRoot>
   );
@@ -139,32 +143,11 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
       });
   }, [launch, platform, openRoot, options?.reopenLast]);
 
-  // The window's close button, or Quit (ADR-0019): write the open page's edits, then close, even the last window. The
-  // shell closes a window that does not answer within a few seconds.
-  const flushOnClose = useRef<() => Promise<boolean>>(async () => true);
+  // The window's close button, or Quit (ADR-0019): write the open page's edits, then close, even the last window. A
+  // window whose edits could not be written stays open and says which pages (Quit then stops too, in the shell).
+  const flushOnClose = useRef<() => Promise<CloseFlush>>(async () => ({ saved: true, pages: [] }));
   const windows = platform.windows;
-  useEffect(() => {
-    if (!windows) return;
-    let live = true;
-    let stop: (() => void) | undefined;
-    void windows
-      .onCloseRequested(() => {
-        void flushOnClose
-          .current()
-          .catch(() => false)
-          .then(() => windows.closeThis({ evenIfLast: true }))
-          .catch(() => undefined);
-      })
-      .then((remove) => {
-        if (live) stop = remove;
-        else remove();
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [windows]);
+  const { unsaved, dismiss } = useCloseRequests(windows, () => flushOnClose.current(), merged.closeSafetyMs);
 
   /** Leaves this Private Space: to the picker, or straight into `next` (the switcher, 0.2.6). */
   const switchVault = useCallback(
@@ -193,19 +176,22 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
 
   if (!host) return <Onboarding platform={platform} busy={busy} error={error} left={left} onOpen={openRoot} />;
   return (
-    <VaultHost
-      key={host.connection.root}
-      platform={platform}
-      connection={host.connection}
-      vault={host.vault}
-      options={merged}
-      intro={host.empty && launch.root === null}
-      switchVault={switchVault}
-      windowId={launch.id}
-      startTabs={host.connection.root === launch.root ? launchTabs : null}
-      startPage={host.connection.root === launch.root ? (launch.page ?? null) : null}
-      onStarted={() => setLaunchTabs(null)}
-      flushOnClose={flushOnClose}
-    />
+    <>
+      <VaultHost
+        key={host.connection.root}
+        platform={platform}
+        connection={host.connection}
+        vault={host.vault}
+        options={merged}
+        intro={host.empty && launch.root === null}
+        switchVault={switchVault}
+        windowId={launch.id}
+        startTabs={host.connection.root === launch.root ? launchTabs : null}
+        startPage={host.connection.root === launch.root ? (launch.page ?? null) : null}
+        onStarted={() => setLaunchTabs(null)}
+        flushOnClose={flushOnClose}
+      />
+      {unsaved && <CloseUnsaved pages={unsaved} windows={windows} onDismiss={dismiss} />}
+    </>
   );
 }
