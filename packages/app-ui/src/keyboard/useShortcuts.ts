@@ -11,14 +11,15 @@ const OVER_DIALOGS: ReadonlySet<ShortcutId> = new Set<ShortcutId>(["palette.open
  * The window's global shortcuts, from the table (`shortcuts.ts`). A shortcut the app has no handler for is left to
  * the browser, so a view can offer a subset. A key that a focused editor or tree already handled (`defaultPrevented`)
  * is not taken twice. While a modal dialog is open only the palette and the shortcuts list react, so a tab cannot
- * change behind a dialog.
+ * change behind a dialog. While the window is closing (`inert` on the body) none react.
  */
 export function useShortcuts(client: Client, handlers: ShortcutHandlers, platform: Platform = currentPlatform()): void {
   const latest = useRef(handlers);
   latest.current = handlers;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
+      // The window is closing (locked, ADR-0019): no tab opens or closes behind its save.
+      if (event.defaultPrevented || event.isComposing || document.body.hasAttribute("inert")) return;
       const hit = shortcutFor(event, client, platform);
       if (!hit) return;
       const handler = latest.current[hit.id];
