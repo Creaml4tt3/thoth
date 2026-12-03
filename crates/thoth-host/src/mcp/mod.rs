@@ -895,6 +895,10 @@ impl Inner {
                 drop(state);
                 self.emit_pending();
                 state = self.state();
+                // A window may have answered while the lock was free (its `notify_all` came before this wait): look
+                // again before waiting, or that answer is missed until `prompt_timeout`.
+                asked = true;
+                continue;
             }
             asked = true;
             let left = deadline.saturating_duration_since(Instant::now());

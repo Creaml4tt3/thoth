@@ -7,8 +7,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::{Duration, Instant};
 use thoth_host::mcp::{McpOptions, OpenSpace, Relay};
 
 const NOTES: &str = "/Users/someone/Notes";
@@ -122,7 +122,15 @@ fn connect(socket: &Path) -> thoth_host::mcp::pipe::PipeStream {
     thoth_host::mcp::pipe::connect(socket).unwrap()
 }
 
+/// Called in the event callback itself when the windows are told who waits (`mcp.pending`): a window that answers
+/// before the host has gone back to waiting.
+type OnPending = Arc<dyn Fn(&Relay, &Value) + Send + Sync>;
+
 fn fixture(options: McpOptions) -> Fixture {
+    fixture_with(options, None, Arc::new(Mutex::new(None)))
+}
+
+fn fixture_with(options: McpOptions, on_pending: Option<OnPending>, answer_with: Arc<Mutex<Option<Value>>>) -> Fixture {
     let data = temp("mcp");
     let dir = data.path().join("mcp");
     let open = Arc::new(Mutex::new(vec![OpenSpace { root: NOTES.into(), owner: "main".into() }]));
@@ -132,15 +140,22 @@ fn fixture(options: McpOptions) -> Fixture {
         let open = open.clone();
         Arc::new(move || open.lock().unwrap().iter().map(|s| OpenSpace { root: s.root.clone(), owner: s.owner.clone() }).collect())
     };
-    let relay = Arc::new(Relay::new(
-        Some(dir.clone()),
-        Arc::new(move |event: &str, payload: Value| events_tx.lock().unwrap().send((event.to_owned(), payload)).unwrap()),
-        spaces,
-        options,
-    ));
+    let told: Arc<OnceLock<Weak<Relay>>> = Arc::new(OnceLock::new());
+    let events = {
+        let told = told.clone();
+        move |event: &str, payload: Value| {
+            if let (Some(hook), Some(relay)) = (&on_pending, told.get().and_then(Weak::upgrade))
+                && event == "mcp.pending"
+            {
+                hook(&relay, &payload);
+            }
+            events_tx.lock().unwrap().send((event.to_owned(), payload)).unwrap()
+        }
+    };
+    let relay = Arc::new(Relay::new(Some(dir.clone()), Arc::new(events), spaces, options));
+    let _ = told.set(Arc::downgrade(&relay));
     let requests = Arc::new(Mutex::new(Vec::new()));
     let answering = Arc::new(Mutex::new(true));
-    let answer_with = Arc::new(Mutex::new(None));
     let (pending_tx, pending) = channel();
     let proposals = Arc::new(Mutex::new(Vec::new()));
     let memories = Arc::new(Mutex::new(Vec::new()));
@@ -1257,4 +1272,74 @@ fn sharing_one_more_space_keeps_what_another_window_shared_meanwhile() {
     assert_eq!(settings["spaces"], json!([WORK, NOTES]));
     assert_eq!(f.relay.configure(&json!({ "share": NOTES }), &opened).unwrap()["spaces"], json!([WORK, NOTES]));
     assert_eq!(f.relay.configure(&json!({ "share": "/elsewhere" }), &opened).unwrap_err().code, "NOT_ALLOWED");
+}
+
+/// True when the windows are told `name` waits in `queue` (`apps`, `proposers` or `folders`).
+fn told_of(payload: &Value, queue: &str, name: &str) -> bool {
+    payload[queue].as_array().is_some_and(|list| list.iter().any(|x| x == name))
+}
+
+/// A window answers in the moment between Thoth telling the windows and going back to wait (the lost wake-up behind the
+/// Windows flake): the answer counts at once, it does not wait `prompt_timeout`.
+#[test]
+fn decided_while_the_window_is_told() {
+    let slow = McpOptions { prompt_timeout: Duration::from_secs(30), ..fast() };
+    let quickly = |started: Instant, what: &str| assert!(started.elapsed() < Duration::from_secs(2), "{what} took {:?}", started.elapsed());
+    for allow in [true, false] {
+        let hook: OnPending = Arc::new(move |relay, payload| {
+            if told_of(payload, "apps", "Claude") {
+                relay.decide("Claude", allow).unwrap();
+            }
+        });
+        let f = fixture_with(slow, Some(hook), Arc::new(Mutex::new(None)));
+        f.relay.configure(&json!({ "enabled": true, "spaces": [NOTES] }), &[NOTES.to_owned()]).unwrap();
+        let started = Instant::now();
+        let answer = ask(&socket(&f), "Claude", "list_pages", json!({}));
+        quickly(started, if allow { "Allow" } else { "Deny" });
+        if allow {
+            assert_eq!(answer["ok"], true, "{answer}");
+        } else {
+            assert_eq!(error_code(&answer), "DENIED");
+        }
+    }
+
+    // "May propose changes", asked the first time an allowed app proposes.
+    let hook: OnPending = Arc::new(|relay, payload| {
+        if told_of(payload, "apps", "Claude") {
+            relay.decide("Claude", true).unwrap();
+        }
+        if told_of(payload, "proposers", "Claude") {
+            relay.may_propose("Claude", true).unwrap();
+        }
+    });
+    let f = fixture_with(slow, Some(hook), Arc::new(Mutex::new(None)));
+    f.relay.configure(&json!({ "enabled": true, "spaces": [NOTES] }), &[NOTES.to_owned()]).unwrap();
+    assert_eq!(ask(&socket(&f), "Claude", "list_pages", json!({}))["ok"], true);
+    let started = Instant::now();
+    let answer = ask(&socket(&f), "Claude", "propose_append", json!({ "path": "Plan.md", "markdown": "- two" }));
+    quickly(started, "May propose");
+    assert_eq!(answer["ok"], true, "{answer}");
+
+    // Which folder agents use for memory, asked when `Memory` holds pages of the person's own.
+    let answers = Arc::new(Mutex::new(None));
+    let hook: OnPending = {
+        let answers = answers.clone();
+        Arc::new(move |relay, payload| {
+            if told_of(payload, "apps", "Claude") {
+                relay.decide("Claude", true).unwrap();
+            }
+            if told_of(payload, "folders", NOTES) {
+                *answers.lock().unwrap() = None;
+                relay.memory_folder("main", NOTES, "Memory").unwrap();
+            }
+        })
+    };
+    let f = fixture_with(slow, Some(hook), answers.clone());
+    f.relay.configure(&json!({ "enabled": true, "spaces": [NOTES] }), &[NOTES.to_owned()]).unwrap();
+    assert_eq!(ask(&socket(&f), "Claude", "list_pages", json!({}))["ok"], true);
+    *answers.lock().unwrap() = Some(json!({ "result": { "pages": 3, "thoth": false } }));
+    let started = Instant::now();
+    let answer = ask(&socket(&f), "Claude", "remember", json!({ "text": "Put blockers first.", "kind": "preference" }));
+    quickly(started, "The memory folder");
+    assert_eq!(answer["ok"], true, "{answer}");
 }
