@@ -166,7 +166,8 @@ Calm, quick and purposeful (tokens and rules: the "Motion" note in `packages/ui/
 - ~~Orange or silver-blue accent?~~ Decided 2026-10-22: lunar orange. Silver-blue
   was too close to the Workspace badge blue.
 - ~~A richer, more colourful system?~~ Decided 2026-11-12/15: Papyrus Black (ADR-0053).
-- ~~New app icons in Papyrus Black?~~ Decided 2026-11-16: the Moon tile `app-icon.svg` (option B2). The favicon stays
-  the plain mark for now.
+- ~~New app icons in Papyrus Black?~~ Decided 2026-11-16: the Moon tile `app-icon.svg` (option B2). Since 2026-12-03
+  (owner) the website's favicon is the mark on the Moon tile; `favicon.svg` itself stays the plain mark, and the site
+  adds the tile.
 - Do we license a custom display face later? For now, Inter is a deliberate,
   free choice for an OSS project.
