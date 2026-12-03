@@ -124,6 +124,9 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
   useEffect(() => setPending(null), [selected]);
   useEffect(() => () => void (settle.current && clearTimeout(settle.current)), []);
 
+  /** Restore acts only on what is shown: the highlighted version, with its own text loaded (not the one before it). */
+  const ready = entry && !entry.current && active === entry.id && shown?.id === entry.id ? { entry, text: shown.text } : null;
+
   const onListKey = (event: React.KeyboardEvent) => {
     const ids = entries.map((e) => e.id);
     const at = Math.max(0, ids.indexOf(active ?? ""));
@@ -313,7 +316,7 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
           {t.copy}
         </Button>
         {canRestore && (
-          <Button variant="primary" disabled={!entry || entry.current || busy || broken} onClick={() => entry && void restore(entry, false)}>
+          <Button variant="primary" disabled={!ready || busy || broken} onClick={() => ready && void restore(ready.entry, false, ready.text)}>
             {t.restore}
           </Button>
         )}

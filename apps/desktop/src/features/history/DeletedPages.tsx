@@ -51,9 +51,10 @@ export function DeletedPages({ history, vault, onOpen, onWritten, onClose }: Pro
   const [broken, setBroken] = useState(false);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
-  const [versions, setVersions] = useState<VersionSummary[]>([]);
+  // Each loaded result keeps the id it belongs to, so a slow answer for the page or version before is never used.
+  const [listed, setListed] = useState<{ page: number; versions: VersionSummary[] } | null>(null);
   const [version, setVersion] = useState<number | null>(null);
-  const [text, setText] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<{ version: number; text: string } | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -74,12 +75,12 @@ export function DeletedPages({ history, vault, onOpen, onWritten, onClose }: Pro
   const page = shown.find((p) => p.page === selected) ?? null;
 
   useEffect(() => {
-    if (selected === null) return setVersions([]);
+    if (selected === null) return setListed(null);
     let live = true;
     void history.list({ page: selected }).then(
       (list) => {
         if (!live) return;
-        setVersions(list.versions);
+        setListed({ page: selected, versions: list.versions });
         setVersion(list.versions[0]?.id ?? null);
       },
       () => live && setBroken(true),
@@ -88,11 +89,11 @@ export function DeletedPages({ history, vault, onOpen, onWritten, onClose }: Pro
   }, [history, selected]);
 
   useEffect(() => {
-    if (version === null) return setText(null);
+    if (version === null) return setLoaded(null);
     let live = true;
     void history.read(version).then(
-      (bytes) => live && setText(decodeText(bytes).text),
-      () => live && setText(null),
+      (bytes) => live && setLoaded({ version, text: decodeText(bytes).text }),
+      () => live && setLoaded(null),
     );
     return () => void (live = false);
   }, [history, version]);
@@ -107,7 +108,10 @@ export function DeletedPages({ history, vault, onOpen, onWritten, onClose }: Pro
     if (id !== undefined) setSelected(id);
   };
 
+  // Only what belongs together: the selected page's versions, the chosen one of them, and that version's text.
+  const versions = listed !== null && listed.page === page?.page ? listed.versions : [];
   const chosen = versions.find((v) => v.id === version) ?? null;
+  const text = chosen !== null && loaded?.version === chosen.id ? loaded.text : null;
   const restore = async () => {
     if (!page || !chosen || text === null) return;
     setBusy(true);

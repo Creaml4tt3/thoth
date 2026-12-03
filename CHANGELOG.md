@@ -17,6 +17,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 ### Fixed
 
 - In Members…, the questions that remove someone, make you leave a workspace or delete a team now start on Cancel, so pressing Enter twice no longer removes you. Leave workspace is turned off, with the reason, when you are the only owner.
+- Page history and Deleted pages: Restore and Bring back now wait until the text of the version you picked has loaded, so a quick click or arrow key can no longer restore the version before it, or bring back one page's text under another page's name.
 
 ## [0.14.0] - 2026-12-02
 
