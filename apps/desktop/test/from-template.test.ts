@@ -72,3 +72,16 @@ it("adds no frontmatter to a template that has none", async () => {
   const text = await textFromTemplate(vault, { path: "Templates/Plain.md", source: "# Plain\n\n- [ ] {{title}}\n" }, "New.md", { title: "New", now: NOV_4 });
   expect(text).toBe("# New\n\n- [ ] New\n");
 });
+
+it("rewrites links against the new page's own aliases, which it takes from the template", async () => {
+  // [[Recurring]] reaches the template by its alias; the new page takes that alias too, so the bare name would be ambiguous.
+  const source = "---\naliases: [Recurring]\n---\n# Standup\n\nSee [[Recurring]].\n";
+  await put("Templates/Standup.md", source);
+  await vault.reconcile();
+  const text = await textFromTemplate(vault, { path: "Templates/Standup.md", source }, "Work/Monday.md", { title: "Monday", now: NOV_4 });
+  const pages = (await vault.listPages()).map((p) => ({ path: p.path, aliases: p.aliases }));
+  const files = [...(await vault.scanFiles()).files, "Work/Monday.md"];
+  const resolver = new LinkResolver(files, [...pages, { path: "Work/Monday.md", aliases: ["Recurring"] }]);
+  const [reference] = parsePage("Work/Monday.md", text).references;
+  expect(resolver.resolve("Work/Monday.md", reference!)).toEqual({ state: "resolved", path: "Templates/Standup.md" });
+});
