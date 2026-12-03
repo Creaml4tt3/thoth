@@ -42,7 +42,11 @@ something ("later", "no", "yes, next"), write it on the line. New ideas go in th
 - Thai word-by-word cursor moves and deletion in both editors with `Intl.Segmenter` (S–M). Check CodeMirror #686 first.
 - Remember each page's Blocks/Plain choice after a restart (S); today it is kept in memory only (`editor/mode.ts`).
 - Editing one list item or table cell rewrites the whole list or table in canonical form (M), `packages/editor/src/serialize.ts`.
-- "New page from template" command (S), ADR-0051. Duplicate page in the web command palette (S), ADR-0047.
+- Duplicate page in the web command palette (S), ADR-0047.
+- Templates in workspaces and the web app (S–M, after 0.15.0), ADR-0060.
+- A default template per folder (S), ADR-0060.
+- Read Obsidian's template folder once, or a template folder setting (S), ADR-0060.
+- Update starters Thoth wrote, with a record of what it wrote (S), ADR-0060.
 - Shrink pictures before upload (S), ADR-0044.
 
 **History, export and sync**
