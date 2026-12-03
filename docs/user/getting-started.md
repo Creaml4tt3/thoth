@@ -77,3 +77,6 @@ Every page has two modes. Both edit the same Markdown file.
 
 Switch with the toggle above the page, or press Ctrl/Cmd+Shift+E. Choose the mode
 new pages open in under Settings → Editor → **Default editor mode**.
+
+A new page starts blank. Under its title, **Start from a template** offers meeting notes, a project brief and other
+templates (see Templates in Using Thoth).

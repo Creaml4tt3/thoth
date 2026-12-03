@@ -52,6 +52,34 @@ whether Today should use the same folder, file name and template.
 Pages open in tabs. Right-click a tab to pin it, or to split it to the right.
 Star a page with **Favorite** to keep it in the sidebar's Favorites.
 
+## Templates
+
+A template is a page in the **Templates** folder at the top of your Private Space. Thoth fills in `{{title}}`,
+`{{date}}` and `{{time}}` the way Obsidian does, and its links still reach the same pages from the new page.
+
+- **On a new page**: right after you make a page with **New page**, the line **Start from a template** under its title
+  shows a few templates and **More templates…**. It stays while you name the page and goes away when you start typing.
+- **New page from template…** (Cmd+Option+N on a Mac, Ctrl+Alt+N on Windows and Linux): in the command palette and
+  in the right-click menus of a folder, the sidebar and the Private Space's header. Pick a template, name the page,
+  and the template is filled in with that name.
+- **Start this page from a template…** in the command palette works on any empty page.
+- **Undo**: after a template is used, **Undo** puts the page back as it was. If the page changed in the meantime,
+  nothing is replaced.
+
+Thoth comes with seven starter templates: Meeting notes, Daily note, Project brief, Weekly review, Person, Reading
+notes and To-do list. A starter is added to your Templates folder only when you first use it or choose **Edit**, in
+the app's language at that moment. After that it is your page: change it like any other, and Thoth never changes it.
+Delete it and the starter is offered again. Thoth knows both the English and the Thai name of each starter, so
+switching language does not give you a second copy. **Hide starter templates** in the picker hides them on this
+computer.
+
+The Daily note starter is `Templates/Daily.md`, the file Today uses when Settings → Today names it. Templates are
+left out of Timeline and of `[[` link suggestions; search and the sidebar still show them. Dates in a Thai page are
+filled in with the Gregorian calendar, and day and month names stay in English.
+
+Obsidian uses the same folder only if its Templates plugin is set to `Templates`. If a template of your own has a
+`thoth_id`, Obsidian's **Insert template** copies it too; Thoth never copies it.
+
 ## Page history
 
 Thoth keeps earlier versions of your Private Space's pages, so you can see what changed and go back.

@@ -71,7 +71,7 @@ describe("the palette", () => {
     for (const name of ["New page", "Rename page", "Move to…", "Move page up", "Move page down", "Change theme: Light", "Change theme: Dark", "Change theme: System", "Open Settings", "New tab", "Close tab", "Show keyboard shortcuts"]) {
       expect(names.some((n) => n?.startsWith(name)), name).toBe(true);
     }
-    expect(within(dialog).getByRole("option", { name: /^New page/ }).textContent).toContain("Ctrl+N");
+    expect(within(dialog).getByRole("option", { name: /^New pageCtrl/ }).textContent).toContain("Ctrl+N");
   });
 
   it("searches pages as before when the text does not start with >", async () => {

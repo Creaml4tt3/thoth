@@ -129,6 +129,7 @@ export const th: DesktopStrings = {
     importExport: "นำเข้าโน้ต",
     importNote: "นำหน้าเข้ามาจาก Notion หรือ Obsidian Thoth แค่อ่านต้นฉบับของคุณเท่านั้น",
     importFrom: "นำเข้าจาก Notion หรือ Obsidian",
+    importMemories: "นำเข้าความจำจาก Claude Code หรือ Codex",
     gettingStarted: "เริ่มต้นใช้งาน",
     tourNote: "ทัวร์สั้น ๆ ของแถบด้านข้าง การค้นหา ตัวแก้ไข แท็บ และการกลับไปที่ Private Space", // REVIEW
     showTour: "แสดงทัวร์อีกครั้ง",
@@ -493,7 +494,8 @@ export const th: DesktopStrings = {
         found: (count) => (count === "999+" ? "พบมากกว่า 999 รายการ" : `พบ ${count.toLocaleString("th")} รายการ`), // REVIEW
         importFound: "นำเข้า", // REVIEW
         importQuiet: "นำเข้าความจำ", // REVIEW
-        shareAndImport: "แชร์ Private Space นี้แล้วนำเข้า", // REVIEW
+        needsShare: "หากต้องการนำเข้า ให้แชร์ Private Space นี้กับแอปที่เชื่อมต่อก่อน",
+        share: "แชร์ Private Space นี้",
         prompt: "Import my memories into Thoth",
         promptIn: (space) => `Import my memories into Thoth, into the Private Space ${space}`,
         paste: (name) => `คัดลอกแล้ว วางใน ${name} ได้เลย เอเจนต์จะถามก่อนอ่านอะไรก็ตาม และไม่ลบความจำเดิมของคุณ`, // REVIEW
@@ -1361,5 +1363,20 @@ export const th: DesktopStrings = {
       nested_archive: { title: "ไฟล์บีบอัดซ้อนกัน", explanation: "ไฟล์บีบอัดที่ซ้อนลึกเกินหนึ่งชั้นจะไม่ถูกเปิด" },
     },
     unknownWarning: "ตัวนำเข้ารายงานเรื่องนี้ ดูรายละเอียดของไฟล์ที่เกี่ยวข้องด้านล่าง",
+  },
+  templates: {
+    row: "เริ่มจากแม่แบบ",
+    more: "แม่แบบอื่น…",
+    started: (name) => `เริ่มจาก ${name} แล้ว`,
+    undo: "เลิกทำ",
+    undone: "หน้านี้กลับเป็นเหมือนเดิมแล้ว",
+    added: (path) => `เพิ่ม ${path} แล้ว แก้ไขได้เหมือนหน้าทั่วไป`,
+    today: "หน้าของวันนี้จะเริ่มจากแม่แบบนี้ด้วย",
+    changed: "หน้านี้เปลี่ยนไปแล้ว จึงไม่ได้ใช้แม่แบบ",
+    undoChanged: "หน้านี้เปลี่ยนไปหลังจากใช้แม่แบบ จึงเลิกทำไม่ได้",
+    failed: (detail) => `ใช้แม่แบบไม่ได้: ${detail}`,
+    savedNotUsed: (path, detail) => `เพิ่ม ${path} แล้ว แต่ใช้กับหน้านี้ไม่ได้: ${detail}`,
+    notFolder: "Templates เป็นไฟล์ ไม่ใช่โฟลเดอร์ จึงเพิ่มแม่แบบไม่ได้ เปลี่ยนชื่อไฟล์นั้นก่อนเพื่อใช้แม่แบบ",
+    ambiguous: (name) => `ในโฟลเดอร์ Templates มีไฟล์ชื่อ ${name} มากกว่าหนึ่งไฟล์ เปลี่ยนชื่อไฟล์หนึ่งก่อน`,
   },
 };

@@ -231,6 +231,7 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
     // A right click on the header (0.2.6): a page or folder at the top level.
     items: [
       { id: "new-page", label: ttree.newPage, onSelect: () => requestNewPage({ parent: "" }) },
+      { id: "new-page-template", label: ttree.newPageFromTemplate, onSelect: () => requestNewPage({ parent: "", template: true }) },
       { id: "new-folder", label: ttree.newFolder, onSelect: () => requestNewFolder({ parent: "" }) },
       ...(onPageFromPdf ? [{ id: "page-from-pdf", label: pdfLabel, onSelect: onPageFromPdf }] : []),
     ],

@@ -9,6 +9,7 @@ import { displayPath } from "../settings/path.ts";
 import { folderName } from "./names.ts";
 import { TeamMemorySettings } from "./TeamMemory.tsx";
 import { installThothSkills, skillPath, skillState, THOTH_SKILLS } from "./thoth-skills.ts";
+import { offerSkills } from "./skills-offered.ts";
 import "./connected-apps.css";
 
 /**
@@ -42,7 +43,7 @@ function markNoticeSeen() {
  * log. An app's name is the one it gave; the section says so.
  */
 export function ConnectedAppsSettings({ connectedApps }: { connectedApps: ConnectedApps }) {
-  const { platform, connection, openMemories } = useSession();
+  const { platform, connection, openMemories, vault, refresh } = useSession();
   const t = useDesktopStrings().connectedApps;
   const [settings, setSettings] = useState<Settings | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
@@ -77,6 +78,12 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
     setNotice(false);
   };
 
+  /** This window's Space is shared, as the host has it now (another window may have changed it). */
+  const stillShared = (root: string) => () => connectedApps.settings().then((s) => s.spaces.includes(root), () => false);
+  const shareSkills = () =>
+    offerSkills(vault, connection.root, THOTH_SKILLS, { shared: stillShared(connection.root) })
+      .then((written) => (written.length > 0 ? refresh(written) : undefined))
+      .catch(() => undefined);
   const change = async (run: () => Promise<Settings>) => {
     setFailure(null);
     try {
@@ -89,7 +96,9 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
 
   const section = (body: React.ReactNode) => (
     <section aria-labelledby="set-connected-apps" className="set-section connected-apps" data-testid="connected-apps-settings">
-      <h2 id="set-connected-apps">{t.title}</h2>
+      <h2 id="set-connected-apps" tabIndex={-1}>
+        {t.title}
+      </h2>
       <p className="muted">{t.intro}</p>
       {body}
     </section>
@@ -98,10 +107,14 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
   if (!settings.available) return section(<p className="muted">{t.unavailable}</p>);
 
   const roots = [...new Set([connection.root, ...recent, ...settings.spaces])];
-  const toggleSpace = (root: string, on: boolean) => {
-    const spaces = on ? [...settings.spaces, root] : settings.spaces.filter((s) => s !== root);
-    void change(() => connectedApps.configure({ spaces }));
-  };
+  // One Space changed on the host's list as it is now: this window's copy may be older than another window's change.
+  const toggleSpace = (root: string, on: boolean) =>
+    void change(async () => {
+      const next = await connectedApps.configure(on ? { share: root } : { unshare: root });
+      // Shared from here: this window writes Thoth's skills into its own Space (another Space's window does on open).
+      if (on && root === connection.root) void shareSkills();
+      return next;
+    });
   const setup = settings.setup ? JSON.stringify({ mcpServers: { thoth: { command: settings.setup.command, args: settings.setup.args } } }, null, 2) : null;
   const copySetup = async () => {
     if (!setup) return;
@@ -271,7 +284,9 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
 
       {setup && (
         <>
-          <h3>{t.setup}</h3>
+          <h3 id="set-mcp-setup" tabIndex={-1}>
+            {t.setup}
+          </h3>
           {settings.setup && <SetupCards connectedApps={connectedApps} setup={settings.setup} settings={settings} onSettings={() => void reload()} />}
           <p className="muted small">{t.setupHint}</p>
           <pre className="mcp-setup mono" data-testid="mcp-setup" tabIndex={0}>
@@ -487,19 +502,37 @@ function SetupCards({
     say(app, [done.updated.length > 0 ? t.skillsUpdated(done.updated) : "", done.kept.length > 0 ? t.skillsKept(done.kept) : ""].filter(Boolean).join(" "));
   };
   const shared = settings.spaces.includes(root);
+  /** "Share this Private Space": only this, on the host's list as it is now; Import is the next step. */
+  const shareSpace = async (app: "claude-code" | "codex") => {
+    setBusy(app);
+    try {
+      await connectedApps.configure({ share: root });
+      onSettings();
+      const written = await offerSkills(vault, root, THOTH_SKILLS, { shared: () => connectedApps.settings().then((s) => s.spaces.includes(root), () => false) });
+      if (written.length > 0) await refresh(written);
+    } catch (error) {
+      say(app, t.failed(error instanceof Error ? error.message : String(error)), { alert: true });
+    } finally {
+      setBusy(null);
+    }
+  };
   /**
    * Import (spec §2): Thoth's import skill goes into the Space, the line to paste is copied, and the agent does the rest
-   * after asking the user. Not shared yet: the click shares this Space first (added to the host's current list).
+   * after asking the user. It never shares the Space: one that is not shared offers that as its own step first.
    */
   const importMemories = async (app: "claude-code" | "codex") => {
     const name = t.apps[app].name;
+    if (!shared) return say(app, t.memories.needsShare, { alert: true });
     setBusy(app);
+    // Shared as the host has it now: another window may have stopped sharing it since this one read the list.
+    const sharedNow = () => connectedApps.settings().then((s) => s.spaces.includes(root), () => false);
     try {
-      if (!shared) {
-        await connectedApps.configure({ share: root });
+      if (!(await sharedNow())) {
         onSettings();
+        say(app, t.memories.needsShare, { alert: true });
+        return;
       }
-      const done = await installThothSkills(vault);
+      const done = await installThothSkills(vault, THOTH_SKILLS, { still: sharedNow });
       if (done.added.length + done.updated.length > 0) await refresh(THOTH_SKILLS.map((s) => skillPath(s.name)));
       const space = await connectedApps.spaceLabel(root);
       await copyText(space.shared > 1 ? t.memories.promptIn(space.label) : t.memories.prompt);
@@ -610,15 +643,26 @@ function SetupCards({
                 <div className="mcp-card-memories small" data-testid={`mcp-memories-${app}`}>
                   <span id={`mcp-memories-${app}`}>{t.memories.label}</span>
                   {(now?.memories === "999+" || (typeof now?.memories === "number" && now.memories > 0)) && <span className="muted">{t.memories.found(now.memories)}</span>}
-                  <Button
-                    variant={now?.memories === "999+" || (typeof now?.memories === "number" && now.memories > 0) ? "ghost" : "quiet"}
-                    small
-                    disabled={busy !== null}
-                    aria-describedby={`mcp-card-${app} mcp-memories-${app}`}
-                    onClick={() => void importMemories(app)}
-                  >
-                    {!shared ? t.memories.shareAndImport : now?.memories === "999+" || (typeof now?.memories === "number" && now.memories > 0) ? t.memories.importFound : t.memories.importQuiet}
-                  </Button>
+                  {shared ? (
+                    <Button
+                      variant={now?.memories === "999+" || (typeof now?.memories === "number" && now.memories > 0) ? "ghost" : "quiet"}
+                      small
+                      disabled={busy !== null}
+                      aria-describedby={`mcp-card-${app} mcp-memories-${app}`}
+                      onClick={() => void importMemories(app)}
+                    >
+                      {now?.memories === "999+" || (typeof now?.memories === "number" && now.memories > 0) ? t.memories.importFound : t.memories.importQuiet}
+                    </Button>
+                  ) : (
+                    <>
+                      <span id={`mcp-memories-${app}-share`} className="muted">
+                        {t.memories.needsShare}
+                      </span>
+                      <Button variant="ghost" small disabled={busy !== null} aria-describedby={`mcp-memories-${app}-share`} onClick={() => void shareSpace(app)}>
+                        {t.memories.share}
+                      </Button>
+                    </>
+                  )}
                   {(imported[app] ?? 0) > 0 && <span className="muted">{t.memories.imported(imported[app]!, t.apps[app].name)}</span>}
                 </div>
               )}

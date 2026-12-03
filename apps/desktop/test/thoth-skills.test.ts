@@ -80,3 +80,25 @@ describe("Thoth's own skills", () => {
     expect(skillState(s, "mine\n")).toBe("edited");
   });
 });
+
+describe("installThothSkills with add", () => {
+  it("adds a missing skill only when add says so, and still updates an outdated one", async () => {
+    const old = "---\nname: thoth-import-memories\nmetadata:\n  thoth-version: 0\n---\nOld.\n";
+    const shipped: BundledSkill = { ...skill, past: [old] };
+    expect(await installThothSkills(vault, [shipped], { add: () => false })).toEqual({ added: [], updated: [], kept: [] });
+    await expect(onDisk()).rejects.toThrow();
+    await put(old);
+    expect(await installThothSkills(vault, [shipped], { add: () => false })).toEqual({ added: [], updated: ["thoth-import-memories"], kept: [] });
+    expect(await onDisk()).toBe(skill.text);
+  });
+});
+
+describe("offerSkills", () => {
+  it("writes nothing when the Space is no longer shared at the moment of writing", async () => {
+    const { offerSkills } = await import("../src/features/connected-apps/skills-offered.ts");
+    expect(await offerSkills(vault, "/r", THOTH_SKILLS, { shared: async () => false })).toEqual([]);
+    await expect(onDisk()).rejects.toThrow();
+    expect(await offerSkills(vault, "/r", THOTH_SKILLS, { shared: async () => true })).toEqual([PATH]);
+    expect(await onDisk()).toBe(skill.text);
+  });
+});

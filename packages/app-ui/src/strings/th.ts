@@ -266,6 +266,7 @@ export const th: Strings = {
     renameLabel: (title) => `เปลี่ยนชื่อ ${title}`,
     menuLabel: (title) => `การทำงานของ ${title}`,
     newPageInside: "หน้าใหม่ข้างใน",
+    newPageFromTemplate: "หน้าใหม่จากแม่แบบ…",
     newFolderInside: "โฟลเดอร์ใหม่ข้างใน",
     newPage: "หน้าใหม่",
     openNewTab: "เปิดในแท็บใหม่",
@@ -636,6 +637,8 @@ export const th: Strings = {
     },
     commands: {
       newPage: "หน้าใหม่",
+      pageFromTemplate: "หน้าใหม่จากแม่แบบ…",
+      applyTemplate: "เริ่มหน้านี้จากแม่แบบ…",
       newPageIn: (workspace) => `หน้าใหม่ใน ${workspace}`,
       newFolder: "โฟลเดอร์ใหม่",
       newFolderIn: (workspace) => `โฟลเดอร์ใหม่ใน ${workspace}`,
@@ -686,6 +689,7 @@ export const th: Strings = {
       "shortcuts.open": "แสดงปุ่มลัด",
       "settings.open": "เปิดการตั้งค่า",
       "page.new": "หน้าใหม่",
+      "page.newFromTemplate": "หน้าใหม่จากแม่แบบ",
       "folder.new": "โฟลเดอร์ใหม่",
       "theme.cycle": "เปลี่ยนธีม (สว่าง มืด ตามระบบ)",
       "page.favorite": "เพิ่มหน้าที่เปิดอยู่ในรายการโปรด หรือเอาออก",
@@ -1234,5 +1238,16 @@ export const th: Strings = {
       turnedIntoPage: (page) => `สร้าง ${page} แล้ว เขียนด้วยคำของคุณเองได้เลย`, // REVIEW
       turnFailed: (message) => `สร้างหน้าไม่ได้: ${message}`, // REVIEW
     },
+  },
+  templates: {
+    title: "เลือกแม่แบบ",
+    filter: "ค้นหาแม่แบบ",
+    yours: "แม่แบบของคุณ",
+    starters: "แม่แบบเริ่มต้นของ Thoth",
+    hide: "ซ่อนแม่แบบเริ่มต้น",
+    show: "แสดงแม่แบบเริ่มต้นของ Thoth",
+    edit: (name) => `แก้ไข ${name}`,
+    none: "ไม่พบแม่แบบที่ตรงกัน",
+    empty: "ยังไม่มีแม่แบบ เพิ่มหน้าในโฟลเดอร์ Templates หรือแสดงแม่แบบเริ่มต้นของ Thoth",
   },
 };

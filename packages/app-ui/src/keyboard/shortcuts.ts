@@ -35,6 +35,7 @@ export type ShortcutId =
   | "shortcuts.open"
   | "settings.open"
   | "page.new"
+  | "page.newFromTemplate"
   | "folder.new"
   | "theme.cycle"
   | "tab.new"
@@ -134,6 +135,9 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: "settings.open", group: "general", scope: "global", desktop: [{ code: "Comma", mod: true }], web: [{ code: "Comma", alt: true }] },
   { id: "page.new", group: "general", scope: "global", desktop: [{ key: "n", mod: true }], web: [{ code: "KeyN", alt: true }] },
   { id: "folder.new", group: "general", scope: "global", desktop: [{ key: "n", mod: true, shift: true }], web: [{ code: "KeyN", alt: true, shift: true }] },
+  // New page from template… (ADR-0060 rule 6), the desktop only. By physical key: Option changes the letter on a Mac.
+  // Not Option+Shift+N, which types a character on Mac layouts.
+  { id: "page.newFromTemplate", group: "general", scope: "global", only: "desktop", desktop: [{ code: "KeyN", mod: true, alt: true }] },
   { id: "theme.cycle", group: "general", scope: "global", desktop: [{ key: "l", mod: true, shift: true }] },
   // Add the open page to Favorites, or take it out (ADR-0027). Cmd/Ctrl+D is a browser's bookmark key.
   { id: "page.favorite", group: "general", scope: "global", desktop: [{ key: "d", mod: true }], web: [{ code: "KeyD", alt: true, shift: true }] },

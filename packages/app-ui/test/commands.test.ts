@@ -361,3 +361,29 @@ describe("Send feedback (ADR-0033)", () => {
     expect(titles(buildCommands({ ...actions, sendFeedback: () => undefined }, th, "desktop", "mac"))).toContain("ส่งความคิดเห็น…");
   });
 });
+
+describe("templates (ADR-0060)", () => {
+  it("offers Start this page from a template only when the app says the page may start from one", () => {
+    const { actions, log } = spies();
+    expect(find(buildCommands(actions, en, "desktop", "mac"), "page.applyTemplate")).toBeUndefined();
+    const list = buildCommands({ ...actions, applyTemplate: vi.fn(() => void log.push("applyTemplate")) }, en, "desktop", "mac");
+    expect(find(list, "page.applyTemplate")?.title).toBe("Start this page from a template…");
+    expect(filterCommands("> template", list).map((c) => c.id)).toContain("page.applyTemplate");
+    find(list, "page.applyTemplate")!.run();
+    expect(log).toEqual(["applyTemplate"]);
+    expect(titles(buildCommands({ ...actions, applyTemplate: () => {} }, th, "desktop", "mac"))).toContain("เริ่มหน้านี้จากแม่แบบ…");
+  });
+});
+
+describe("New page from template (ADR-0060 rule 6)", () => {
+  it("is offered with its shortcut where the app can make one", () => {
+    const { actions, log } = spies();
+    expect(find(buildCommands(actions, en, "desktop", "mac"), "page.newFromTemplate")).toBeUndefined();
+    const list = buildCommands({ ...actions, newPageFromTemplate: vi.fn(() => void log.push("fromTemplate")) }, en, "desktop", "mac");
+    expect(find(list, "page.newFromTemplate")).toMatchObject({ title: "New page from template…", shortcut: "Cmd+Option+N" });
+    expect(filterCommands("> new page", list).map((c) => c.id).slice(0, 2)).toEqual(["page.new", "page.newFromTemplate"]);
+    find(list, "page.newFromTemplate")!.run();
+    expect(log).toEqual(["fromTemplate"]);
+    expect(titles(buildCommands({ ...actions, newPageFromTemplate: () => {} }, th, "desktop", "other"))).toContain("หน้าใหม่จากแม่แบบ…");
+  });
+});

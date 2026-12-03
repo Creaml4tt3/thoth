@@ -257,3 +257,18 @@ describe("writing keys down", () => {
     expect(allShortcuts()).toHaveLength(before);
   });
 });
+
+describe("New page from template (ADR-0060 rule 6)", () => {
+  it("is Cmd+Option+N on a Mac and Ctrl+Alt+N elsewhere, by physical key, on the desktop only", () => {
+    const def = shortcutById("page.newFromTemplate")!;
+    expect(def.desktop).toEqual([{ code: "KeyN", mod: true, alt: true }]);
+    expect(def.only).toBe("desktop");
+    expect(shortcutText("page.newFromTemplate", "desktop", "mac")).toBe("Cmd+Option+N");
+    expect(shortcutText("page.newFromTemplate", "desktop", "other")).toBe("Ctrl+Alt+N");
+    // Option on a Mac types a character (˜) instead of "n": the physical key still matches.
+    const hit = shortcutFor({ key: "˜", code: "KeyN", metaKey: true, ctrlKey: false, altKey: true, shiftKey: false }, "desktop", "mac");
+    expect(hit?.id).toBe("page.newFromTemplate");
+    expect(shortcutFor({ key: "n", code: "KeyN", metaKey: false, ctrlKey: true, altKey: true, shiftKey: false }, "desktop", "other")?.id).toBe("page.newFromTemplate");
+    expect(shortcutFor({ key: "n", code: "KeyN", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, "desktop", "mac")?.id).toBe("page.new");
+  });
+});

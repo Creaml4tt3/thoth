@@ -4,6 +4,9 @@
  * `@thoth/platform/stdio` so the main entry stays free of Node APIs.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
 import type { CommandName, Commands, Transport, VaultChangedEvent } from "./ipc.ts";
 import { HostCallError, createRemotePlatform, decodeBase64, encodeBase64, isHostErrorShape } from "./remote.ts";
@@ -41,6 +44,12 @@ export interface StdioTransportOptions {
   updateNow?: number;
   /** In-app updates (ADR-0034): the harness's scripted updater in place of the Tauri plugin (`--update-installer`). */
   updateInstaller?: "ok" | "windows" | "slow" | "verify" | "offline" | "disk";
+  /**
+   * Added to the harness's environment. Without `HOME` the harness gets a temporary home of its own (`HOME`,
+   * `USERPROFILE` and `CODEX_HOME`), removed on close: the host reads the home folder for Connected apps' setup and
+   * memory counts, and must never see or change the real one. The real home (or a folder in it outside the temp
+   * folder) is refused.
+   */
   env?: Record<string, string>;
   /**
    * Harness-only host events other than `vault.changed` (for example `browser.open`, where the test harness
@@ -55,6 +64,44 @@ interface Pending {
   wantsBytes: boolean;
 }
 
+/** True when `path` is `folder` or inside it. */
+const within = (path: string, folder: string): boolean => {
+  const rel = relative(folder, path);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+};
+
+/** `path` with links and junctions followed: its nearest existing folder's real path, and the rest as written. */
+function realish(path: string): string {
+  const full = resolve(path);
+  try {
+    return realpathSync.native(full);
+  } catch {
+    const parent = dirname(full);
+    return parent === full ? full : join(realish(parent), basename(full));
+  }
+}
+
+/**
+ * The harness's home variables: the ones asked for, else a temporary home made for it. Throws when one of them is the
+ * real home folder or inside it (the temp folder aside: on Windows it is inside the home folder).
+ */
+function homeEnv(env: Record<string, string> = {}): { env: Record<string, string>; made: string | undefined } {
+  const made = env["HOME"] === undefined ? mkdtempSync(join(tmpdir(), "thoth-home-")) : undefined;
+  const home = env["HOME"] ?? made!;
+  const out = { USERPROFILE: home, CODEX_HOME: join(home, ".codex"), ...env, HOME: home };
+  // Compared after links are followed: a symlink or junction to the real home is the real home.
+  const real = realish(homedir());
+  const temp = realish(tmpdir());
+  for (const key of ["HOME", "USERPROFILE", "CODEX_HOME"] as const) {
+    const path = realish(out[key]);
+    if (within(path, real) && !within(path, temp)) {
+      if (made) rmSync(made, { recursive: true, force: true });
+      throw new Error(`${key} for the test host is the real home folder or inside it: ${path}`);
+    }
+  }
+  return { env: out, made };
+}
+
 /** Commands whose result is raw bytes (out of band). */
 const BYTE_RESULTS = new Set<CommandName>(["fs.read", "source.file.read", "agent.fs.read", "agent.history.read", "image.read", "history.read"]);
 
@@ -66,9 +113,13 @@ export class StdioTransport implements Transport {
   private exited: Error | undefined;
   private stderr = "";
   private readonly onHostEvent: StdioTransportOptions["onHostEvent"];
+  /** The temporary home made for this harness (none when `env.HOME` was given). */
+  readonly home: string | undefined;
 
   constructor(options: StdioTransportOptions) {
     this.onHostEvent = options.onHostEvent;
+    const { env, made } = homeEnv(options.env);
+    this.home = made;
     const args: string[] = [];
     for (const root of options.allowRoots ?? []) args.push("--allow-root", root);
     if (options.pickVault !== undefined) args.push("--pick-vault", options.pickVault);
@@ -84,14 +135,17 @@ export class StdioTransport implements Transport {
     if (options.updateCurrent !== undefined) args.push("--update-current", options.updateCurrent);
     if (options.updateNow !== undefined) args.push("--update-now", String(options.updateNow));
     if (options.updateInstaller) args.push("--update-installer", options.updateInstaller);
-    this.child = spawn(options.binary, args, { env: { ...process.env, ...options.env }, stdio: ["pipe", "pipe", "pipe"] });
+    this.child = spawn(options.binary, args, { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
     this.child.stderr.on("data", (chunk: Buffer) => {
       this.stderr = (this.stderr + chunk.toString("utf8")).slice(-4096);
     });
     const lines = createInterface({ input: this.child.stdout, crlfDelay: Infinity });
     lines.on("line", (line) => this.onLine(line));
     this.child.on("error", (error) => this.fail(error));
-    this.child.on("exit", (code, signal) => this.fail(new Error(`thoth-host-stdio exited (${signal ?? code})${this.stderr ? `: ${this.stderr}` : ""}`)));
+    this.child.on("exit", (code, signal) => {
+      this.fail(new Error(`thoth-host-stdio exited (${signal ?? code})${this.stderr ? `: ${this.stderr}` : ""}`));
+      if (made) rmSync(made, { recursive: true, force: true });
+    });
   }
 
   private fail(error: Error): void {

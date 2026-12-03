@@ -1,6 +1,7 @@
 # ADR-0050: Connections and Today
 
-- **Status:** Proposed
+- **Status:** Proposed (rule 13 refined by ADR-0060: Thoth writes `Templates/Daily.md` only when the person uses or
+  edits the Daily note starter)
 - **Date:** 2026-11-03
 - **Deciders:** owner (the two features, a panel per page and not a graph, Today on Home from a template; ADR-0045
   step 4); implementation agent (the rest, marked "(this ADR)")

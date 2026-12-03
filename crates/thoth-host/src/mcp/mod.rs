@@ -285,8 +285,9 @@ impl Relay {
         })
     }
 
-    /// `mcp.configure { enabled?, spaces?, memories?, closed?, workspaces? }`. `spaces` replaces the shared list; each must be in `opened` (the
-    /// Private Spaces the user opened: the host's recent list and the open ones).
+    /// `mcp.configure { enabled?, spaces?, share?, unshare?, memories?, closed?, workspaces? }`. `spaces` replaces the shared list; each must be in
+    /// `opened` (the Private Spaces the user opened: the host's recent list and the open ones). `share` and `unshare` change one Space on
+    /// the list as it is now, so a window showing an older list never undoes another window's change.
     pub fn configure(&self, args: &Value, opened: &[String]) -> HostResult<Value> {
         // `share`: one more Space, added to the list as it is now (under the lock), so a share from another window at the
         // same moment is never undone.
@@ -301,6 +302,15 @@ impl Relay {
                     return Err(HostError::bad_argument("Too many Private Spaces"));
                 }
                 state.settings.spaces.push(root.to_owned());
+                self.inner.save(&state.settings)?;
+            }
+        }
+        // `unshare`: one Space taken off the list as it is now. Taking access away needs no open Space.
+        if let Some(root) = args.get("unshare").filter(|v| !v.is_null()) {
+            let root = root.as_str().ok_or_else(|| HostError::bad_argument("unshare must be a Private Space folder"))?;
+            let mut state = self.inner.state();
+            if state.settings.spaces.iter().any(|s| s == root) {
+                state.settings.spaces.retain(|s| s != root);
                 self.inner.save(&state.settings)?;
             }
         }
@@ -895,6 +905,10 @@ impl Inner {
                 drop(state);
                 self.emit_pending();
                 state = self.state();
+                // A window may have answered while the lock was free (its `notify_all` came before this wait): look
+                // again before waiting, or that answer is missed until `prompt_timeout`.
+                asked = true;
+                continue;
             }
             asked = true;
             let left = deadline.saturating_duration_since(Instant::now());

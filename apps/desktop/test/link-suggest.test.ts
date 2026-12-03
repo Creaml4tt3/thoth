@@ -56,6 +56,16 @@ describe("link suggestions", () => {
     expect(suggest("").length).toBe(PAGES.length - 1);
   });
 
+  it("leaves pages and folders in Templates out, though links to them still resolve (ADR-0060 rule 11)", () => {
+    const pages = [...PAGES, page("Templates/Meeting notes.md", "Meeting notes"), page("templates/Work/Retro.md", "Retro"), page("Work/Templates/Meeting kept.md", "Meeting kept")];
+    const suggester = createLinkSuggester("Here.md", pages, ["Templates", "templates/Work", "Work/Templates"]);
+    expect(suggester.suggest("meeting").map((s) => s.path)).toEqual(["Work/Templates/Meeting kept.md", "Meetings/2026-10-22.md"]);
+    expect(suggester.suggest("retro")).toEqual([]);
+    expect(suggester.suggest("templates").map((s) => s.path)).toEqual(["Work/Templates/", "Work/Templates/Meeting kept.md"]);
+    const lookup = buildLinkLookup("Here.md", [], pages);
+    expect(lookup.resolve("Meeting notes")).toMatchObject({ state: "resolved", path: "Templates/Meeting notes.md" });
+  });
+
   it("matches aliases and says so", () => {
     const [hit] = suggest("stand");
     expect(hit).toMatchObject({ title: "Weekly sync", alias: "standup", folder: "Meetings" });

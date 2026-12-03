@@ -97,3 +97,74 @@ describe("PageSession.restore", () => {
     expect(page.writes).toEqual([]);
   });
 });
+
+describe("PageSession.restore with an expected text (ADR-0060 rule 5)", () => {
+  const you: Writer = { kind: "you" };
+  it("writes when the page, the editor and the disk are all the version that was seen", async () => {
+    const { page, ed, session } = await opened("# A\n");
+    expect(await session.restore("# A\n\n## Plan\n", you, { expected: "# A\n" })).toEqual({ replaced: "# A\n" });
+    expect(page.disk()).toBe("# A\n\n## Plan\n");
+    expect(ed.text).toBe("# A\n\n## Plan\n");
+  });
+
+  it("writes nothing over text typed since, and keeps that text", async () => {
+    const { page, ed, session } = await opened("# A\n");
+    ed.text = "# A\nx";
+    session.noteEdited();
+    expect(await session.restore("# A\n\n## Plan\n", you, { expected: "# A\n" })).toBe("conflict");
+    expect(page.writes.map((w) => w.text)).not.toContain("# A\n\n## Plan\n");
+    expect(ed.text).toBe("# A\nx");
+  });
+
+  it("writes nothing when the page it last read is not the one seen, or the disk changed", async () => {
+    const { page, session } = await opened("# A\n");
+    expect(await session.restore("T", you, { expected: "# B\n" })).toBe("conflict");
+    page.change("# A\nfrom an agent");
+    expect(await session.restore("T", you, { expected: "# A\n" })).toBe("conflict");
+    expect(page.writes).toEqual([]);
+  });
+});
+
+describe("PageSession.restore holds the editor while it writes (review of PR #98)", () => {
+  /** A store whose write waits for `release`, and an editor that refuses typing while read-only. */
+  async function paused(initial: string, fail = false) {
+    const page = memoryStore(initial);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const write = page.store.write;
+    page.store.write = async (next, expected, by) => {
+      await gate;
+      if (fail) throw new Error("disk full");
+      return write(next, expected, by);
+    };
+    const ed = { text: "", editable: true, markdown: () => ed.text, load: (s: string) => void (ed.text = s), setEditable: (e: boolean) => void (ed.editable = e) };
+    const type = (more: string) => {
+      if (ed.editable) ed.text += more;
+    };
+    const session = createPageSession({ store: page.store, editor: ed, autosaveMs: 0, now: () => new Date(0), onWritten: () => undefined });
+    await session.open();
+    return { page, ed, type, session, release };
+  }
+
+  it("typing while the write is on its way is not possible, so nothing typed is replaced; the editor opens again after", async () => {
+    const { ed, type, session, release } = await paused("# A\n");
+    const done = session.restore("# A\n\n## Plan\n", { kind: "you" }, { expected: "# A\n" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ed.editable).toBe(false);
+    type("typed");
+    release();
+    expect(await done).toEqual({ replaced: "# A\n" });
+    expect(ed.text).toBe("# A\n\n## Plan\n");
+    expect(ed.editable).toBe(true);
+  });
+
+  it("opens the editor again when the write fails", async () => {
+    const { ed, session, release } = await paused("v1", true);
+    const done = session.restore("v0", by);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ed.editable).toBe(false);
+    release();
+    expect(await done).toBe("error");
+    expect(ed.editable).toBe(true);
+  });
+});

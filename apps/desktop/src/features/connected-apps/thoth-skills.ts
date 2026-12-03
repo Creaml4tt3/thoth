@@ -28,8 +28,16 @@ export function skillState(skill: BundledSkill, onDisk: string | null): SkillSta
 
 export const skillPath = (name: string) => `${SKILLS_FOLDER}/${name}/${SKILL_FILE}`;
 
-/** Adds the missing skills and updates outdated ones. `kept`: edited by the user, or written by someone else meanwhile. */
-export async function installThothSkills(vault: Pick<Vault, "readPage" | "writePage">, skills: readonly BundledSkill[] = THOTH_SKILLS): Promise<{ added: string[]; updated: string[]; kept: string[] }> {
+/**
+ * Adds the missing skills and updates outdated ones. `kept`: edited by the user, or written by someone else meanwhile.
+ * `add`: whether a missing skill is added (absent: always); an outdated one is updated either way. `still`: asked right
+ * before each write; false writes nothing more (the Space was unshared meanwhile).
+ */
+export async function installThothSkills(
+  vault: Pick<Vault, "readPage" | "writePage">,
+  skills: readonly BundledSkill[] = THOTH_SKILLS,
+  options: { add?: (name: string) => boolean; still?: () => Promise<boolean> } = {},
+): Promise<{ added: string[]; updated: string[]; kept: string[] }> {
   const done = { added: [] as string[], updated: [] as string[], kept: [] as string[] };
   for (const skill of skills) {
     const path = skillPath(skill.name);
@@ -38,11 +46,12 @@ export async function installThothSkills(vault: Pick<Vault, "readPage" | "writeP
       throw error;
     });
     const state = skillState(skill, page?.source ?? null);
-    if (state === "current") continue;
+    if (state === "current" || (state === "missing" && options.add && !options.add(skill.name))) continue;
     if (state === "edited") {
       done.kept.push(skill.name);
       continue;
     }
+    if (options.still && !(await options.still())) break;
     try {
       await vault.writePage(path, skill.text, { expectedHash: page?.hash ?? null });
       (state === "missing" ? done.added : done.updated).push(skill.name);

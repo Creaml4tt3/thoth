@@ -163,4 +163,4 @@ What exists (checked in the code on 2026-11-04):
 - Showing an embedded page's content inside a page (`![[Note]]`, `![[Note#Heading]]`).
 - Other dot-folders some vaults hold (`.stfolder`, `.github`): skip them too?
 - Today in workspaces (ADR-0050 rule 16), after Timeline.
-- "New page from template" as its own command, now that placeholders exist.
+- "New page from template" as its own command, now that placeholders exist. Decided in ADR-0060 (page templates).

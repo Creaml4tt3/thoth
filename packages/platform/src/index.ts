@@ -166,7 +166,8 @@ export interface Modules {
 export interface ConnectedApps {
   settings(): Promise<ConnectedAppsSettings>;
   /** `share`: add one Space to the list as the host has it now (never undoes another window's change). */
-  configure(change: { enabled?: boolean; spaces?: string[]; share?: string; memories?: boolean; closed?: boolean; workspaces?: { server: string; workspace: string; name: string }[] }): Promise<ConnectedAppsSettings>;
+  /** `share` and `unshare` change one Private Space on the host's list as it is now; `spaces` replaces the whole list. */
+  configure(change: { enabled?: boolean; spaces?: string[]; share?: string; unshare?: string; memories?: boolean; closed?: boolean; workspaces?: { server: string; workspace: string; name: string }[] }): Promise<ConnectedAppsSettings>;
   decide(app: string, allow: boolean): Promise<ConnectedAppsSettings>;
   forget(app: string): Promise<ConnectedAppsSettings>;
   log(): Promise<ConnectedAppsLogEntry[]>;

@@ -205,6 +205,13 @@ export interface PageFrameProps {
    * through this page's session), what to call the page, and whether this person may restore.
    */
   history?: { source(session: PageSession): HistorySource; title: string; canRestore: boolean; onOpenSettings?(): void };
+  /**
+   * Shown under the editor of a ready page, outside its text (the desktop's templates, ADR-0060): it gets the page's
+   * session, through which anything it writes goes, and a way to put the caret back in the editor.
+   */
+  below?(page: { session: PageSession; focus(): void }): ReactNode;
+  /** The person changed the page's text in the editor (not a load). */
+  onEdited?(): void;
 }
 
 /**
@@ -392,7 +399,17 @@ function PageFrameReady(props: PageFrameProps) {
   );
 
   // `edited` also tells the session; `focused` brings the other pane's last edit here before anything is typed.
-  const editorProps = { ctx, handleRef: handle, onEdit: () => member?.edited(), onSaveShortcut: saveNow };
+  const edited = useRef(props.onEdited);
+  edited.current = props.onEdited;
+  const editorProps = {
+    ctx,
+    handleRef: handle,
+    onEdit: () => {
+      member?.edited();
+      edited.current?.();
+    },
+    onSaveShortcut: saveNow,
+  };
   const Plain = plainEditorNow();
 
   return (
@@ -472,6 +489,7 @@ function PageFrameReady(props: PageFrameProps) {
           <div hidden={state.phase !== "ready"} data-editor-mode={mode} onFocus={() => member?.focused()}>
             {mode === "plain" && Plain ? <Plain key="plain" {...editorProps} /> : <PageEditor key="blocks" {...editorProps} />}
           </div>
+          {state.phase === "ready" && session && props.below?.({ session, focus: () => handle.current?.focus() })}
           {state.phase === "ready" && props.footer}
         </div>
       </div>

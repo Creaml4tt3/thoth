@@ -551,7 +551,7 @@ test.describe.serial("the MVP, end to end (spec §14)", () => {
     // Nothing of Thoth's and nothing naming the vault; the user's own home (where the CLI keeps its login) is kept.
     expect(Object.entries(record.env).filter(([k, v]) => /^THOTH_/i.test(k) || v.includes(vaults.obsidian))).toEqual([]);
     expect(record.argv.some((a) => a.includes(vaults.obsidian))).toBe(false);
-    expect(record.env["HOME"]).toBe(process.env["HOME"]);
+    expect(record.env["HOME"]).toBe(bridge!.home);
     // Nothing is written before the review.
     expect(await readFile(join(vaults.obsidian, "Obsidian/Café.md"))).toEqual(agentRun.cafe);
     await expect(readFile(join(vaults.obsidian, "Obsidian/Summary.md"))).rejects.toThrow();

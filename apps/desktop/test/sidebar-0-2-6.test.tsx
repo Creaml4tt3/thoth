@@ -36,7 +36,7 @@ describe("right-click menus", () => {
     const header = screen.getByRole("region", { name: /^Private Space/ }).querySelector(".sec")!;
     fireEvent.contextMenu(header);
     const menu = await screen.findByRole("menu", { name: /^Section:/ });
-    expect(menuItems(menu).slice(0, 2)).toEqual(["New page", "New folder"]);
+    expect(menuItems(menu).slice(0, 3)).toEqual(["New page", "New page from template…", "New folder"]);
     await app.user.click(within(menu).getByRole("menuitem", { name: "New folder" }));
     await screen.findByRole("textbox", { name: "Rename Untitled folder" });
     await app.user.keyboard("{Escape}");

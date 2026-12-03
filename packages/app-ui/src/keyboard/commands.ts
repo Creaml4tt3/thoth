@@ -27,6 +27,8 @@ export interface Command {
 export interface CommandActions {
   /** A new page where the app creates them (the Private Space on the desktop, the workspace on the web). */
   newPage?(): void;
+  /** A new page from a template, after the template picker (the desktop's Private Space, ADR-0060 rule 6). */
+  newPageFromTemplate?(): void;
   /** A new page in the workspace of the open page, named for the menu (the desktop, when a workspace page is open). */
   newWorkspacePage?: { workspace: string; run(): void };
   /** A new folder where the app creates them (the Private Space on the desktop), or in the workspace named (the web). */
@@ -54,6 +56,8 @@ export interface CommandActions {
   reorder?(delta: -1 | 1): void;
   /** Star or unstar the open page (ADR-0027); `on`: it is a favorite now. */
   favorite?: { on: boolean; run(): void };
+  /** Start the open, empty page from a template (ADR-0060 rule 6, the desktop). */
+  applyTemplate?(): void;
   /** The open page's History (ADR-0059). */
   history?(): void;
   /** Deleted pages that still have history (the desktop, ADR-0059), named for the menu. */
@@ -126,6 +130,7 @@ export function buildCommands(a: CommandActions, strings: Strings, client: Clien
   const add = (id: string, title: string, run: () => void, extra: Omit<Command, "id" | "title" | "run"> = {}) => void out.push({ id, title, run, ...extra });
 
   if (a.newPage) add("page.new", t.newPage, a.newPage, { ...key("page.new"), keywords: "create add" });
+  if (a.newPageFromTemplate) add("page.newFromTemplate", t.pageFromTemplate, a.newPageFromTemplate, { ...key("page.newFromTemplate"), keywords: "create add template templates แม่แบบ" });
   if (a.newWorkspacePage) add("page.newWorkspace", t.newPageIn(a.newWorkspacePage.workspace), a.newWorkspacePage.run, { keywords: "create add workspace" });
   if (a.newFolder) add("folder.new", a.newFolder.workspace ? t.newFolderIn(a.newFolder.workspace) : t.newFolder, a.newFolder.run, { ...key("folder.new"), keywords: "create add" });
   if (a.newWorkspaceFolder) add("folder.newWorkspace", t.newFolderIn(a.newWorkspaceFolder.workspace), a.newWorkspaceFolder.run, { keywords: "create add workspace" });
@@ -148,6 +153,7 @@ export function buildCommands(a: CommandActions, strings: Strings, client: Clien
     add("page.moveDown", t.moveDown, () => reorder(1), { shortcut: keys.replace("↑ / ↓", "↓"), keywords: "order reorder later" });
   }
   if (a.favorite) add("page.favorite", a.favorite.on ? strings.favorites.remove : strings.favorites.add, a.favorite.run, { ...key("page.favorite"), keywords: "favourite favorite star bookmark pin sidebar" });
+  if (a.applyTemplate) add("page.applyTemplate", t.applyTemplate, a.applyTemplate, { keywords: "template templates start fill empty แม่แบบ" });
   if (a.history) add("page.history", strings.history.command, a.history, { ...key("page.history"), keywords: "history versions version restore undo revisions earlier ประวัติ ฉบับ กู้คืน" });
   if (a.deletedPages) add("history.deleted", a.deletedPages.label, a.deletedPages.run, { keywords: "deleted removed trash bring back restore recover undelete history หน้าที่ลบแล้ว นำกลับมา" });
   for (const theme of THEMES) add(`theme.${theme}`, t.theme(strings.theme[theme]), () => a.theme.set(theme), { keywords: `appearance colour mode ${theme === "dark" ? "night" : ""}`.trim() });

@@ -13,6 +13,8 @@ import { requestShowSidebar } from "@thoth/app-ui/ui/sidebar-hidden.ts";
 import { PrivateConnections } from "./PrivateConnections.tsx";
 import { loadLinkLookup, vaultPageStore } from "./vault-store.ts";
 import { vaultPageMedia } from "./vault-media.ts";
+import { PageTemplates } from "../templates/TemplateRow.tsx";
+import { dropFresh } from "../templates/fresh.ts";
 
 /** Focuses what `find` returns once it is on screen (the sidebar opens a folder a moment after it is asked to), and scrolls it into view. */
 function focusWhenShown(find: () => HTMLElement | null, tries = 40): void {
@@ -95,6 +97,8 @@ export function PageView({ path }: { path: string }) {
       readOnlyNote={t.readOnly}
       missing={{ title: t.goneTitle, detail: t.goneDetail(path) }}
       footer={<PrivateConnections path={path} title={title} aliases={aliases} />}
+      below={({ session, focus }) => <PageTemplates path={path} session={session} focus={focus} />}
+      onEdited={() => dropFresh(path)}
       {...(history ? { history } : {})}
       actions={
         <span className="page-actions">

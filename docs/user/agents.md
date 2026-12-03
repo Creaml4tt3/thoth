@@ -84,8 +84,8 @@ Claude Code and Codex keep memories of their own. Thoth can bring them in, so ev
 
 1. In **Settings → Connected apps**, the Claude Code and Codex cards show **Your old memories** with how many each
    keeps. Thoth counts the files by name only; **it never opens or reads them**.
-2. The person chooses **Import**. Thoth adds its skill `thoth-import-memories` to the Private Space (if that Space is
-   not shared yet, the button shares it first) and copies a line to paste.
+2. The person chooses **Import**. Thoth adds its skill `thoth-import-memories` to the Private Space and copies a line
+   to paste. A Space that is not shared yet shows **Share this Private Space** first; Import never shares it.
 3. The person pastes the line into the agent. **Agent:** ask the person before you read your own memory files. Save
    each lasting fact with `remember`, tagged `from-claude-code` or `from-codex`, and never replace a topic that is
    already there without asking. Skip secrets, code, project facts and old progress.
