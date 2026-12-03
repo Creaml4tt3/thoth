@@ -64,8 +64,8 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const field = useRef<HTMLInputElement>(null);
-  const confirmButton = useRef<HTMLButtonElement>(null);
-  const ids = { list: useId(), invite: useId(), role: useId(), expiry: useId(), uses: useId(), url: useId(), once: useId(), active: useId(), confirm: useId() };
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const ids = { list: useId(), invite: useId(), role: useId(), expiry: useId(), uses: useId(), url: useId(), once: useId(), active: useId(), confirm: useId(), onlyOwner: useId() };
   const day = useMemo(() => new Intl.DateTimeFormat(strings.lang, { dateStyle: "medium" }), [strings.lang]);
   const live = useRef(true);
   useEffect(
@@ -120,10 +120,12 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
   useEffect(() => {
     if (created) field.current?.select();
   }, [created]);
-  // The question takes focus, so the keyboard answers it next.
+  // The question takes focus on Cancel: a second Enter must not remove anyone.
   useEffect(() => {
-    if (confirm) confirmButton.current?.focus();
+    if (confirm) cancelButton.current?.focus();
   }, [confirm]);
+  /** The list shows this person as the only owner: leaving is refused by the server, so it is not offered. */
+  const onlyOwner = members !== null && members.some((m) => m.userId === me && m.role === "owner") && members.filter((m) => m.role === "owner").length === 1;
 
   const room = maxMembers === undefined || members === null ? Infinity : Math.max(0, maxMembers - members.length);
   useEffect(() => {
@@ -221,10 +223,10 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
         </p>
         <p className="share-note">{confirm.kind === "remove" ? t.confirmRemoveBody : t.confirmLeaveBody}</p>
         <div className="move-actions">
-          <Button variant="quiet" small onClick={() => setConfirm(null)}>
+          <Button ref={cancelButton} variant="quiet" small onClick={() => setConfirm(null)}>
             {t.cancel}
           </Button>
-          <Button ref={confirmButton} variant="danger" small onClick={() => void (confirm.kind === "remove" ? remove(confirm.member) : leave())}>
+          <Button variant="danger" small onClick={() => void (confirm.kind === "remove" ? remove(confirm.member) : leave())}>
             {confirm.kind === "remove" ? t.removeConfirm : t.leaveConfirm}
           </Button>
         </div>
@@ -265,9 +267,14 @@ export function MembersDialog({ client, workspace, me: knownMe, canInvite, canTe
         {!admin && <p className="share-note">{t.readOnlyNote}</p>}
         {admin && !owner && <p className="share-note">{t.ownersNote}</p>}
         <div className="members-leave">
-          <Button variant="danger" small disabled={me === null} onClick={() => setConfirm({ kind: "leave" })}>
+          <Button variant="danger" small disabled={me === null || onlyOwner} aria-describedby={onlyOwner ? ids.onlyOwner : undefined} onClick={() => setConfirm({ kind: "leave" })}>
             {t.leave}
           </Button>
+          {onlyOwner && (
+            <p id={ids.onlyOwner} className="share-note">
+              {t.lastOwner}
+            </p>
+          )}
         </div>
         {question}
       </section>
@@ -403,10 +410,11 @@ function TeamsSection({ client, workspace, members }: { client: MembersClient; w
   const ids = { heading: useId(), name: useId(), confirm: useId() };
   /** "Delete team" asks first, listing the folders limited to it (ADR-0043); `pages` is null while they load. */
   const [deleting, setDeleting] = useState<{ team: Team; pages: TeamPageList["items"] | null } | null>(null);
-  const confirmButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // Cancel takes focus, as in the members question: Enter must not delete the team.
   useEffect(() => {
-    if (deleting?.pages) confirmButton.current?.focus();
+    if (deleting?.pages) cancelButton.current?.focus();
   }, [deleting?.pages]);
 
   const askDelete = async (team: Team) => {
@@ -535,6 +543,7 @@ function TeamsSection({ client, workspace, members }: { client: MembersClient; w
           )}
           <div className="move-actions">
             <Button
+              ref={cancelButton}
               variant="quiet"
               small
               onClick={() => {
@@ -547,7 +556,6 @@ function TeamsSection({ client, workspace, members }: { client: MembersClient; w
               {t.cancel}
             </Button>
             <Button
-              ref={confirmButton}
               variant="danger"
               small
               disabled={busy || deleting.pages === null}

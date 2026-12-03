@@ -66,6 +66,8 @@ describe("Members… for an owner", () => {
     await app.user.click(within(rowOf(dialog, /^Bo/)).getByRole("button", { name: "Remove Bo from the workspace" }));
     const confirm = within(dialog).getByRole("group", { name: "Remove Bo?" });
     expect(within(confirm).getByText(/lose access at once/)).toBeTruthy();
+    // A destructive question starts on Cancel: a second Enter must not remove anyone.
+    await waitFor(() => expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "Cancel" })));
     await app.user.click(within(confirm).getByRole("button", { name: "Remove member" }));
     await waitFor(() => expect(ws.members.some((m) => m.userId === "usr_bo")).toBe(false));
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
@@ -113,13 +115,30 @@ describe("Members… for an owner", () => {
     expect((within(invite).getByRole("radio", { name: "1 person" }) as HTMLInputElement).disabled).toBe(false);
   });
 
-  it("says why the last owner cannot leave", async () => {
+  it("does not offer Leave to the only owner, and says why", async () => {
     const { app, ws } = await workspace();
     const dialog = await openMembers(app);
     await within(dialog).findByRole("list", { name: "Members" });
-    await app.user.click(within(dialog).getByRole("button", { name: "Leave workspace" }));
-    await app.user.click(within(within(dialog).getByRole("group", { name: "Leave Design?" })).getByRole("button", { name: "Leave" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe("A workspace needs at least one owner. Make someone else an owner first.");
+    const leave = await within(dialog).findByRole("button", { name: "Leave workspace" });
+    await waitFor(() => expect((leave as HTMLButtonElement).disabled).toBe(true));
+    expect(leave.getAttribute("aria-describedby")).toBeTruthy();
+    expect(document.getElementById(leave.getAttribute("aria-describedby")!)!.textContent).toBe("A workspace needs at least one owner. Make someone else an owner first.");
+    expect(within(dialog).queryByRole("group", { name: "Leave Design?" })).toBeNull();
+    expect(ws.joined).toBe(true);
+  });
+
+  it("lets an owner leave when there is another owner, and the question starts on Cancel", async () => {
+    const { app, ws } = await workspace({ members: [...TEAM("owner"), { userId: "usr_oz", displayName: "Oz", role: "owner" as const }] });
+    const dialog = await openMembers(app);
+    await waitFor(() => expect(within(within(dialog).getByRole("list", { name: "Members" })).getAllByRole("listitem")).toHaveLength(4));
+    const leave = within(dialog).getByRole("button", { name: "Leave workspace" }) as HTMLButtonElement;
+    await waitFor(() => expect(leave.disabled).toBe(false));
+    await app.user.click(leave);
+    const confirm = within(dialog).getByRole("group", { name: "Leave Design?" });
+    await waitFor(() => expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "Cancel" })));
+    // Enter twice (the habit that used to remove you) only answers Cancel.
+    await app.user.keyboard("{Enter}");
+    await waitFor(() => expect(within(dialog).queryByRole("group", { name: "Leave Design?" })).toBeNull());
     expect(ws.joined).toBe(true);
   });
 
@@ -261,6 +280,7 @@ describe("Teams and Visible to…", () => {
     await app.user.click(within(teams).getByRole("button", { name: "Delete team Money" }));
     const confirm = await within(teams).findByRole("group", { name: "Delete team Money?" });
     expect(await within(confirm).findByText("Only owners and managers will see these, because no other team does:")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "Cancel" })));
     expect(within(confirm).getByText(folder.title)).toBeTruthy();
     expect(ws.teams).toHaveLength(1);
     expect(await axeViolations(dialog)).toEqual([]);

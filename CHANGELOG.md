@@ -14,6 +14,10 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 - New invite links make people viewers unless you choose another role, and the button says which role the link gives, such as "Create viewer invite link".
 
+### Fixed
+
+- In Members…, the questions that remove someone, make you leave a workspace or delete a team now start on Cancel, so pressing Enter twice no longer removes you. Leave workspace is turned off, with the reason, when you are the only owner.
+
 ## [0.14.0] - 2026-12-02
 
 ### Added
