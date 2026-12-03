@@ -27,6 +27,8 @@ const CURRENT: UpdateCheck = { state: "current", checkedAt: 1_900_000_000 };
 /** Answers like the host's `update.*` commands (the notice and in-app updates), and keeps the calls. */
 class FakeUpdates implements Updates {
   checks: { force: boolean }[] = [];
+  /** Checks wait for this before they answer (a test holds the next one). */
+  gate: Promise<void> = Promise.resolve();
   answer: UpdateCheck = CURRENT;
   notify = true;
   skipped: string | null = null;
@@ -75,6 +77,7 @@ class FakeUpdates implements Updates {
   }
   async check(options?: { force?: boolean }): Promise<UpdateCheck> {
     this.checks.push({ force: options?.force === true });
+    await this.gate;
     if (!this.notify) return { state: "off" };
     // As the host does: a skipped version is answered as skipped, even by a check that started before the skip.
     const a = this.answer;
@@ -211,10 +214,15 @@ describe("the popup", () => {
   it("Later closes it without skipping, and it comes back at the next check", async () => {
     updates.answer = newer();
     const app = await start({ intervalMs: 200 });
-    await app.user.click(within(await findPopup()).getByRole("button", { name: "Later" }));
+    const shown = await findPopup();
+    // The next check is held, so it cannot bring the popup back before Later is seen to close it (a busy machine).
+    let release!: () => void;
+    updates.gate = new Promise((r) => (release = r));
+    await app.user.click(within(shown).getByRole("button", { name: "Later" }));
     expect(popup()).toBeNull();
     expect(updates.skipped).toBeNull();
     await waitFor(() => expect(updates.checks.length).toBeGreaterThanOrEqual(2));
+    release();
     await findPopup();
   });
 
