@@ -1,0 +1,10 @@
+/* Page templates (ADR-0060): the picker and the row on a page just made. */
+.template-filter { width: 100%; margin-bottom: 8px; }
+.template-list { display: grid; gap: 8px; max-height: 50vh; overflow: auto; }
+.template-group { max-height: none; overflow: visible; }
+.template-description { padding-left: 0; white-space: normal; }
+.template-footer { justify-content: space-between; margin-top: 12px; }
+.template-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0 16px; color: var(--thoth-ink-secondary); font: var(--thoth-text-small); }
+.template-row-label { margin-right: 2px; }
+.template-row .btn { min-height: 24px; }
+.template-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

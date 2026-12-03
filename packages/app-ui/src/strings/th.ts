@@ -1235,4 +1235,15 @@ export const th: Strings = {
       turnFailed: (message) => `สร้างหน้าไม่ได้: ${message}`, // REVIEW
     },
   },
+  templates: {
+    title: "เลือกแม่แบบ",
+    filter: "ค้นหาแม่แบบ",
+    yours: "แม่แบบของคุณ",
+    starters: "แม่แบบเริ่มต้นของ Thoth",
+    hide: "ซ่อนแม่แบบเริ่มต้น",
+    show: "แสดงแม่แบบเริ่มต้นของ Thoth",
+    edit: (name) => `แก้ไข ${name}`,
+    none: "ไม่พบแม่แบบที่ตรงกัน",
+    empty: "ยังไม่มีแม่แบบ เพิ่มหน้าในโฟลเดอร์ Templates หรือแสดงแม่แบบเริ่มต้นของ Thoth",
+  },
 };

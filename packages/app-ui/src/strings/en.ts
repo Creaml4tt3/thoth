@@ -1363,6 +1363,18 @@ export const en = {
       turnFailed: (message: string) => `Could not make the page: ${message}`,
     },
   },
+  /** Page templates (ADR-0060): the picker. */
+  templates: {
+    title: "Choose a template",
+    filter: "Find a template",
+    yours: "Your templates",
+    starters: "Thoth's starter templates",
+    hide: "Hide starter templates",
+    show: "Show Thoth's starter templates",
+    edit: (name: string) => `Edit ${name}`,
+    none: "No templates match.",
+    empty: "No templates yet. Add a page to the Templates folder, or show Thoth's starters.",
+  },
 };
 
 export type Strings = typeof en;
