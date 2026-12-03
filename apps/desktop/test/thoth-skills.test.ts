@@ -92,3 +92,13 @@ describe("installThothSkills with add", () => {
     expect(await onDisk()).toBe(skill.text);
   });
 });
+
+describe("offerSkills", () => {
+  it("writes nothing when the Space is no longer shared at the moment of writing", async () => {
+    const { offerSkills } = await import("../src/features/connected-apps/skills-offered.ts");
+    expect(await offerSkills(vault, "/r", THOTH_SKILLS, { shared: async () => false })).toEqual([]);
+    await expect(onDisk()).rejects.toThrow();
+    expect(await offerSkills(vault, "/r", THOTH_SKILLS, { shared: async () => true })).toEqual([PATH]);
+    expect(await onDisk()).toBe(skill.text);
+  });
+});

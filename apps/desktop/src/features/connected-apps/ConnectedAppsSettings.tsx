@@ -78,8 +78,10 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
     setNotice(false);
   };
 
+  /** This window's Space is shared, as the host has it now (another window may have changed it). */
+  const stillShared = (root: string) => () => connectedApps.settings().then((s) => s.spaces.includes(root), () => false);
   const shareSkills = () =>
-    offerSkills(vault, connection.root)
+    offerSkills(vault, connection.root, THOTH_SKILLS, { shared: stillShared(connection.root) })
       .then((written) => (written.length > 0 ? refresh(written) : undefined))
       .catch(() => undefined);
   const change = async (run: () => Promise<Settings>) => {
@@ -506,7 +508,7 @@ function SetupCards({
     try {
       await connectedApps.configure({ share: root });
       onSettings();
-      const written = await offerSkills(vault, root);
+      const written = await offerSkills(vault, root, THOTH_SKILLS, { shared: () => connectedApps.settings().then((s) => s.spaces.includes(root), () => false) });
       if (written.length > 0) await refresh(written);
     } catch (error) {
       say(app, t.failed(error instanceof Error ? error.message : String(error)), { alert: true });
@@ -522,8 +524,15 @@ function SetupCards({
     const name = t.apps[app].name;
     if (!shared) return say(app, t.memories.needsShare, { alert: true });
     setBusy(app);
+    // Shared as the host has it now: another window may have stopped sharing it since this one read the list.
+    const sharedNow = () => connectedApps.settings().then((s) => s.spaces.includes(root), () => false);
     try {
-      const done = await installThothSkills(vault);
+      if (!(await sharedNow())) {
+        onSettings();
+        say(app, t.memories.needsShare, { alert: true });
+        return;
+      }
+      const done = await installThothSkills(vault, THOTH_SKILLS, { still: sharedNow });
       if (done.added.length + done.updated.length > 0) await refresh(THOTH_SKILLS.map((s) => skillPath(s.name)));
       const space = await connectedApps.spaceLabel(root);
       await copyText(space.shared > 1 ? t.memories.promptIn(space.label) : t.memories.prompt);

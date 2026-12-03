@@ -11,6 +11,7 @@ import { cleanup, openApp, openSettingsAt, screen, waitFor, within, type Harness
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { FakeConnectedApps } from "./support/connected-apps.ts";
 import { THOTH_SKILLS } from "../src/features/connected-apps/thoth-skills.ts";
+import { SKILLS_OFFERED_PREFIX } from "../src/features/connected-apps/skills-offered.ts";
 
 const dirs = tempDirs();
 let root: string;
@@ -48,15 +49,20 @@ async function open(recent: string[] = []): Promise<{ app: Harness; shown: strin
 }
 
 const memories = (card: ReturnType<typeof within>, app: string) => within(card.getByTestId(`mcp-memories-${app}`));
+/** The window's root as `connection.root` names it is the one the offered list is kept by. */
+const offeredBefore = (shown: string) => localStorage.setItem(`${SKILLS_OFFERED_PREFIX}${shown}`, JSON.stringify(THOTH_SKILLS.map((s) => s.name)));
 
 describe("Your old memories", () => {
   it("says how many Claude Code keeps; Import writes Thoth's skill and copies the line to paste", async () => {
     apps.setup["claude-code"].memories = 14;
     apps.state.spaces = [await shownRoot()];
+    // Offered before and deleted since: opening the window does not write it, so only Import can.
+    offeredBefore(await shownRoot());
     const { app, card } = await open();
     const claude = card("Claude Code");
     const row = memories(claude, "claude-code");
     expect(await row.findByText("14 found")).toBeTruthy();
+    await expect(readFile(join(root, SKILL), "utf8")).rejects.toThrow();
     await app.user.click(row.getByRole("button", { name: "Import" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("Import my memories into Thoth"));
     expect(await claude.findByText(/^Copied\. Paste it into Claude Code\. It asks before it reads anything, and never deletes your old memories\.$/)).toBeTruthy();
@@ -104,6 +110,24 @@ describe("Your old memories", () => {
     await waitFor(() => expect(importButton.disabled).toBe(false));
     await app.user.click(importButton);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^Import my memories into Thoth/)));
+  });
+
+  it("checks the sharing again before it imports: unshared in another window, nothing is written or copied", async () => {
+    apps.setup["claude-code"].memories = 3;
+    apps.state.spaces = [await shownRoot()];
+    offeredBefore(await shownRoot());
+    const { app, card } = await open();
+    const row = memories(card("Claude Code"), "claude-code");
+    const importButton = await row.findByRole("button", { name: "Import" });
+    // Another window stops sharing; this one still shows it shared.
+    apps.state.spaces = [];
+    await app.user.click(importButton);
+    // Said as the answer, and the card now offers sharing as its own step.
+    expect(await card("Claude Code").findByRole("alert")).toBeTruthy();
+    expect(card("Claude Code").getByRole("alert").textContent).toBe("To import, share this Private Space with connected apps first.");
+    expect(await row.findByRole("button", { name: "Share this Private Space" })).toBeTruthy();
+    expect(writeText).not.toHaveBeenCalled();
+    await expect(readFile(join(root, SKILL), "utf8")).rejects.toThrow();
   });
 
   it("says it may take more than a day above 100", async () => {

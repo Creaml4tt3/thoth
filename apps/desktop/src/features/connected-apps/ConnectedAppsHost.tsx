@@ -99,7 +99,7 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
       // skills when its window opens; Settings writes them right after a share from here.
       if (!skillsOffered.current && s.spaces.includes(connection.root)) {
         skillsOffered.current = true;
-        void offerSkills(vault, connection.root)
+        void offerSkills(vault, connection.root, undefined, { shared: () => connectedApps.settings().then((x) => x.spaces.includes(connection.root), () => false) })
           .then((written) => (written.length > 0 ? refreshRef.current(written) : undefined))
           .catch(() => undefined);
       }

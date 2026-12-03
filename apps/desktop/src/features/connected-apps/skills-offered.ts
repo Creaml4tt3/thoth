@@ -34,10 +34,19 @@ function remember(root: string, names: readonly string[]): void {
   }
 }
 
-/** Writes this Space's skills as sharing it asks; returns the paths written, for the views to re-read. */
-export async function offerSkills(vault: Pick<Vault, "readPage" | "writePage">, root: string, skills: readonly BundledSkill[] = THOTH_SKILLS): Promise<string[]> {
+/**
+ * Writes this Space's skills as sharing it asks; returns the paths written, for the views to re-read. `shared` is asked
+ * right before each write, so a Space unshared meanwhile (in another window) gets nothing more.
+ */
+export async function offerSkills(
+  vault: Pick<Vault, "readPage" | "writePage">,
+  root: string,
+  skills: readonly BundledSkill[] = THOTH_SKILLS,
+  options: { shared?: () => Promise<boolean> } = {},
+): Promise<string[]> {
   const seen = offered(root);
-  const done = await installThothSkills(vault, skills, { add: (name) => !seen.includes(name) });
+  if (options.shared && !(await options.shared())) return [];
+  const done = await installThothSkills(vault, skills, { add: (name) => !seen.includes(name), ...(options.shared ? { still: options.shared } : {}) });
   const there = await Promise.all(
     skills.map((s) =>
       vault.readPage(skillPath(s.name)).then(
