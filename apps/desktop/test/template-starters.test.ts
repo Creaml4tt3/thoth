@@ -89,10 +89,17 @@ describe("ensureStarter", () => {
     expect(await read("templates/meeting notes.md")).toBe(mine);
   });
 
-  it("matches a Thai name in another Unicode form", async () => {
-    await put(`Templates/${"บันทึกการประชุม".normalize("NFD")}.md`, "# x\n");
+  it("finds a template whose name is in another Unicode form on disk", async () => {
+    // A Latin letter with a combining accent beside Thai: NFC and NFD really differ (Thai alone does not change).
+    const nfc = "Café ประชุม".normalize("NFC");
+    const nfd = nfc.normalize("NFD");
+    expect(nfd).not.toBe(nfc);
+    await put(`Templates/${nfd}.md`, "# x\n");
     await open();
-    expect((await ensureStarter(vault, byId("meeting"), "th")).added).toBe(false);
+    const { templateFile } = await import("../src/features/templates/apply.ts");
+    const found = await templateFile(vault, `page:Templates/${nfc}.md`, "th");
+    expect(found.path.normalize("NFC")).toBe(`Templates/${nfc}.md`);
+    expect(found.added).toBe(false);
   });
 
   it("uses the file another window wrote between the look and the create", async () => {
@@ -122,5 +129,26 @@ describe("ensureStarter", () => {
     await put("Templates/บุคคล.md", "# b\n");
     await open();
     await expect(ensureStarter(vault, byId("person"), "en")).rejects.toBeInstanceOf(AmbiguousTemplateError);
+  });
+});
+
+describe("a template of the person's own, picked", () => {
+  it("is checked again against the folded names on disk: two spellings of one name are reported, not guessed", async () => {
+    const { templateFile } = await import("../src/features/templates/apply.ts");
+    const root = await mkdtemp(join(tmpdir(), "thoth-own-template-"));
+    await mkdir(join(root, "Templates"), { recursive: true });
+    await writeFile(join(root, "Templates/Retro.md"), "# Retro\n");
+    const vault = (await openNodeVault(root)).vault;
+    try {
+      expect(await templateFile(vault, "page:Templates/Retro.md", "en")).toMatchObject({ path: "Templates/Retro.md", added: false });
+      // A case-sensitive disk with both spellings.
+      const both: Vault = Object.create(vault, { scanFiles: { value: async () => ({ files: ["Templates/Retro.md", "Templates/retro.md"], skipped: [] }) } });
+      await expect(templateFile(both, "page:Templates/Retro.md", "en")).rejects.toBeInstanceOf(AmbiguousTemplateError);
+      const gone: Vault = Object.create(vault, { scanFiles: { value: async () => ({ files: [], skipped: [] }) } });
+      await expect(templateFile(gone, "page:Templates/Retro.md", "en")).rejects.toThrow(/no longer/);
+    } finally {
+      await vault.close();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

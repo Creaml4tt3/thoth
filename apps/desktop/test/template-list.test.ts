@@ -23,7 +23,8 @@ describe("templateItems", () => {
   it("a page with a starter's English or Thai name hides that starter, in any case or Unicode form, in both languages", () => {
     for (const lang of ["en", "th"] as const) {
       expect(names(templateItems(pages("templates/meeting notes.md"), lang, false))).toEqual(["page:meeting notes", ...ALL.filter((n) => n !== "starter:meeting")]);
-      expect(names(templateItems(pages(`Templates/${"บันทึกการประชุม".normalize("NFD")}.md`), lang, false)).filter((n) => n.startsWith("starter"))).toEqual(ALL.filter((n) => n !== "starter:meeting"));
+      expect(names(templateItems(pages("Templates/บันทึกการประชุม.md"), lang, false)).filter((n) => n.startsWith("starter"))).toEqual(ALL.filter((n) => n !== "starter:meeting"));
+      expect(names(templateItems(pages("TEMPLATES/MEETING NOTES.md"), lang, false))).not.toContain("starter:meeting");
       expect(names(templateItems(pages("Templates/Daily.md"), lang, false))).not.toContain("starter:daily");
     }
     // A page of that name in a subfolder is the person's own, not the starter's file.

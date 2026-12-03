@@ -19,7 +19,13 @@ export type TemplateId = string;
 /** The template's file, the starter written first when needed. `added`: this call wrote it. */
 export async function templateFile(vault: Vault, id: TemplateId, lang: Lang): Promise<{ path: string; name: string; added: boolean; daily: boolean }> {
   if (id.startsWith("page:")) {
-    const path = id.slice("page:".length);
+    const wanted = id.slice("page:".length);
+    // As the disk has it now, names folded as the vault folds them: two spellings of it (a case-sensitive disk) are
+    // the person's to tell apart, and a file gone since the list was made is said so.
+    const found = (await vault.scanFiles()).files.filter((f) => collisionKey(f) === collisionKey(wanted));
+    if (found.length > 1) throw new AmbiguousTemplateError(basename(wanted));
+    if (found.length === 0) throw new Error(`${wanted} is no longer there`);
+    const path = found[0]!;
     return { path, name: stripExtension(basename(path)), added: false, daily: false };
   }
   const starter = STARTERS.find((s) => `starter:${s.id}` === id);
