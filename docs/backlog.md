@@ -50,6 +50,7 @@ something ("later", "no", "yes, next"), write it on the line. New ideas go in th
 - Shrink pictures before upload (S), ADR-0044.
 
 **History, export and sync**
+- Save by an atomic exchange, not compare-then-rename, so an external editor's write between the hash check and the rename is never replaced (M), `crates/thoth-host/src/lib.rs` (`fs.write`); the same for every save since before 0.14.0 (review of PR #98).
 - Export a whole workspace as a Markdown ZIP with its attachments (M); download a page with its pictures, or a folder, as a ZIP (S), ADR-0036.
 - Workspace → Private Space transfers carry attachments (M); today they warn `attachments_stay_in_workspace`.
 - A tested guide for keeping a Private Space in Syncthing or iCloud (S), or sync through your own server (L).
