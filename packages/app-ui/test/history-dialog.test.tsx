@@ -176,6 +176,22 @@ describe("HistoryDialog", () => {
     await waitFor(() => expect(f.restored).toEqual([{ id: "1", text: "one\n" }]));
   });
 
+  it("a click on the shown version right after an arrow key brings Restore back", async () => {
+    const user = userEvent.setup();
+    const f = fake(["one\n", "two\n", "three\n"]);
+    open(f.source);
+    await screen.findByText("1 line added, 1 removed");
+    const restore = () => screen.getByRole("button", { name: "Restore this version" }) as HTMLButtonElement;
+    screen.getByRole("listbox").focus();
+    await user.keyboard("{ArrowDown}");
+    // Back to the version shown, by click, before the arrow key's move settled.
+    await user.click(options()[1]!);
+    expect(options()[1]!.getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(restore().disabled).toBe(false));
+    await user.click(restore());
+    await waitFor(() => expect(f.restored).toEqual([{ id: "2", text: "two\n" }]));
+  });
+
   it("does not offer Restore while the chosen version's text is loading", async () => {
     const user = userEvent.setup();
     const f = fake(["one\n", "two\n", "three\n"]);

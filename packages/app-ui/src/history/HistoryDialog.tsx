@@ -116,7 +116,11 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
 
   const choose = (id: string, wait: boolean) => {
     if (settle.current) clearTimeout(settle.current);
-    if (!wait) return setSelected(id);
+    // A click selects at once: a keyboard move still waiting is dropped (it may be on another version).
+    if (!wait) {
+      setPending(null);
+      return setSelected(id);
+    }
     settle.current = setTimeout(() => setSelected(id), SETTLE_MS);
     setPending(id);
   };
