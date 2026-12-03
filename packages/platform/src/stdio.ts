@@ -4,9 +4,9 @@
  * `@thoth/platform/stdio` so the main entry stays free of Node APIs.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, relative, resolve, isAbsolute } from "node:path";
+import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
 import type { CommandName, Commands, Transport, VaultChangedEvent } from "./ipc.ts";
 import { HostCallError, createRemotePlatform, decodeBase64, encodeBase64, isHostErrorShape } from "./remote.ts";
@@ -70,6 +70,17 @@ const within = (path: string, folder: string): boolean => {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 };
 
+/** `path` with links and junctions followed: its nearest existing folder's real path, and the rest as written. */
+function realish(path: string): string {
+  const full = resolve(path);
+  try {
+    return realpathSync.native(full);
+  } catch {
+    const parent = dirname(full);
+    return parent === full ? full : join(realish(parent), basename(full));
+  }
+}
+
 /**
  * The harness's home variables: the ones asked for, else a temporary home made for it. Throws when one of them is the
  * real home folder or inside it (the temp folder aside: on Windows it is inside the home folder).
@@ -78,10 +89,11 @@ function homeEnv(env: Record<string, string> = {}): { env: Record<string, string
   const made = env["HOME"] === undefined ? mkdtempSync(join(tmpdir(), "thoth-home-")) : undefined;
   const home = env["HOME"] ?? made!;
   const out = { USERPROFILE: home, CODEX_HOME: join(home, ".codex"), ...env, HOME: home };
-  const real = resolve(homedir());
-  const temp = resolve(tmpdir());
+  // Compared after links are followed: a symlink or junction to the real home is the real home.
+  const real = realish(homedir());
+  const temp = realish(tmpdir());
   for (const key of ["HOME", "USERPROFILE", "CODEX_HOME"] as const) {
-    const path = resolve(out[key]);
+    const path = realish(out[key]);
     if (within(path, real) && !within(path, temp)) {
       if (made) rmSync(made, { recursive: true, force: true });
       throw new Error(`${key} for the test host is the real home folder or inside it: ${path}`);

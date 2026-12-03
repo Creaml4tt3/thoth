@@ -4,8 +4,8 @@
  * use the real home refuses before it starts anything. Otherwise the Connected apps cards would count the developer's
  * own Claude Code memories, and Set up could change their agents' settings.
  */
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { StdioTransport } from "@thoth/platform/stdio";
@@ -39,5 +39,18 @@ it("gives the harness a home of its own, and removes it on close", async () => {
 it("refuses the real home folder before it starts the harness", () => {
   for (const env of [{ HOME: homedir() }, { HOME: "/tmp/x", USERPROFILE: homedir() }, { HOME: "/tmp/x", CODEX_HOME: join(homedir(), ".codex") }]) {
     expect(() => new StdioTransport({ binary: "/nonexistent/thoth-host-stdio", env })).toThrow(/real home folder/);
+  }
+});
+
+it("refuses a link to the real home folder, and a folder inside it reached through one", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "thoth-home-link-"));
+  try {
+    const link = join(dir, "home");
+    await symlink(homedir(), link, process.platform === "win32" ? "junction" : "dir");
+    for (const env of [{ HOME: link }, { HOME: join(link, "not-there-yet") }, { HOME: "/tmp/x", CODEX_HOME: join(link, ".codex") }]) {
+      expect(() => new StdioTransport({ binary: "/nonexistent/thoth-host-stdio", env })).toThrow(/real home folder/);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
