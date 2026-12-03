@@ -636,6 +636,7 @@ export const th: Strings = {
     },
     commands: {
       newPage: "หน้าใหม่",
+      applyTemplate: "เริ่มหน้านี้จากแม่แบบ…",
       newPageIn: (workspace) => `หน้าใหม่ใน ${workspace}`,
       newFolder: "โฟลเดอร์ใหม่",
       newFolderIn: (workspace) => `โฟลเดอร์ใหม่ใน ${workspace}`,

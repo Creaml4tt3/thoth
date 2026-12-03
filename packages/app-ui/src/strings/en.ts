@@ -704,6 +704,7 @@ export const en = {
     /** Names of the palette's commands. */
     commands: {
       newPage: "New page",
+      applyTemplate: "Start this page from a template…",
       newPageIn: (workspace: string) => `New page in ${workspace}`,
       newFolder: "New folder",
       newFolderIn: (workspace: string) => `New folder in ${workspace}`,

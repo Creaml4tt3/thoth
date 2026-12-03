@@ -97,3 +97,30 @@ describe("PageSession.restore", () => {
     expect(page.writes).toEqual([]);
   });
 });
+
+describe("PageSession.restore with an expected text (ADR-0060 rule 5)", () => {
+  const you: Writer = { kind: "you" };
+  it("writes when the page, the editor and the disk are all the version that was seen", async () => {
+    const { page, ed, session } = await opened("# A\n");
+    expect(await session.restore("# A\n\n## Plan\n", you, { expected: "# A\n" })).toEqual({ replaced: "# A\n" });
+    expect(page.disk()).toBe("# A\n\n## Plan\n");
+    expect(ed.text).toBe("# A\n\n## Plan\n");
+  });
+
+  it("writes nothing over text typed since, and keeps that text", async () => {
+    const { page, ed, session } = await opened("# A\n");
+    ed.text = "# A\nx";
+    session.noteEdited();
+    expect(await session.restore("# A\n\n## Plan\n", you, { expected: "# A\n" })).toBe("conflict");
+    expect(page.writes.map((w) => w.text)).not.toContain("# A\n\n## Plan\n");
+    expect(ed.text).toBe("# A\nx");
+  });
+
+  it("writes nothing when the page it last read is not the one seen, or the disk changed", async () => {
+    const { page, session } = await opened("# A\n");
+    expect(await session.restore("T", you, { expected: "# B\n" })).toBe("conflict");
+    page.change("# A\nfrom an agent");
+    expect(await session.restore("T", you, { expected: "# A\n" })).toBe("conflict");
+    expect(page.writes).toEqual([]);
+  });
+});

@@ -1419,6 +1419,22 @@ export const en = {
     } satisfies Record<string, { title: string; explanation: string }>,
     unknownWarning: "The importer reported this; see the details for the affected files.",
   },
+  /** Page templates (ADR-0060): the row on a page just made and what applying one says. */
+  templates: {
+    row: "Start from a template",
+    more: "More templates…",
+    started: (name: string) => `Started from ${name}.`,
+    undo: "Undo",
+    undone: "The page is back as it was.",
+    added: (path: string) => `Added ${path}. Change it like any page.`,
+    today: "Today's page starts from this template too.",
+    changed: "The page changed, so the template was not used.",
+    undoChanged: "The page changed after the template was used, so Undo did nothing.",
+    failed: (detail: string) => `Could not use the template: ${detail}`,
+    savedNotUsed: (path: string, detail: string) => `Added ${path}, but could not use it on this page: ${detail}`,
+    notFolder: "Templates is a file, not a folder, so no template was added. Rename that file to use templates.",
+    ambiguous: (name: string) => `More than one file in Templates is called ${name}. Rename one of them.`,
+  },
 };
 
 export type DesktopStrings = typeof en;

@@ -102,6 +102,14 @@ export interface PageState {
   dates: PageDates;
 }
 
+export interface RestoreOptions {
+  /**
+   * Write only while the page is exactly this text: in the editor, as last read, and (a file) on disk. Otherwise
+   * "conflict" and nothing is written, typing included (ADR-0060 rule 5: a template or its Undo never replaces newer edits).
+   */
+  expected?: string;
+}
+
 /** What `PageSession.restore` did: `replaced` is the text the page had right before it (pending edits saved first). */
 export type RestoreOutcome = { replaced: string } | "conflict" | "error";
 
@@ -138,7 +146,7 @@ export interface PageSession {
    * page knows, by `by`, and loaded into the editor. "conflict": the page changed meanwhile; nothing was written and
    * the page compares itself with the store again.
    */
-  restore(source: string, by: Writer): Promise<RestoreOutcome>;
+  restore(source: string, by: Writer, options?: RestoreOptions): Promise<RestoreOutcome>;
   dispose(): void;
 }
 
@@ -354,11 +362,16 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
       }
     });
 
-  const restore = async (source: string, by: Writer): Promise<RestoreOutcome> => {
+  const restore = async (source: string, by: Writer, options: RestoreOptions = {}): Promise<RestoreOutcome> => {
+    const { expected } = options;
+    const changed = () => expected !== undefined && (editor.markdown() !== expected || base?.source !== expected);
+    // Checked before pending edits are saved too: typing since is kept as typing, never written as part of this.
+    if (changed()) return "conflict";
     // Pending edits first, so they are saved (and kept in history) before the old text replaces them.
     if (!(await flush())) return state.conflict ? "conflict" : "error";
     const outcome = await enqueue(async (): Promise<RestoreOutcome> => {
       if (disposed || !base || state.phase !== "ready" || !state.editable || state.conflict) return "error";
+      if (changed()) return "conflict";
       // The text on the page right before the restore, the just-saved edits included: what an Undo puts back.
       const replaced = base.source;
       if (source === replaced) return { replaced };

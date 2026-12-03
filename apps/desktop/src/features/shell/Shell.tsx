@@ -46,6 +46,7 @@ import { requestShare } from "@thoth/app-ui/workspace/share-request.ts";
 import { requestMembers } from "@thoth/app-ui/workspace/members-request.ts";
 import { requestWorkspaceAdmin } from "@thoth/app-ui/workspace/workspace-admin-request.ts";
 import { requestNewFolder, requestNewPage } from "@thoth/app-ui/order/new-folder-request.ts";
+import { useApplyTemplate } from "../templates/page-action.ts";
 import { requestReorder } from "@thoth/app-ui/order/reorder-request.ts";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { useTheme } from "@thoth/app-ui/ui/theme.ts";
@@ -148,6 +149,8 @@ export function Shell() {
   /** The page frame key of a tab's page, for its History (ADR-0059). */
   const historyKeyOf = (tab: TabTarget): string | null => (tab.kind === "page" ? (connection.history ? tab.path : null) : tab.kind === "workspace" ? tab.page : null);
   const historyHere = historyKeyOf(target);
+  // "Start this page from a template…": offered by the active page while it is empty (ADR-0060 rule 6).
+  const applyTemplate = useApplyTemplate();
 
   useEffect(() => {
     let live = true;
@@ -294,6 +297,7 @@ export function Shell() {
   };
   const makeActions = (): CommandActions => ({
     newPage: () => requestNewPage(),
+    ...(applyTemplate && target.kind === "page" ? { applyTemplate } : {}),
     // The Private Space, like New page; with a workspace page open, "New folder in <workspace>" is offered as well.
     newFolder: { run: () => requestNewFolder() },
     ...(here && canWriteHere && hereWorkspace

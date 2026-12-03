@@ -39,6 +39,7 @@ import type { TransferTarget } from "../transfer/TransferDialog.tsx";
 import { currentOs } from "../settings/path.ts";
 import { openBoardFromPage } from "../board/from-page.ts";
 import { requestHistory } from "@thoth/app-ui/history/request.ts";
+import { markFresh, moveFresh, renameEnded } from "../templates/fresh.ts";
 
 /** Every page below a folder, at any depth (boards are not pages: they never go to a workspace). */
 const pagesIn = (node: TreeNode): string[] => (node.kind === "page" ? (node.board ? [] : [node.path]) : node.children.flatMap(pagesIn));
@@ -226,6 +227,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     }
     onOrder(renamed.order);
     if (renamed.kind === "folder") remapFolders(renamed.from, renamed.to);
+    else moveFresh(renamed.from, renamed.to);
     tabs.remapPaths(renamed.from, renamed.to);
     renamedTo.current = renamed.to;
     await refresh();
@@ -236,6 +238,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     const active = document.activeElement;
     const field = active instanceof HTMLInputElement && active.classList.contains("tree-rename") ? active : null;
     setRenaming(null);
+    renameEnded(renamedTo.current ?? node.path);
     restoreFocus(renamedTo.current ?? node.path, field);
     renamedTo.current = null;
   };
@@ -264,6 +267,8 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
       setError(null);
       try {
         const path = await vault.createUniquePage(parent, t.untitledPage, (name) => `# ${name}\n`);
+        // Just made: it offers templates while it is empty (ADR-0060 rule 4).
+        markFresh(path);
         if (parent !== "") setFolder(parent, true);
         await refresh();
         openPage(path);
