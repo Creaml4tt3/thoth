@@ -1,0 +1,107 @@
+[
+  {
+    "id": "paraphrase-14",
+    "type": "paraphrase",
+    "query": "what shade is the main brand color in the notes app",
+    "relevant": {
+      "Memory/quill-colors.md": 2
+    }
+  },
+  {
+    "id": "paraphrase-15",
+    "type": "paraphrase",
+    "query": "make the desktop app download lighter",
+    "relevant": {
+      "Memory/installer-size.md": 2,
+      "Memory/installer-smaller.md": 2
+    }
+  },
+  {
+    "id": "keyword-14",
+    "type": "keyword",
+    "query": "Porkbun auto-renew",
+    "relevant": {
+      "Memory/domain-renewal.md": 2
+    }
+  },
+  {
+    "id": "keyword-15",
+    "type": "keyword",
+    "query": "fnm pnpm Node 24",
+    "relevant": {
+      "Memory/node-version.md": 2
+    }
+  },
+  {
+    "id": "stale-14",
+    "type": "stale",
+    "query": "PrintPop minimum order",
+    "relevant": {
+      "Memory/printer-inkroll.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/printer-printpop.md"
+    ]
+  },
+  {
+    "id": "stale-15",
+    "type": "stale",
+    "query": "pack of 5 stickers price",
+    "relevant": {
+      "Memory/price-4.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/price-3-50.md"
+    ]
+  },
+  {
+    "id": "project-14",
+    "type": "project",
+    "query": "photos",
+    "project": "sticker-shop",
+    "relevant": {
+      "Memory/product-photos.md": 2
+    }
+  },
+  {
+    "id": "project-15",
+    "type": "project",
+    "query": "photos",
+    "project": "portfolio",
+    "relevant": {
+      "Memory/photo-credits.md": 2
+    }
+  },
+  {
+    "id": "time-15",
+    "type": "time",
+    "since": "2026-12-06T00:00:00+07:00",
+    "until": "2026-12-06T23:59:59+07:00",
+    "relevant": {
+      "Memory/sync-server-access.md": 2
+    }
+  },
+  {
+    "id": "link-15",
+    "type": "link",
+    "query": "212 users lost tags, what rule came from that",
+    "relevant": {
+      "Memory/db-backup-before-migration.md": 2,
+      "Memory/incident-1-3-tags.md": 1
+    }
+  },
+  {
+    "id": "thai-15",
+    "type": "thai",
+    "query": "คำค้นภาษาไทยของเว็บพอร์ตโฟลิโอ",
+    "relevant": {
+      "Memory/portfolio-seo-thai.md": 2
+    }
+  },
+  {
+    "id": "none-15",
+    "type": "none",
+    "query": "GraphQL federation gateway",
+    "relevant": {}
+  }
+]

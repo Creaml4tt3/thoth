@@ -1,0 +1,508 @@
+{
+  "gate": false,
+  "note": "Today's recall (recallMemories before Phase 1). Frozen: change only in a commit that says why.",
+  "now": "2026-12-07T00:00:00.000Z",
+  "limit": 10,
+  "all": {
+    "overall": {
+      "hit3": 0.475,
+      "mrr": 0.45805555555555555,
+      "ndcg10": 0.4425560576659848,
+      "staleRate": 0.3333333333333333,
+      "emptyRate": 0.4857142857142857,
+      "p95ms": 8.970624999999927
+    },
+    "byType": {
+      "paraphrase": {
+        "hit3": 0,
+        "mrr": 0,
+        "ndcg10": 0,
+        "staleRate": 0,
+        "emptyRate": 1,
+        "p95ms": 6.638832999999977
+      },
+      "keyword": {
+        "hit3": 1,
+        "mrr": 1,
+        "ndcg10": 0.9413910419117137,
+        "staleRate": 0,
+        "emptyRate": 0,
+        "p95ms": 6.687124999999924
+      },
+      "stale": {
+        "hit3": 0.4,
+        "mrr": 0.23333333333333334,
+        "ndcg10": 0.2509020987235974,
+        "staleRate": 0.3333333333333333,
+        "emptyRate": 0.5333333333333333,
+        "p95ms": 6.592290999999932
+      },
+      "project": {
+        "hit3": 0.26666666666666666,
+        "mrr": 0.3688888888888889,
+        "ndcg10": 0.34691541881183613,
+        "staleRate": 0,
+        "emptyRate": 0.26666666666666666,
+        "p95ms": 8.763625000000047
+      },
+      "time": {
+        "hit3": 0.7333333333333333,
+        "mrr": 0.6622222222222223,
+        "ndcg10": 0.6572957049911765,
+        "staleRate": 0,
+        "emptyRate": 0,
+        "p95ms": 10.836874999999964
+      },
+      "link": {
+        "hit3": 0,
+        "mrr": 0,
+        "ndcg10": 0,
+        "staleRate": 0,
+        "emptyRate": 1,
+        "p95ms": 6.188000000000102
+      },
+      "thai": {
+        "hit3": 0.4,
+        "mrr": 0.4,
+        "ndcg10": 0.3439441968895557,
+        "staleRate": 0,
+        "emptyRate": 0.6,
+        "p95ms": 6.09866699999975
+      },
+      "none": {
+        "hit3": 1,
+        "mrr": 1,
+        "ndcg10": 1,
+        "staleRate": 0,
+        "emptyRate": 0,
+        "p95ms": 5.76016699999991
+      }
+    }
+  },
+  "questions": {
+    "overall": {
+      "hit3": 0.46296296296296297,
+      "mrr": 0.45339506172839505,
+      "ndcg10": 0.43374877234051173,
+      "staleRate": 0.3076923076923077,
+      "emptyRate": 0.48936170212765956,
+      "p95ms": 8.952792000000045
+    },
+    "byType": {
+      "paraphrase": {
+        "hit3": 0,
+        "mrr": 0,
+        "ndcg10": 0,
+        "staleRate": 0,
+        "emptyRate": 1,
+        "p95ms": 6.871124999999893
+      },
+      "keyword": {
+        "hit3": 1,
+        "mrr": 1,
+        "ndcg10": 0.9323742791289005,
+        "staleRate": 0,
+        "emptyRate": 0,
+        "p95ms": 6.687124999999924
+      },
+      "stale": {
+        "hit3": 0.38461538461538464,
+        "mrr": 0.23076923076923078,
+        "ndcg10": 0.24096936363711569,
+        "staleRate": 0.3076923076923077,
+        "emptyRate": 0.5384615384615384,
+        "p95ms": 6.593916000000036
+      },
+      "project": {
+        "hit3": 0.15384615384615385,
+        "mrr": 0.31025641025641026,
+        "ndcg10": 0.27483088681585266,
+        "staleRate": 0,
+        "emptyRate": 0.3076923076923077,
+        "p95ms": 9.372624999999971
+      },
+      "time": {
+        "hit3": 0.7142857142857143,
+        "mrr": 0.6380952380952382,
+        "ndcg10": 0.6328168267762606,
+        "staleRate": 0,
+        "emptyRate": 0,
+        "p95ms": 10.836874999999964
+      },
+      "link": {
+        "hit3": 0,
+        "mrr": 0,
+        "ndcg10": 0,
+        "staleRate": 0,
+        "emptyRate": 1,
+        "p95ms": 6.188000000000102
+      },
+      "thai": {
+        "hit3": 0.42857142857142855,
+        "mrr": 0.42857142857142855,
+        "ndcg10": 0.3685116395245239,
+        "staleRate": 0,
+        "emptyRate": 0.5714285714285714,
+        "p95ms": 5.848625000000084
+      },
+      "none": {
+        "hit3": 1,
+        "mrr": 1,
+        "ndcg10": 1,
+        "staleRate": 0,
+        "emptyRate": 0,
+        "p95ms": 5.76016699999991
+      }
+    },
+    "top3": {
+      "paraphrase-01": [],
+      "paraphrase-02": [],
+      "paraphrase-03": [],
+      "paraphrase-04": [],
+      "paraphrase-05": [],
+      "paraphrase-06": [],
+      "paraphrase-07": [],
+      "paraphrase-08": [],
+      "paraphrase-09": [],
+      "paraphrase-10": [],
+      "paraphrase-11": [],
+      "paraphrase-12": [],
+      "paraphrase-13": [],
+      "keyword-01": [
+        "Memory/quill-notarization.md"
+      ],
+      "keyword-02": [
+        "Memory/analytics-plausible.md"
+      ],
+      "keyword-03": [
+        "Memory/quill-icons.md"
+      ],
+      "keyword-04": [
+        "Memory/shipping-international.md"
+      ],
+      "keyword-05": [
+        "Memory/portfolio-images.md"
+      ],
+      "keyword-06": [
+        "Memory/terminal.md"
+      ],
+      "keyword-07": [
+        "Memory/backups.md",
+        "Memory/backup-alert-thai.md"
+      ],
+      "keyword-08": [
+        "Memory/editor-codemirror.md"
+      ],
+      "keyword-09": [
+        "Memory/quill-crash-reports.md"
+      ],
+      "keyword-10": [
+        "Memory/holiday-sale.md"
+      ],
+      "keyword-11": [
+        "Memory/etsy-tags.md"
+      ],
+      "keyword-12": [
+        "Memory/quill-shortcuts.md"
+      ],
+      "keyword-13": [
+        "Memory/portfolio-grid.md"
+      ],
+      "stale-01": [
+        "Memory/image-router-pixelhub.md",
+        "Memory/image-router-imgflow.md",
+        "Memory/tools-overview.md"
+      ],
+      "stale-02": [],
+      "stale-03": [],
+      "stale-04": [],
+      "stale-05": [
+        "Memory/portfolio-overview.md"
+      ],
+      "stale-06": [],
+      "stale-07": [],
+      "stale-08": [
+        "Memory/price-4.md",
+        "Memory/price-3-50.md"
+      ],
+      "stale-09": [],
+      "stale-10": [],
+      "stale-11": [
+        "Memory/beta-testflight.md",
+        "Memory/beta-website.md"
+      ],
+      "stale-12": [
+        "Memory/sync-firebase.md",
+        "Memory/sync-couchdb.md"
+      ],
+      "stale-13": [
+        "Memory/hosting-netlify.md",
+        "Memory/hosting-cloudflare.md"
+      ],
+      "project-01": [],
+      "project-02": [],
+      "project-03": [],
+      "project-04": [],
+      "project-05": [
+        "Memory/quill-pricing.md"
+      ],
+      "project-06": [
+        "Memory/quill-pricing.md"
+      ],
+      "project-07": [
+        "Memory/status-updates-blockers-first.md"
+      ],
+      "project-08": [
+        "Memory/portfolio-astro-upgrade.md",
+        "Memory/electron-upgrade.md",
+        "Memory/holiday-sale.md"
+      ],
+      "project-09": [
+        "Memory/portfolio-astro-upgrade.md",
+        "Memory/electron-upgrade.md",
+        "Memory/holiday-sale.md"
+      ],
+      "project-10": [
+        "Memory/portfolio-astro-upgrade.md",
+        "Memory/electron-upgrade.md",
+        "Memory/holiday-sale.md"
+      ],
+      "project-11": [
+        "Memory/portfolio-astro-upgrade.md",
+        "Memory/electron-upgrade.md",
+        "Memory/holiday-sale.md"
+      ],
+      "project-12": [
+        "Memory/portfolio-images.md",
+        "Memory/portfolio-og-images.md",
+        "Memory/ocr-plan-a.md"
+      ],
+      "project-13": [
+        "Memory/portfolio-images.md",
+        "Memory/portfolio-og-images.md",
+        "Memory/ocr-plan-a.md"
+      ],
+      "time-01": [
+        "Memory/portfolio-astro-upgrade.md",
+        "Memory/electron-upgrade.md",
+        "Memory/holiday-sale.md"
+      ],
+      "time-02": [
+        "Memory/portfolio-astro-upgrade.md",
+        "Memory/electron-upgrade.md",
+        "Memory/holiday-sale.md"
+      ],
+      "time-03": [
+        "Memory/printer-inkroll.md"
+      ],
+      "time-04": [
+        "Memory/quill-case-study.md",
+        "Memory/portfolio-astro-upgrade.md",
+        "Memory/freeze-over.md"
+      ],
+      "time-05": [
+        "Memory/portfolio-astro-upgrade.md",
+        "Memory/portfolio-overview.md"
+      ],
+      "time-06": [
+        "Memory/portfolio-astro-upgrade.md",
+        "Memory/sync-server-access.md"
+      ],
+      "time-07": [
+        "Memory/image-router-imgflow.md",
+        "Memory/tools-overview.md"
+      ],
+      "time-08": [
+        "Memory/portfolio-astro-upgrade.md",
+        "Memory/electron-upgrade.md",
+        "Memory/holiday-sale.md"
+      ],
+      "time-09": [
+        "Memory/sync-firebase.md",
+        "Memory/sync-couchdb.md",
+        "Memory/offline-conflicts.md"
+      ],
+      "time-10": [
+        "Memory/price-4.md"
+      ],
+      "time-11": [
+        "Memory/beta-testflight.md",
+        "Memory/beta-website.md"
+      ],
+      "time-12": [
+        "Memory/portfolio-astro-upgrade.md",
+        "Memory/electron-upgrade.md",
+        "Memory/holiday-sale.md"
+      ],
+      "time-13": [
+        "Memory/sync-couchdb.md",
+        "Memory/hosting-netlify.md",
+        "Memory/quill-crash-reports.md"
+      ],
+      "time-14": [
+        "Memory/windows-builds-paused.md",
+        "Memory/quill-downloads.md",
+        "Memory/quill-overview.md"
+      ],
+      "link-01": [],
+      "link-02": [],
+      "link-03": [],
+      "link-04": [],
+      "link-05": [],
+      "link-06": [],
+      "link-07": [],
+      "link-08": [],
+      "link-09": [],
+      "link-10": [],
+      "link-11": [],
+      "link-12": [],
+      "link-13": [],
+      "link-14": [],
+      "thai-01": [],
+      "thai-02": [],
+      "thai-03": [],
+      "thai-04": [],
+      "thai-05": [
+        "Memory/new-designs-december.md"
+      ],
+      "thai-06": [
+        "Memory/sticker-sizes-thai.md"
+      ],
+      "thai-07": [],
+      "thai-08": [
+        "Memory/backup-alert-thai.md"
+      ],
+      "thai-09": [],
+      "thai-10": [],
+      "thai-11": [
+        "Memory/portfolio-thai-about.md"
+      ],
+      "thai-12": [
+        "Memory/wholesale-thai.md"
+      ],
+      "thai-13": [
+        "Memory/quill-ocr-thai.md"
+      ],
+      "thai-14": [],
+      "none-01": [],
+      "none-02": [],
+      "none-03": [],
+      "none-04": [],
+      "none-05": [],
+      "none-06": [],
+      "none-07": [],
+      "none-08": [],
+      "none-09": [],
+      "none-10": [],
+      "none-11": [],
+      "none-12": [],
+      "none-13": [],
+      "none-14": []
+    }
+  },
+  "holdout": {
+    "overall": {
+      "hit3": 0.5833333333333334,
+      "mrr": 0.5,
+      "ndcg10": 0.5218216255952429,
+      "staleRate": 0.5,
+      "emptyRate": 0.45454545454545453,
+      "p95ms": 9.100500000000011
+    },
+    "byType": {
+      "paraphrase": {
+        "hit3": 0,
+        "mrr": 0,
+        "ndcg10": 0,
+        "staleRate": 0,
+        "emptyRate": 1,
+        "p95ms": 6.638832999999977
+      },
+      "keyword": {
+        "hit3": 1,
+        "mrr": 1,
+        "ndcg10": 1,
+        "staleRate": 0,
+        "emptyRate": 0,
+        "p95ms": 8.186709000000064
+      },
+      "stale": {
+        "hit3": 0.5,
+        "mrr": 0.25,
+        "ndcg10": 0.31546487678572877,
+        "staleRate": 0.5,
+        "emptyRate": 0.5,
+        "p95ms": 5.23766599999999
+      },
+      "project": {
+        "hit3": 1,
+        "mrr": 0.75,
+        "ndcg10": 0.8154648767857288,
+        "staleRate": 0,
+        "emptyRate": 0,
+        "p95ms": 5.595582999999806
+      },
+      "time": {
+        "hit3": 1,
+        "mrr": 1,
+        "ndcg10": 1,
+        "staleRate": 0,
+        "emptyRate": 0,
+        "p95ms": 9.409874999999829
+      },
+      "link": {
+        "hit3": 0,
+        "mrr": 0,
+        "ndcg10": 0,
+        "staleRate": 0,
+        "emptyRate": 1,
+        "p95ms": 4.794041000000107
+      },
+      "thai": {
+        "hit3": 0,
+        "mrr": 0,
+        "ndcg10": 0,
+        "staleRate": 0,
+        "emptyRate": 1,
+        "p95ms": 6.371334000000388
+      },
+      "none": {
+        "hit3": 1,
+        "mrr": 1,
+        "ndcg10": 1,
+        "staleRate": 0,
+        "emptyRate": 0,
+        "p95ms": 4.3657499999999345
+      }
+    },
+    "top3": {
+      "paraphrase-14": [],
+      "paraphrase-15": [],
+      "keyword-14": [
+        "Memory/domain-renewal.md"
+      ],
+      "keyword-15": [
+        "Memory/node-version.md"
+      ],
+      "stale-14": [],
+      "stale-15": [
+        "Memory/price-3-50.md",
+        "Memory/price-4.md"
+      ],
+      "project-14": [
+        "Memory/product-photos.md",
+        "Memory/photo-credits.md"
+      ],
+      "project-15": [
+        "Memory/product-photos.md",
+        "Memory/photo-credits.md"
+      ],
+      "time-15": [
+        "Memory/sync-server-access.md"
+      ],
+      "link-15": [],
+      "thai-15": [],
+      "none-15": []
+    }
+  }
+}

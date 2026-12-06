@@ -10,6 +10,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "bench:memory": "THOTH_BENCH=1 vitest run tests/memory-bench/bench.test.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p apps/desktop/tsconfig.json && tsc -p packages/app-ui/tsconfig.json && tsc -p apps/web/tsconfig.json && tsc -p apps/demo/tsconfig.json",
     "check": "pnpm typecheck && pnpm schemas:check && pnpm openapi:check && pnpm test",
     "turbo": "turbo",

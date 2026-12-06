@@ -1,0 +1,1022 @@
+[
+  {
+    "id": "paraphrase-01",
+    "type": "paraphrase",
+    "query": "how do I ship a new version of the notes app",
+    "relevant": {
+      "Memory/quill-release-steps.md": 2,
+      "Memory/quill-notarization.md": 1,
+      "Memory/quill-changelog-two-languages.md": 1
+    }
+  },
+  {
+    "id": "paraphrase-02",
+    "type": "paraphrase",
+    "query": "how much do I pay the person who draws the stickers",
+    "relevant": {
+      "Memory/ton-illustration-contract.md": 2,
+      "Memory/people-ton.md": 1
+    }
+  },
+  {
+    "id": "paraphrase-03",
+    "type": "paraphrase",
+    "query": "reading text out of pictures in notes",
+    "relevant": {
+      "Memory/ocr-plan-a.md": 2,
+      "Memory/ocr-plan-b.md": 2,
+      "Memory/quill-ocr-thai.md": 1
+    }
+  },
+  {
+    "id": "paraphrase-04",
+    "type": "paraphrase",
+    "query": "what goes in the box with each purchase",
+    "relevant": {
+      "Memory/packaging.md": 2,
+      "Memory/shop-supplies.md": 1
+    }
+  },
+  {
+    "id": "paraphrase-05",
+    "type": "paraphrase",
+    "query": "when should I order more of a design",
+    "relevant": {
+      "Memory/restock-rule.md": 2,
+      "Memory/reorder-below-20.md": 2
+    }
+  },
+  {
+    "id": "paraphrase-06",
+    "type": "paraphrase",
+    "query": "how fast must the app start up",
+    "relevant": {
+      "Memory/quill-perf-budget.md": 2
+    }
+  },
+  {
+    "id": "paraphrase-07",
+    "type": "paraphrase",
+    "query": "the mac disk is full, what can I clear",
+    "relevant": {
+      "Memory/disk-full.md": 2
+    }
+  },
+  {
+    "id": "paraphrase-08",
+    "type": "paraphrase",
+    "query": "which typeface do titles use on my site",
+    "relevant": {
+      "Memory/portfolio-fonts.md": 2,
+      "Memory/portfolio-typography.md": 2
+    }
+  },
+  {
+    "id": "paraphrase-09",
+    "type": "paraphrase",
+    "query": "can we track how people use the app",
+    "relevant": {
+      "Memory/quill-telemetry.md": 2,
+      "Memory/quill-crash-reports.md": 1
+    }
+  },
+  {
+    "id": "paraphrase-10",
+    "type": "paraphrase",
+    "query": "how should I word the message when I commit",
+    "relevant": {
+      "Memory/commit-message-style.md": 2
+    }
+  },
+  {
+    "id": "paraphrase-11",
+    "type": "paraphrase",
+    "query": "what if two laptops change the same note without internet",
+    "relevant": {
+      "Memory/offline-conflicts.md": 2,
+      "Memory/sync-couchdb.md": 1
+    }
+  },
+  {
+    "id": "paraphrase-12",
+    "type": "paraphrase",
+    "query": "where does the notes app keep its files on a Mac",
+    "relevant": {
+      "Memory/quill-data-folder.md": 2,
+      "Memory/disk-full.md": 1
+    }
+  },
+  {
+    "id": "paraphrase-13",
+    "type": "paraphrase",
+    "query": "a customer says the order arrived broken",
+    "relevant": {
+      "Memory/customer-messages.md": 2,
+      "Memory/customer-damaged-thai.md": 1
+    }
+  },
+  {
+    "id": "keyword-01",
+    "type": "keyword",
+    "query": "notarytool keychain profile",
+    "relevant": {
+      "Memory/quill-notarization.md": 2,
+      "Memory/apple-id-app-password.md": 1
+    }
+  },
+  {
+    "id": "keyword-02",
+    "type": "keyword",
+    "query": "Plausible analytics",
+    "relevant": {
+      "Memory/analytics-plausible.md": 2
+    }
+  },
+  {
+    "id": "keyword-03",
+    "type": "keyword",
+    "query": "Phosphor icons",
+    "relevant": {
+      "Memory/quill-icons.md": 2
+    }
+  },
+  {
+    "id": "keyword-04",
+    "type": "keyword",
+    "query": "Thailand Post registered mail",
+    "relevant": {
+      "Memory/shipping-international.md": 2
+    }
+  },
+  {
+    "id": "keyword-05",
+    "type": "keyword",
+    "query": "AVIF JPEG fallback",
+    "relevant": {
+      "Memory/portfolio-images.md": 2
+    }
+  },
+  {
+    "id": "keyword-06",
+    "type": "keyword",
+    "query": "Ghostty zsh",
+    "relevant": {
+      "Memory/terminal.md": 2
+    }
+  },
+  {
+    "id": "keyword-07",
+    "type": "keyword",
+    "query": "restic Backblaze",
+    "relevant": {
+      "Memory/backups.md": 2,
+      "Memory/backup-alert-thai.md": 1,
+      "Memory/tools-overview.md": 1
+    }
+  },
+  {
+    "id": "keyword-08",
+    "type": "keyword",
+    "query": "CodeMirror",
+    "relevant": {
+      "Memory/editor-codemirror.md": 2,
+      "Memory/prosemirror-trial.md": 1
+    }
+  },
+  {
+    "id": "keyword-09",
+    "type": "keyword",
+    "query": "GlitchTip crash reports",
+    "relevant": {
+      "Memory/quill-crash-reports.md": 2,
+      "Memory/quill-telemetry.md": 1
+    }
+  },
+  {
+    "id": "keyword-10",
+    "type": "keyword",
+    "query": "MOCHI15",
+    "relevant": {
+      "Memory/holiday-sale.md": 2
+    }
+  },
+  {
+    "id": "keyword-11",
+    "type": "keyword",
+    "query": "Etsy listing tags",
+    "relevant": {
+      "Memory/etsy-tags.md": 2
+    }
+  },
+  {
+    "id": "keyword-12",
+    "type": "keyword",
+    "query": "command bar shortcut",
+    "relevant": {
+      "Memory/quill-shortcuts.md": 2
+    }
+  },
+  {
+    "id": "keyword-13",
+    "type": "keyword",
+    "query": "12-column grid",
+    "relevant": {
+      "Memory/portfolio-grid.md": 2
+    }
+  },
+  {
+    "id": "stale-01",
+    "type": "stale",
+    "query": "image generation router",
+    "relevant": {
+      "Memory/image-router-imgflow.md": 2,
+      "Memory/image-tool-prompts.md": 1
+    },
+    "mustNotOutrank": [
+      "Memory/image-router-pixelhub.md"
+    ]
+  },
+  {
+    "id": "stale-02",
+    "type": "stale",
+    "query": "which API key for generating images",
+    "relevant": {
+      "Memory/image-router-imgflow.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/image-router-pixelhub.md"
+    ]
+  },
+  {
+    "id": "stale-03",
+    "type": "stale",
+    "query": "how does Quill sync work",
+    "relevant": {
+      "Memory/sync-couchdb.md": 2,
+      "Memory/quill-sync-thai.md": 1,
+      "Memory/offline-conflicts.md": 1
+    },
+    "mustNotOutrank": [
+      "Memory/sync-firebase.md"
+    ]
+  },
+  {
+    "id": "stale-04",
+    "type": "stale",
+    "query": "where do testers get beta builds",
+    "relevant": {
+      "Memory/beta-website.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/beta-testflight.md"
+    ]
+  },
+  {
+    "id": "stale-05",
+    "type": "stale",
+    "query": "where is the portfolio hosted",
+    "relevant": {
+      "Memory/hosting-cloudflare.md": 2,
+      "Memory/dns-cloudflare.md": 1
+    },
+    "mustNotOutrank": [
+      "Memory/hosting-netlify.md"
+    ]
+  },
+  {
+    "id": "stale-06",
+    "type": "stale",
+    "query": "portfolio contact form",
+    "relevant": {
+      "Memory/contact-worker.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/contact-formspree.md"
+    ]
+  },
+  {
+    "id": "stale-07",
+    "type": "stale",
+    "query": "who prints the stickers",
+    "relevant": {
+      "Memory/printer-inkroll.md": 2,
+      "Memory/inkroll-contact.md": 1
+    },
+    "mustNotOutrank": [
+      "Memory/printer-printpop.md"
+    ]
+  },
+  {
+    "id": "stale-08",
+    "type": "stale",
+    "query": "price of a single sticker",
+    "relevant": {
+      "Memory/price-4.md": 2,
+      "Memory/sticker-sizes-thai.md": 1
+    },
+    "mustNotOutrank": [
+      "Memory/price-3-50.md"
+    ]
+  },
+  {
+    "id": "stale-09",
+    "type": "stale",
+    "query": "is there a feature freeze on Quill",
+    "relevant": {
+      "Memory/freeze-over.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/feature-freeze.md"
+    ]
+  },
+  {
+    "id": "stale-10",
+    "type": "stale",
+    "query": "does the portfolio say I am available for freelance",
+    "relevant": {
+      "Memory/booked-badge.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/freelance-badge.md"
+    ]
+  },
+  {
+    "id": "stale-11",
+    "type": "stale",
+    "query": "TestFlight beta",
+    "relevant": {
+      "Memory/beta-website.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/beta-testflight.md"
+    ]
+  },
+  {
+    "id": "stale-12",
+    "type": "stale",
+    "query": "Firebase",
+    "relevant": {
+      "Memory/sync-couchdb.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/sync-firebase.md"
+    ]
+  },
+  {
+    "id": "stale-13",
+    "type": "stale",
+    "query": "Netlify deploys",
+    "relevant": {
+      "Memory/hosting-cloudflare.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/hosting-netlify.md"
+    ]
+  },
+  {
+    "id": "project-01",
+    "type": "project",
+    "query": "how do we deploy",
+    "project": "portfolio",
+    "relevant": {
+      "Memory/hosting-cloudflare.md": 2
+    }
+  },
+  {
+    "id": "project-02",
+    "type": "project",
+    "query": "how do we deploy",
+    "project": "notes-app",
+    "relevant": {
+      "Memory/quill-release-steps.md": 2,
+      "Memory/quill-notarization.md": 1
+    }
+  },
+  {
+    "id": "project-03",
+    "type": "project",
+    "query": "color palette",
+    "project": "portfolio",
+    "relevant": {
+      "Memory/portfolio-colors.md": 2
+    }
+  },
+  {
+    "id": "project-04",
+    "type": "project",
+    "query": "color palette",
+    "project": "notes-app",
+    "relevant": {
+      "Memory/quill-colors.md": 2
+    }
+  },
+  {
+    "id": "project-05",
+    "type": "project",
+    "query": "pricing",
+    "project": "sticker-shop",
+    "relevant": {
+      "Memory/price-4.md": 2,
+      "Memory/wholesale-thai.md": 1,
+      "Memory/shopee-shop.md": 1
+    }
+  },
+  {
+    "id": "project-06",
+    "type": "project",
+    "query": "pricing",
+    "project": "notes-app",
+    "relevant": {
+      "Memory/quill-pricing.md": 2
+    }
+  },
+  {
+    "id": "project-07",
+    "type": "project",
+    "query": "what is next",
+    "project": "portfolio",
+    "relevant": {
+      "Memory/portfolio-overview.md": 2,
+      "Memory/portfolio-astro-upgrade.md": 1,
+      "Memory/quill-case-study.md": 1
+    }
+  },
+  {
+    "id": "project-08",
+    "type": "project",
+    "project": "notes-app",
+    "relevant": {
+      "Memory/quill-overview.md": 2,
+      "Memory/windows-builds-paused.md": 1,
+      "Memory/freeze-over.md": 1,
+      "Memory/electron-upgrade.md": 1,
+      "Memory/sync-couchdb.md": 1,
+      "Memory/code-signing-cert.md": 1,
+      "Memory/quill-downloads.md": 1,
+      "Memory/sync-server-access.md": 1,
+      "Memory/offline-conflicts.md": 1
+    }
+  },
+  {
+    "id": "project-09",
+    "type": "project",
+    "project": "sticker-shop",
+    "relevant": {
+      "Memory/sticker-shop-overview.md": 2,
+      "Memory/holiday-sale.md": 1,
+      "Memory/price-4.md": 1,
+      "Memory/printer-inkroll.md": 1,
+      "Memory/new-designs-december.md": 1
+    }
+  },
+  {
+    "id": "project-10",
+    "type": "project",
+    "project": "portfolio",
+    "relevant": {
+      "Memory/portfolio-overview.md": 2,
+      "Memory/quill-case-study.md": 1,
+      "Memory/portfolio-astro-upgrade.md": 1,
+      "Memory/booked-badge.md": 1,
+      "Memory/contact-worker.md": 1,
+      "Memory/portfolio-thai-about.md": 1
+    }
+  },
+  {
+    "id": "project-11",
+    "type": "project",
+    "project": "tools",
+    "relevant": {
+      "Memory/tools-overview.md": 2,
+      "Memory/image-router-imgflow.md": 1
+    }
+  },
+  {
+    "id": "project-12",
+    "type": "project",
+    "query": "images",
+    "project": "portfolio",
+    "relevant": {
+      "Memory/portfolio-images.md": 2,
+      "Memory/portfolio-og-images.md": 1
+    }
+  },
+  {
+    "id": "project-13",
+    "type": "project",
+    "query": "images",
+    "project": "tools",
+    "relevant": {
+      "Memory/image-tool-sizes.md": 2,
+      "Memory/image-router-imgflow.md": 1
+    }
+  },
+  {
+    "id": "time-01",
+    "type": "time",
+    "since": "2026-11-30T00:00:00+07:00",
+    "until": "2026-12-06T23:59:59+07:00",
+    "relevant": {
+      "Memory/windows-builds-paused.md": 2,
+      "Memory/price-4.md": 2,
+      "Memory/image-router-imgflow.md": 2,
+      "Memory/holiday-sale.md": 2,
+      "Memory/electron-upgrade.md": 2,
+      "Memory/portfolio-astro-upgrade.md": 2,
+      "Memory/quill-downloads.md": 1,
+      "Memory/quill-overview.md": 1,
+      "Memory/portfolio-overview.md": 1,
+      "Memory/sticker-shop-overview.md": 1,
+      "Memory/tools-overview.md": 1,
+      "Memory/quill-case-study.md": 1,
+      "Memory/sync-server-access.md": 1
+    }
+  },
+  {
+    "id": "time-02",
+    "type": "time",
+    "since": "2026-10-01T00:00:00+07:00",
+    "until": "2026-10-31T23:59:59+07:00",
+    "relevant": {
+      "Memory/beta-website.md": 2,
+      "Memory/hosting-cloudflare.md": 2,
+      "Memory/ocr-plan-a.md": 1,
+      "Memory/portfolio-newsletter.md": 1,
+      "Memory/image-tool-prompts.md": 1,
+      "Memory/quill-notion-import.md": 1,
+      "Memory/shop-bundles.md": 1,
+      "Memory/freelance-badge.md": 1,
+      "Memory/quill-roadmap-2027.md": 1,
+      "Memory/installer-smaller.md": 1,
+      "Memory/dns-cloudflare.md": 1,
+      "Memory/reorder-below-20.md": 1
+    }
+  },
+  {
+    "id": "time-03",
+    "type": "time",
+    "query": "sticker printing",
+    "since": "2026-11-01T00:00:00+07:00",
+    "until": "2026-11-30T23:59:59+07:00",
+    "relevant": {
+      "Memory/printer-inkroll.md": 2,
+      "Memory/inkroll-contact.md": 1
+    }
+  },
+  {
+    "id": "time-04",
+    "type": "time",
+    "query": "Quill",
+    "since": "2026-11-15T00:00:00+07:00",
+    "until": "2026-11-30T23:59:59+07:00",
+    "relevant": {
+      "Memory/sync-couchdb.md": 2,
+      "Memory/freeze-over.md": 2,
+      "Memory/offline-conflicts.md": 1,
+      "Memory/code-signing-cert.md": 1,
+      "Memory/quill-sync-thai.md": 1
+    }
+  },
+  {
+    "id": "time-05",
+    "type": "time",
+    "query": "portfolio",
+    "since": "2026-11-01T00:00:00+07:00",
+    "until": "2026-11-30T23:59:59+07:00",
+    "relevant": {
+      "Memory/contact-worker.md": 2,
+      "Memory/booked-badge.md": 2,
+      "Memory/portfolio-thai-about.md": 1
+    }
+  },
+  {
+    "id": "time-06",
+    "type": "time",
+    "since": "2026-12-05T00:00:00+07:00",
+    "relevant": {
+      "Memory/portfolio-astro-upgrade.md": 2,
+      "Memory/sync-server-access.md": 2
+    }
+  },
+  {
+    "id": "time-07",
+    "type": "time",
+    "query": "image generation",
+    "since": "2026-12-01T00:00:00+07:00",
+    "relevant": {
+      "Memory/image-router-imgflow.md": 2
+    }
+  },
+  {
+    "id": "time-08",
+    "type": "time",
+    "since": "2026-09-01T00:00:00+07:00",
+    "until": "2026-09-30T23:59:59+07:00",
+    "relevant": {
+      "Memory/shopee-shop.md": 2,
+      "Memory/quill-landing-copy.md": 2,
+      "Memory/quill-release-steps.md": 1,
+      "Memory/quill-notarization.md": 1,
+      "Memory/installer-size.md": 1,
+      "Memory/image-tool-sizes.md": 1,
+      "Memory/portfolio-typography.md": 1,
+      "Memory/wholesale-thai.md": 1,
+      "Memory/shop-banner.md": 1,
+      "Memory/quill-auto-update.md": 1,
+      "Memory/apple-id-app-password.md": 1,
+      "Memory/learning-japanese.md": 1
+    }
+  },
+  {
+    "id": "time-09",
+    "type": "time",
+    "query": "sync",
+    "since": "2026-08-01T00:00:00+07:00",
+    "until": "2026-08-31T23:59:59+07:00",
+    "relevant": {
+      "Memory/sync-firebase.md": 2
+    }
+  },
+  {
+    "id": "time-10",
+    "type": "time",
+    "query": "price",
+    "since": "2026-12-01T00:00:00+07:00",
+    "relevant": {
+      "Memory/price-4.md": 2
+    }
+  },
+  {
+    "id": "time-11",
+    "type": "time",
+    "query": "beta",
+    "until": "2026-08-31T23:59:59+07:00",
+    "relevant": {
+      "Memory/beta-testflight.md": 2
+    }
+  },
+  {
+    "id": "time-12",
+    "type": "time",
+    "since": "2026-11-23T00:00:00+07:00",
+    "until": "2026-11-29T23:59:59+07:00",
+    "relevant": {
+      "Memory/printer-inkroll.md": 2,
+      "Memory/freeze-over.md": 2,
+      "Memory/code-signing-cert.md": 1,
+      "Memory/new-designs-december.md": 1,
+      "Memory/inkroll-contact.md": 1
+    }
+  },
+  {
+    "id": "time-13",
+    "type": "time",
+    "query": "hosted",
+    "until": "2026-06-30T23:59:59+07:00",
+    "relevant": {
+      "Memory/hosting-netlify.md": 2
+    }
+  },
+  {
+    "id": "time-14",
+    "type": "time",
+    "query": "Windows",
+    "since": "2026-11-25T00:00:00+07:00",
+    "relevant": {
+      "Memory/windows-builds-paused.md": 2,
+      "Memory/code-signing-cert.md": 1,
+      "Memory/quill-downloads.md": 1,
+      "Memory/quill-overview.md": 1
+    }
+  },
+  {
+    "id": "link-01",
+    "type": "link",
+    "query": "what are the terms with the illustrator",
+    "relevant": {
+      "Memory/ton-illustration-contract.md": 2,
+      "Memory/people-ton.md": 1
+    }
+  },
+  {
+    "id": "link-02",
+    "type": "link",
+    "query": "when is the illustrator paid",
+    "relevant": {
+      "Memory/ton-payment-schedule.md": 2,
+      "Memory/people-ton.md": 1
+    }
+  },
+  {
+    "id": "link-03",
+    "type": "link",
+    "query": "how do I prepare what the accountant needs",
+    "relevant": {
+      "Memory/sales-export-monthly.md": 2,
+      "Memory/people-ann-accountant.md": 1
+    }
+  },
+  {
+    "id": "link-04",
+    "type": "link",
+    "query": "where are the CouchDB logs",
+    "relevant": {
+      "Memory/sync-server-access.md": 2,
+      "Memory/sync-couchdb.md": 1
+    }
+  },
+  {
+    "id": "link-05",
+    "type": "link",
+    "query": "who is my contact at the sticker printer",
+    "relevant": {
+      "Memory/inkroll-contact.md": 2,
+      "Memory/printer-inkroll.md": 1
+    }
+  },
+  {
+    "id": "link-06",
+    "type": "link",
+    "query": "style keywords to send to the image router",
+    "relevant": {
+      "Memory/image-tool-prompts.md": 2,
+      "Memory/image-router-imgflow.md": 1
+    }
+  },
+  {
+    "id": "link-07",
+    "type": "link",
+    "query": "numbers for the Quill case study",
+    "relevant": {
+      "Memory/quill-downloads.md": 2,
+      "Memory/quill-case-study.md": 1
+    }
+  },
+  {
+    "id": "link-08",
+    "type": "link",
+    "query": "where are the contractor's server login details",
+    "relevant": {
+      "Memory/sync-server-access.md": 2,
+      "Memory/people-jay.md": 1
+    }
+  },
+  {
+    "id": "link-09",
+    "type": "link",
+    "query": "why do we copy the database before a migration",
+    "relevant": {
+      "Memory/incident-1-3-tags.md": 2,
+      "Memory/db-backup-before-migration.md": 1
+    }
+  },
+  {
+    "id": "link-10",
+    "type": "link",
+    "query": "why didn't we switch the Quill editor",
+    "relevant": {
+      "Memory/prosemirror-trial.md": 2,
+      "Memory/editor-codemirror.md": 1
+    }
+  },
+  {
+    "id": "link-11",
+    "type": "link",
+    "query": "when will Windows builds come back",
+    "relevant": {
+      "Memory/code-signing-cert.md": 2,
+      "Memory/windows-builds-paused.md": 1
+    }
+  },
+  {
+    "id": "link-12",
+    "type": "link",
+    "query": "what does Pim review in the app",
+    "relevant": {
+      "Memory/quill-thai-strings.md": 2,
+      "Memory/people-pim.md": 1
+    }
+  },
+  {
+    "id": "link-13",
+    "type": "link",
+    "query": "first step when notarization says invalid credentials",
+    "relevant": {
+      "Memory/apple-id-app-password.md": 2,
+      "Memory/quill-notarization.md": 1
+    }
+  },
+  {
+    "id": "link-14",
+    "type": "link",
+    "query": "what does Khun Dao's company do for us",
+    "relevant": {
+      "Memory/printer-inkroll.md": 2,
+      "Memory/inkroll-contact.md": 1
+    }
+  },
+  {
+    "id": "thai-01",
+    "type": "thai",
+    "query": "ออกเวอร์ชันใหม่วันไหน",
+    "relevant": {
+      "Memory/quill-release-day-thai.md": 2
+    }
+  },
+  {
+    "id": "thai-02",
+    "type": "thai",
+    "query": "ค่าส่งในประเทศเท่าไหร่",
+    "relevant": {
+      "Memory/shipping-domestic.md": 2
+    }
+  },
+  {
+    "id": "thai-03",
+    "type": "thai",
+    "query": "ใครตรวจข้อความภาษาไทยในแอป",
+    "relevant": {
+      "Memory/quill-thai-strings.md": 2,
+      "Memory/quill-changelog-two-languages.md": 1,
+      "Memory/people-pim.md": 1
+    }
+  },
+  {
+    "id": "thai-04",
+    "type": "thai",
+    "query": "ลูกค้าบอกว่าสติกเกอร์เสียหาย",
+    "relevant": {
+      "Memory/customer-damaged-thai.md": 2,
+      "Memory/customer-messages.md": 1
+    }
+  },
+  {
+    "id": "thai-05",
+    "type": "thai",
+    "query": "ลายใหม่เดือนธันวาคม",
+    "relevant": {
+      "Memory/new-designs-december.md": 2
+    }
+  },
+  {
+    "id": "thai-06",
+    "type": "thai",
+    "query": "ขนาดสติกเกอร์",
+    "relevant": {
+      "Memory/sticker-sizes-thai.md": 2,
+      "Memory/sticker-material.md": 1
+    }
+  },
+  {
+    "id": "thai-07",
+    "type": "thai",
+    "query": "สลับภาษาคีย์บอร์ด",
+    "relevant": {
+      "Memory/thai-keyboard.md": 2
+    }
+  },
+  {
+    "id": "thai-08",
+    "type": "thai",
+    "query": "สำรองข้อมูล ล้มเหลว",
+    "relevant": {
+      "Memory/backup-alert-thai.md": 2,
+      "Memory/backups.md": 1
+    }
+  },
+  {
+    "id": "thai-09",
+    "type": "thai",
+    "query": "เขียนวันที่ภาษาไทยแบบไหน",
+    "relevant": {
+      "Memory/thai-dates.md": 2
+    }
+  },
+  {
+    "id": "thai-10",
+    "type": "thai",
+    "query": "เซิร์ฟเวอร์ซิงก์อยู่ที่ไหน",
+    "relevant": {
+      "Memory/quill-sync-thai.md": 2,
+      "Memory/sync-couchdb.md": 1
+    }
+  },
+  {
+    "id": "thai-11",
+    "type": "thai",
+    "query": "หน้า About ภาษาไทย",
+    "relevant": {
+      "Memory/portfolio-thai-about.md": 2
+    }
+  },
+  {
+    "id": "thai-12",
+    "type": "thai",
+    "query": "ราคาขายส่ง",
+    "relevant": {
+      "Memory/wholesale-thai.md": 2
+    }
+  },
+  {
+    "id": "thai-13",
+    "type": "thai",
+    "query": "OCR ภาษาไทย",
+    "relevant": {
+      "Memory/quill-ocr-thai.md": 2,
+      "Memory/ocr-plan-a.md": 1,
+      "Memory/ocr-plan-b.md": 1
+    }
+  },
+  {
+    "id": "thai-14",
+    "type": "thai",
+    "query": "วันอาทิตย์รับงานไหม",
+    "relevant": {
+      "Memory/family-sundays.md": 2
+    }
+  },
+  {
+    "id": "none-01",
+    "type": "none",
+    "query": "kubernetes cluster autoscaling",
+    "relevant": {}
+  },
+  {
+    "id": "none-02",
+    "type": "none",
+    "query": "my dog's vet appointment",
+    "relevant": {}
+  },
+  {
+    "id": "none-03",
+    "type": "none",
+    "query": "Rust borrow checker lifetimes",
+    "relevant": {}
+  },
+  {
+    "id": "none-04",
+    "type": "none",
+    "query": "wedding venue booking",
+    "relevant": {}
+  },
+  {
+    "id": "none-05",
+    "type": "none",
+    "query": "quarterly OKRs",
+    "relevant": {}
+  },
+  {
+    "id": "none-06",
+    "type": "none",
+    "query": "สูตรต้มยำกุ้ง",
+    "relevant": {}
+  },
+  {
+    "id": "none-07",
+    "type": "none",
+    "query": "Tokyo hotel reservation",
+    "relevant": {}
+  },
+  {
+    "id": "none-08",
+    "type": "none",
+    "query": "PostgreSQL replication lag",
+    "relevant": {}
+  },
+  {
+    "id": "none-09",
+    "type": "none",
+    "query": "gym membership",
+    "relevant": {}
+  },
+  {
+    "id": "none-10",
+    "type": "none",
+    "query": "Android widget battery drain",
+    "relevant": {}
+  },
+  {
+    "id": "none-11",
+    "type": "none",
+    "query": "salary negotiation",
+    "relevant": {}
+  },
+  {
+    "id": "none-12",
+    "type": "none",
+    "query": "ประกันรถยนต์",
+    "relevant": {}
+  },
+  {
+    "id": "none-13",
+    "type": "none",
+    "query": "Terraform locking",
+    "relevant": {}
+  },
+  {
+    "id": "none-14",
+    "type": "none",
+    "query": "favourite pizza toppings",
+    "relevant": {}
+  }
+]
