@@ -9,4 +9,4 @@ topic: notes-app/sync-access
 tags: [notes-app]
 certainty: stated
 ---
-Jay's box is couch.quill.app. SSH in as deploy with the key in 1Password; logs are in /var/log/couch.
+Jay's box is couch.quill.example. SSH in as deploy with the key in 1Password; logs are in /var/log/couch.

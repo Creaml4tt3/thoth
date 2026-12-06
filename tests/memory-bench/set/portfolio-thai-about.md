@@ -9,4 +9,4 @@ topic: portfolio/thai-about
 tags: [portfolio, thai]
 certainty: stated
 ---
-ต้องทำหน้า About ของ nok.studio เป็นภาษาไทยด้วย ใช้ฟอนต์ IBM Plex Sans Thai และให้พิมตรวจคำก่อนขึ้นเว็บ
+ต้องทำหน้า About ของ nok.example เป็นภาษาไทยด้วย ใช้ฟอนต์ IBM Plex Sans Thai และให้พิมตรวจคำก่อนขึ้นเว็บ

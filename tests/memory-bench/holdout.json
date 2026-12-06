@@ -2,7 +2,7 @@
   {
     "id": "paraphrase-14",
     "type": "paraphrase",
-    "query": "what shade is the main brand color in the notes app",
+    "query": "what tint should buttons be in my editor",
     "relevant": {
       "Memory/quill-colors.md": 2
     }
@@ -35,23 +35,23 @@
   {
     "id": "stale-14",
     "type": "stale",
-    "query": "PrintPop minimum order",
+    "query": "who carries our Thai parcels",
     "relevant": {
-      "Memory/printer-inkroll.md": 2
+      "Memory/shipping-parcelgo.md": 2
     },
     "mustNotOutrank": [
-      "Memory/printer-printpop.md"
+      "Memory/shipping-speedypost.md"
     ]
   },
   {
     "id": "stale-15",
     "type": "stale",
-    "query": "pack of 5 stickers price",
+    "query": "discount for people on the shop newsletter",
     "relevant": {
-      "Memory/price-4.md": 2
+      "Memory/newsletter-code-15.md": 2
     },
     "mustNotOutrank": [
-      "Memory/price-3-50.md"
+      "Memory/newsletter-code-10.md"
     ]
   },
   {
@@ -84,16 +84,16 @@
   {
     "id": "link-15",
     "type": "link",
-    "query": "212 users lost tags, what rule came from that",
+    "query": "what pictures does Fon take for each new design",
     "relevant": {
-      "Memory/db-backup-before-migration.md": 2,
-      "Memory/incident-1-3-tags.md": 1
+      "Memory/product-photo-shotlist.md": 2,
+      "Memory/people-fon.md": 1
     }
   },
   {
     "id": "thai-15",
     "type": "thai",
-    "query": "คำค้นภาษาไทยของเว็บพอร์ตโฟลิโอ",
+    "query": "หน้าภาษาไทยของเว็บใช้คีย์เวิร์ดอะไร",
     "relevant": {
       "Memory/portfolio-seo-thai.md": 2
     }

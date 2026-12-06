@@ -9,4 +9,4 @@ topic: tools/dns
 tags: [tools]
 certainty: stated
 ---
-DNS for nok.studio and quill.app is on Cloudflare.
+DNS for nok.example and quill.example is on Cloudflare.

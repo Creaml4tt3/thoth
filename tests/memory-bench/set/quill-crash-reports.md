@@ -9,4 +9,4 @@ topic: notes-app/crash-reports
 tags: [notes-app]
 certainty: stated
 ---
-Crash reports go to a self-hosted GlitchTip at errors.quill.app. Never send note text in a report.
+Crash reports go to a self-hosted GlitchTip at errors.quill.example. Never send note text in a report.

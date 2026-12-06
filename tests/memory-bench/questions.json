@@ -2,7 +2,7 @@
   {
     "id": "paraphrase-01",
     "type": "paraphrase",
-    "query": "how do I ship a new version of the notes app",
+    "query": "how do I put out a new edition of the notes app for people to download",
     "relevant": {
       "Memory/quill-release-steps.md": 2,
       "Memory/quill-notarization.md": 1,
@@ -21,7 +21,7 @@
   {
     "id": "paraphrase-03",
     "type": "paraphrase",
-    "query": "reading text out of pictures in notes",
+    "query": "can the app pull words from a screenshot",
     "relevant": {
       "Memory/ocr-plan-a.md": 2,
       "Memory/ocr-plan-b.md": 2,
@@ -40,7 +40,7 @@
   {
     "id": "paraphrase-05",
     "type": "paraphrase",
-    "query": "when should I order more of a design",
+    "query": "when do I make more of something that's selling out",
     "relevant": {
       "Memory/restock-rule.md": 2,
       "Memory/reorder-below-20.md": 2
@@ -57,7 +57,7 @@
   {
     "id": "paraphrase-07",
     "type": "paraphrase",
-    "query": "the mac disk is full, what can I clear",
+    "query": "my laptop has no room left, what's okay to remove",
     "relevant": {
       "Memory/disk-full.md": 2
     }
@@ -83,7 +83,7 @@
   {
     "id": "paraphrase-10",
     "type": "paraphrase",
-    "query": "how should I word the message when I commit",
+    "query": "how do I phrase what changed when I save my work to the repo history",
     "relevant": {
       "Memory/commit-message-style.md": 2
     }
@@ -91,7 +91,7 @@
   {
     "id": "paraphrase-11",
     "type": "paraphrase",
-    "query": "what if two laptops change the same note without internet",
+    "query": "my phone and laptop each changed something on a plane, which change survives",
     "relevant": {
       "Memory/offline-conflicts.md": 2,
       "Memory/sync-couchdb.md": 1
@@ -100,7 +100,7 @@
   {
     "id": "paraphrase-12",
     "type": "paraphrase",
-    "query": "where does the notes app keep its files on a Mac",
+    "query": "which directory on my computer has everything the writing tool stored",
     "relevant": {
       "Memory/quill-data-folder.md": 2,
       "Memory/disk-full.md": 1
@@ -109,7 +109,7 @@
   {
     "id": "paraphrase-13",
     "type": "paraphrase",
-    "query": "a customer says the order arrived broken",
+    "query": "someone's package came smashed, what now",
     "relevant": {
       "Memory/customer-messages.md": 2,
       "Memory/customer-damaged-thai.md": 1
@@ -230,7 +230,8 @@
     "query": "image generation router",
     "relevant": {
       "Memory/image-router-imgflow.md": 2,
-      "Memory/image-tool-prompts.md": 1
+      "Memory/image-tool-prompts.md": 1,
+      "Memory/tools-overview.md": 1
     },
     "mustNotOutrank": [
       "Memory/image-router-pixelhub.md"
@@ -312,7 +313,8 @@
     "query": "price of a single sticker",
     "relevant": {
       "Memory/price-4.md": 2,
-      "Memory/sticker-sizes-thai.md": 1
+      "Memory/sticker-sizes-thai.md": 1,
+      "Memory/shopee-shop.md": 1
     },
     "mustNotOutrank": [
       "Memory/price-3-50.md"
@@ -719,7 +721,7 @@
   {
     "id": "link-04",
     "type": "link",
-    "query": "where are the CouchDB logs",
+    "query": "after the CouchDB move, how do I reach that machine",
     "relevant": {
       "Memory/sync-server-access.md": 2,
       "Memory/sync-couchdb.md": 1
@@ -728,7 +730,7 @@
   {
     "id": "link-05",
     "type": "link",
-    "query": "who is my contact at the sticker printer",
+    "query": "who do I talk to at the new printing place",
     "relevant": {
       "Memory/inkroll-contact.md": 2,
       "Memory/printer-inkroll.md": 1
@@ -794,7 +796,8 @@
     "query": "what does Pim review in the app",
     "relevant": {
       "Memory/quill-thai-strings.md": 2,
-      "Memory/people-pim.md": 1
+      "Memory/people-pim.md": 1,
+      "Memory/quill-changelog-two-languages.md": 1
     }
   },
   {
@@ -853,7 +856,7 @@
   {
     "id": "thai-05",
     "type": "thai",
-    "query": "ลายใหม่เดือนธันวาคม",
+    "query": "ธันวาคมนี้มีลายอะไรออกใหม่",
     "relevant": {
       "Memory/new-designs-december.md": 2
     }
@@ -861,7 +864,7 @@
   {
     "id": "thai-06",
     "type": "thai",
-    "query": "ขนาดสติกเกอร์",
+    "query": "สติกเกอร์ใหญ่แค่ไหน",
     "relevant": {
       "Memory/sticker-sizes-thai.md": 2,
       "Memory/sticker-material.md": 1
@@ -912,7 +915,7 @@
   {
     "id": "thai-12",
     "type": "thai",
-    "query": "ราคาขายส่ง",
+    "query": "ร้านค้าซื้อจำนวนมากได้ราคาเท่าไหร่",
     "relevant": {
       "Memory/wholesale-thai.md": 2
     }

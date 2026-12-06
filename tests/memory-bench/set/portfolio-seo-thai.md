@@ -9,4 +9,4 @@ topic: portfolio/seo-thai
 tags: [portfolio, thai]
 certainty: stated
 ---
-หน้าไทยของ nok.studio ใช้คำว่า นักออกแบบ UX เชียงใหม่ ในชื่อหน้าและคำอธิบาย
+หน้าไทยของ nok.example ใช้คำว่า นักออกแบบ UX เชียงใหม่ ในชื่อหน้าและคำอธิบาย

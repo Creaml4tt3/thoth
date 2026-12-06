@@ -10,4 +10,4 @@ tags: [notes-app, beta]
 certainty: stated
 replaces: Memory/beta-testflight.md
 ---
-Beta builds are no longer on TestFlight: they are a separate download on quill.app/beta, signed like releases, because Windows testers could not use TestFlight.
+Beta builds are no longer on TestFlight: they are a separate download on quill.example/beta, signed like releases, because Windows testers could not use TestFlight.

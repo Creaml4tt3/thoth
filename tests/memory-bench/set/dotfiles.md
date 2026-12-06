@@ -9,4 +9,4 @@ topic: tools/dotfiles
 tags: [tools]
 certainty: stated
 ---
-Dotfiles are in the github.com/nok/dotfiles repo; install them with ./install.sh.
+Dotfiles are in the git.example/nok/dotfiles repo; install them with ./install.sh.

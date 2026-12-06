@@ -9,4 +9,4 @@ topic: portfolio/dark-mode
 tags: [portfolio]
 certainty: stated
 ---
-Dark mode on nok.studio follows the system setting. No toggle.
+Dark mode on nok.example follows the system setting. No toggle.

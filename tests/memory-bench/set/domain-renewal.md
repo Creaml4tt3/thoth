@@ -9,4 +9,4 @@ topic: portfolio/domain
 tags: [portfolio]
 certainty: stated
 ---
-nok.studio renews every March at Porkbun. Auto-renew is on.
+nok.example renews every March at Porkbun. Auto-renew is on.

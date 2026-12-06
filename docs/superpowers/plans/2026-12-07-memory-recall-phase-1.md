@@ -427,10 +427,15 @@ numbers ("part 3") are used below.
 - Modify: `apps/desktop/src/strings/en.ts` and `th.ts` (Thai with `// REVIEW`).
 - Test: the existing Memories view and Board memory tests gain one case each.
 
-- [ ] **Step 1:** Send this task to the Head of Development thread with the spec's part 11. It decides whether the
-  change lands now or in the 0.15.0 redesign.
-- [ ] **Step 2:** Whoever builds it: failing test, implement, pass, then commit
-  `feat(memories): replaced and ended memories fade like stale ones`.
+- [x] **Step 1:** Head of Development decided on 2026-12-07 that this task lands with Phase 1, under three conditions:
+  - Reuse the stale fade exactly, with the same class and styles. Only the word changes (`replaced` / `ended`
+    instead of `check`). No new CSS, colours or layout.
+  - The label stays text that a screen reader announces, as `check` is today. The fade is never the only signal.
+  - The Thai strings carry `// REVIEW`.
+- [ ] **Step 2:** Build it with Kiro. Write a failing test that asserts the label text is in the accessible name.
+  Implement, run until it passes, then commit `feat(memories): replaced and ended memories fade like stale ones`.
+- [ ] **Step 3:** After the merge, send Head of Development the state names and the en/th strings for the 0.15.0
+  mock-up.
 
 ### Task 10: Final score and docs
 
