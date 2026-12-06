@@ -8,6 +8,9 @@ import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { DeletedPages } from "./DeletedPages.tsx";
 
+/** The most deleted pages the host lists (`history::MAX_DELETED_LISTED`): a full list means there may be more. */
+const DELETED_LISTED = 500;
+
 /** While the first copy runs, how often its progress is asked. */
 const POLL_MS = 2000;
 
@@ -24,6 +27,7 @@ export function HistorySettings({ history, vault, onOpen, onWritten }: { history
   const [dialog, setDialog] = useState<"deleted" | "clear" | null>(null);
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deletedCount, setDeletedCount] = useState(0);
 
   const load = useCallback(() => history.status().then(setStatus, () => setStatus(null)), [history]);
   useEffect(() => void load(), [load]);
@@ -32,6 +36,15 @@ export function HistorySettings({ history, vault, onOpen, onWritten }: { history
     const timer = setTimeout(() => void load(), POLL_MS);
     return () => clearTimeout(timer);
   }, [status, load]);
+
+  // Delete page history also empties Deleted pages, so the question says how many go with it.
+  useEffect(() => {
+    if (dialog !== "clear") return;
+    let live = true;
+    setDeletedCount(0);
+    history.deleted().then((pages) => live && setDeletedCount(pages.length), () => {});
+    return () => void (live = false);
+  }, [dialog, history]);
 
   const clear = async () => {
     setBusy(true);
@@ -81,6 +94,7 @@ export function HistorySettings({ history, vault, onOpen, onWritten }: { history
       {dialog === "clear" && (
         <Modal title={t.clearTitle} onClose={() => setDialog(null)}>
           <p>{t.clearBody}</p>
+          {deletedCount > 0 && <p>{t.clearDeleted(deletedCount, deletedCount >= DELETED_LISTED)}</p>}
           <div className="modal-actions">
             <Button variant="ghost" data-autofocus="" onClick={() => setDialog(null)}>
               {t.cancel}

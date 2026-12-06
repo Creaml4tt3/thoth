@@ -208,7 +208,9 @@ export const en = {
     deletedPages: "Deleted pages…",
     clear: "Delete page history…",
     clearTitle: "Delete page history?",
-    clearBody: "Delete every earlier version of this Private Space's pages from this computer? Your pages stay as they are. This can't be undone.",
+    clearBody: "Delete every earlier version of this Private Space's pages from this computer? Pages you deleted can't be brought back after this. The pages you have now stay as they are. This can't be undone.",
+    /** Said under clearBody when Deleted pages lists some; `more` when the host's list was full. */
+    clearDeleted: (n: number, more: boolean) => `${more ? `${n.toLocaleString()} or more deleted pages` : n === 1 ? "1 deleted page" : `${n.toLocaleString()} deleted pages`} will be gone for good.`,
     clearConfirm: "Delete page history",
     cancel: "Cancel",
     cleared: "Page history deleted.",
