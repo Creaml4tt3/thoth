@@ -4,6 +4,12 @@
 และจำนวนรายการต้องตรงกับ CHANGELOG.md เสมอ (มีเทสต์ตรวจ) หัวข้อที่เป็นโครงสร้าง เช่น `[Unreleased]`, `Added`,
 `Changed` และ `Fixed` คงเป็นภาษาอังกฤษไว้ตามรูปแบบ Keep a Changelog ส่วนหน้าเว็บจะแสดงเป็นภาษาไทยให้เอง
 
+## [0.14.2] - 2026-12-07
+
+### Fixed
+
+- หน้าต่าง "ลบประวัติของหน้าหรือไม่" บอกแล้วว่าหน้าในรายการหน้าที่ลบแล้วจะหายไปด้วยและนำกลับมาไม่ได้อีก พร้อมบอกจำนวนหน้า
+
 ## [0.14.1] - 2026-12-04
 
 ### Added
@@ -500,7 +506,8 @@
 - เว็บแอปที่ thothnotes.com/app/ เปิดเวิร์กสเปซบนเซิร์ฟเวอร์ทดลองที่ใช้ฟรี
 - แอปมีทั้งภาษาอังกฤษและภาษาไทย ตามภาษาของระบบ และเลือกได้ใน การตั้งค่า → ภาษา
 
-[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.14.2...HEAD
+[0.14.2]: https://github.com/Creaml4tt3/thoth/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/Creaml4tt3/thoth/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/Creaml4tt3/thoth/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/Creaml4tt3/thoth/compare/v0.13.0...v0.13.1

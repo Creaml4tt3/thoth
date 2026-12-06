@@ -52,13 +52,28 @@ describe("Page history in Settings", () => {
     const { app, block } = await settings();
     await app.user.click(within(block).getByRole("button", { name: "Delete page history…" }));
     const ask = await screen.findByRole("dialog", { name: "Delete page history?" });
-    expect(ask.textContent).toContain("Your pages stay as they are. This can't be undone.");
+    expect(ask.textContent).toContain("Pages you deleted can't be brought back after this. The pages you have now stay as they are. This can't be undone.");
+    expect(ask.textContent).not.toContain("will be gone for good");
     await app.user.click(within(ask).getByRole("button", { name: "Cancel" }));
     expect(history.cleared).toBe(0);
     await app.user.click(within(block).getByRole("button", { name: "Delete page history…" }));
     await app.user.click(within(await screen.findByRole("dialog", { name: "Delete page history?" })).getByRole("button", { name: "Delete page history" }));
     await waitFor(() => expect(history.cleared).toBe(1));
     expect(await within(block).findByText("Page history deleted.")).toBeTruthy();
+  });
+
+  it("says how many deleted pages go with it", async () => {
+    const gone = (n: number) => Array.from({ length: n }, (_, i) => ({ page: i + 10, path: `Gone ${i}.md`, deletedAt: Date.UTC(2026, 11, 1), deletedBy: { kind: "you" as const }, versions: 1, newest: Date.UTC(2026, 11, 1) }));
+    history.deletedPages = gone(3);
+    const { app, block } = await settings();
+    await app.user.click(within(block).getByRole("button", { name: "Delete page history…" }));
+    const ask = await screen.findByRole("dialog", { name: "Delete page history?" });
+    await waitFor(() => expect(ask.textContent).toContain("3 deleted pages will be gone for good."));
+    await app.user.click(within(ask).getByRole("button", { name: "Cancel" }));
+    history.deletedPages = gone(500);
+    await app.user.click(within(block).getByRole("button", { name: "Delete page history…" }));
+    const full = await screen.findByRole("dialog", { name: "Delete page history?" });
+    await waitFor(() => expect(full.textContent).toContain("500 or more deleted pages will be gone for good."));
   });
 
   it("opens Deleted pages", async () => {
