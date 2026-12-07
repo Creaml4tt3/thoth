@@ -310,7 +310,7 @@ impl Lookup for Installed {
         let root = crate::paths::canonicalize_path(Path::new(root)).ok()?;
         let base = crate::index_home::canonical_base(&self.data).ok()?;
         let db = crate::index_home::database(&base, &root).ok()?;
-        let index = MeaningIndex::open(db.parent()?, &key).map_err(|e| ::log::warn!("Meaning search could not open its vectors ({})", e.code)).ok()?;
+        let index = MeaningIndex::open_beside(&db, &key)?;
         Some((thresholds, w.searcher.similar(&w.embedder, &index, query, memories)?))
     }
 }

@@ -575,7 +575,7 @@ impl Modules {
 
     /// The installed meaning model and its thresholds (`meaning.status`); `None`: not installed.
     pub fn meaning_thresholds(&self) -> Option<(ModelKey, crate::recall_meaning::Thresholds)> {
-        crate::recall_meaning::installed(self.store.as_ref()?.root(), &locked(&self.meaning_list))
+        crate::recall_meaning::installed_for_app(self.store.as_ref()?.root(), &locked(&self.meaning_list))
     }
 
     /// Meaning search's card: `available` false with `reason` `computer` where ONNX Runtime has no build (an Intel
@@ -1139,6 +1139,25 @@ echo '{"done":true}'
         let closed = crate::recall_meaning::installed(dir.path(), &MeaningList::compiled()).unwrap();
         assert_eq!(closed.1, crate::recall_meaning::Thresholds { floor: 0.3, sure: 0.56, k: 60.0 });
         assert_eq!(m.meaning_thresholds(), Some(closed));
+    }
+
+    #[test]
+    fn a_newer_list_with_the_same_model_changes_the_thresholds_the_app_uses_and_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, served) = setup(dir.path(), None);
+        m.install_meaning().unwrap();
+        wait_meaning(&m);
+        assert_eq!(m.meaning_thresholds().unwrap().1.sure, 0.56);
+        let mut entry = meaning_entry(&served, "q4-1", ONE, ONE);
+        entry.sure = 0.6;
+        locked(&m.meaning_list).models = vec![entry];
+        assert_eq!(m.meaning_thresholds().unwrap().1.sure, 0.6, "the signed list wins");
+        let written = crate::recall_meaning::installed(dir.path(), &MeaningList::compiled()).unwrap();
+        assert_eq!(written.1.sure, 0.6, "thresholds.json now holds it, for closed mode");
+        // Deleted: written again.
+        std::fs::remove_file(m.store.as_ref().unwrap().active(Dest::Meaning).unwrap().join(crate::recall_meaning::THRESHOLDS_FILE)).unwrap();
+        assert_eq!(m.meaning_thresholds().unwrap().1.sure, 0.6);
+        assert!(crate::recall_meaning::installed(dir.path(), &MeaningList::compiled()).is_some());
     }
 
     #[test]

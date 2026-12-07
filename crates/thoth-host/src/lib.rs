@@ -1085,10 +1085,7 @@ impl Host {
 
     /// `root`'s `meaning.sqlite`, beside its search index (ADR-0046).
     fn meaning_index(&self, root: &Path, key: &meaning::ModelKey) -> Option<meaning::MeaningIndex> {
-        let db = self.index_database(root).ok()?;
-        #[cfg(windows)]
-        let db = win::paths::for_win32(&db);
-        meaning::MeaningIndex::open(db.parent()?, key).map_err(|e| log::warn!("Meaning search could not open its vectors ({})", e.code)).ok()
+        meaning::MeaningIndex::open_beside(&self.index_database(root).ok()?, key)
     }
 
     /// `meaning.fill { vault, folder }`: embeds every memory of `folder` without a vector, on a thread of its own (the

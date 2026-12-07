@@ -141,6 +141,16 @@ pub fn active_in(root: &Path, dest: Dest) -> Option<PathBuf> {
     Some(dest.dir(root).join(version))
 }
 
+/// The files `dir`'s `files.json` lists, and `files.json` itself; `None` when it can't be read or names an unsafe file.
+pub fn listed_files(dir: &Path) -> Option<Vec<String>> {
+    let hashes = std::fs::read(dir.join(FILES)).ok().and_then(|b| serde_json::from_slice::<BTreeMap<String, String>>(&b).ok())?;
+    let mut names: Vec<String> = hashes.into_keys().collect();
+    names.iter().all(|n| plain_name(n).is_ok()).then(|| {
+        names.push(FILES.to_owned());
+        names
+    })
+}
+
 /// Every file of `dir` hashes as its `files.json` says.
 pub fn verified(dir: &Path) -> bool {
     let Some(hashes) = std::fs::read(dir.join(FILES)).ok().and_then(|b| serde_json::from_slice::<BTreeMap<String, String>>(&b).ok()) else {
@@ -454,6 +464,13 @@ impl Store {
 
     /// The shared runtime is counted by what is active: it goes when no OCR model and no meaning model is left.
     fn remove_dests(&self, dests: &[Dest], label: &str) -> HostResult<()> {
+        self.remove_dests_with(dests, label, &|dir| std::fs::remove_dir_all(dir))
+    }
+
+    /// `remove_dir` deletes a folder. Once `state.json` says the module is gone, a delete that fails (Windows: a running
+    /// `thoth-embed` of a `thoth-mcp` holds a file) is logged and the call still succeeds: nothing is active any more,
+    /// and `Store::open` clears the leftover on the next start. Failures before `state.json` is written still fail.
+    fn remove_dests_with(&self, dests: &[Dest], label: &str, remove_dir: &dyn Fn(&Path) -> std::io::Result<()>) -> HostResult<()> {
         let mut last = false;
         self.change(|s| {
             for d in dests {
@@ -466,15 +483,17 @@ impl Store {
                 s.previous.remove("runtime");
             }
         })?;
-        let remove = |dir: PathBuf| match std::fs::remove_dir_all(&dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(HostError::io(&e, "remove", label)),
-            _ => Ok(()),
-        };
-        for d in dests {
-            remove(self.dir(*d))?;
-        }
+        let mut dirs: Vec<PathBuf> = dests.iter().map(|d| self.dir(*d)).collect();
         if last {
-            remove(self.dir(Dest::Runtime))?;
+            dirs.push(self.dir(Dest::Runtime));
+        }
+        for dir in dirs {
+            match remove_dir(&dir) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    log::warn!("A removed module's folder is left for the next start to delete ({label}: {:?})", e.kind());
+                }
+                _ => {}
+            }
         }
         Ok(())
     }
@@ -731,6 +750,30 @@ mod tests {
         store.verify(Dest::Runtime).unwrap();
         store.remove(ModelId::Fast).unwrap();
         assert!(!dir.path().join("runtime").exists());
+    }
+
+    #[test]
+    fn a_failed_delete_after_state_json_is_written_is_not_a_failure_and_the_next_open_clears_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().to_path_buf());
+        let mut fetch = FakeFetch::default();
+        let list = files(&mut fetch, "v1", &["det.onnx"]);
+        for dest in [Dest::Runtime, Dest::Embed, Dest::Meaning] {
+            let s = store.install(dest, "v1", &list, &fetch, &mut no_progress(), &AtomicBool::new(false)).unwrap();
+            store.activate(&s).unwrap();
+        }
+        // Windows: the delete fails (a running program holds a file).
+        let locked_files = |_: &Path| Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "in use"));
+        store.remove_dests_with(&[Dest::Embed, Dest::Meaning], "meaning", &locked_files).unwrap();
+        assert_eq!(store.installed().embed, None);
+        assert_eq!(store.installed().meaning, None);
+        assert_eq!(store.installed().runtime, None, "state.json says the runtime is gone too");
+        let state: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join(STATE)).unwrap()).unwrap();
+        assert!(state["active"].as_object().unwrap().is_empty(), "{state}");
+        assert!(dir.path().join("meaning/models/v1").is_dir() && dir.path().join("runtime/v1").is_dir(), "left behind");
+        let _store = Store::open(dir.path().to_path_buf());
+        assert!(!dir.path().join("meaning/models/v1").exists() && !dir.path().join("meaning/program/v1").exists());
+        assert!(!dir.path().join("runtime/v1").exists());
     }
 
     #[test]

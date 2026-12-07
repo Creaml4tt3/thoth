@@ -85,6 +85,17 @@ impl MeaningIndex {
         Ok(Self { conn: Mutex::new(conn), model: model.clone() })
     }
 
+    /// `meaning.sqlite` beside the search index database `db` (`index_home::database`, ADR-0046): the one place the app and
+    /// a closed-mode `thoth-mcp` open it, so a long path is made verbatim for SQLite on Windows the same way for both.
+    /// A failure is logged and is no vectors.
+    pub fn open_beside(db: &Path, model: &ModelKey) -> Option<Self> {
+        #[cfg(windows)]
+        let db = crate::win::paths::for_win32(db);
+        #[cfg(windows)]
+        let db = db.as_path();
+        Self::open(db.parent()?, model).map_err(|e| ::log::warn!("Meaning search could not open its vectors ({})", e.code)).ok()
+    }
+
     /// Vectors for `keys` (key, text hash); missing rows, rows of another text and rows of another model are absent.
     pub fn get(&self, keys: &[(String, String)]) -> HostResult<HashMap<String, Vec<f32>>> {
         let conn = locked(&self.conn);
@@ -187,12 +198,61 @@ impl EmbedProgram {
             if !ort.is_file() {
                 return Err(missing());
             }
-            if ![&runtime, &program, &model].into_iter().all(|d| verified(d)) {
+            if ![&runtime, &program, &model].into_iter().all(|d| verified_once(d)) {
                 return Err(HostError::new("MEANING_FAILED", "The meaning search files changed on disk. Remove meaning search and download it again."));
             }
             Ok(Program { exe: program.join(EMBED_EXE), ort: Some(ort), model })
         })
     }
+}
+
+/// What a file looked like when it was last hashed in full: its size and modified time.
+type Seen = (u64, Option<std::time::SystemTime>);
+
+/// Per process, by file path (memory only: nothing is written).
+fn hashed() -> &'static Mutex<HashMap<PathBuf, Seen>> {
+    static HASHED: std::sync::OnceLock<Mutex<HashMap<PathBuf, Seen>>> = std::sync::OnceLock::new();
+    HASHED.get_or_init(Mutex::default)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Full hashes of a folder done on this thread.
+    static FULL_HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether every file of `dir` (and its `files.json`) is as it was at its last full hash in this process; `None` when a
+/// file can't be read.
+fn unchanged_since_hashed(dir: &Path) -> Option<(bool, Vec<(PathBuf, Seen)>)> {
+    let names = crate::modules::store::listed_files(dir)?;
+    let mut now = Vec::with_capacity(names.len());
+    for name in names {
+        let path = dir.join(name);
+        let meta = std::fs::metadata(&path).ok()?;
+        now.push((path, (meta.len(), meta.modified().ok())));
+    }
+    let seen = locked(hashed());
+    // A file without a modified time is never trusted.
+    let same = now.iter().all(|(path, stat)| stat.1.is_some() && seen.get(path) == Some(stat));
+    Some((same, now))
+}
+
+/// Every file of `dir` hashes as its `files.json` says. The first start of a process hashes everything; later starts
+/// hash again only when a file's size or modified time is not what it was then.
+fn verified_once(dir: &Path) -> bool {
+    // The stat is taken before the hash: a file changed while it is hashed is hashed again next time.
+    // shortcut: size+mtime after the first full hash per process; hash every time if the threat model changes
+    let Some((same, now)) = unchanged_since_hashed(dir) else { return false };
+    if same {
+        return true;
+    }
+    #[cfg(test)]
+    FULL_HASHES.with(|c| c.set(c.get() + 1));
+    if !verified(dir) {
+        return false;
+    }
+    locked(hashed()).extend(now);
+    true
 }
 
 /// A running program: its requests go to a writer thread, its answer lines come from a reader thread.
@@ -521,6 +581,49 @@ mod tests {
         assert!((cosine(&[2.0, 0.0], &[1.0, 0.0]) - 1.0).abs() < 1e-6);
         assert_eq!(cosine(&[1.0], &[1.0, 0.0]), 0.0, "different lengths are not similar");
         assert_eq!(cosine(&[0.0, 0.0], &[1.0, 0.0]), 0.0);
+    }
+
+    /// A store at `root` with the runtime, the program and a model, each hashed into its `files.json`.
+    fn installed_store(root: &Path) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        let put = |dir: PathBuf, name: &str, bytes: &[u8]| {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(name), bytes).unwrap();
+            let hash: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+            std::fs::write(dir.join("files.json"), json!({ name: hash }).to_string()).unwrap();
+            dir
+        };
+        put(root.join("runtime/1"), ORT, b"runtime");
+        put(root.join("meaning/program/1"), EMBED_EXE, b"program");
+        let model = put(root.join("meaning/models/m.1"), "model.onnx", b"weights");
+        std::fs::write(root.join("state.json"), r#"{"active":{"runtime":"1","embed":"1","meaning":"m.1"}}"#).unwrap();
+        model.join("model.onnx")
+    }
+
+    #[test]
+    fn a_file_changed_after_a_good_start_is_refused_at_the_next() {
+        let tmp = tempfile::tempdir().unwrap();
+        let weights = installed_store(tmp.path());
+        let program = EmbedProgram::installed(tmp.path().to_path_buf());
+        assert!((program.0)().is_ok(), "the first start hashes everything");
+        // Same size, other content, a new modified time (a coarse clock can give the same one: set it).
+        let before = std::fs::metadata(&weights).unwrap().modified().unwrap();
+        std::fs::write(&weights, b"WEIGHTS").unwrap();
+        std::fs::File::options().write(true).open(&weights).unwrap().set_modified(before + Duration::from_secs(5)).unwrap();
+        assert_eq!((program.0)().unwrap_err().code, "MEANING_FAILED");
+    }
+
+    #[test]
+    fn an_unchanged_folder_is_hashed_once_per_process() {
+        let tmp = tempfile::tempdir().unwrap();
+        installed_store(tmp.path());
+        let program = EmbedProgram::installed(tmp.path().to_path_buf());
+        let hashes = || FULL_HASHES.with(std::cell::Cell::get);
+        let start = hashes();
+        for _ in 0..3 {
+            assert!((program.0)().is_ok());
+        }
+        assert_eq!(hashes() - start, 3, "three folders, hashed on the first start only");
     }
 
     #[cfg(unix)]

@@ -65,6 +65,23 @@ pub fn installed(modules_root: &Path, list: &MeaningList) -> Option<(ModelKey, T
     Some((key, thresholds))
 }
 
+/// The app's view: the signed list's entry for the installed id and version wins. When the folder's `thresholds.json`
+/// differs from that entry, or is missing, it is rewritten from the entry, so a closed-mode `thoth-mcp` (which reads
+/// the file first) follows the app. No entry for it in the list: as `installed`.
+pub fn installed_for_app(modules_root: &Path, list: &MeaningList) -> Option<(ModelKey, Thresholds)> {
+    let Some(entry) = ModelKey::installed(modules_root).and_then(|k| list.models.iter().rfind(|m| m.id == k.id && m.version == k.version)) else {
+        return installed(modules_root, list);
+    };
+    let key = ModelKey::installed(modules_root)?;
+    let dir = active_in(modules_root, Dest::Meaning)?;
+    let wanted = Thresholds::of(entry);
+    let written = std::fs::read(dir.join(THRESHOLDS_FILE)).ok().and_then(|b| serde_json::from_slice::<Thresholds>(&b).ok());
+    if written != Some(wanted) {
+        let _ = write_thresholds(&dir, entry);
+    }
+    Some((key, wanted))
+}
+
 /// Records `entry`'s thresholds in its installed folder `dir`.
 pub fn write_thresholds(dir: &Path, entry: &MeaningEntry) -> std::io::Result<()> {
     std::fs::write(dir.join(THRESHOLDS_FILE), serde_json::to_vec(&Thresholds::of(entry)).unwrap_or_default())
@@ -446,6 +463,28 @@ mod tests {
         assert_eq!(searcher.similar(&working, &index, "q", &memories), None, "cooling down");
         std::thread::sleep(Duration::from_millis(250));
         assert!(searcher.similar(&working, &index, "q", &memories).is_some());
+    }
+
+    #[test]
+    fn the_apps_thresholds_come_from_the_signed_list_and_rewrite_the_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let list = crate::modules::catalog::parse_meaning(include_bytes!("modules/testdata/meaning.json")).unwrap();
+        std::fs::write(root.join("state.json"), r#"{"active":{"meaning":"voyage-4-nano.q4-1"}}"#).unwrap();
+        let dir = root.join("meaning/models/voyage-4-nano.q4-1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let read = || std::fs::read(dir.join(THRESHOLDS_FILE)).ok().and_then(|b| serde_json::from_slice::<Thresholds>(&b).ok());
+        // Missing: written from the entry.
+        assert_eq!(installed_for_app(root, &list).unwrap().1, Thresholds { floor: 0.3, sure: 0.56, k: 60.0 });
+        assert_eq!(read(), Some(Thresholds { floor: 0.3, sure: 0.56, k: 60.0 }));
+        // A newer list, same id and version, another `sure`: the app uses it and the file now holds it.
+        let mut newer = list.clone();
+        newer.models[0].sure = 0.62;
+        assert_eq!(installed_for_app(root, &newer).unwrap().1, Thresholds { floor: 0.3, sure: 0.62, k: 60.0 });
+        assert_eq!(read(), Some(Thresholds { floor: 0.3, sure: 0.62, k: 60.0 }));
+        assert_eq!(installed(root, &crate::modules::catalog::MeaningList::compiled()).unwrap().1.sure, 0.62, "closed mode reads the file");
+        // A list without the entry: the file.
+        assert_eq!(installed_for_app(root, &crate::modules::catalog::MeaningList::compiled()).unwrap().1.sure, 0.62);
     }
 
     #[test]
