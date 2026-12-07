@@ -17,10 +17,11 @@
  */
 import { z } from "zod";
 import { encodeText, parseFrontmatter, splitFrontmatter, updateFrontmatter, FrontmatterError } from "@thoth/content";
-import { collisionKey, newStableId, normalizeVaultPath, sha256Hex, type PageSummary } from "@thoth/domain";
+import { collisionKey, isStableId, newStableId, normalizeVaultPath, sha256Hex, type PageSummary } from "@thoth/domain";
 import { ConflictError } from "./errors.ts";
 import type { Writer } from "./ports.ts";
 import type { Vault } from "./vault.ts";
+import { endedAt, memoryArea, memoryByRef, replacers, similarMemories } from "./memory-recall.ts";
 
 /** The memory folder unless the user chose another. */
 export const MEMORY_FOLDER = "Memory";
@@ -49,10 +50,16 @@ export const MAX_MEMORIES = 2000;
 /** Forgotten memories remembered at most; the oldest go first. */
 export const MAX_FORGOTTEN = 1000;
 const MAX_TITLE = 200;
+/** A title Thoth derives from the first line, in characters, `…` included. */
+const MAX_DERIVED_TITLE = 80;
+const MAX_ASKS = 5;
+const MAX_ASK = 80;
 const MAX_TOPIC = 200;
 const MAX_TAGS = 20;
 const MAX_TAG = 64;
 const MAX_SLUG = 80;
+/** Similar memories a new one's answer lists at most (spec part 4). */
+const MAX_SIMILAR = 3;
 const ATTEMPTS = 4;
 /** Memory files read at once. */
 const READ_AT_ONCE = 8;
@@ -85,6 +92,12 @@ export interface Memory {
   topic: string | null;
   tags: string[];
   certainty: Certainty;
+  /** Other ways to ask for it (frontmatter `asks`): searchable, never aliases. */
+  asks: string[];
+  /** The id or path of the memory this one replaces, as written. */
+  replaces: string | null;
+  /** ISO 8601: true until then. Null when absent or not a date. */
+  until: string | null;
   /** The body: the memory itself, without the frontmatter. */
   text: string;
   /** The file's version (content hash). */
@@ -145,6 +158,35 @@ const date = (value: unknown): string | null => {
   return t !== null && !Number.isNaN(Date.parse(t)) ? t : null;
 };
 
+/** `until` as written, when it is an ISO date: `soon` or `12` is no end date, never a reason to drop a memory. */
+export const isoDate = (value: unknown): string | null => {
+  const t = date(value);
+  return t !== null && /^\d{4}-\d{2}-\d{2}(?:$|T)/.test(t) ? t : null;
+};
+
+/** When an `until` stops being true, in ms: a date with no time lasts the whole day (to the next UTC midnight). */
+export const untilTime = (until: string): number => Date.parse(until) + (/^\d{4}-\d{2}-\d{2}$/.test(until) ? 86_400_000 : 0);
+
+/** Phrases as a file has them: trimmed, the empty ones and repeats (case ignored) dropped. */
+function askList(raw: unknown): string[] {
+  const out: string[] = [];
+  for (const ask of Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : []) {
+    const a = typeof ask === "string" ? ask.trim() : "";
+    if (a !== "" && !out.some((o) => o.toLowerCase() === a.toLowerCase())) out.push(a);
+  }
+  return out;
+}
+
+/** `asks` as an agent gives them: a list of up to 5 phrases of at most 80 characters, cleaned like a file's. */
+export function cleanAsks(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.some((a) => typeof a !== "string")) throw new MemoryError("BAD_ARGUMENT", "asks must be a list of short phrases");
+  const asks = askList(raw);
+  if (asks.length > MAX_ASKS) throw new MemoryError("BAD_ARGUMENT", `asks holds at most ${MAX_ASKS} phrases`);
+  if (asks.some((a) => [...a].length > MAX_ASK)) throw new MemoryError("BAD_ARGUMENT", `Each phrase in asks is at most ${MAX_ASK} characters`);
+  return asks;
+}
+
 /** Tags as an agent gives them or a file has them: trimmed, without `#`, each once, at most 20. */
 export function cleanTags(tags: unknown): string[] {
   const list = Array.isArray(tags) ? tags : typeof tags === "string" ? tags.split(",") : [];
@@ -179,6 +221,9 @@ export function parseMemory(path: string, source: string, hash: string, fallback
     topic: text(data.topic),
     tags: cleanTags(data.tags),
     certainty: data.certainty === "inferred" ? "inferred" : "stated",
+    asks: askList(data.asks).slice(0, MAX_ASKS),
+    replaces: text(data.replaces),
+    until: isoDate(data.until),
     text: body.trim(),
     hash,
   };
@@ -315,6 +360,8 @@ export interface MemoryFilter {
   tags?: string[];
   /** Updated at or after this date or time. */
   since?: string;
+  /** Updated at or before this date or time. */
+  until?: string;
   /** Written by this app (case ignored). */
   source?: string;
 }
@@ -323,38 +370,16 @@ export function matches(memory: Memory, filter: MemoryFilter): boolean {
   if (filter.kind && memory.kind !== filter.kind) return false;
   if (filter.tags?.some((t) => !memory.tags.some((m) => m.toLowerCase() === t.toLowerCase()))) return false;
   if (filter.since !== undefined && Date.parse(memory.updated) < Date.parse(filter.since)) return false;
+  if (filter.until !== undefined && Date.parse(memory.updated) > Date.parse(filter.until)) return false;
   if (filter.source !== undefined && memory.source.toLowerCase() !== filter.source.toLowerCase() && memory.updatedBy.toLowerCase() !== filter.source.toLowerCase())
     return false;
   return true;
 }
 
-const newestFirst = (a: Memory, b: Memory) => Date.parse(b.updated) - Date.parse(a.updated) || a.path.localeCompare(b.path);
+export const newestFirst = (a: Pick<Memory, "updated" | "path">, b: Pick<Memory, "updated" | "path">) => Date.parse(b.updated) - Date.parse(a.updated) || a.path.localeCompare(b.path);
 
-/**
- * What `recall` finds: with a query, the memories search finds, best first; without one, what an agent reads at the
- * start of a session (profile, preference, recent work) and then the rest, newest first. About me comes separately.
- */
-export async function recallMemories(
-  vault: Reader & Pick<Vault, "search">,
-  args: MemoryFilter & { query?: string; limit: number; folder?: string },
-  now: Date,
-): Promise<{ about: Memory | null; memories: Memory[]; total: number }> {
-  const folder = await loadMemories(vault, args.folder);
-  let found: Memory[];
-  let about = folder.about;
-  if (args.query) {
-    const byPath = new Map(folder.memories.map((m) => [m.path, m]));
-    const hits = await vault.search(args.query, Math.min(MAX_MEMORIES, 500));
-    const paths = hits.map((h) => h.path);
-    found = paths.flatMap((p) => byPath.get(p) ?? []);
-    if (about && !paths.includes(about.path)) about = null;
-  } else {
-    found = [...folder.memories].sort((a, b) => Number(readAtStart(b, now)) - Number(readAtStart(a, now)) || newestFirst(a, b));
-  }
-  found = found.filter((m) => matches(m, args));
-  if (about?.text === "") about = null;
-  return { about, memories: found.slice(0, args.limit), total: found.length };
-}
+// `recall` ranks in its own file; it stays importable from here.
+export * from "./memory-recall.ts";
 
 /** `list_memories`: every memory that matches, newest first; the first `limit` of them. */
 export async function listMemories(vault: Reader, args: MemoryFilter & { limit: number; folder?: string }): Promise<{ memories: Memory[]; total: number }> {
@@ -409,7 +434,8 @@ async function changeForgotten(vault: Pick<Vault, "readRecordText" | "writeRecor
 
 /** A change to the memory folder, worked out and not yet written. */
 export interface MemoryChange {
-  op: "create" | "update" | "forget";
+  /** `already`: an exact copy is saved and live; nothing is written (`before` is `after`). */
+  op: "create" | "update" | "forget" | "already";
   path: string;
   id: string;
   kind: MemoryKind;
@@ -419,9 +445,23 @@ export interface MemoryChange {
   after: string | null;
   /** The version `before` was read at; null for a new file, which must not exist when written. */
   baseHash: string | null;
+  /** On `create` only: up to 3 memories like the new one, so the agent can update one instead. */
+  similar?: Pick<Memory, "id" | "path" | "title" | "kind" | "certainty" | "updated">[];
+  /** A `work` or `reference` memory without a topic: `<area of the top similar>/<slug of the title>`. Never applied. */
+  suggestedTopic?: string;
 }
 
-export interface RememberInput {
+/** Phase 1's fields of `remember` and `update_memory` (spec parts 2 and 3). */
+interface MemoryExtras {
+  /** Other ways to ask for it. */
+  asks?: string[];
+  /** The id or path of the memory in the same folder this one replaces. */
+  replaces?: string;
+  /** A date: true until then. */
+  until?: string;
+}
+
+export interface RememberInput extends MemoryExtras {
   text: string;
   kind: MemoryKind;
   title?: string;
@@ -454,6 +494,17 @@ export async function planRemember(vault: Planner, input: RememberInput, now: Da
   const tags = input.tags === undefined ? undefined : cleanTags(input.tags);
   const stamp = localIso(now);
   const existing = topic === null ? undefined : folder.memories.find((m) => sameMemoryTopic(m.topic, topic));
+  const { fields: extras, replaced } = checkExtras(folder.memories, input, existing ?? null, dir, now);
+  // An exact copy that is live is not written again; a stated call upgrades an inferred copy (spec part 4).
+  const live = replacers(folder.memories);
+  const copy = folder.memories.find((m) => m.text === body && !live.has(m) && endedAt(m, now) === null);
+  if (copy) {
+    const read = await vault.readPage(copy.path);
+    const change = { path: read.path, id: copy.id, kind: copy.kind, title: copy.title, before: read.source, baseHash: read.hash };
+    if (input.certainty === "stated" && copy.certainty === "inferred")
+      return { op: "update", ...change, after: rewriteMemory(read.source, copy.text, { updated: stamp, updated_by: input.app, certainty: "stated" }) };
+    return { op: "already", ...change, after: read.source };
+  }
   if (existing) {
     if (existing.certainty === "stated" && input.certainty !== "stated") throw statedMemoryError(existing.path);
     const read = await vault.readPage(existing.path);
@@ -464,6 +515,7 @@ export async function planRemember(vault: Planner, input: RememberInput, now: Da
       updated_by: input.app,
       ...(tags ? { tags: tags.length > 0 ? tags : undefined } : {}),
       certainty: input.certainty,
+      ...extras,
     });
     return { op: "update", path: read.path, id: existing.id, kind: input.kind, title, before: read.source, after, baseHash: read.hash };
   }
@@ -480,11 +532,73 @@ export async function planRemember(vault: Planner, input: RememberInput, now: Da
   if (topic) fields.topic = topic;
   if (tags && tags.length > 0) fields.tags = tags;
   fields.certainty = input.certainty;
+  Object.assign(fields, extras);
   fields.thoth_id = id;
-  return { op: "create", path, id, kind: input.kind, title, before: null, after: updateFrontmatter(`${body}\n`, fields), baseHash: null };
+  // Similar memories, the one it replaces left out: a hint, never a reason to refuse.
+  const like = similarMemories(folder.memories, [title, body, ...(input.asks ?? [])].join("\n"), now)
+    .filter((m) => m.path !== replaced?.path)
+    .slice(0, MAX_SIMILAR);
+  const similar = like.map(({ id, path, title, kind, certainty, updated }) => ({ id, path, title, kind, certainty, updated }));
+  const area = like[0] ? memoryArea(like[0]) : null;
+  const suggestedTopic = !topic && (input.kind === "work" || input.kind === "reference") && area ? `${area}/${memorySlug(title)}` : undefined;
+  return {
+    op: "create",
+    path,
+    id,
+    kind: input.kind,
+    title,
+    before: null,
+    after: updateFrontmatter(`${body}\n`, fields),
+    baseHash: null,
+    similar,
+    ...(suggestedTopic ? { suggestedTopic } : {}),
+  };
 }
 
-export interface UpdateInput {
+/**
+ * `asks`, `replaces` and `until` as frontmatter for `self` (null: a new memory), checked (spec parts 2 and 3): `replaces`
+ * names another memory in `folder`'s list without a loop, and needs `certainty: stated` for a stated one; `until` is a
+ * date not past. Returns the fields to write (a field set to undefined is removed) and the memory replaced.
+ */
+function checkExtras(
+  all: readonly Memory[],
+  input: MemoryExtras & { certainty?: Certainty },
+  self: Pick<Memory, "path"> | null,
+  folder: string,
+  now: Date,
+): { fields: Record<string, unknown>; replaced: Memory | null } {
+  const fields: Record<string, unknown> = {};
+  if (input.asks !== undefined) {
+    const asks = cleanAsks(input.asks);
+    fields.asks = asks.length > 0 ? asks : undefined;
+  }
+  let replaced: Memory | null = null;
+  if (input.replaces !== undefined) {
+    const find = memoryByRef(all);
+    const isSelf = (m: Memory) => self !== null && collisionKey(m.path) === collisionKey(self.path);
+    replaced = find(input.replaces.trim()) ?? null;
+    if (!replaced) throw new MemoryError("BAD_ARGUMENT", `replaces: no memory ${input.replaces} in ${folder}/: recall it and give its id`);
+    if (isSelf(replaced)) throw new MemoryError("BAD_ARGUMENT", "replaces: a memory cannot replace itself");
+    // A loop: what it replaces already, through its own replaces, replaces this one.
+    for (let m: Memory | undefined = replaced, seen = new Set<Memory>(); m !== undefined && m.replaces !== null && !seen.has(m); ) {
+      seen.add(m);
+      m = find(m.replaces);
+      if (m && isSelf(m)) throw new MemoryError("BAD_ARGUMENT", `replaces: ${replaced.path} already replaces this memory, through its own replaces`);
+    }
+    if (replaced.certainty === "stated" && input.certainty !== "stated") throw statedMemoryError(replaced.path);
+    // A memory written by hand has no thoth_id: it is named by its path.
+    fields.replaces = isStableId(replaced.id) ? replaced.id : replaced.path;
+  }
+  if (input.until !== undefined) {
+    const until = isoDate(input.until);
+    if (until === null) throw new MemoryError("BAD_ARGUMENT", "until must be a date, such as 2026-12-31");
+    if (untilTime(until) <= now.getTime()) throw new MemoryError("BAD_ARGUMENT", `until ${until} is in the past: give a date still to come, or leave until out`);
+    fields.until = until;
+  }
+  return { fields, replaced };
+}
+
+export interface UpdateInput extends MemoryExtras {
   page: { path: string } | { id: string };
   /** The whole new text, or exact-text replacements in it, each matching once. */
   text?: string;
@@ -504,6 +618,9 @@ export async function planUpdate(vault: Planner, input: UpdateInput, now: Date):
   }
   const about = isAboutMe(read.path, folder);
   if (!about && memory.certainty === "stated" && input.certainty !== "stated") throw statedMemoryError(read.path);
+  const extra = input.asks !== undefined || input.replaces !== undefined || input.until !== undefined;
+  if (about && extra) throw new MemoryError("BAD_ARGUMENT", "About me takes no asks, replaces or until");
+  const { fields: extras } = checkExtras((await loadMemories(vault, folder)).memories, input, memory, folder, now);
   let body: string;
   if (input.text !== undefined) body = input.text;
   else {
@@ -518,8 +635,8 @@ export async function planUpdate(vault: Planner, input: UpdateInput, now: Date):
   body = cleanMemoryText(body, about ? MAX_ABOUT_ME_BYTES : MAX_MEMORY_BYTES);
   const changes: Record<string, unknown> = { updated: localIso(now), updated_by: input.app };
   if (!about && input.certainty) changes.certainty = input.certainty;
-  const after = rewriteMemory(read.source, body, changes);
-  if (body === memory.text && input.certainty === undefined) throw new MemoryError("BAD_ARGUMENT", "That would not change the memory");
+  const after = rewriteMemory(read.source, body, { ...changes, ...extras });
+  if (body === memory.text && input.certainty === undefined && !extra) throw new MemoryError("BAD_ARGUMENT", "That would not change the memory");
   return { op: "update", path: read.path, id: memory.id, kind: memory.kind, title: memory.title, before: read.source, after, baseHash: read.hash };
 }
 
@@ -635,17 +752,21 @@ export async function undoMemory(
   }
 }
 
-/** README and About me, when the folder has none yet. Best effort: another window may add them at the same moment. */
+/**
+ * README and About me, when the folder has none yet, and the current README in place of an earlier one of Thoth's
+ * that nobody edited. Best effort: another window may add them at the same moment.
+ */
 export async function setUpFolder(vault: Pick<Vault, "writePage" | "readPage">, now: Date, folder: string = MEMORY_FOLDER): Promise<void> {
   for (const [path, source] of [
     [readmePath(folder), MEMORY_README_TEXT],
     [aboutMePath(folder), updateFrontmatter("\n", { kind: "profile", title: "About me", updated: localIso(now), thoth_id: newStableId(now.getTime()) })],
   ] as const) {
-    const exists = await vault.readPage(path).then(
-      () => true,
-      () => false,
+    const hash = await vault.readPage(path).then(
+      (r) => r.hash,
+      () => null,
     );
-    if (!exists) await vault.writePage(path, source, { expectedHash: null }).catch(() => undefined);
+    const earlier = hash !== null && source === MEMORY_README_TEXT && EARLIER_READMES.has(hash);
+    if (hash === null || earlier) await vault.writePage(path, source, { expectedHash: hash }).catch(() => undefined);
   }
 }
 
@@ -684,9 +805,24 @@ export function cleanMemoryText(raw: string, max: number): string {
   return body;
 }
 
+/** The title Thoth gives a memory from its first line: at most 80 characters, cut at a word boundary with `…`. */
 export function memoryTitleOf(body: string): string {
   const line = body.split("\n").find((l) => l.trim() !== "") ?? "";
-  return line.replace(/^[#>*\-\s]+/, "").trim() || "Memory";
+  const title = line.replace(/^[#>*\-\s]+/, "").trim() || "Memory";
+  if ([...title].length <= MAX_DERIVED_TITLE) return title;
+  // Whole words (Thai's too, by the segmenter's dictionary) up to 79 characters, then `…`; one long word is cut by grapheme.
+  const room = MAX_DERIVED_TITLE - 1;
+  let cut = "";
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "word" }).segment(title)) {
+    if ([...cut].length + [...segment].length > room) break;
+    cut += segment;
+  }
+  if (cut.trim() === "")
+    for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(title)) {
+      if ([...cut].length + [...segment].length > room) break;
+      cut += segment;
+    }
+  return `${cut.trimEnd()}…`;
 }
 
 export function statedMemoryError(path: string): MemoryError {
@@ -699,7 +835,15 @@ export function statedMemoryError(path: string): MemoryError {
 /** The sentence that marks a README as Thoth's: a folder whose README has it was set up by Thoth. */
 const README_MARK = "This folder is the memory the user's AI agents share.";
 
-/** The memory folder's `README.md`: how the folder works, for agents that read it directly (ADR-0052 rule 9). */
+/**
+ * The hashes of Thoth's earlier READMEs, word for word. Only one of these is replaced by the current text, so a README
+ * the user edited stays theirs. When `MEMORY_README_TEXT` changes, add the old text's hash here (that is its version).
+ */
+const EARLIER_READMES = new Set([
+  "5c4effa8dc60fbdda490bae602c1581d91a1cc7f4f5c26971c36dfb898b59330", // 1: ADR-0052
+]);
+
+/** The memory folder's `README.md`: how the folder works, for agents that read it directly (ADR-0052 rule 9, ADR-0061). */
 export const MEMORY_README_TEXT = `# Memory
 
 ${README_MARK} Thoth keeps it; any agent may read it.
@@ -717,6 +861,9 @@ updated_by: Claude Code
 topic: updates/format   # optional; the same topic updates this memory
 tags: [writing, correction]
 certainty: stated       # stated (the user said it) | inferred (an agent concluded it)
+asks: [status report, weekly update]  # optional; other ways the user might ask for it
+replaces: Memory/old-updates.md       # optional; the id or path of the memory this one replaces
+until: 2027-01-31       # optional; the last day it is true
 \`\`\`
 
 Rules:
@@ -726,5 +873,10 @@ Rules:
 - Read profile and preference memories, and work updated in the last 30 days, at the start of a session.
 - Save one topic per memory, at most 4 KB. Never save secrets, passwords, small talk, temporary progress or code.
 - Never replace a stated memory with an inferred one; ask the user.
+- \`asks\` are other ways to ask for a memory, so search finds it. They are not \`aliases\`: they link to nothing.
+- \`replaces\` never changes the old file. Only Thoth works out that the old memory is replaced; Obsidian and other
+  apps show it as it was. Undo or forget the new memory and the old one counts again.
+- After its \`until\` date a memory has ended: check it before relying on it.
+- A memory whose topic is a project's name (\`topic: thoth\`) is that project's overview: keep it short and current.
 - With Thoth running, use its MCP tools (recall, remember, update_memory, forget) instead of editing these files.
 `;

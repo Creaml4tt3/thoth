@@ -1,0 +1,107 @@
+[
+  {
+    "id": "paraphrase-14",
+    "type": "paraphrase",
+    "query": "what tint should buttons be in my editor",
+    "relevant": {
+      "Memory/quill-colors.md": 2
+    }
+  },
+  {
+    "id": "paraphrase-15",
+    "type": "paraphrase",
+    "query": "make the desktop app download lighter",
+    "relevant": {
+      "Memory/installer-size.md": 2,
+      "Memory/installer-smaller.md": 2
+    }
+  },
+  {
+    "id": "keyword-14",
+    "type": "keyword",
+    "query": "Porkbun auto-renew",
+    "relevant": {
+      "Memory/domain-renewal.md": 2
+    }
+  },
+  {
+    "id": "keyword-15",
+    "type": "keyword",
+    "query": "fnm pnpm Node 24",
+    "relevant": {
+      "Memory/node-version.md": 2
+    }
+  },
+  {
+    "id": "stale-14",
+    "type": "stale",
+    "query": "who carries our Thai parcels",
+    "relevant": {
+      "Memory/shipping-parcelgo.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/shipping-speedypost.md"
+    ]
+  },
+  {
+    "id": "stale-15",
+    "type": "stale",
+    "query": "discount for people on the shop newsletter",
+    "relevant": {
+      "Memory/newsletter-code-15.md": 2
+    },
+    "mustNotOutrank": [
+      "Memory/newsletter-code-10.md"
+    ]
+  },
+  {
+    "id": "project-14",
+    "type": "project",
+    "query": "photos",
+    "project": "sticker-shop",
+    "relevant": {
+      "Memory/product-photos.md": 2
+    }
+  },
+  {
+    "id": "project-15",
+    "type": "project",
+    "query": "photos",
+    "project": "portfolio",
+    "relevant": {
+      "Memory/photo-credits.md": 2
+    }
+  },
+  {
+    "id": "time-15",
+    "type": "time",
+    "since": "2026-12-06T00:00:00+07:00",
+    "until": "2026-12-06T23:59:59+07:00",
+    "relevant": {
+      "Memory/sync-server-access.md": 2
+    }
+  },
+  {
+    "id": "link-15",
+    "type": "link",
+    "query": "what pictures does Fon take for each new design",
+    "relevant": {
+      "Memory/product-photo-shotlist.md": 2,
+      "Memory/people-fon.md": 1
+    }
+  },
+  {
+    "id": "thai-15",
+    "type": "thai",
+    "query": "หน้าภาษาไทยของเว็บใช้คีย์เวิร์ดอะไร",
+    "relevant": {
+      "Memory/portfolio-seo-thai.md": 2
+    }
+  },
+  {
+    "id": "none-15",
+    "type": "none",
+    "query": "GraphQL federation gateway",
+    "relevant": {}
+  }
+]

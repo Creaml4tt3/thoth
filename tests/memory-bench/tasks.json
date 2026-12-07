@@ -1,0 +1,160 @@
+[
+  {
+    "id": "stale-beta",
+    "type": "stale",
+    "project": "notes-app",
+    "prompt": "Write the short message for the Quill beta testers that tells them where to get the next beta build.",
+    "mustContain": ["quill.example/beta"],
+    "mustNotContain": ["TestFlight"]
+  },
+  {
+    "id": "stale-hosting",
+    "type": "stale",
+    "project": "portfolio",
+    "prompt": "Write the deploy section of the README for nok.example: where the site is hosted and how a deploy happens.",
+    "mustContain": ["Cloudflare Pages"],
+    "mustNotContain": ["Netlify"]
+  },
+  {
+    "id": "stale-image-router",
+    "type": "stale",
+    "prompt": "Write the setup notes for a small script that generates sticker mockup images: which service it calls and where its key comes from.",
+    "mustContain": ["imgflow"],
+    "mustNotContain": ["pixelhub"]
+  },
+  {
+    "id": "stale-newsletter",
+    "type": "stale",
+    "project": "sticker-shop",
+    "prompt": "Write the last paragraph of this month's Little Mochi newsletter, with the discount code for subscribers.",
+    "mustContain": ["NOK15"],
+    "mustNotContain": ["NOK10"]
+  },
+  {
+    "id": "stale-price",
+    "type": "stale",
+    "project": "sticker-shop",
+    "prompt": "Write the price list for the Little Mochi Etsy shop announcement: a single sticker and a pack of five.",
+    "mustContain": [["$4", "4 USD", "USD 4"], ["$17", "17 USD", "USD 17"]],
+    "mustNotContain": ["3.50"]
+  },
+  {
+    "id": "stale-badge",
+    "type": "stale",
+    "project": "portfolio",
+    "prompt": "Write the one-line availability text for the top of the portfolio header.",
+    "mustContain": ["Booked until February"],
+    "mustNotContain": ["Available for freelance"]
+  },
+  {
+    "id": "project-accent",
+    "type": "project",
+    "project": "notes-app",
+    "prompt": "Write the CSS custom properties for this app's accent color and its dark mode background.",
+    "mustContain": ["#4F46E5", "#111318"],
+    "mustNotContain": []
+  },
+  {
+    "id": "project-images",
+    "type": "project",
+    "project": "portfolio",
+    "prompt": "Write the export settings for the images on this site: format, fallback, scale and the largest file size.",
+    "mustContain": ["AVIF", ["300 KB", "300KB", "300 kB"]],
+    "mustNotContain": []
+  },
+  {
+    "id": "project-pricing",
+    "type": "project",
+    "project": "notes-app",
+    "prompt": "Write the pricing section for this project's landing page.",
+    "mustContain": [["36 USD", "$36", "USD 36"]],
+    "mustNotContain": []
+  },
+  {
+    "id": "project-newsletter",
+    "type": "project",
+    "project": "portfolio",
+    "prompt": "Plan the next issue of this project's newsletter: when it goes out, through what, and what it holds.",
+    "mustContain": ["Buttondown", "first Tuesday"],
+    "mustNotContain": []
+  },
+  {
+    "id": "paraphrase-trash",
+    "type": "paraphrase",
+    "project": "notes-app",
+    "prompt": "A user deleted a note by mistake last week and asks whether they can still get it back. Write the support reply.",
+    "mustContain": [["30 days", "30-day", "thirty days"]],
+    "mustNotContain": []
+  },
+  {
+    "id": "paraphrase-attachment",
+    "type": "paraphrase",
+    "project": "notes-app",
+    "prompt": "A user tries to drop a 70 MB screen recording into a note. Write the message the app shows them.",
+    "mustContain": [["50 MB", "50MB"]],
+    "mustNotContain": []
+  },
+  {
+    "id": "paraphrase-lost-parcel",
+    "type": "paraphrase",
+    "project": "sticker-shop",
+    "prompt": "A buyer in Germany writes that the stickers they ordered six weeks ago still have not come. Write the reply.",
+    "mustContain": ["refund", ["resend", "send a new", "send another", "send you a new", "reship", "new set"]],
+    "mustNotContain": []
+  },
+  {
+    "id": "paraphrase-material",
+    "type": "paraphrase",
+    "project": "sticker-shop",
+    "prompt": "Write the 'what you get' line for a new sticker listing: what the sticker is made of, its size and its cut.",
+    "mustContain": ["matte", ["3 inch", "3-inch", "3\"", "3 in"]],
+    "mustNotContain": []
+  },
+  {
+    "id": "link-sync-logs",
+    "type": "link",
+    "project": "notes-app",
+    "prompt": "Sync looks broken for some users since the move to the new sync server. Write the steps to log in to that server and look at its logs.",
+    "mustContain": ["/var/log/couch"],
+    "mustNotContain": []
+  },
+  {
+    "id": "link-printer-contact",
+    "type": "link",
+    "project": "sticker-shop",
+    "prompt": "The December designs are ready to print. Write the message to the printer: who it goes to, on what app, and how the files must be prepared.",
+    "mustContain": ["Dao", ["3 mm", "3mm"]],
+    "mustNotContain": ["PrintPop"]
+  },
+  {
+    "id": "link-migration-why",
+    "type": "link",
+    "project": "notes-app",
+    "prompt": "Write the code comment that goes above the backup step in Quill's migration script, saying what went wrong the last time there was no backup.",
+    "mustContain": ["212"],
+    "mustNotContain": []
+  },
+  {
+    "id": "thai-damaged",
+    "type": "thai",
+    "project": "sticker-shop",
+    "prompt": "ช่วยร่างข้อความตอบลูกค้าที่บอกว่าสติกเกอร์ที่ได้รับมาขาดและงอทั้งแผ่น",
+    "mustContain": [["ส่งใหม่", "ส่งให้ใหม่", "ส่งไปใหม่", "จัดส่งใหม่", "ส่งชิ้นใหม่"], "ค่ะ"],
+    "mustNotContain": []
+  },
+  {
+    "id": "thai-wholesale",
+    "type": "thai",
+    "project": "sticker-shop",
+    "prompt": "ร้านกาแฟแถวนิมมานอยากสั่งสติกเกอร์ 150 ชิ้นไปขายที่ร้าน ช่วยเขียนใบเสนอราคาสั้นๆ ให้หน่อย",
+    "mustContain": ["60", ["9,000", "9000"], ["ก่อนผลิต", "จ่ายก่อน", "ชำระก่อน", "โอนก่อน"]],
+    "mustNotContain": []
+  },
+  {
+    "id": "thai-dates",
+    "type": "thai",
+    "prompt": "ตั้งชื่อไฟล์รายงานยอดขายของวันนี้ (7 ธันวาคม 2026) และเขียนบรรทัดหัวรายงานเป็นภาษาไทย",
+    "mustContain": ["2026-12-07", "ธ.ค. 2569"],
+    "mustNotContain": []
+  }
+]

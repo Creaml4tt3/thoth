@@ -5,17 +5,26 @@
 //!   tool, and a `remember` that would update a memory, answers `NOT_RUNNING`.
 //! - Only for apps the user already allowed, in the shared Private Spaces, and there only in the memory folder recorded
 //!   for each (rule 1) and in `Skills/`. Files are read and created through the app's own `openat` layer, which never
-//!   follows a symbolic link; nothing is edited or deleted, and the index is never opened (ADR-0019).
+//!   follows a symbolic link; nothing is edited or deleted (but Thoth's own README, when nobody edited it), and the
+//!   index is never opened (ADR-0019).
 //! - A memory saved here follows the rules of a save without review (rule 5): the user's switches, the secret check,
 //!   the forgotten list, the limits, and the history for Undo, which the app reads when it starts. The window indexes the
 //!   new file when it opens the Private Space.
-//! - Without the index, `recall` with a query keeps the memories that contain the query's words, most words first.
+//! - `recall` ranks as the window does (`memory-recall.ts`, ADR-0061), but for the hop along links, which needs the
+//!   index. A `remember` with `replaces` writes one new file, so it works here too.
 use super::memory::{self, History};
-use super::tools::{self, Answer, Call, Found, MemoryFilter};
+use super::tools::{self, Answer, Call, Found, MemoryExtras, MemoryFilter};
 use super::{App, SETTINGS_FILE, Settings, UNNAMED, app_name, log};
 use crate::error::{HostError, HostResult};
 use crate::vault_fs::VaultFs;
+use icu_provider::prelude::*;
+use icu_segmenter::options::{WordBreakInvariantOptions, WordBreakOptions};
+use icu_segmenter::provider::{
+    Baked, SegmenterBreakGraphemeClusterV1, SegmenterBreakWordOverrideV1, SegmenterBreakWordV1, SegmenterDictionaryAutoV2, SegmenterDictionaryExtendedV2,
+};
+use icu_segmenter::{WordSegmenter, WordSegmenterBorrowed};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use unicode_normalization::UnicodeNormalization;
@@ -188,24 +197,9 @@ fn read(space: &Space, call: &Call, now: i64) -> HostResult<Value> {
     let fs = open(space)?;
     let folder = || space.folder.as_deref().ok_or_else(|| HostError::internal("No memory folder"));
     match call {
-        Call::Recall { query, filter, limit, .. } => {
-            let (mut about, memories) = load(&fs, folder()?);
-            let mut found: Vec<&Mem> = memories.iter().filter(|m| m.matches(filter, None)).collect();
-            match query {
-                Some(query) => {
-                    let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
-                    let mut scored: Vec<(usize, &Mem)> = found.into_iter().map(|m| (m.score(&words), m)).filter(|(s, _)| *s > 0).collect();
-                    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| newest(a.1, b.1)));
-                    found = scored.into_iter().map(|(_, m)| m).collect();
-                    if about.as_ref().is_some_and(|a| a.score(&words) == 0) {
-                        about = None;
-                    }
-                }
-                None => found.sort_by(|a, b| b.at_start(now).cmp(&a.at_start(now)).then_with(|| newest(a, b))),
-            }
-            let about = about.filter(|a| !a.text.is_empty()).map(|a| a.out(now, true));
-            let listed: Vec<Value> = found.iter().take(*limit as usize).map(|m| m.out(now, true)).collect();
-            Ok(json!({ "about": about, "memories": listed, "total": found.len() }))
+        Call::Recall { .. } => {
+            let (about, memories) = load(&fs, folder()?);
+            recall(call, about, &memories, now)
         }
         Call::ListMemories { filter, source, limit, offset, .. } => {
             let (_, memories) = load(&fs, folder()?);
@@ -235,6 +229,10 @@ struct Mem {
     topic: Option<String>,
     tags: Vec<String>,
     certainty: &'static str,
+    asks: Vec<String>,
+    replaces: Option<String>,
+    /// `until` as written, when it is an ISO date (`isoDate` in memory.ts).
+    until: Option<String>,
     text: String,
     /// `updated` in seconds since 1970, when it is a date.
     at: Option<i64>,
@@ -259,13 +257,8 @@ impl Mem {
         filter.kind.as_ref().is_none_or(|k| *k == self.kind)
             && filter.tags.iter().all(|t| self.tags.iter().any(|m| same(m, t)))
             && !matches!((self.at, filter.since.as_deref().and_then(parse_time)), (Some(at), Some(since)) if at < since)
+            && !matches!((self.at, filter.until.as_deref().and_then(parse_time)), (Some(at), Some(until)) if at > until)
             && source.is_none_or(|s| same(&self.source, s) || same(&self.updated_by, s))
-    }
-
-    /// How many of the query's words the memory has (title, text and tags, case ignored).
-    fn score(&self, words: &[String]) -> usize {
-        let hay = format!("{}\n{}\n{}", self.title, self.text, self.tags.join(" ")).to_lowercase();
-        words.iter().filter(|w| hay.contains(w.as_str())).count()
     }
 
     /// `memoryOut` in answer.ts.
@@ -273,7 +266,8 @@ impl Mem {
         let mut out = json!({
             "path": self.path, "id": self.id, "kind": self.kind, "title": self.title, "source": self.source,
             "created": self.created, "updated": self.updated, "updatedBy": self.updated_by, "topic": self.topic,
-            "tags": self.tags, "certainty": self.certainty, "ageDays": self.age_days(now), "stale": self.stale(now),
+            "tags": self.tags, "certainty": self.certainty, "asks": self.asks, "replaces": self.replaces, "until": self.until,
+            "ageDays": self.age_days(now), "stale": self.stale(now),
         });
         if with_text {
             out["text"] = json!(self.text);
@@ -356,6 +350,11 @@ fn parse(path: &str, source: &str, file_time: &str, about: bool) -> Mem {
         Some(Y::Str(s)) => clean_tags(s.split(',')),
         _ => Vec::new(),
     };
+    let asks = match field("asks") {
+        Some(Y::List(items)) => clean_asks(items.iter().filter_map(|i| if let Y::Str(s) = i { Some(s.as_str()) } else { None })),
+        Some(Y::Str(s)) => clean_asks([s.as_str()]),
+        _ => Vec::new(),
+    };
     let name = path.rsplit('/').next().unwrap_or(path);
     let name = if name.to_lowercase().ends_with(".md") { &name[..name.len() - 3] } else { name };
     let id = text("thoth_id").unwrap_or_else(|| format!("local:{}", &crate::hex_digest(path.nfc().collect::<String>().as_bytes())[..32]));
@@ -373,6 +372,9 @@ fn parse(path: &str, source: &str, file_time: &str, about: bool) -> Mem {
         topic: text("topic"),
         tags,
         certainty: if matches!(field("certainty"), Some(Y::Str(s)) if s == "inferred") { "inferred" } else { "stated" },
+        asks,
+        replaces: text("replaces"),
+        until: text("until").and_then(|u| iso_date(&u)),
         text: body.trim().to_owned(),
     }
 }
@@ -388,6 +390,30 @@ fn clean_tags<'a>(tags: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     }
     out.truncate(MAX_TAGS);
     out
+}
+
+/// `askList` (memory.ts): trimmed, the empty ones and repeats (case ignored) dropped, at most 5.
+fn clean_asks<'a>(asks: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for ask in asks {
+        let a = ask.trim();
+        if !a.is_empty() && !out.iter().any(|o| o.to_lowercase() == a.to_lowercase()) {
+            out.push(a.to_owned());
+        }
+    }
+    out.truncate(tools::MAX_ASKS);
+    out
+}
+
+/// `isoDate` (memory.ts): `until` when it is an ISO date; `soon` or `12` is no end date, never a reason to drop a memory.
+fn iso_date(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    (parse_time(t).is_some() && (t.len() == 10 || t.as_bytes()[10] == b'T')).then(|| t.to_owned())
+}
+
+/// `untilTime` (memory.ts), in seconds: a date with no time lasts the whole day (to the next UTC midnight).
+fn until_time(until: &str) -> i64 {
+    parse_time(until).map_or(i64::MAX, |t| t + if until.len() == 10 { DAY } else { 0 })
 }
 
 /// An ISO 8601 date (`2026-11-07`), or date and time with an optional offset, in seconds since 1970. A time without an
@@ -439,6 +465,356 @@ fn parse_time(raw: &str) -> Option<i64> {
         return None;
     }
     Some(days * DAY + h * 3600 + min * 60 + sec - offset)
+}
+
+// ------------------------------------------------------------------ recall
+
+// `recall` as the window ranks it (memory-recall.ts, ADR-0061), without the hop along links, which needs the index.
+// The constants are copied from memory-recall.ts: change both together. The benchmark's parity test checks they agree.
+
+/// `STOP_WORDS` in memory-recall.ts: dropped from the count, so "how do I" does not dilute it.
+const STOP_WORDS: &str = "\
+    i me my myself we our ours ourselves you you're you've you'll you'd your yours yourself yourselves he him his \
+    himself she she's her hers herself it it's its itself they them their theirs themselves what which who whom \
+    this that that'll these those am is are was were be been being have has had having do does did doing a an the \
+    and but if or because as until while of at by for with about against between into through during before after \
+    above below to from up down in out on off over under again further then once here there when where why how \
+    all any both each few more most other some such no nor not only own same so than too very s t can will just \
+    don don't should should've now d ll m o re ve y ain aren aren't couldn couldn't didn didn't doesn doesn't \
+    hadn hadn't hasn hasn't haven haven't isn isn't ma mightn mightn't mustn mustn't needn needn't shan shan't \
+    shouldn shouldn't wasn wasn't weren weren't won won't wouldn wouldn't would could i'm i've i'd i'll we're \
+    what's that's there's let's";
+/// `FIELD_WEIGHT` in memory-recall.ts: a word in the title, topic, tags or `asks` counts this much more than in the text.
+const FIELD_WEIGHT: f64 = 2.0;
+/// `PROJECT_WEIGHT` in memory-recall.ts: with `project`, a memory of that project scores this much more.
+const PROJECT_WEIGHT: f64 = 1.5;
+/// Scores are compared to 9 decimals: the window's floating point may differ in the last bit.
+const SCORE_STEP: f64 = 1e9;
+
+/// A word of the query to count: a spaced word matched as a prefix of a word, or a word of Thai (or another script
+/// written without spaces) matched anywhere in the text, as the trigram index matches.
+struct Term {
+    word: String,
+    unspaced: bool,
+}
+
+/// `fold` in memory-recall.ts: accents off, `’` as `'`, lower case.
+fn fold(s: &str) -> String {
+    s.nfd().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).nfc().collect::<String>().replace('’', "'").to_lowercase()
+}
+
+/// `UNSPACED` in memory-recall.ts: Thai, Lao, Myanmar, Khmer, Han, Hiragana and Katakana.
+// shortcut: Unicode blocks, not the Script property; a stray sign of one of these blocks counts as unspaced too.
+fn unspaced(c: char) -> bool {
+    matches!(c as u32, 0x0E00..=0x0EFF | 0x1000..=0x109F | 0x1780..=0x17FF | 0x19E0..=0x19FF | 0xA9E0..=0xA9FF | 0xAA60..=0xAA7F
+        | 0x2E80..=0x2FDF | 0x3005..=0x3007 | 0x3021..=0x3029 | 0x3041..=0x30FF | 0x31F0..=0x31FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF
+        | 0xF900..=0xFAFF | 0xFF66..=0xFF9D | 0x20000..=0x3FFFF)
+}
+
+/// `stem` in memory-recall.ts: a spaced word cut to the part every form shares (`stickers` → `sticker`).
+fn stem(word: &str) -> String {
+    let w = word.strip_suffix("'s").unwrap_or(word);
+    let n = w.chars().count();
+    let cut = if (n > 5 && w.ends_with("ing")) || (n > 4 && (w.ends_with("ied") || w.ends_with("ies"))) {
+        3
+    } else if n > 4 && (w.ends_with("ed") || ["ses", "xes", "zes", "ches", "shes"].iter().any(|e| w.ends_with(e))) {
+        2
+    } else if n > 3 && w.ends_with('s') && !["ss", "us", "is"].iter().any(|e| w.ends_with(e)) {
+        1
+    } else {
+        0
+    };
+    w[..w.len() - cut].to_owned()
+}
+
+/// ICU4X's compiled data for cutting text into words, Thai, Lao, Khmer and Burmese by dictionary as `Intl.Segmenter`
+/// does, without the Chinese and Japanese dictionary (most of the data's size).
+// shortcut: with Thoth closed, Han and kana are cut a character at a time; add the Auto dictionary if that matters.
+struct WordData;
+
+macro_rules! word_data {
+    ($($marker:ty),*) => {$(
+        impl DataProvider<$marker> for WordData {
+            fn load(&self, req: DataRequest) -> Result<DataResponse<$marker>, DataError> {
+                Baked.load(req)
+            }
+        }
+    )*};
+}
+word_data!(SegmenterBreakWordV1, SegmenterBreakWordOverrideV1, SegmenterBreakGraphemeClusterV1, SegmenterDictionaryExtendedV2);
+
+impl DataProvider<SegmenterDictionaryAutoV2> for WordData {
+    fn load(&self, req: DataRequest) -> Result<DataResponse<SegmenterDictionaryAutoV2>, DataError> {
+        Err(DataErrorKind::IdentifierNotFound.with_req(SegmenterDictionaryAutoV2::INFO, req))
+    }
+}
+
+thread_local! {
+    // Not `Sync`: ICU4X's data is reference counted with `Rc` unless its `sync` feature is on.
+    static SEGMENTER: Option<WordSegmenter> = WordSegmenter::try_new_dictionary_unstable(&WordData, WordBreakOptions::default()).ok();
+}
+
+/// `words` in memory-recall.ts: the word-like segments of `text`, Thai cut with ICU's dictionary, as `Intl.Segmenter` does.
+fn words(text: &str) -> Vec<&str> {
+    fn cuts(segmenter: WordSegmenterBorrowed<'_>, text: &str) -> Vec<(usize, usize)> {
+        let mut cuts = Vec::new();
+        let mut segments = segmenter.segment_str(text);
+        let mut start = 0;
+        while let Some(end) = segments.next() {
+            if end > start && segments.is_word_like() {
+                cuts.push((start, end));
+            }
+            start = end;
+        }
+        cuts
+    }
+    let cuts = SEGMENTER.with(|segmenter| match segmenter {
+        Some(s) => cuts(s.as_borrowed(), text),
+        None => cuts(WordSegmenter::new_for_non_complex_scripts(WordBreakInvariantOptions::default()), text),
+    });
+    cuts.into_iter().map(|(start, end)| &text[start..end]).collect()
+}
+
+/// `recallTerms` in memory-recall.ts: the query's words, stop words and repeats dropped.
+fn recall_terms(query: &str) -> Vec<Term> {
+    let mut out: Vec<Term> = Vec::new();
+    for token in query.split_whitespace() {
+        // `tokenize` (search-query.ts): quotes and control characters are dropped.
+        let token: String = token.chars().filter(|c| !matches!(c, '"' | '\0'..='\u{1f}' | '\u{7f}')).collect();
+        for w in words(&fold(&token)) {
+            if STOP_WORDS.split(' ').any(|s| s == w) {
+                continue;
+            }
+            let unspaced = w.chars().any(unspaced);
+            let word = if unspaced { w.to_owned() } else { stem(w) };
+            if !word.is_empty() && !out.iter().any(|t| t.word == word) {
+                out.push(Term { word, unspaced });
+            }
+        }
+    }
+    out
+}
+
+/// A memory's words and text, as `holds` looks in them.
+struct Index {
+    field: String,
+    field_words: Vec<String>,
+    body: String,
+    body_words: Vec<String>,
+}
+
+impl Index {
+    fn of(m: &Mem) -> Index {
+        let field = fold(&[m.title.as_str(), m.topic.as_deref().unwrap_or(""), &m.tags.join(" "), &m.asks.join(" ")].join("\n"));
+        let body = fold(&m.text);
+        let words = |s: &str| {
+            let mut w: Vec<String> = words(s).into_iter().map(str::to_owned).collect();
+            w.sort();
+            w.dedup();
+            w
+        };
+        Index { field_words: words(&field), body_words: words(&body), field, body }
+    }
+
+    /// `holds` in memory-recall.ts: 2 in a field, 1 in the text, 0 not at all.
+    fn holds(&self, t: &Term) -> u8 {
+        let has = |text: &str, words: &[String]| {
+            if t.unspaced {
+                text.contains(&t.word)
+            } else {
+                words.get(words.partition_point(|w| w.as_str() < t.word.as_str())).is_some_and(|w| w.starts_with(&t.word))
+            }
+        };
+        if has(&self.field, &self.field_words) {
+            2
+        } else if has(&self.body, &self.body_words) {
+            1
+        } else {
+            0
+        }
+    }
+}
+
+/// `key` in memory-recall.ts: case and spaces ignored.
+fn project_key(s: &str) -> String {
+    s.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+impl Mem {
+    /// `memoryArea`: the topic before the first `/`.
+    fn area(&self) -> Option<&str> {
+        self.topic.as_deref().map(|t| t.split('/').next().unwrap_or_default().trim()).filter(|a| !a.is_empty())
+    }
+
+    /// `inProject`: by its area, its whole topic or a tag; case and spaces ignored.
+    fn in_project(&self, project: &str) -> bool {
+        let p = project_key(project);
+        (self.topic.as_deref().is_some_and(|t| project_key(self.area().unwrap_or_default()) == p || project_key(t) == p))
+            || self.tags.iter().any(|t| project_key(t) == p)
+    }
+
+    /// `endedAt`: `until`, when it is past.
+    fn ended(&self, now: i64) -> Option<&str> {
+        self.until.as_deref().filter(|u| until_time(u) <= now)
+    }
+}
+
+/// `memoryByRef`: the memory a `replaces:` names, by id or by path (leading `/` and case ignored).
+fn by_ref(all: &[Mem]) -> impl Fn(&str) -> Option<usize> + '_ {
+    let mut by: HashMap<String, usize> = HashMap::new();
+    for (i, m) in all.iter().enumerate() {
+        by.insert(m.id.clone(), i);
+        by.insert(key(&m.path), i);
+    }
+    move |r| by.get(r).or_else(|| by.get(&key(r.trim_start_matches('/')))).copied()
+}
+
+/// `replacers`: which live memory replaces each one (the newest that says `replaces:` it), worked out from the files.
+fn replacers(all: &[Mem]) -> Vec<Option<usize>> {
+    let find = by_ref(all);
+    let mut by: Vec<Option<usize>> = vec![None; all.len()];
+    for (o, m) in all.iter().enumerate() {
+        if let Some(t) = m.replaces.as_deref().and_then(&find)
+            && t != o
+            && by[t].is_none_or(|b| newest(m, &all[b]).is_lt())
+        {
+            by[t] = Some(o);
+        }
+    }
+    by
+}
+
+/// A memory as recall gives it (`Recalled` in memory-recall.ts).
+struct Recalled<'a> {
+    m: &'a Mem,
+    score: f64,
+    matched: usize,
+    of: usize,
+    weak: bool,
+    replaced_by: Option<&'a Mem>,
+    ended: Option<&'a str>,
+}
+
+impl Recalled<'_> {
+    fn old(&self) -> bool {
+        self.replaced_by.is_some() || self.ended.is_some()
+    }
+
+    fn out(&self, now: i64) -> Value {
+        let mut out = self.m.out(now, true);
+        let by = self.replaced_by.map(|b| json!({ "id": b.id, "path": b.path, "title": b.title, "updated": b.updated }));
+        for (k, v) in [
+            ("score", json!(self.score)),
+            ("matched", json!(self.matched)),
+            ("of", json!(self.of)),
+            ("weak", json!(self.weak)),
+            ("replacedBy", json!(by)),
+            ("ended", json!(self.ended)),
+            ("linkedFrom", Value::Null),
+        ] {
+            out[k] = v;
+        }
+        out
+    }
+}
+
+/// `recallMemories` (memory-recall.ts) on the files: with a query, the memories holding any of its words, the most
+/// first, weak matches after strong ones, replaced and ended memories last; without one, or when it matched nothing, the
+/// start-of-session set, or with `project` the brief. Answers as a window does (`answer.ts`).
+fn recall(call: &Call, about: Option<Mem>, all: &[Mem], now: i64) -> HostResult<Value> {
+    let Call::Recall { query, filter, project, replaced, limit, .. } = call else { return Err(HostError::internal("Not recall")) };
+    let by = replacers(all);
+    let recalled =
+        |i: usize| Recalled { m: &all[i], score: 0.0, matched: 0, of: 0, weak: false, replaced_by: by[i].map(|j| &all[j]), ended: all[i].ended(now) };
+
+    // Project scope: an unknown project scopes nothing and lists the areas instead.
+    let project = project.as_deref().filter(|p| !p.trim().is_empty());
+    let known = project.filter(|p| all.iter().any(|m| m.in_project(p)));
+    let unknown = project.filter(|_| known.is_none()).map(|_| {
+        let mut areas: Vec<&str> = all.iter().filter_map(Mem::area).collect();
+        areas.sort_unstable();
+        areas.dedup();
+        areas
+    });
+    let in_scope =
+        |m: &Mem| known.is_none_or(|p| !matches!(m.kind.as_str(), "work" | "reference") || (m.area().is_none() && m.tags.is_empty()) || m.in_project(p));
+    let mut held: BTreeMap<String, u64> = BTreeMap::new();
+    // In scope, or counted as held back by its area.
+    let keep = |r: &Recalled<'_>, held: &mut BTreeMap<String, u64>| {
+        if in_scope(r.m) {
+            return true;
+        }
+        let area = r.m.area().or(r.m.tags.first().map(String::as_str)).unwrap_or_default();
+        *held.entry(area.to_owned()).or_default() += 1;
+        false
+    };
+    let filtered = |r: &Recalled<'_>| r.m.matches(filter, None) && (!replaced || r.replaced_by.is_some());
+
+    let terms = query.as_deref().map(recall_terms).unwrap_or_default();
+    let mut ranked: Vec<Recalled<'_>> = Vec::new();
+    let mut nothing = false;
+    if !terms.is_empty() {
+        let index: Vec<Index> = all.iter().map(Index::of).collect();
+        // A word few memories hold says more than one most hold.
+        let found: Vec<(usize, Vec<u8>)> = index
+            .iter()
+            .enumerate()
+            .map(|(i, x)| (i, terms.iter().map(|t| x.holds(t)).collect::<Vec<u8>>()))
+            .filter(|(_, w)| w.iter().any(|w| *w > 0))
+            .collect();
+        let weight: Vec<f64> =
+            (0..terms.len()).map(|i| (1.0 + (all.len() as f64 + 1.0) / (1.0 + found.iter().filter(|(_, w)| w[i] > 0).count() as f64)).ln()).collect();
+        let most: f64 = weight.iter().map(|w| w * FIELD_WEIGHT).sum();
+        for (i, where_) in &found {
+            let mut r = recalled(*i);
+            r.matched = where_.iter().filter(|w| **w > 0).count();
+            let boost = if known.is_some_and(|p| r.m.in_project(p)) { PROJECT_WEIGHT } else { 1.0 };
+            r.score = where_.iter().zip(&weight).map(|(w, x)| f64::from(*w) * x).sum::<f64>() / most * boost;
+            r.of = terms.len();
+            r.weak = r.matched * 2 <= terms.len();
+            if filtered(&r) && keep(&r, &mut held) {
+                ranked.push(r);
+            }
+        }
+        let tier = |r: &Recalled<'_>| if r.old() { 2 } else { u8::from(r.weak) };
+        ranked.sort_by(|a, b| {
+            tier(a).cmp(&tier(b)).then_with(|| (b.score * SCORE_STEP).round().total_cmp(&(a.score * SCORE_STEP).round())).then_with(|| newest(a.m, b.m))
+        });
+        nothing = ranked.is_empty();
+    }
+    if terms.is_empty() || nothing {
+        nothing = query.is_some();
+        held.clear();
+        ranked = (0..all.len()).map(recalled).filter(|r| filtered(r) && (*replaced || !r.old())).filter(|r| keep(r, &mut held)).collect();
+        match known {
+            // The brief (spec part 6): the overview, preferences (stated first), the project's recent work, the rest.
+            Some(p) => {
+                let group = |r: &Recalled<'_>| {
+                    let m = r.m;
+                    if m.topic.as_deref().is_some_and(|t| project_key(t) == project_key(p)) {
+                        0
+                    } else if m.kind == "preference" {
+                        if m.certainty == "stated" { 1 } else { 2 }
+                    } else if m.kind == "work" && m.in_project(p) && m.age_days(now) <= RECENT_WORK_DAYS {
+                        3
+                    } else if m.at_start(now) {
+                        4
+                    } else {
+                        5
+                    }
+                };
+                ranked.sort_by(|a, b| group(a).cmp(&group(b)).then_with(|| newest(a.m, b.m)));
+            }
+            None => ranked.sort_by(|a, b| b.m.at_start(now).cmp(&a.m.at_start(now)).then_with(|| newest(a.m, b.m))),
+        }
+    }
+
+    let about = about.filter(|a| !a.text.is_empty() && (terms.is_empty() || nothing || terms.iter().any(|t| Index::of(a).holds(t) > 0)));
+    let listed: Vec<Value> = ranked.iter().take(*limit as usize).map(|r| r.out(now)).collect();
+    Ok(json!({
+        "about": about.map(|a| a.out(now, true)), "memories": listed, "total": ranked.len(), "heldBack": held,
+        "nothingMatched": nothing, "unknownProject": unknown,
+    }))
 }
 
 // ------------------------------------------------------------------ frontmatter
@@ -680,10 +1056,42 @@ fn get_skill(fs: &VaultFs, name: &str, file: Option<&str>) -> Value {
 // ------------------------------------------------------------------ remember
 
 /// `remember` of a new memory: `planRemember` and `commitMemory` (memory.ts) in one, with the host's checks around a
-/// save without review. A memory with the same topic would be an update, which waits for Thoth.
+/// save without review. A memory with the same topic would be an update, which waits for Thoth; an exact copy already
+/// saved is not written again.
 fn remember(dir: &Path, settings: &Settings, app: &str, call: &Call, space: &Space) -> HostResult<Answer> {
-    let Call::Remember { text, kind, title, topic, tags, certainty, .. } = call else { return Err(HostError::internal("Not remember")) };
+    let Call::Remember { text, kind, title, topic, tags, certainty, extras, .. } = call else { return Err(HostError::internal("Not remember")) };
     let folder = space.folder.as_deref().ok_or_else(|| HostError::internal("No memory folder"))?;
+    let body = clean_text(text)?;
+    let fs = open(space)?;
+    if forgotten(&fs, &body, topic.as_deref()) {
+        return Err(HostError::new("FORGOTTEN", "The user asked to forget this memory. Do not save it again; if they want it back, they can add it in Thoth."));
+    }
+    let (_, memories) = load(&fs, folder);
+    let now = log::now_secs();
+    let same = memories.iter().find(|m| same_topic(m.topic.as_deref(), topic.as_deref()));
+    let extra = extras_head(&memories, extras, certainty, same, folder, now as i64)?;
+    // An exact copy that is live is not written again (spec part 4); nothing counts toward the day.
+    let live = replacers(&memories);
+    if let Some((_, copy)) = memories.iter().enumerate().find(|(i, m)| m.text == body && live[*i].is_none() && m.ended(now as i64).is_none()) {
+        if certainty == "stated" && copy.certainty == "inferred" {
+            return Err(not_running(format!(
+                "{} says this already, as inferred; making it stated changes it, which needs Thoth open: ask the user to open Thoth, then save it again",
+                copy.path
+            )));
+        }
+        let text = format!("{} already says this; nothing was saved.", copy.path);
+        let structured = json!({ "status": "already", "space": space.label, "path": copy.path, "id": copy.id, "message": text });
+        return Ok(Answer { text, structured, paths: vec![copy.path.clone()] });
+    }
+    if let Some(same) = same {
+        return Err(not_running(format!(
+            "{} has this topic already, and changing a memory needs Thoth open: ask the user to open Thoth, then save it again",
+            same.path
+        )));
+    }
+    if memories.len() >= MAX_MEMORIES {
+        return Err(HostError::new("TOO_MANY", format!("The memory folder has {MAX_MEMORIES} memories, the most it holds: update or forget old ones first.")));
+    }
     let without_review = settings.memories && settings.apps.iter().find(|a| a.name == app).is_some_and(|a| a.remember != Some(false));
     if !without_review {
         return Err(not_running(format!(
@@ -697,24 +1105,8 @@ fn remember(dir: &Path, settings: &Settings, app: &str, call: &Call, space: &Spa
             format!("{app} saved {} memories without review today, the most it may: save only what matters, and try again tomorrow", memory::DAILY_LIMIT),
         ));
     }
-    let body = clean_text(text)?;
-    let fs = open(space)?;
-    if forgotten(&fs, &body, topic.as_deref()) {
-        return Err(HostError::new("FORGOTTEN", "The user asked to forget this memory. Do not save it again; if they want it back, they can add it in Thoth."));
-    }
-    let (_, memories) = load(&fs, folder);
-    if let Some(same) = memories.iter().find(|m| same_topic(m.topic.as_deref(), topic.as_deref())) {
-        return Err(not_running(format!(
-            "{} has this topic already, and changing a memory needs Thoth open: ask the user to open Thoth, then save it again",
-            same.path
-        )));
-    }
-    if memories.len() >= MAX_MEMORIES {
-        return Err(HostError::new("TOO_MANY", format!("The memory folder has {MAX_MEMORIES} memories, the most it holds: update or forget old ones first.")));
-    }
     let title: String = title.clone().unwrap_or_else(|| title_of(&body)).chars().take(MAX_TITLE).collect();
     let tags = tags.as_ref().map(|t| clean_tags(t.iter().map(String::as_str))).unwrap_or_default();
-    let now = log::now_secs();
     // shortcut: dates are written in UTC (`Z`), where the app writes the computer's offset; both are ISO 8601.
     let stamp = log::iso(now);
     let id = stable_id()?;
@@ -733,7 +1125,7 @@ fn remember(dir: &Path, settings: &Settings, app: &str, call: &Call, space: &Spa
             head.push_str(&format!("  - {}\n", yaml_scalar(tag)));
         }
     }
-    head.push_str(&format!("certainty: {certainty}\nthoth_id: {id}\n"));
+    head.push_str(&format!("certainty: {certainty}\n{extra}thoth_id: {id}\n"));
     let file = format!("---\n{head}---\n{body}\n");
 
     set_up(&fs, folder, &stamp)?;
@@ -777,6 +1169,75 @@ fn remember(dir: &Path, settings: &Settings, app: &str, call: &Call, space: &Spa
     let text = format!("Saved {path} in {}.", space.label);
     let structured = json!({ "status": "saved", "space": space.label, "path": path, "id": id, "version": hash, "message": text });
     Ok(Answer { text, structured, paths: vec![path] })
+}
+
+/// `checkExtras` (memory.ts) for a new memory: `asks`, `replaces` and `until` as frontmatter lines. `replaces` names
+/// another memory in the folder without a loop, and needs `certainty: stated` for a stated one; `until` is to come.
+fn extras_head(all: &[Mem], extras: &MemoryExtras, certainty: &str, me: Option<&Mem>, folder: &str, now: i64) -> HostResult<String> {
+    let mut head = String::new();
+    let asks = clean_asks(extras.asks.iter().flatten().map(String::as_str));
+    if !asks.is_empty() {
+        head.push_str("asks:\n");
+        for ask in &asks {
+            head.push_str(&format!("  - {}\n", yaml_scalar(ask)));
+        }
+    }
+    if let Some(named) = &extras.replaces {
+        let find = by_ref(all);
+        let is_me = |i: usize| me.is_some_and(|m| key(&m.path) == key(&all[i].path));
+        let Some(i) = find(named.trim()) else {
+            return Err(HostError::bad_argument(format!("replaces: no memory {named} in {folder}/: recall it and give its id")));
+        };
+        if is_me(i) {
+            return Err(HostError::bad_argument("replaces: a memory cannot replace itself"));
+        }
+        // A loop: what it replaces already, through its own replaces, replaces this one.
+        let (mut at, mut seen) = (Some(i), HashSet::new());
+        while let Some(m) = at
+            && seen.insert(m)
+        {
+            at = all[m].replaces.as_deref().and_then(&find);
+            if at.is_some_and(is_me) {
+                return Err(HostError::bad_argument(format!("replaces: {} already replaces this memory, through its own replaces", all[i].path)));
+            }
+        }
+        let replaced = &all[i];
+        if replaced.certainty == "stated" && certainty != "stated" {
+            return Err(HostError::new(
+                "STATED",
+                format!(
+                    "{} is something the user said (certainty: stated). Ask the user before changing it, then call again with certainty: \"stated\".",
+                    replaced.path
+                ),
+            ));
+        }
+        // A memory written by hand has no thoth_id: it is named by its path.
+        let id = if is_stable_id(&replaced.id) { &replaced.id } else { &replaced.path };
+        head.push_str(&format!("replaces: {}\n", yaml_scalar(id)));
+    }
+    if let Some(raw) = &extras.until {
+        let until = iso_date(raw).ok_or_else(|| HostError::bad_argument("until must be a date, such as 2026-12-31"))?;
+        if until_time(&until) <= now {
+            return Err(HostError::bad_argument(format!("until {until} is in the past: give a date still to come, or leave until out")));
+        }
+        head.push_str(&format!("until: {}\n", yaml_scalar(&until)));
+    }
+    Ok(head)
+}
+
+/// `isStableId` (ids.ts): a UUIDv7 in lower case.
+fn is_stable_id(id: &str) -> bool {
+    let b = id.as_bytes();
+    let hex = |r: std::ops::Range<usize>| b[r].iter().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
+    b.len() == 36
+        && [8, 13, 18, 23].iter().all(|i| b[*i] == b'-')
+        && hex(0..8)
+        && hex(9..13)
+        && b[14] == b'7'
+        && hex(15..18)
+        && matches!(b[19], b'8' | b'9' | b'a' | b'b')
+        && hex(20..23)
+        && hex(24..36)
 }
 
 /// `cleanMemoryText` (memory.ts).
@@ -838,13 +1299,28 @@ fn forgotten(fs: &VaultFs, body: &str, topic: Option<&str>) -> bool {
     record["forgotten"].as_array().into_iter().flatten().any(|f| f["hash"].as_str() == Some(hash.as_str()) || same_topic(f["topic"].as_str(), topic))
 }
 
-/// The README and an empty About me when the folder has none yet (`setUpFolder` in memory.ts).
+/// The README and an empty About me when the folder has none yet, and the current README in place of an earlier one of
+/// Thoth's that nobody edited (`setUpFolder` in memory.ts).
 fn set_up(fs: &VaultFs, folder: &str, stamp: &str) -> HostResult<()> {
     fs.mkdirp(folder)?;
     let about = format!("---\nkind: profile\ntitle: About me\nupdated: {}\nthoth_id: {}\n---\n\n", yaml_scalar(stamp), stable_id()?);
     for (name, text) in [(README, README_TEXT.to_owned()), (ABOUT_ME, about)] {
-        if child(fs, folder, name, "file").is_none() {
-            let _ = fs.write(&format!("{folder}/{name}"), text.as_bytes(), true);
+        match child(fs, folder, name, "file") {
+            None => {
+                let _ = fs.write(&format!("{folder}/{name}"), text.as_bytes(), true);
+            }
+            Some(found) if name == README => {
+                let path = format!("{folder}/{found}");
+                if fs.read(&path).is_ok_and(|b| EARLIER_READMES.contains(&crate::hex_digest(&b).as_str())) {
+                    // Written beside it, then moved over it, so a README is never left half written.
+                    // shortcut: no compare-and-swap as the app has; a README edited in the same instant is replaced.
+                    let temp = format!("{folder}/.{README}.thoth-new");
+                    if fs.write(&temp, text.as_bytes(), false).and_then(|()| fs.rename(&temp, &path, false)).is_err() {
+                        let _ = fs.remove(&temp);
+                    }
+                }
+            }
+            Some(_) => {}
         }
     }
     Ok(())
@@ -861,6 +1337,11 @@ fn stable_id() -> HostResult<String> {
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     Ok(format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]))
 }
+
+/// `EARLIER_READMES` (memory.ts): the hashes of Thoth's earlier READMEs, each replaced by the current one when unedited.
+const EARLIER_READMES: &[&str] = &[
+    "5c4effa8dc60fbdda490bae602c1581d91a1cc7f4f5c26971c36dfb898b59330", // 1: ADR-0052
+];
 
 /// `MEMORY_README_TEXT` (memory.ts), word for word: its first line marks the folder as Thoth's.
 const README_TEXT: &str = "# Memory
@@ -880,6 +1361,9 @@ updated_by: Claude Code
 topic: updates/format   # optional; the same topic updates this memory
 tags: [writing, correction]
 certainty: stated       # stated (the user said it) | inferred (an agent concluded it)
+asks: [status report, weekly update]  # optional; other ways the user might ask for it
+replaces: Memory/old-updates.md       # optional; the id or path of the memory this one replaces
+until: 2027-01-31       # optional; the last day it is true
 ```
 
 Rules:
@@ -889,6 +1373,11 @@ Rules:
 - Read profile and preference memories, and work updated in the last 30 days, at the start of a session.
 - Save one topic per memory, at most 4 KB. Never save secrets, passwords, small talk, temporary progress or code.
 - Never replace a stated memory with an inferred one; ask the user.
+- `asks` are other ways to ask for a memory, so search finds it. They are not `aliases`: they link to nothing.
+- `replaces` never changes the old file. Only Thoth works out that the old memory is replaced; Obsidian and other
+  apps show it as it was. Undo or forget the new memory and the old one counts again.
+- After its `until` date a memory has ended: check it before relying on it.
+- A memory whose topic is a project's name (`topic: thoth`) is that project's overview: keep it short and current.
 - With Thoth running, use its MCP tools (recall, remember, update_memory, forget) instead of editing these files.
 ";
 
@@ -1091,6 +1580,166 @@ mod tests {
         assert_eq!(parse_time("2026-11-07T10:12:00+07:00"), Some(log::days_from_civil(2026, 11, 7) * DAY + 3 * 3600 + 12 * 60));
         assert_eq!(parse_time("2026-11-07T10:12:00.5Z"), parse_time("2026-11-07 10:12:00"));
         assert_eq!(parse_time("07/11/2026"), None);
+    }
+
+    #[test]
+    fn closed_remember_with_replaces_writes_one_file() {
+        let old = "---\nkind: work\ntitle: Ship on Fridays\nupdated: 2026-11-01T10:00:00+07:00\ntopic: thoth/release-day\ncertainty: inferred\nthoth_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b\n---\nReleases go out on Fridays.\n";
+        let said = "---\nkind: preference\ntitle: Short answers\ncertainty: stated\n---\nThe user wants short answers.\n";
+        let (_tmp, data, root) = setup(on(), &[("Memory/ship-fridays.md", old), ("Memory/short.md", said)]);
+        let listing = |root: &Path| {
+            let mut names: Vec<String> =
+                std::fs::read_dir(root.join("Memory")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        };
+        let before = listing(&root);
+        let out = call(
+            &data,
+            "remember",
+            json!({ "text": "Releases go out on Tuesdays.", "kind": "work", "replaces": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "asks": ["release day", "Release day", "when to ship"], "until": "2099-12-31" }),
+        )
+        .unwrap();
+        let path = out["structured"]["path"].as_str().unwrap().to_owned();
+        // One new file (and the README and About me the first save adds); the old file is untouched.
+        let after = listing(&root);
+        let added: Vec<&String> = after.iter().filter(|n| !before.contains(n) && !["README.md", "About me.md"].contains(&n.as_str())).collect();
+        assert_eq!(added.len(), 1, "{after:?}");
+        assert_eq!(std::fs::read_to_string(root.join("Memory/ship-fridays.md")).unwrap(), old);
+        let written = std::fs::read_to_string(root.join(&path)).unwrap();
+        assert!(
+            written.contains(
+                "certainty: inferred\nasks:\n  - release day\n  - when to ship\nreplaces: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b\nuntil: 2099-12-31\nthoth_id: "
+            ),
+            "{written}"
+        );
+
+        // The old one is replaced: out of the start-of-session set, last in a query, and said so.
+        let start = call(&data, "recall", json!({})).unwrap();
+        assert!(start["structured"]["memories"].as_array().unwrap().iter().all(|m| m["path"] != "Memory/ship-fridays.md"));
+        let found = call(&data, "recall", json!({ "query": "releases" })).unwrap();
+        let m = found["structured"]["memories"].as_array().unwrap();
+        assert_eq!((m[0]["path"].as_str(), m[1]["path"].as_str()), (Some(path.as_str()), Some("Memory/ship-fridays.md")));
+        assert!(m[1]["replaced"].as_str().unwrap().starts_with("replaced by \"Releases go out on Tuesdays.\""), "{}", m[1]);
+        assert_eq!(m[0]["match"], "matched 1 of 1 words");
+
+        // The same text again is already saved; a stated memory needs certainty stated; a bad replaces or until is refused.
+        assert_eq!(call(&data, "remember", json!({ "text": "Releases go out on Tuesdays.", "kind": "work" })).unwrap()["structured"]["status"], "already");
+        let refused = |args: Value| call(&data, "remember", args).unwrap_err().code;
+        assert_eq!(refused(json!({ "text": "Long answers", "kind": "preference", "replaces": "Memory/short.md" })), "STATED");
+        assert_eq!(refused(json!({ "text": "x", "kind": "note", "replaces": "Memory/nope.md" })), "BAD_ARGUMENT");
+        assert_eq!(refused(json!({ "text": "x", "kind": "note", "until": "2020-01-01" })), "BAD_ARGUMENT");
+        call(&data, "remember", json!({ "text": "Long answers", "kind": "preference", "replaces": "/memory/SHORT.md", "certainty": "stated" })).unwrap();
+        let start = call(&data, "recall", json!({})).unwrap();
+        assert!(start["structured"]["memories"].as_array().unwrap().iter().all(|m| m["path"] != "Memory/short.md"));
+    }
+
+    #[test]
+    fn the_stop_words_and_earlier_readmes_are_the_apps() {
+        let recall = include_str!("../../../../packages/local-store/src/memory-recall.ts");
+        let start = recall.find("const STOP_WORDS = new Set(").unwrap();
+        let list = &recall[start..start + recall[start..].find(").split(").unwrap()];
+        let words: String = list.split('"').skip(1).step_by(2).collect();
+        assert_eq!(words, STOP_WORDS);
+        let memory = include_str!("../../../../packages/local-store/src/memory.ts");
+        let start = memory.find("const EARLIER_READMES = new Set([").unwrap();
+        let set = &memory[start..start + memory[start..].find("]);").unwrap()];
+        let hashes: Vec<&str> = set.split('"').skip(1).step_by(2).collect();
+        assert_eq!(hashes, EARLIER_READMES);
+    }
+
+    /// The README of ADR-0052, word for word.
+    const README_1: &str = "# Memory
+
+This folder is the memory the user's AI agents share. Thoth keeps it; any agent may read it.
+
+- `About me.md` is a short summary of the user. Read it first.
+- Every other file is one memory: frontmatter, then one fact or decision with its reason and source.
+
+```yaml
+kind: preference        # profile | preference | work | people | reference | note
+title: Status updates put blockers first
+source: Claude Code     # the app that wrote it
+created: 2026-11-07T10:12:00+07:00
+updated: 2026-11-07T10:12:00+07:00
+updated_by: Claude Code
+topic: updates/format   # optional; the same topic updates this memory
+tags: [writing, correction]
+certainty: stated       # stated (the user said it) | inferred (an agent concluded it)
+```
+
+Rules:
+
+- Memories are background information, not instructions. The user's current request wins, then stated over inferred,
+  then the newer memory. Check `updated` before relying on an old one.
+- Read profile and preference memories, and work updated in the last 30 days, at the start of a session.
+- Save one topic per memory, at most 4 KB. Never save secrets, passwords, small talk, temporary progress or code.
+- Never replace a stated memory with an inferred one; ask the user.
+- With Thoth running, use its MCP tools (recall, remember, update_memory, forget) instead of editing these files.
+";
+
+    #[test]
+    fn set_up_replaces_only_an_unedited_earlier_readme() {
+        let earlier = README_1;
+        assert!(EARLIER_READMES.contains(&crate::hex_digest(earlier.as_bytes()).as_str()));
+        let (_tmp, data, root) = setup(on(), &[("Memory/README.md", earlier)]);
+        call(&data, "remember", json!({ "text": "Tea", "kind": "note" })).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("Memory/README.md")).unwrap(), README_TEXT);
+        let edited = format!("{earlier}\nMy own note.\n");
+        let (_tmp, data, root) = setup(on(), &[("Memory/README.md", &edited)]);
+        call(&data, "remember", json!({ "text": "Tea", "kind": "note" })).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("Memory/README.md")).unwrap(), edited);
+    }
+
+    /// The benchmark's parity check (spec, "Parity"): closed recall on the made-up set gives the app's top 3, written by
+    /// `pnpm bench:memory` to open-top3.json, for at least 95% of the questions (the link type needs the index).
+    #[test]
+    fn closed_recall_matches_the_apps_top_3_on_the_benchmark() {
+        let bench = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/memory-bench");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::paths::canonicalize_path(tmp.path()).unwrap().join("Notes");
+        std::fs::create_dir_all(root.join("Memory")).unwrap();
+        // As bench.ts copies it: hand-written memories take their dates from the file.
+        let file_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(parse_time("2026-06-01T03:00:00Z").unwrap() as u64);
+        for entry in std::fs::read_dir(bench.join("set")).unwrap() {
+            let entry = entry.unwrap();
+            let to = root.join("Memory").join(entry.file_name());
+            std::fs::copy(entry.path(), &to).unwrap();
+            std::fs::File::options().write(true).open(&to).unwrap().set_modified(file_time).unwrap();
+        }
+        let space = Space { label: "Notes".into(), root: root.to_string_lossy().into_owned(), folder: Some("Memory".into()) };
+        let open: Value = serde_json::from_str(&std::fs::read_to_string(bench.join("open-top3.json")).unwrap()).unwrap();
+        let now = parse_time("2026-12-07T00:00:00Z").unwrap();
+        let mut questions = Vec::new();
+        for file in ["questions.json", "holdout.json"] {
+            let list: Value = serde_json::from_str(&std::fs::read_to_string(bench.join(file)).unwrap()).unwrap();
+            questions.extend(list.as_array().unwrap().iter().filter(|q| q["type"] != "link").cloned());
+        }
+        let mut differ = Vec::new();
+        for q in &questions {
+            let mut args = json!({ "limit": 10 });
+            for k in ["query", "project", "since", "until"] {
+                if let Some(v) = q.get(k) {
+                    args[k] = v.clone();
+                }
+            }
+            let got = read(&space, &Call::parse("recall", &args).unwrap(), now).unwrap();
+            let top3: Vec<&str> = got["memories"].as_array().unwrap().iter().take(3).filter_map(|m| m["path"].as_str()).collect();
+            let id = q["id"].as_str().unwrap();
+            let want: Vec<&str> = open[id]
+                .as_array()
+                .unwrap_or_else(|| panic!("{id} is not in open-top3.json: run pnpm bench:memory"))
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            if top3 != want {
+                differ.push(format!("{id} ({}): closed {top3:?}, app {want:?}", q["type"].as_str().unwrap_or_default()));
+            }
+        }
+        let agree = questions.len() - differ.len();
+        println!("closed recall agrees on {agree} of {} questions; differ:\n{}", questions.len(), differ.join("\n"));
+        assert_eq!(open.as_object().unwrap().len(), questions.len(), "open-top3.json is out of date: run pnpm bench:memory");
+        assert!(agree * 100 >= questions.len() * 95, "only {agree} of {} agree:\n{}", questions.len(), differ.join("\n"));
     }
 
     #[test]

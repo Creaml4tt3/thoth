@@ -8,6 +8,18 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Added
+
+- Agents find your memories even when they ask in other words: a memory can hold up to five other ways to ask for it, and recall ranks memories by how many of the question's words they share. When nothing matches, it says so.
+- An agent can say a memory replaces an older one, or give an end date for something true "for now". Recall puts the newer one first and marks the old one replaced or ended; the Board and Show memories fade them like memories past their check age.
+- Agents can pass the project they work in, so recall leaves out other projects' work and says how many it held back. Saving the same memory twice no longer makes a copy.
+
+### Changed
+
+- The first time you open Thoth after updating, it rebuilds the search index once. In a big Private Space this can take a moment.
+
 ## [0.14.2] - 2026-12-07
 
 ### Fixed

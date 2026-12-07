@@ -1165,6 +1165,12 @@ impl Inner {
         args["folder"] = json!(folder);
         let change = tools::memory_change(&self.request(target, "memory_change", args)?, folder)?;
         let paths = vec![change.path.clone()];
+        // An exact copy is saved and live (ADR-0061): nothing is written, nothing counts toward the day.
+        if change.op == "already" {
+            let text = format!("{} already says this; nothing was saved.", change.path);
+            let structured = json!({ "status": "already", "space": target.label, "path": change.path, "id": change.id, "message": text });
+            return Ok(tools::Answer { text, structured, paths });
+        }
         if change.before == change.after {
             let text = format!("{} already says this; nothing changed.", change.path);
             let structured = json!({ "status": "unchanged", "space": target.label, "path": change.path, "id": change.id, "message": text });
@@ -1194,11 +1200,12 @@ impl Inner {
                 after: change.after.clone().unwrap_or_default(),
             })?;
             self.emit_proposals();
-            let text = format!(
+            let mut text = format!(
                 "The user reviews memories from {app} before they are saved: this one waits in Thoth as proposal {} (pending). Nothing is saved until they apply it.",
                 record.id
             );
-            let structured = json!({ "status": "pending", "proposal": record.id, "space": target.label, "path": change.path, "expiresAt": log::iso(record.created + proposals::KEEP_SECS), "message": text });
+            let mut structured = json!({ "status": "pending", "proposal": record.id, "space": target.label, "path": change.path, "expiresAt": log::iso(record.created + proposals::KEEP_SECS), "message": text });
+            change.add_hints(&mut text, &mut structured);
             return Ok(tools::Answer { text, structured, paths });
         }
         if self.history.today(app) >= memory::DAILY_LIMIT {
@@ -1251,7 +1258,7 @@ impl Inner {
             memory::Action::Updated => ("saved", "Updated"),
             memory::Action::Forgot => ("forgotten", "Forgot"),
         };
-        let text = match action {
+        let mut text = match action {
             memory::Action::Forgot => format!("Forgot {}: it is in the system Trash, and will not be saved again.", change.path),
             _ => format!("{said} {} in {}.", change.path, target.label),
         };
@@ -1259,6 +1266,7 @@ impl Inner {
         if let Some(hash) = after_hash {
             structured["version"] = json!(hash);
         }
+        change.add_hints(&mut text, &mut structured);
         Ok(tools::Answer { text, structured, paths })
     }
 

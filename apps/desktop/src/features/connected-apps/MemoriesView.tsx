@@ -9,7 +9,7 @@ import type { ConnectedApps, MemoryHistoryChange } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
 import { Select } from "@thoth/app-ui/ui/Select.tsx";
-import { MEMORY_FOLDER, MEMORY_KINDS, ageDays, canUndoMemory, isStale, loadMemories, undoMemory, type Memory } from "@thoth/local-store";
+import { MEMORY_FOLDER, MEMORY_KINDS, ageDays, canUndoMemory, endedAt, isStale, loadMemories, replacers, undoMemory, type Memory } from "@thoth/local-store";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import "../agents/agents.css";
@@ -85,6 +85,15 @@ export function MemoriesView({ connectedApps, onClose }: { connectedApps: Connec
   const now = new Date();
   const apps = [...new Set((data?.memories ?? []).map((m) => m.updatedBy || m.source).filter((a) => a !== ""))].sort((a, b) => a.localeCompare(b));
   const shown = (data?.memories ?? []).filter((m) => app === "" || m.source === app || m.updatedBy === app);
+  // Replaced wins over ended, and either over stale; all three share the stale hint's look.
+  const replaced = replacers(data?.memories ?? []);
+  const hint = (m: Memory) => {
+    if (replaced.has(m)) return t.replaced;
+    const ended = endedAt(m, now);
+    // A date-only `until` is read at local noon, so the date shown is the one written in every time zone.
+    if (ended) return t.ended(new Date(/^\d{4}-\d{2}-\d{2}$/.test(ended) ? `${ended}T12:00:00` : ended));
+    return isStale(m, now) ? t.stale(ageDays(m, now)) : null;
+  };
   return (
     <Modal title={t.title} onClose={onClose} wide>
       <div className="mcp-review mcp-memories" data-testid="mcp-memories">
@@ -135,7 +144,7 @@ export function MemoriesView({ connectedApps, onClose }: { connectedApps: Connec
                               {t.inferred}
                             </span>
                           )}
-                          {isStale(m, now) && <span className="muted small mcp-memory-stale">{t.stale(ageDays(m, now))}</span>}
+                          {hint(m) && <span className="muted small mcp-memory-stale">{hint(m)}</span>}
                         </li>
                       ))}
                     </ul>

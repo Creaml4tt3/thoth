@@ -105,6 +105,24 @@ describe("Agents' memory", () => {
     expect(await screen.findByRole("tab", { name: /tea/i, selected: true })).toBeTruthy();
   });
 
+  it("a replaced or an ended memory says so in words, in the stale hint's place and fade", async () => {
+    await writeFile(join(root, "Memory/new-plan.md"), PLAN.replace("The launch plan", "The April plan").replace("certainty: stated\n", "certainty: stated\nreplaces: Memory/launch-plan.md\n"));
+    await writeFile(join(root, "Memory/trip.md"), PLAN.replace("The launch plan", "The Chiang Mai trip").replace("certainty: stated\n", "certainty: stated\nuntil: 2025-03-01\n"));
+    const { app } = await open();
+    await openSettingsAt(app, "Connected apps");
+    await app.user.click(within(await screen.findByTestId("connected-apps-settings")).getByRole("button", { name: "Show memories" }));
+    const work = within(await within(await screen.findByRole("dialog", { name: "Memories" })).findByRole("region", { name: "Work in progress" }));
+    const item = (title: string) => work.getByRole("button", { name: title }).closest("li")!;
+    // Replaced wins over ended and stale; the word is text a screen reader reads, in the stale hint's own class.
+    const replaced = item("The launch plan").querySelector(".mcp-memory-stale")!;
+    expect(replaced.textContent).toBe("Replaced by a newer memory");
+    expect(replaced.className).toBe("muted small mcp-memory-stale");
+    const ended = item("The Chiang Mai trip").querySelector(".mcp-memory-stale")!;
+    expect(ended.textContent).toMatch(/^Ended Mar 1, 2025$/);
+    expect(ended.className).toBe("muted small mcp-memory-stale");
+    expect(item("The April plan").querySelector(".mcp-memory-stale")!.textContent).toMatch(/days ago: check it is still true/);
+  });
+
   it("undoes a save into the Trash, and a change back to the earlier text, never over an edit since", async () => {
     const { app, platform, shown } = await open();
     await writeFile(join(root, "Memory/new.md"), "---\nkind: note\ntitle: New one\n---\nA new note.\n");

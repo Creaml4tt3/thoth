@@ -19,6 +19,8 @@ export interface MemoryInput {
   stated: boolean;
   /** Older than its kind's check age. */
   stale: boolean;
+  /** A live memory replaces it, or its `until` has passed: drawn faded like a stale one, with this word. */
+  past?: "replaced" | "ended" | undefined;
   ageDays: number;
   /** `areaOf(topic)`. */
   area: string | null;

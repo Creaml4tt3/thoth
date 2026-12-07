@@ -29,6 +29,11 @@ something ("later", "no", "yes, next"), write it on the line. New ideas go in th
 - Agent memory parts left out of 0.9.0 (L), ADR-0052: memory through a server, importing and tidying memories,
   changing the memory folder after the first choice.
 - Agent Hub context beyond single pages (M), ADR-0007.
+- **Agent memory Phase 2 (L), ADR-0061 follow-up.** Meaning search as a downloadable module (ONNX, like OCR), so
+  "typeface" finds "fonts" without `asks`; the benchmark's paraphrase type must reach 70% Hit@3 (Phase 1: 7%, 27% with blind asks). Audio and video memories as
+  modules too. Team memory recall on the server learns `asks`, `replaces`, `until` and `project`.
+- **Agent memory Phase 3 (M), ADR-0061 follow-up.** A review list of replaced, ended and stale memories; spaced checks
+  of old memories; "Ask once, every agent knows"; a memory checkup skill; pictures on the Board.
 
 ## Ideas not decided yet
 

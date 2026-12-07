@@ -8,16 +8,20 @@ import { updateFrontmatter } from "@thoth/content";
 import {
   MAX_MEMORY_BYTES,
   MemoryError,
+  cleanAsks,
   cleanMemoryText,
   cleanTags,
+  isoDate,
   localIso,
   matches,
+  memoryByRef,
   memoryTitleOf,
   parseMemory,
   readAtStart,
   rewriteMemory,
   sameMemoryTopic,
   statedMemoryError,
+  untilTime,
   type Memory,
 } from "@thoth/local-store";
 import type { McpMemoryChange, McpMemoryFilter, TeamTarget } from "@thoth/platform";
@@ -72,6 +76,30 @@ export async function teamList(client: TeamClient, args: McpMemoryFilter & TeamT
 }
 
 /**
+ * `asks`, `replaces` and `until` (ADR-0061) as plain frontmatter, with a Private Space's limits: the server stores the
+ * Markdown byte for byte, and its recall ignores them until its follow-up. Replacing a stated memory needs `stated`.
+ */
+function teamExtras(args: { asks?: string[]; replaces?: string; until?: string; certainty?: string }, memories: readonly Memory[], now: Date): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  if (args.asks !== undefined) {
+    const asks = cleanAsks(args.asks);
+    fields.asks = asks.length > 0 ? asks : undefined;
+  }
+  const replaces = args.replaces?.trim();
+  if (replaces) {
+    const replaced = memoryByRef(memories)(replaces);
+    if (replaced?.certainty === "stated" && args.certainty !== "stated") throw statedMemoryError(replaced.path);
+    fields.replaces = replaces;
+  }
+  if (args.until !== undefined) {
+    const until = isoDate(args.until);
+    if (until === null || untilTime(until) <= now.getTime()) throw new MemoryError("BAD_ARGUMENT", "until must be a date still to come, such as 2026-12-31");
+    fields.until = until;
+  }
+  return fields;
+}
+
+/**
  * `remember` and `update_memory` in Team memory: the page worked out as in a Private Space (the same frontmatter and
  * rules: one topic per memory, a stated memory never replaced by an inferred one), then sent to the server as a
  * proposal from the signed-in user, made from the page's revision.
@@ -81,6 +109,7 @@ export async function teamRemember(client: TeamClient, args: McpMemoryChange & T
   const stamp = localIso(now);
   let proposal: { title: string; markdown: string; pageId?: string; baseRevision?: string };
   if (args.op === "remember") {
+    const extras = teamExtras(args, memories, now);
     const body = cleanMemoryText(args.text, MAX_MEMORY_BYTES);
     const topic = args.topic?.trim() || null;
     const title = (args.title?.trim() || memoryTitleOf(body)).slice(0, MAX_TITLE);
@@ -89,13 +118,14 @@ export async function teamRemember(client: TeamClient, args: McpMemoryChange & T
     if (existing) {
       if (existing.certainty === "stated" && args.certainty !== "stated") throw statedMemoryError(existing.path);
       const page = await client.getPage(args.workspace, existing.pageId);
-      const markdown = rewriteMemory(page.markdown, body, { kind: args.kind, updated: stamp, updated_by: args.app, ...(tags ? { tags: tags.length > 0 ? tags : undefined } : {}), certainty: args.certainty });
+      const markdown = rewriteMemory(page.markdown, body, { kind: args.kind, updated: stamp, updated_by: args.app, ...(tags ? { tags: tags.length > 0 ? tags : undefined } : {}), certainty: args.certainty, ...extras });
       proposal = { title: existing.title, markdown, pageId: existing.pageId, baseRevision: page.revision.id };
     } else {
       const fields: Record<string, unknown> = { kind: args.kind, title, source: args.app, created: stamp, updated: stamp, updated_by: args.app };
       if (topic) fields.topic = topic;
       if (tags && tags.length > 0) fields.tags = tags;
       fields.certainty = args.certainty;
+      Object.assign(fields, extras);
       proposal = { title, markdown: updateFrontmatter(`${body}\n`, fields) };
     }
   } else if (args.op === "update") {
@@ -105,6 +135,7 @@ export async function teamRemember(client: TeamClient, args: McpMemoryChange & T
     const page = await client.getPage(args.workspace, memory.pageId);
     if (args.expected !== undefined && args.expected !== page.revision.id) throw new MemoryError("CONFLICT", `${memory.path} changed since version ${args.expected}: recall it again, then update it.`);
     if (memory.certainty === "stated" && args.certainty !== "stated") throw statedMemoryError(memory.path);
+    const extras = teamExtras(args, memories, now);
     let body = memory.text;
     if (args.text !== undefined) body = args.text;
     else
@@ -114,8 +145,8 @@ export async function teamRemember(client: TeamClient, args: McpMemoryChange & T
         body = body.slice(0, at) + r.replace + body.slice(at + r.find.length);
       }
     body = cleanMemoryText(body, MAX_MEMORY_BYTES);
-    if (body === memory.text && args.certainty === undefined) throw new MemoryError("BAD_ARGUMENT", "That would not change the memory");
-    const markdown = rewriteMemory(page.markdown, body, { updated: stamp, updated_by: args.app, ...(args.certainty ? { certainty: args.certainty } : {}) });
+    if (body === memory.text && args.certainty === undefined && Object.keys(extras).length === 0) throw new MemoryError("BAD_ARGUMENT", "That would not change the memory");
+    const markdown = rewriteMemory(page.markdown, body, { updated: stamp, updated_by: args.app, ...(args.certainty ? { certainty: args.certainty } : {}), ...extras });
     proposal = { title: memory.title, markdown, pageId: memory.pageId, baseRevision: page.revision.id };
   } else {
     throw new MemoryError("BAD_ARGUMENT", "Team memories are not forgotten by apps");

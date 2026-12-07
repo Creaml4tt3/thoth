@@ -500,6 +500,44 @@ describe("A window answers from its open Vault", () => {
     expect(await answered("f2")).toEqual({ error: { code: "BAD_ARGUMENT", message: expect.any(String) } });
   });
 
+  it("recall passes project and until through to the window, and says what it held back (ADR-0061)", async () => {
+    await mkdir(join(root, "Memory"), { recursive: true });
+    const memory = (name: string, fields: string, text: string) => writeFile(join(root, `Memory/${name}.md`), `---\nkind: work\ntitle: ${text}\ncertainty: inferred\n${fields}\n---\n${text}\n`);
+    await memory("thoth-release", "topic: thoth/release\nupdated: 2026-11-05T10:00:00+07:00", "Release with the checklist.");
+    await memory("shop-release", "topic: shop/release\nupdated: 2026-11-05T10:00:00+07:00", "Release the sticker shop on Fridays.");
+    await memory("later-release", "topic: thoth/later\nupdated: 2026-11-20T10:00:00+07:00", "Release notes go in both languages.");
+    await memory("old-router", "topic: thoth/router-old\nupdated: 2026-11-01T10:00:00+07:00", "Use tr-router for pictures.");
+    await memory("new-router", "topic: thoth/router\nupdated: 2026-11-06T10:00:00+07:00\nreplaces: Memory/old-router.md\nasks:\n  - image tool", "Use tr-image for pictures.");
+    await memory("for-now", "topic: thoth/freeze\nupdated: 2026-11-02T10:00:00+07:00\nuntil: 2020-01-01", "No pictures in release notes for now.");
+    const { root: shown } = await seeded();
+    const base = { owner: "main", root: shown, space: "Notes" } as const;
+    type Out = { title: string; asks: string[]; replaces: string | null; until: string | null; score: number; matched: number; of: number; weak: boolean; replacedBy: { title: string } | null; ended: string | null; linkedFrom: string | null };
+    type Found = { result: { memories: Out[]; total: number; heldBack: Record<string, number>; nothingMatched: boolean; unknownProject: string[] | null } };
+
+    apps.request({ ...base, id: "p1", tool: "recall", args: { query: "release", project: "thoth", until: "2026-11-10", limit: 10, folder: "Memory" } });
+    const scoped = ((await answered("p1")) as Found).result;
+    // The later one is past `until`; the ended one comes last.
+    expect(scoped.memories.map((m) => m.title)).toEqual(["Release with the checklist.", "No pictures in release notes for now."]);
+    expect(scoped.heldBack).toEqual({ shop: 1 });
+    expect(scoped.memories[0]).toMatchObject({ matched: 1, of: 1, weak: false, replacedBy: null, ended: null, linkedFrom: null, asks: [], replaces: null, until: null });
+    expect(scoped.memories[0]!.score).toBeGreaterThan(0);
+
+    apps.request({ ...base, id: "p2", tool: "recall", args: { query: "pictures", project: "thoth", limit: 10, folder: "Memory" } });
+    const replaced = ((await answered("p2")) as Found).result.memories;
+    const by = (title: string) => replaced.find((m) => m.title === title)!;
+    expect(replaced[0]).toMatchObject({ title: "Use tr-image for pictures.", asks: ["image tool"], replaces: "Memory/old-router.md" });
+    expect(by("Use tr-router for pictures.").replacedBy).toMatchObject({ title: "Use tr-image for pictures." });
+    expect(by("No pictures in release notes for now.")).toMatchObject({ until: "2020-01-01", ended: "2020-01-01" });
+
+    apps.request({ ...base, id: "p3", tool: "recall", args: { query: "zebra", project: "thot", limit: 10, folder: "Memory" } });
+    const none = ((await answered("p3")) as Found).result;
+    expect(none).toMatchObject({ nothingMatched: true, unknownProject: ["shop", "thoth"] });
+
+    apps.request({ ...base, id: "p4", tool: "list_memories", args: { until: "2026-11-01T12:00:00+07:00", limit: 10, folder: "Memory" } });
+    const listed = ((await answered("p4")) as { result: { memories: Out[] } }).result.memories;
+    expect(listed.map((m) => m.title)).toEqual(["Use tr-router for pictures."]);
+  });
+
   it("lists and reads skills, and names today's note or how it would start (ADR-0052)", async () => {
     await mkdir(join(root, "Skills/weekly-update/references"), { recursive: true });
     await writeFile(join(root, "Skills/weekly-update/SKILL.md"), "---\nname: weekly-update\ndescription: Writes the weekly\n  update.\n---\nBlockers first.\n");

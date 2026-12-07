@@ -731,6 +731,8 @@ export const en = {
       inferred: "Inferred",
       inferredHint: "The agent concluded this; you did not say it.",
       stale: (days: number) => `Updated ${days.toLocaleString("en")} days ago: check it is still true`,
+      replaced: "Replaced by a newer memory",
+      ended: (date: Date) => `Ended ${date.toLocaleDateString("en", { dateStyle: "medium" })}`,
       recent: "Recent changes",
       recentHint: "What apps saved, changed or forgot without asking in the last 30 days. Undo puts the earlier text back.",
       actions: {

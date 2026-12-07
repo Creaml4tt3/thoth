@@ -73,6 +73,12 @@ fn memory_change(args: &Value) -> Value {
     }
     let path = if text == "outside" { "Notes/Plan.md".to_owned() } else { format!("{}/blockers-first.md", args["folder"].as_str().unwrap()) };
     let change = match args["op"].as_str().unwrap() {
+        // An exact copy is saved already: nothing to write.
+        "remember" if text == "already said" => json!({ "op": "already", "before": "old", "after": "old", "baseHash": "h1" }),
+        "remember" if text.contains("similar") => json!({
+            "op": "create", "before": null, "after": format!("---\nkind: work\n---\n{text}\n"), "baseHash": null, "suggestedTopic": "thoth/blockers-first",
+            "similar": [{ "id": "s1", "path": "Memory/updates.md", "title": "Weekly updates", "kind": "work", "certainty": "stated", "updated": "2026-12-01T09:00:00+07:00", "secret": "never shown" }],
+        }),
         "remember" => {
             json!({ "op": "create", "before": null, "after": format!("---\nkind: {}\n---\n{text}\n", args["kind"].as_str().unwrap()), "baseHash": null })
         }
@@ -986,6 +992,79 @@ fn an_app_saves_at_most_100_memories_a_day_without_review() {
     }
     assert_eq!(error_code(&ask(&socket(&f), "Claude", "remember", json!({ "text": "One more", "kind": "note" }))), "BUSY");
     assert_eq!(ask(&socket(&f), "Codex", "remember", json!({ "text": "Another app", "kind": "note" }))["ok"], true, "each app has its own");
+}
+
+#[test]
+fn remember_already_answers_status_already_and_writes_nothing() {
+    let f = fixture(fast());
+    ready(&f, "Claude");
+    f.requests.lock().unwrap().clear();
+    let already = ask(&socket(&f), "Claude", "remember", json!({ "text": "already said", "kind": "preference" }));
+    assert_eq!(already["ok"], true, "{already}");
+    let said = &already["result"]["structured"];
+    assert_eq!((said["status"].clone(), said["path"].clone(), said["id"].clone()), (json!("already"), json!("Memory/blockers-first.md"), json!("m1")));
+    assert_eq!(already["result"]["text"], "Memory/blockers-first.md already says this; nothing was saved.");
+    assert_eq!(said["message"], already["result"]["text"]);
+    assert_eq!(tools_asked(&f), ["memory_folder", "memory_change"], "nothing written");
+    assert!(f.relay.memory_history("main", None).unwrap()["changes"].as_array().unwrap().is_empty());
+    // Not a proposal either, when the user reviews memories.
+    f.relay.may_remember("Claude", false).unwrap();
+    assert_eq!(ask(&socket(&f), "Claude", "remember", json!({ "text": "already said", "kind": "preference" }))["result"]["structured"]["status"], "already");
+    assert_eq!(f.relay.proposals()["open"], 0);
+}
+
+#[test]
+fn a_new_memory_says_which_similar_ones_it_found_and_a_topic_it_could_have() {
+    let f = fixture(fast());
+    ready(&f, "Claude");
+    for review in [false, true] {
+        f.relay.may_remember("Claude", !review).unwrap();
+        let saved = ask(&socket(&f), "Claude", "remember", json!({ "text": "Blockers first, like the similar one.", "kind": "work" }));
+        let made = &saved["result"]["structured"];
+        assert_eq!(made["status"], if review { "pending" } else { "saved" }, "{saved}");
+        assert_eq!(
+            made["similar"],
+            json!([{ "id": "s1", "path": "Memory/updates.md", "title": "Weekly updates", "kind": "work", "certainty": "stated", "updated": "2026-12-01T09:00:00+07:00" }])
+        );
+        assert_eq!(made["suggestedTopic"], "thoth/blockers-first");
+        let text = saved["result"]["text"].as_str().unwrap();
+        assert!(text.contains("Weekly updates") && text.contains("Memory/updates.md"), "{text}");
+        assert!(text.contains("If one of these says the same thing, update it (update_memory) or save again with replaces."), "{text}");
+        assert!(text.contains("thoth/blockers-first") && made["message"] == text, "{text}");
+    }
+    // A memory with nothing like it says nothing of it.
+    f.relay.may_remember("Claude", true).unwrap();
+    let plain = ask(&socket(&f), "Claude", "remember", json!({ "text": "Put blockers first.", "kind": "preference" }));
+    assert!(plain["result"]["structured"].get("similar").is_none() && !plain["result"]["text"].as_str().unwrap().contains("replaces"), "{plain}");
+}
+
+#[test]
+fn replaces_counts_once_toward_the_daily_limit_and_is_one_proposal_when_review_is_on() {
+    let f = fixture(fast());
+    ready(&f, "Claude");
+    f.requests.lock().unwrap().clear();
+    let new = json!({ "text": "Use tr-image now.", "kind": "work", "replaces": "Memory/old-router.md", "asks": ["image tool"], "until": "2099-01-31", "certainty": "stated" });
+    let saved = ask(&socket(&f), "Claude", "remember", new.clone());
+    assert_eq!(saved["result"]["structured"]["status"], "saved", "{saved}");
+    let asked = f.requests.lock().unwrap().iter().find(|r| r["tool"] == "memory_change").unwrap()["args"].clone();
+    assert_eq!(
+        (asked["replaces"].clone(), asked["asks"].clone(), asked["until"].clone()),
+        (json!("Memory/old-router.md"), json!(["image tool"]), json!("2099-01-31"))
+    );
+    assert_eq!(tools_asked(&f).iter().filter(|t| *t == "memory_commit").count(), 1, "one write: the old file is never touched");
+    assert_eq!(f.relay.memory_history("main", None).unwrap()["changes"].as_array().unwrap().len(), 1);
+    for n in 0..99 {
+        assert_eq!(ask(&socket(&f), "Claude", "remember", json!({ "text": format!("Fact {n}"), "kind": "note" }))["ok"], true);
+    }
+    assert_eq!(error_code(&ask(&socket(&f), "Claude", "remember", json!({ "text": "One more", "kind": "note" }))), "BUSY");
+
+    // With review on, a replace is one proposal: the new memory.
+    let f = fixture(fast());
+    ready(&f, "Claude");
+    f.relay.may_remember("Claude", false).unwrap();
+    assert_eq!(ask(&socket(&f), "Claude", "remember", new)["result"]["structured"]["status"], "pending");
+    let list = f.relay.proposals();
+    assert_eq!((list["open"].clone(), list["proposals"][0]["kind"].clone()), (json!(1), json!("create")));
 }
 
 #[test]
