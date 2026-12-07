@@ -18,6 +18,10 @@
 
 - ครั้งแรกที่เปิด Thoth หลังอัปเดต แอปจะสร้างดัชนีค้นหาใหม่หนึ่งครั้ง ถ้า Private Space ใหญ่อาจใช้เวลาสักครู่
 
+### Fixed
+
+- บน Windows การอัปเดตไม่หยุดที่ข้อความ "Error opening file for writing: thoth-mcp.exe" อีกแล้ว แม้ Claude Desktop, Cursor หรือแอปอื่นกำลังใช้ความจำและโน้ตของ Thoth อยู่
+
 ## [0.14.2] - 2026-12-07
 
 ### Fixed
