@@ -9,6 +9,7 @@ import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { tipIfClipped } from "@thoth/app-ui/ui/Tooltip.tsx";
 import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
+import { mergeMeaning } from "./merge-meaning.ts";
 
 /** The index body starts with the title, then often the page's own H1 (parse.ts keeps block breaks), so a snippet can
  * open with the title twice; the row already shows it. Drops only whole leading lines equal to the title (brackets and
@@ -64,6 +65,10 @@ export function SearchPalette({ commands, onRun, onClose }: { commands: readonly
   const [error, setError] = useState<string | null>(null);
   const listId = useId();
   const seq = useRef(0);
+  // What is on screen, for a meaning answer that arrives later; and whether the person has moved the highlight in this query.
+  const shown = useRef({ hits, active });
+  shown.current = { hits, active };
+  const moved = useRef(false);
   const cmd = useCommandMode(query, commands, onRun);
   const words = query.normalize("NFC").split(/\s+/).filter((w) => w !== ""); // as the index splits it (search-query.ts tokenize)
 
@@ -76,13 +81,27 @@ export function SearchPalette({ commands, onRun, onClose }: { commands: readonly
     }
     const timer = setTimeout(() => {
       vault
-        // A Private Space set to search all its notes by meaning adds the pages close in meaning (host: null otherwise).
-        .search(query, undefined, connection.meaning)
+        // The words' hits show at once, without waiting for meaning (the first meaning search can take over a second).
+        .search(query)
         .then((result) => {
           if (mine !== seq.current) return;
           setHits(result);
           setActive(0);
           setError(null);
+          moved.current = false;
+          // A Private Space set to search all its notes by meaning adds the pages close in meaning when they arrive. An
+          // answer for an older query, or a failure, changes nothing (Vault.search falls back to the words' alone).
+          if (!connection.meaning) return;
+          void vault
+            .search(query, undefined, connection.meaning)
+            .then((full) => {
+              if (mine !== seq.current) return;
+              const now = shown.current;
+              const merged = mergeMeaning(now.hits, full, { moved: moved.current, highlighted: now.hits[now.active]?.path });
+              setHits(merged.hits);
+              setActive(merged.active);
+            })
+            .catch(() => undefined);
         })
         .catch((e: unknown) => mine === seq.current && setError(e instanceof Error ? e.message : String(e)));
     }, 80);
@@ -105,9 +124,11 @@ export function SearchPalette({ commands, onRun, onClose }: { commands: readonly
     if (cmd.on) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
+      moved.current = true;
       setActive((i) => Math.min(i + 1, rows.length - 1));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
+      moved.current = true;
       setActive((i) => Math.max(i - 1, 0));
     } else if (event.key === "Enter") {
       event.preventDefault();
@@ -145,7 +166,10 @@ export function SearchPalette({ commands, onRun, onClose }: { commands: readonly
           {recentPages.length > 0 && <p className="palette-label">{t.recent}</p>}
           <ul id={listId} role="listbox" aria-label={recentPages.length > 0 ? t.recent : t.results} className="results">
             {rows.map((row, i) => (
-              <li key={row.id} id={`${listId}-${i}`} role="option" aria-selected={i === active} className="result" onMouseEnter={() => setActive(i)} onClick={() => choose(row)}>
+              <li key={row.id} id={`${listId}-${i}`} role="option" aria-selected={i === active} className="result" onMouseEnter={() => {
+                  moved.current = true;
+                  setActive(i);
+                }} onClick={() => choose(row)}>
                 <span className="result-line">
                   <Icon name="page" />
                   <b className="result-title">{row.title}</b>
