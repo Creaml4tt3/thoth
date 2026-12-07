@@ -49,6 +49,10 @@ export const MAX_MEMORIES = 2000;
 /** Forgotten memories remembered at most; the oldest go first. */
 export const MAX_FORGOTTEN = 1000;
 const MAX_TITLE = 200;
+/** A title Thoth derives from the first line, in characters, `…` included. */
+const MAX_DERIVED_TITLE = 80;
+const MAX_ASKS = 5;
+const MAX_ASK = 80;
 const MAX_TOPIC = 200;
 const MAX_TAGS = 20;
 const MAX_TAG = 64;
@@ -85,6 +89,12 @@ export interface Memory {
   topic: string | null;
   tags: string[];
   certainty: Certainty;
+  /** Other ways to ask for it (frontmatter `asks`): searchable, never aliases. */
+  asks: string[];
+  /** The id or path of the memory this one replaces, as written. */
+  replaces: string | null;
+  /** ISO 8601: true until then. Null when absent or not a date. */
+  until: string | null;
   /** The body: the memory itself, without the frontmatter. */
   text: string;
   /** The file's version (content hash). */
@@ -145,6 +155,32 @@ const date = (value: unknown): string | null => {
   return t !== null && !Number.isNaN(Date.parse(t)) ? t : null;
 };
 
+/** `until` as written, when it is an ISO date: `soon` or `12` is no end date, never a reason to drop a memory. */
+const isoDate = (value: unknown): string | null => {
+  const t = date(value);
+  return t !== null && /^\d{4}-\d{2}-\d{2}(?:$|T)/.test(t) ? t : null;
+};
+
+/** Phrases as a file has them: trimmed, the empty ones and repeats (case ignored) dropped. */
+function askList(raw: unknown): string[] {
+  const out: string[] = [];
+  for (const ask of Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : []) {
+    const a = typeof ask === "string" ? ask.trim() : "";
+    if (a !== "" && !out.some((o) => o.toLowerCase() === a.toLowerCase())) out.push(a);
+  }
+  return out;
+}
+
+/** `asks` as an agent gives them: a list of up to 5 phrases of at most 80 characters, cleaned like a file's. */
+export function cleanAsks(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.some((a) => typeof a !== "string")) throw new MemoryError("BAD_ARGUMENT", "asks must be a list of short phrases");
+  const asks = askList(raw);
+  if (asks.length > MAX_ASKS) throw new MemoryError("BAD_ARGUMENT", `asks holds at most ${MAX_ASKS} phrases`);
+  if (asks.some((a) => [...a].length > MAX_ASK)) throw new MemoryError("BAD_ARGUMENT", `Each phrase in asks is at most ${MAX_ASK} characters`);
+  return asks;
+}
+
 /** Tags as an agent gives them or a file has them: trimmed, without `#`, each once, at most 20. */
 export function cleanTags(tags: unknown): string[] {
   const list = Array.isArray(tags) ? tags : typeof tags === "string" ? tags.split(",") : [];
@@ -179,6 +215,9 @@ export function parseMemory(path: string, source: string, hash: string, fallback
     topic: text(data.topic),
     tags: cleanTags(data.tags),
     certainty: data.certainty === "inferred" ? "inferred" : "stated",
+    asks: askList(data.asks).slice(0, MAX_ASKS),
+    replaces: text(data.replaces),
+    until: isoDate(data.until),
     text: body.trim(),
     hash,
   };
@@ -684,9 +723,24 @@ export function cleanMemoryText(raw: string, max: number): string {
   return body;
 }
 
+/** The title Thoth gives a memory from its first line: at most 80 characters, cut at a word boundary with `…`. */
 export function memoryTitleOf(body: string): string {
   const line = body.split("\n").find((l) => l.trim() !== "") ?? "";
-  return line.replace(/^[#>*\-\s]+/, "").trim() || "Memory";
+  const title = line.replace(/^[#>*\-\s]+/, "").trim() || "Memory";
+  if ([...title].length <= MAX_DERIVED_TITLE) return title;
+  // Whole words (Thai's too, by the segmenter's dictionary) up to 79 characters, then `…`; one long word is cut by grapheme.
+  const room = MAX_DERIVED_TITLE - 1;
+  let cut = "";
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "word" }).segment(title)) {
+    if ([...cut].length + [...segment].length > room) break;
+    cut += segment;
+  }
+  if (cut.trim() === "")
+    for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(title)) {
+      if ([...cut].length + [...segment].length > room) break;
+      cut += segment;
+    }
+  return `${cut.trimEnd()}…`;
 }
 
 export function statedMemoryError(path: string): MemoryError {

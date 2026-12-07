@@ -1,4 +1,4 @@
-import { decodeText, encodeText, LinkResolver, NotEditableError, parsePage, rewriteTargets, updateFrontmatter, type PageDocument, type ParsedReference, type TargetEdit } from "@thoth/content";
+import { decodeText, encodeText, LinkResolver, NotEditableError, parsePage, rewriteTargets, stringList, updateFrontmatter, type PageDocument, type ParsedReference, type TargetEdit } from "@thoth/content";
 import {
   collisionKey,
   isMarkdownPath,
@@ -656,8 +656,9 @@ export class Vault {
       "refs (source_page_id, ord, syntax, target, fragment, external, resolution, target_path, line)",
       doc.references.map((ref, ord) => [id, ord, ref.syntax, ref.target, ref.fragment ?? null, ref.external ? 1 : 0, ref.external ? "external" : "unresolved", null, ref.range.startLine]),
     );
-    // graph() relies on this layout: `title \n aliases \n plainText`. Change both together.
-    const searchable = [doc.title, doc.aliases.join(" "), doc.plainText].join("\n");
+    // graph() relies on this layout: `title \n aliases \n asks \n plainText`. Change both together.
+    // `asks` (agents' memory, ADR-0061) are searched like aliases but never resolve links: they are not in page_aliases.
+    const searchable = [doc.title, doc.aliases.join(" "), stringList(doc.frontmatter["asks"]).join(" "), doc.plainText].join("\n");
     await this.sql.run("INSERT INTO search_content (page_id, title, body) VALUES (?, ?, ?)", [id, doc.title, searchable]);
     await this.sql.run("INSERT INTO search_trigram (page_id, title, body) VALUES (?, ?, ?)", [id, doc.title, searchable]);
   }
@@ -887,9 +888,12 @@ export class Vault {
     for (const a of await this.sql.all<{ page_id: string; alias: string }>("SELECT page_id, alias FROM page_aliases ORDER BY rowid"))
       aliases.set(a.page_id, [...(aliases.get(a.page_id) ?? []), a.alias]);
     const pages = rows.map((r): GraphPage => {
-      // The search body is `title \n aliases \n plainText` (upsertPage); drop that head, then take the first non-empty line.
+      // The search body is `title \n aliases \n asks \n plainText` (upsertPage); drop the title and aliases, skip the asks
+      // line, then take the first non-empty line.
       const head = `${r.title}\n${(aliases.get(r.id) ?? []).join(" ")}\n`.length;
-      const excerpt = (r.body ?? "").slice(head).split("\n").map((l) => l.trim()).find((l) => l && l !== r.title) ?? "";
+      const rest = (r.body ?? "").slice(head);
+      const nl = rest.indexOf("\n");
+      const excerpt = (nl === -1 ? "" : rest.slice(nl + 1)).split("\n").map((l) => l.trim()).find((l) => l && l !== r.title) ?? "";
       return { id: r.id, path: r.path, title: r.title, tags: tags.get(r.id) ?? [], excerpt: Array.from(excerpt).slice(0, 140).join("") };
     });
     // The JOIN on pages keeps attachments out; `external = 0` and `resolved` drop web links and unresolved ones.

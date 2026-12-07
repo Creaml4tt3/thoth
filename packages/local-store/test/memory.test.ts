@@ -8,7 +8,9 @@ import {
   aboutMePath,
   canUndoMemory,
   checkMemoryFolder,
+  cleanAsks,
   memoryFolderUse,
+  memoryTitleOf,
   readmePath,
   MemoryError,
   commitForget,
@@ -105,6 +107,71 @@ describe("the memory folder (ADR-0052)", () => {
     expect(readAtStart(at("work", 40), now)).toBe(false);
     expect(readAtStart(at("profile", 900), now)).toBe(true);
     expect(readAtStart(at("reference", 1), now)).toBe(false);
+  });
+});
+
+describe("asks, replaces and until (Phase 1)", () => {
+  const parse = (source: string) => parseMemory("Memory/x.md", source, "h", { id: "p", fileTime: "2026-01-01T00:00:00Z" });
+
+  it("reads asks, replaces and until from frontmatter", () => {
+    const m = parse("---\nkind: work\nasks: [' ship a new version ', release, Release, '']\nreplaces: Memory/Old release.md\nuntil: 2026-12-31\n---\nRelease from main.\n");
+    expect(m.asks).toEqual(["ship a new version", "release"]);
+    expect(m.replaces).toBe("Memory/Old release.md");
+    expect(m.until).not.toBeNull();
+    expect(Date.parse(m.until!)).toBe(Date.parse("2026-12-31"));
+    expect(parse("---\nuntil: 2026-12-31T17:00:00+07:00\n---\nx").until).toBe("2026-12-31T17:00:00+07:00");
+  });
+
+  it("a hand-written memory has no asks, replaces or until", () => {
+    const m = parseMemory("Memory/Coffee.md", "I like my coffee black.\n", "h", { id: "p1", fileTime: "2026-01-02T03:04:05+07:00" });
+    expect(m).toMatchObject({ kind: "note", asks: [], replaces: null, until: null });
+  });
+
+  it("until that does not parse is null", () => {
+    for (const until of ["soon", "12", "next week", "2026-13-45"]) expect(parse(`---\nuntil: ${until}\n---\nx`).until, until).toBeNull();
+  });
+
+  it("cleanAsks drops empties and duplicates, refuses 6 phrases or 81 characters", () => {
+    expect(cleanAsks(undefined)).toEqual([]);
+    expect(cleanAsks([" ship a new version ", "", "  ", "Ship a new version", "ออกเวอร์ชันใหม่"])).toEqual(["ship a new version", "ออกเวอร์ชันใหม่"]);
+    expect(cleanAsks(["a", "b", "c", "d", "e"])).toHaveLength(5);
+    expect(() => cleanAsks(["a", "b", "c", "d", "e", "f"])).toThrow(MemoryError);
+    expect(() => cleanAsks(["x".repeat(81)])).toThrow(MemoryError);
+    expect(cleanAsks(["x".repeat(80)])).toEqual(["x".repeat(80)]);
+    expect(() => cleanAsks("ship it")).toThrow(MemoryError);
+    expect(() => cleanAsks([42])).toThrow(MemoryError);
+  });
+
+  it("a derived title is cut to 80 at a word boundary with …", () => {
+    const words = "Release from main after the checklist passes and the owner says yes to it today".split(" ");
+    const line = Array.from({ length: 3 }, () => words.join(" ")).join(" ").slice(0, 120);
+    expect(line.length).toBe(120);
+    const title = memoryTitleOf(`${line}\n\nMore text.`);
+    expect([...title].length).toBeLessThanOrEqual(80);
+    expect(title.endsWith("…")).toBe(true);
+    const kept = title.slice(0, -1);
+    expect(line.startsWith(kept)).toBe(true);
+    expect(line[kept.length]).toBe(" "); // never splits a word
+    expect(memoryTitleOf("Short first line\nmore")).toBe("Short first line");
+    expect(memoryTitleOf("x".repeat(80))).toBe("x".repeat(80));
+    // Thai has no spaces; emoji are two UTF-16 units. Neither is cut mid-character.
+    for (const long of ["ทีมตกลงว่าจะออกเวอร์ชันใหม่จากสาขาหลักหลังจากผ่านรายการตรวจสอบและเจ้าของโครงการอนุมัติแล้วเท่านั้นไม่ว่ากรณีใด", "😀".repeat(100)]) {
+      const t = memoryTitleOf(long);
+      expect([...t].length, long).toBeLessThanOrEqual(80);
+      expect(t.endsWith("…")).toBe(true);
+      expect(long.startsWith(t.slice(0, -1))).toBe(true);
+      expect(/[\ud800-\udbff]$/.test(t.slice(0, -1))).toBe(false);
+    }
+  });
+
+  it("a page's asks are searchable but are not aliases", async () => {
+    await vault.createPage("Memory/Release.md", "Release from main after the checklist passes.\n", { kind: "work", asks: ["ship a new version"] });
+    await vault.createPage("Notes/Links.md", "See [[ship a new version]].\n");
+    expect((await vault.search("ship new version")).map((h) => h.path)).toContain("Memory/Release.md");
+    expect(await vault.unresolvedLinks()).toContainEqual(expect.objectContaining({ sourcePath: "Notes/Links.md", target: "ship a new version" }));
+    expect(await vault.backlinks("Memory/Release.md")).toEqual([]);
+    // The Board's excerpt is still the page's first line, not its asks.
+    expect((await vault.graph()).pages.find((p) => p.path === "Memory/Release.md")?.excerpt).toBe("Release from main after the checklist passes.");
   });
 });
 
