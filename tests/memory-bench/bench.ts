@@ -126,7 +126,8 @@ export function recallAdapter(vault: Vault): RecallFn {
       },
       args.now,
     );
-    return { paths: found.memories.map((m) => m.path), nothingMatched: found.nothingMatched };
+    // Only weak matches (and memories linked from them) is an honest "no good match": the answer marks each `weak match`.
+    return { paths: found.memories.map((m) => m.path), nothingMatched: found.nothingMatched || found.memories.every((m) => m.weak || m.linkedFrom !== null) };
   };
 }
 

@@ -21,7 +21,7 @@ export interface Recalled extends Memory {
   /** Query words found, of the query's words (stop words left out). 0 of 0 without a query. */
   matched: number;
   of: number;
-  /** Under half the words matched: comes after every stronger result. */
+  /** Half the words or fewer matched (1 of 2 is weak): comes after every stronger result. */
   weak: boolean;
   /** The live memory in the same folder that says `replaces:` this one. */
   replacedBy: { id: string; path: string; title: string; updated: string } | null;
@@ -206,7 +206,7 @@ export async function recallMemories(
       found.map(({ m, where }) => {
         const matched = where.filter((w) => w > 0).length;
         const score = (where.reduce<number>((s, w, i) => s + w * weight[i]!, 0) / most) * (known && inProject(m, project!) ? PROJECT_WEIGHT : 1);
-        return recalled(m, { score, matched, of: terms.length, weak: matched * 2 < terms.length });
+        return recalled(m, { score, matched, of: terms.length, weak: matched * 2 <= terms.length });
       }),
     ).filter(keep);
     const rank = (r: Recalled) => (old(r) ? 2 : r.weak ? 1 : 0);
