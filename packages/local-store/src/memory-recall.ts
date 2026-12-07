@@ -191,7 +191,7 @@ export async function recallMemories(
   let nothingMatched = false;
   if (terms.length > 0) {
     const byWords = rank(all, terms, recalled, (m) => (known && inProject(m, project!) ? PROJECT_WEIGHT : 1));
-    const merged = args.meaning ? await withMeaning(args.meaning, args.query!, all, byWords, (m) => recalled(m, { of: terms.length, meaningOnly: true })) : byWords;
+    const merged = args.meaning ? await withMeaning(args.meaning, args.query!, all, byWords, (m, weak) => recalled(m, { of: terms.length, meaningOnly: true, weak })) : byWords;
     const hits = filtered(merged).filter(keep);
     nothingMatched = hits.length === 0;
     ranked = nothingMatched ? [] : await hop(vault, hits, all, (m) => recalled(m, { of: terms.length }), (r) => !old(r) && matches(r, args) && !args.replaced && inScope(r));
@@ -250,17 +250,22 @@ function recaller(all: readonly Memory[], now: Date): Recaller {
 const old = (r: Recalled) => r.replacedBy !== null || r.ended !== null;
 
 /** The word ranking and the memories close in meaning, fused; replaced and ended memories still last (spec part 5). */
-async function withMeaning(options: MeaningOptions, query: string, all: readonly Memory[], byWords: Recalled[], meaningOnly: (m: Memory) => Recalled): Promise<Recalled[]> {
-  const near = await closest(options, query, all.map((m) => m.path));
-  if (near.length === 0) return byWords;
+async function withMeaning(options: MeaningOptions, query: string, all: readonly Memory[], byWords: Recalled[], meaningOnly: (m: Memory, weak: boolean) => Recalled): Promise<Recalled[]> {
+  const found = await closest(options, query, all.map((m) => m.path));
+  if (found.length === 0) return byWords;
+  const near = found.map(([p]) => p);
+  const sim = new Map(found);
   const word = new Map(byWords.map((r) => [r.path, r]));
   const byPath = new Map(all.map((m) => [m.path, m]));
   // A weak word match is weak evidence: it joins the fusion only when meaning finds it too, and otherwise comes after.
   const strong = byWords.filter((r) => !r.weak).map((r) => r.path);
   const fused = fuse(strong, near, options.k);
   const weakOnly = byWords.filter((r) => r.weak && !fused.includes(r.path)).map((r) => r.path);
+  const close = new Set(near);
   const merged = [...fused, ...weakOnly].flatMap((p) => {
-    const r = word.get(p) ?? (byPath.has(p) ? meaningOnly(byPath.get(p)!) : undefined);
+    const w = word.get(p);
+    // Meaning backs a weak word match: it is a match, not a `weak match`.
+    const r = w ? (w.weak && close.has(p) && sim.get(p)! >= (options.sure ?? 0) ? { ...w, weak: false } : w) : byPath.has(p) ? meaningOnly(byPath.get(p)!, sim.get(p)! < (options.sure ?? 0)) : undefined;
     return r ? [r] : [];
   });
   return merged.sort((a, b) => Number(old(a)) - Number(old(b)));

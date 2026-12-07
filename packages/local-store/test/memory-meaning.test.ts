@@ -69,6 +69,15 @@ describe("recall by meaning", () => {
     expect(found.memories[0]!.meaningOnly).toBe(true);
   });
 
+  it("marks a meaning-only match below `sure` weak, so recall says there is no good match", async () => {
+    await open(files);
+    const found = await recallMemories(vault!, { query: "which typeface for headers", limit: 10, meaning: { source: source({ "fonts.md": 0.55 }), floor: 0.5, sure: 0.6 } }, now);
+    expect(names(found)).toEqual(["fonts.md"]);
+    expect(found.memories[0]!.weak).toBe(true);
+    const sure = await recallMemories(vault!, { query: "which typeface for headers", limit: 10, meaning: { source: source({ "fonts.md": 0.65 }), floor: 0.5, sure: 0.6 } }, now);
+    expect(sure.memories[0]!.weak).toBe(false);
+  });
+
   it("still says nothing matched when every memory is below the floor", async () => {
     await open(files);
     const found = await recall("which typeface for headers", { "fonts.md": 0.45, "release.md": 0.2 });
@@ -91,6 +100,20 @@ describe("recall by meaning", () => {
     const found = await recall("release font typeface", { "fonts.md": 0.8 });
     expect(names(found)).toEqual(["fonts.md", "release.md"]);
     expect(found.memories[1]!.weak).toBe(true);
+  });
+
+  it("does not call a weak word match weak when meaning finds it too", async () => {
+    await open(files);
+    // "release" is 1 of 3 words in release.md, but the question means it.
+    const found = await recall("release font typeface", { "release.md": 0.7 });
+    expect(names(found)).toEqual(["release.md", "fonts.md"]); // "font" is a weak word match for fonts.md, unbacked
+    expect(found.memories.map((m) => m.weak)).toEqual([false, true]);
+  });
+
+  it("keeps a weak word match weak when meaning finds it only below `sure`", async () => {
+    await open(files);
+    const found = await recallMemories(vault!, { query: "release font typeface", limit: 10, meaning: { source: source({ "release.md": 0.55 }), floor: 0.5, sure: 0.6 } }, now);
+    expect(found.memories.find((m) => m.path === "Memory/release.md")!.weak).toBe(true);
   });
 
   it("never puts a replaced memory above its replacement, however close it is", async () => {

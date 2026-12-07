@@ -30,17 +30,24 @@ MODELS = {
                         pool="cls", query="", passage="", max=512),
     "voyage-nano": dict(repo="onnx-community/voyage-4-nano-ONNX", onnx="onnx/model_q4.onnx", data=["onnx/model_q4.onnx_data"], tok="tokenizer.json",
                         pool="mean", query="Represent the query for retrieving supporting documents: ", passage="Represent the document for retrieval: ", max=1024),
+    # EmbeddingGemma's card: "title: {title} | text: {content}" when a document has a real title (review, round 4).
+    "gemma-300m-titled": dict(repo="onnx-community/embeddinggemma-300m-ONNX", onnx="onnx/model_q4.onnx", data=["onnx/model_q4.onnx_data"], tok="tokenizer.json",
+                              pool="sentence", query="task: search result | query: ", passage="title: none | text: ", titled=True, max=1024),
     "qwen3-0.6b": dict(repo="onnx-community/Qwen3-Embedding-0.6B-ONNX", onnx="onnx/model_int8.onnx", tok="tokenizer.json", pool="last",
                        query="Instruct: Given a question, retrieve the saved memory that answers it\nQuery:", passage="", max=1024),
 }
 
-def memory_text(source: str) -> str:
+def memory_title(source: str) -> str | None:
+    m = re.search(r'^title:\s*"?(.*?)"?\s*$', source.split("\n---", 1)[0], re.M) if source.startswith("---") else None
+    return m.group(1) if m else None
+
+def memory_text(source: str, title: bool = True) -> str:
     """Title, asks, tags and text together (spec part 4); frontmatter keys other than those are dropped."""
     m = re.match(r"---\n(.*?)\n---\n?(.*)", source, re.S)
     if not m:
         return source.strip()
     fm, body = m.group(1), m.group(2)
-    keep = [v.strip().strip('"') for k, v in re.findall(r"^(title|asks|tags|topic):\s*(.*)$", fm, re.M)]
+    keep = [v.strip().strip('"') for k, v in re.findall(r"^(title|asks|tags|topic):\s*(.*)$", fm, re.M) if title or k != "title"]
     return "\n".join([*keep, body.strip()])
 
 class Embedder:
@@ -102,9 +109,16 @@ def main():
         times.sort()
         print(json.dumps({"model": name, "p50ms": round(times[len(times) // 2], 1), "p95ms": round(times[int(len(times) * 0.95) - 1], 1)}))
         return
-    memories = {f"Memory/{p.name}": e.passage(memory_text(p.read_text())).round(5).tolist() for p in sorted((BENCH / "set").glob("*.md"))}
+    def passage(source: str) -> list[float]:
+        title = memory_title(source) if e.spec.get("titled") else None
+        if title:
+            return e.one(f"title: {title} | text: {memory_text(source, title=False)}").round(5).tolist()
+        return e.passage(memory_text(source)).round(5).tolist()
+    memories = {f"Memory/{p.name}": passage(p.read_text()) for p in sorted((BENCH / "set").glob("*.md"))}
     queries = {}
-    for f in ["questions.json", "holdout.json", "meaning-holdout.json", "meaning-holdout-2.json"]:
+    for f in ["questions.json", "holdout.json", "meaning-holdout.json", "meaning-holdout-2.json", "meaning-offtopic.json", "meaning-thai.json"]:
+        if not (BENCH / f).exists():
+            continue
         for q in json.loads((BENCH / f).read_text()):
             if "query" in q and q["query"] not in queries:
                 queries[q["query"]] = e.query(q["query"]).round(5).tolist()

@@ -15,6 +15,8 @@ export interface MeaningOptions {
   floor: number;
   /** The fusion constant; 60 is the usual one. */
   k?: number;
+  /** A memory found by meaning alone and less close than this is a `weak match`: shown, but recall says no good match. */
+  sure?: number;
 }
 
 /** Two best-first lists merged by reciprocal rank fusion: each place adds 1 / (k + rank). Ties keep word order first. */
@@ -25,8 +27,8 @@ export function fuse(word: readonly string[], meaning: readonly string[], k = 60
   return first.sort((a, b) => score.get(b)! - score.get(a)! || first.indexOf(a) - first.indexOf(b));
 }
 
-/** The paths at or above `floor`, closest first; `[]` when the source has nothing or fails (recall falls back to words). */
-export async function closest(options: MeaningOptions, query: string, paths: readonly string[]): Promise<string[]> {
+/** The paths at or above `floor` with their similarity, closest first; `[]` when the source has nothing or fails. */
+export async function closest(options: MeaningOptions, query: string, paths: readonly string[]): Promise<[string, number][]> {
   let sims: Map<string, number> | null;
   try {
     sims = await options.source.similar(query, paths);
@@ -34,5 +36,5 @@ export async function closest(options: MeaningOptions, query: string, paths: rea
     return [];
   }
   if (!sims) return [];
-  return [...sims].filter(([, s]) => s >= options.floor).sort((a, b) => b[1] - a[1]).map(([p]) => p);
+  return [...sims].filter(([, s]) => s >= options.floor).sort((a, b) => b[1] - a[1]);
 }

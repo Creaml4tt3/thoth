@@ -55,6 +55,38 @@ replacement and the old one is in `mustNotOutrank`. Each model kept its floor fr
   floor, which is set where every `none` question stays "nothing matched". A floor that adapts to each question is a
   Part B idea, to be measured on the first two files only.
 
+## Round 4: honesty on questions memory cannot answer
+
+A fresh reviewer asked whether meaning search answers questions it should not. Two new files, frozen before scoring:
+`meaning-offtopic.json` (43 full-sentence questions near the memories' topics that no memory answers, 12 in Thai)
+and `meaning-thai.json` (30 questions aimed at the 16 Thai memories, 20 in Thai). With the 15 `none` questions of
+round 1, that is 58 questions that should get "nothing matched".
+
+**A fixed floor alone forces a hard trade.** Near-topic questions ("Which lens did Fon use", "Jay's hourly rate") are
+as close in meaning to a memory as many real paraphrases. To keep wrong answers to 10 of 58, the floor has to rise to
+0.45 (voyage) or 0.51 (Gemma), and blind Hit@3 falls to 0.60 and 0.32. At every honesty level voyage keeps more right
+answers; it also separates answerable from off-topic questions better (AUC of the top similarity 0.80 vs 0.76).
+EmbeddingGemma with its "title | text" format changed nothing.
+
+**Two thresholds fix it.** A low floor (0.30) decides what meaning may show; a second, `sure`, decides what counts as
+a good match. A memory found by meaning alone below `sure` is shown as a `weak match`, exactly as Phase 1 shows a
+memory that shares only one word, and a recall of only weak matches says there was no good match. A weak word match
+that meaning also finds is upgraded only at or above `sure`.
+
+| Floor 0.30 | Off-topic wrongly answered (of 58) | Blind Hit@3 (100) | of which shown as good | Thai (30) | Paraphrase (15) | Other types |
+|---|---|---|---|---|---|---|
+| Words only | 2 | 22 | 6 | 13 | 0.07 | Phase 1 |
+| voyage-4-nano, sure 0.56 | **2** | **93** | 21 | **28** | 0.93 | none worse; project and link up |
+| EmbeddingGemma-300m, sure 0.62 | **2** | 91 | 11 | 26 | 1.00 | none worse; project and link up |
+
+- `none` stays 1.00 and the stale rate 0 at every `sure` tried (0.50 to 0.66).
+- **Caveat:** `sure` was read off the 58 honesty questions. Split the 43 off-topic questions in halves (even and odd), pick
+  the lowest `sure` that does best on one half and score the other: 3 of 21 wrongly answered for both models picked on
+  the even half, 1 of 22 picked on the odd half (words only: 1 on each). Part B should set `sure` on these
+  files and freeze a new off-topic set to check it.
+- "Shown as good" is the stricter count: the answer is in the top 3 and recall did not call the results weak. Most
+  meaning finds come labelled `weak match`, which tells the agent to check them rather than trust them.
+
 ## e5-small (`intfloat/multilingual-e5-small`, `onnx/model_qint8_avx512_vnni.onnx`, 384 dims)
 
 Floor 0.84. p95 for recall and merge on 2,000 memories (query embedding not included): 11.4 ms.

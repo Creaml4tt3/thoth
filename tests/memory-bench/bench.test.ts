@@ -286,3 +286,44 @@ describe.runIf(env("THOTH_BENCH_MEANING"))("meaning search spike (THOTH_BENCH_ME
     1_800_000,
   );
 });
+
+describe.runIf(env("THOTH_BENCH_MEANING_SWEEP"))("meaning search, round 4: right answers against honesty (THOTH_BENCH_MEANING_SWEEP=1)", () => {
+  it(
+    "scores every cached model at every floor, on the same questions",
+    async () => {
+      const cache = join(BENCH_DIR, "meaning", "cache");
+      const models = (process.env.THOTH_BENCH_MODELS ?? "gemma-300m,gemma-300m-titled,voyage-nano").split(",");
+      const none = [...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))].filter((q) => q.type === "none");
+      const offtopic = await loadQuestions("meaning-offtopic.json");
+      const blind = [...(await loadQuestions("meaning-holdout.json")), ...(await loadQuestions("meaning-holdout-2.json"))];
+      const thai = await loadQuestions("meaning-thai.json");
+      const set = await openBenchVault();
+      const lines: string[] = [];
+      try {
+        for (const name of models) {
+          const vectors = JSON.parse(await readFile(join(cache, `${name}.json`), "utf8")) as VectorFile;
+          // floor: below it meaning finds nothing; sure: a meaning-only match below it is shown as a `weak match`, and a
+          // recall of only weak matches says there was no good one (the Phase 1 rule for weak word matches).
+          const rows: { floor: number; sure: number; wrong: number; blind: number; thai: number }[] = [];
+          for (const floor of [0.3, 0.33, 0.36, 0.39, 0.42]) {
+            for (let s = Math.round(floor * 100); s <= 66; s += 2) {
+              const sure = s / 100;
+              const run = await runBench({ questions: [...none, ...offtopic, ...blind, ...thai], recall: recallAdapter(set.vault, { source: vectorSource(vectors), floor, sure }), now: BENCH_NOW });
+              const hits = (qs: Question[]) => run.rows.filter((r) => qs.some((q) => q.id === r.q.id) && hitAt3(r.q, r.a) === 1).length;
+              rows.push({ floor, sure, wrong: none.length + offtopic.length - hits([...none, ...offtopic]), blind: hits(blind), thai: hits(thai) });
+            }
+          }
+          lines.push(`## ${name}`, "", "| floor | sure | off-topic wrongly answered (of 58) | blind right (of 100) | Thai right (of 30) |", "|---|---|---|---|---|");
+          for (const r of rows) lines.push(`| ${r.floor.toFixed(2)} | ${r.sure.toFixed(2)} | ${r.wrong} | ${r.blind} | ${r.thai} |`);
+          lines.push("");
+        }
+      } finally {
+        await set.close();
+      }
+      const day = new Date().toISOString().slice(0, 10);
+      await writeFile(join(BENCH_DIR, "results", `${day}-meaning-sweep.run.md`), [`# Meaning search round 4 sweep: ${day}`, "", ...lines].join("\n"));
+      expect(lines.length).toBeGreaterThan(0);
+    },
+    1_800_000,
+  );
+});
