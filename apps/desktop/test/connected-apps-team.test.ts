@@ -81,6 +81,24 @@ describe("Team memory for connected apps (ADR-0052 rule 8)", () => {
     expect(await ask(client, { tool: "team_remember", args: { ...target, op: "update", page: { id: "nope" }, text: "x", app: "Codex" } as never })).toMatchObject({ error: { code: "NOT_FOUND" } });
   });
 
+  it("team_remember keeps asks, replaces and until as plain frontmatter (ADR-0061)", async () => {
+    const { client, proposed } = fakeClient();
+    const extras = { asks: ["morning meeting", " "], replaces: "Team memory/Tea.md", until: "2027-01-31" };
+    const made = await ask(client, { tool: "team_remember", args: { ...target, op: "remember", text: "Standups are at nine.", kind: "work", certainty: "stated", app: "Codex", ...extras } as never });
+    expect(made).toMatchObject({ result: { status: "pending" } });
+    const markdown = proposed[0]!.markdown;
+    expect(markdown).toMatch(/asks:\n {2}- morning meeting\n/);
+    expect(markdown).toContain("replaces: Team memory/Tea.md");
+    expect(markdown).toContain("until: 2027-01-31");
+    const updated = await ask(client, { tool: "team_remember", args: { ...target, op: "update", page: { id: "p1" }, until: "2027-02-01", app: "Codex" } as never });
+    expect(updated).toMatchObject({ result: { status: "pending" } });
+    expect(proposed[1]!.markdown).toContain("until: 2027-02-01");
+    expect(proposed[1]!.markdown).toContain("The team drinks tea.");
+    // The same limits as a Private Space; the server's recall ignores the fields until its follow-up.
+    const refused = await ask(client, { tool: "team_remember", args: { ...target, op: "remember", text: "x", kind: "note", certainty: "inferred", app: "Codex", until: "2020-01-01" } as never });
+    expect(refused).toMatchObject({ error: { code: "BAD_ARGUMENT" } });
+  });
+
   it("passes the server's refusals on in the codes apps know", async () => {
     const problem = (code: string, status: number) => new ProblemError({ type: "about:blank", title: code, status, code, detail: `${code} here` } as never);
     for (const [code, status, want] of [["forbidden", 403, "DENIED"], ["quota_exceeded", 409, "TOO_MANY"], ["unauthenticated", 401, "DENIED"], ["internal_error", 500, "INTERNAL"]] as const) {

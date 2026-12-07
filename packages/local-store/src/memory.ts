@@ -159,7 +159,7 @@ const date = (value: unknown): string | null => {
 };
 
 /** `until` as written, when it is an ISO date: `soon` or `12` is no end date, never a reason to drop a memory. */
-const isoDate = (value: unknown): string | null => {
+export const isoDate = (value: unknown): string | null => {
   const t = date(value);
   return t !== null && /^\d{4}-\d{2}-\d{2}(?:$|T)/.test(t) ? t : null;
 };

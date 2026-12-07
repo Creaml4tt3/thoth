@@ -730,11 +730,24 @@ export interface McpMemoryFilter {
   tags?: string[];
   /** ISO 8601 date or time. */
   since?: string;
+  /** ISO 8601 date or time: updated at or before it. */
+  until?: string;
+  /** recall: the repo or project the agent works in (ADR-0061). */
+  project?: string;
+  /** recall: only the memories another one replaces. */
+  replaced?: boolean;
+}
+
+/** What `remember` and `update_memory` may add (ADR-0061): other ways to ask, the memory it replaces, and a last day. */
+interface McpMemoryExtras {
+  asks?: string[];
+  replaces?: string;
+  until?: string;
 }
 
 /** A memory change an app asked for; `app` is its (self-reported) name, written as the memory's source. */
 export type McpMemoryChange =
-  | {
+  | (McpMemoryExtras & {
       op: "remember";
       text: string;
       kind: NonNullable<McpMemoryFilter["kind"]>;
@@ -743,8 +756,8 @@ export type McpMemoryChange =
       tags?: string[];
       certainty: "stated" | "inferred";
       app: string;
-    }
-  | {
+    })
+  | (McpMemoryExtras & {
       op: "update";
       page: { path: string } | { id: string };
       text?: string;
@@ -752,7 +765,7 @@ export type McpMemoryChange =
       expected?: string;
       certainty?: "stated" | "inferred";
       app: string;
-    }
+    })
   | { op: "forget"; page: { path: string } | { id: string } };
 
 /** The codes a window's answer may carry; the host passes them to the app. */

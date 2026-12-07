@@ -22,6 +22,7 @@ import {
   listSkills,
   readSkill,
   type Memory,
+  type Recalled,
   type Vault,
   type Writer,
 } from "@thoth/local-store";
@@ -95,7 +96,14 @@ async function run(vault: Vault, request: McpRequest, now: Date, options: Answer
     }
     case "recall": {
       const found = await recallMemories(vault, { ...request.args, folder: checkMemoryFolder(request.args.folder) }, now);
-      return { about: found.about && memoryOut(found.about, now, true), memories: found.memories.map((m) => memoryOut(m, now, true)), total: found.total };
+      return {
+        about: found.about && memoryOut(found.about, now, true),
+        memories: found.memories.map((m) => memoryOut(m, now, true)),
+        total: found.total,
+        heldBack: found.heldBack,
+        nothingMatched: found.nothingMatched,
+        unknownProject: found.unknownProject,
+      };
     }
     case "list_memories": {
       const found = await listMemories(vault, { ...request.args, folder: checkMemoryFolder(request.args.folder) });
@@ -137,8 +145,8 @@ async function run(vault: Vault, request: McpRequest, now: Date, options: Answer
   }
 }
 
-/** A memory as the host builds answers from it; `text` only for recall. */
-function memoryOut(m: Memory, now: Date, withText: boolean) {
+/** A memory as the host builds answers from it; `text` only for recall, and how it was found for a recalled one. */
+function memoryOut(m: Memory | Recalled, now: Date, withText: boolean) {
   const out = {
     path: m.path,
     id: m.id,
@@ -153,8 +161,12 @@ function memoryOut(m: Memory, now: Date, withText: boolean) {
     certainty: m.certainty,
     ageDays: ageDays(m, now),
     stale: isStale(m, now),
+    asks: m.asks,
+    replaces: m.replaces,
+    until: m.until,
   };
-  return withText ? { ...out, text: m.text } : out;
+  const found = "score" in m ? { score: m.score, matched: m.matched, of: m.of, weak: m.weak, replacedBy: m.replacedBy, ended: m.ended, linkedFrom: m.linkedFrom } : {};
+  return withText ? { ...out, ...found, text: m.text } : { ...out, ...found };
 }
 
 function summary(page: PageSummary): { id: string; path: string; title: string } {
