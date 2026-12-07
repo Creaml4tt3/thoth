@@ -262,13 +262,13 @@ describe("Meaning search over all notes (Phase 2, plan Task 7)", () => {
     await mkdir(root);
     const t = await transport({ allowRoots: [root], dataDir: join(base, "meaning-data") });
     const { vault } = await t.call("vault.open", { root });
-    expect(await t.call("meaning.scope.get", { vault })).toBe("memories");
+    expect(await t.call("meaning.scope.get", { vault })).toEqual({ scope: "memories", building: null });
     expect(await t.call("meaning.pages", { vault, query: "typeface", limit: 5 })).toBeNull();
     await expect(t.call("meaning.scope.set", { vault, scope: "everything" } as never)).rejects.toMatchObject({ code: "BAD_ARGUMENT" });
     await expect(t.call("meaning.pages", { vault, query: "x", limit: 0 })).rejects.toMatchObject({ code: "BAD_ARGUMENT" });
     // The module is not installed: the switch is kept, nothing is built, search stays words (pages stay null).
     expect(await t.call("meaning.scope.set", { vault, scope: "all" })).toBe("all");
-    expect(await t.call("meaning.scope.get", { vault })).toBe("all");
+    expect(await t.call("meaning.scope.get", { vault })).toEqual({ scope: "all", building: null });
     expect(await t.call("meaning.pages", { vault, query: "typeface", limit: 5 })).toBeNull();
     expect(await t.call("meaning.scope.set", { vault, scope: "memories" })).toBe("memories");
     await expect(t.call("meaning.scope.get", { vault: "nope" } as never)).rejects.toMatchObject({ code: "BAD_HANDLE" });
@@ -297,6 +297,10 @@ describe("OCR module (ADR-0055)", () => {
     expect(await t.call("ocr.cancel", {})).toBeNull();
     // Meaning search in recall (Phase 2): nothing installed, so null, never an error.
     expect(await t.call("meaning.status", {})).toBeNull();
+    // Its card is the same command with `module: "meaning"`; no model is offered or installed here.
+    const card = (await t.call("module.status", { module: "meaning" })) as unknown as { installed: string | null; job: { state: string } };
+    expect(card).toMatchObject({ installed: null, job: { state: "idle" } });
+    await expect(t.call("module.status", { module: "audio" } as never)).rejects.toMatchObject({ code: "BAD_ARGUMENT" });
   });
 });
 

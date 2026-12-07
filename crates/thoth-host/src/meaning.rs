@@ -236,7 +236,7 @@ impl EmbedProgram {
                 return Err(missing());
             }
             if ![&runtime, &program, &model].into_iter().all(|d| verified_once(d)) {
-                return Err(HostError::new("MEANING_FAILED", "The meaning search files changed on disk. Remove meaning search and download it again."));
+                return Err(HostError::new("MEANING_CHANGED", "The meaning search files changed on disk. Remove meaning search and download it again."));
             }
             Ok(Program { exe: program.join(EMBED_EXE), ort: Some(ort), model })
         })
@@ -647,7 +647,7 @@ mod tests {
         let before = std::fs::metadata(&weights).unwrap().modified().unwrap();
         std::fs::write(&weights, b"WEIGHTS").unwrap();
         std::fs::File::options().write(true).open(&weights).unwrap().set_modified(before + Duration::from_secs(5)).unwrap();
-        assert_eq!((program.0)().unwrap_err().code, "MEANING_FAILED");
+        assert_eq!((program.0)().unwrap_err().code, "MEANING_CHANGED");
     }
 
     #[test]

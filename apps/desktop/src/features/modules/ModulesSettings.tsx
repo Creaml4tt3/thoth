@@ -3,10 +3,11 @@ import type { ModuleModel, Modules } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { createModuleService } from "./service.ts";
+import { MeaningCard } from "./MeaningCard.tsx";
 import "../updates/updates.css";
 
 /**
- * Settings → Modules (ADR-0055): OCR, a separate download. Two choices, Fast and Second opinion, each with its size,
+ * Settings → Modules (ADR-0055): OCR and meaning search, each a separate download. Two choices, Fast and Second opinion, each with its size,
  * Download / Update / Remove / Cancel and a plain line for each failure; and "Update OCR models automatically" (off by
  * default). Nothing is downloaded until the person clicks.
  */
@@ -45,6 +46,7 @@ export function ModulesSettings({ host }: { host: Modules }) {
           )}
         </>
       )}
+      {host.meaning && <MeaningCard host={host.meaning} />}
     </section>
   );
 }

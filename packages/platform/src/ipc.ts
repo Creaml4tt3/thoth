@@ -63,6 +63,12 @@ export type HostErrorCode =
   | "OCR_TIMEOUT"
   | "OCR_CANCELLED"
   | "OCR_FAILED"
+  /** Meaning search (Phase 2): another download runs, meaning search itself is downloading, it is not downloaded yet, it could not start or answered wrongly, or its files changed on disk. */
+  | "MODULE_BUSY"
+  | "MEANING_BUSY"
+  | "MEANING_NOT_INSTALLED"
+  | "MEANING_FAILED"
+  | "MEANING_CHANGED"
   | "INTERNAL";
 
 export interface HostError {
@@ -332,15 +338,17 @@ export interface Commands {
    */
   "update.restart": { args: { evenIfRunning?: boolean; reopen?: string }; result: RestartAnswer };
   // ---- The OCR module (ADR-0055). Desktop only: the host downloads, checks and runs it; nothing leaves the computer.
+  // `module` picks the card: `"ocr"` (the default; `model` names the model) or `"meaning"` (meaning search, one model; the
+  // answer is then a `MeaningModuleStatus`, which `remoteModules` narrows).
   /** The module and its two models. `refresh`: read the signed model list now (Settings → Modules opened). */
-  "module.status": { args: { refresh?: boolean }; result: ModuleStatus };
-  /** Download was clicked: the model, and the program too if it is missing or older. Progress comes as `module.progress`. */
-  "module.install": { args: { model: OcrModel }; result: ModuleStatus };
-  "module.cancel": { args: Record<string, never>; result: ModuleStatus };
+  "module.status": { args: { refresh?: boolean; module?: ModuleName }; result: ModuleStatus };
+  /** Download was clicked: the model, and the program too if it is missing or older. Progress comes as `module.progress` (meaning: `module.meaning.progress`). */
+  "module.install": { args: { model?: OcrModel; module?: ModuleName }; result: ModuleStatus };
+  "module.cancel": { args: { module?: ModuleName }; result: ModuleStatus };
   /** Removes a model (a read going is stopped first); the program goes with the last one. */
-  "module.remove": { args: { model: OcrModel }; result: ModuleStatus };
-  /** "Update OCR models automatically" (off by default). */
-  "module.settings": { args: { autoUpdate: boolean }; result: ModuleStatus };
+  "module.remove": { args: { model?: OcrModel; module?: ModuleName }; result: ModuleStatus };
+  /** "Update OCR models automatically" (off by default); meaning search has its own switch. */
+  "module.settings": { args: { autoUpdate: boolean; module?: ModuleName }; result: ModuleStatus };
   /**
    * Request bytes: the image (PNG or JPEG, up to 20 MB) or the PDF (up to 50 MB; the first 50 pages). `model` omitted:
    * Fast if it is downloaded, else Second opinion. Pages read come as `ocr.progress`.
@@ -360,7 +368,7 @@ export interface Commands {
   "meaning.fill": { args: { vault: string; folder: string }; result: null };
   // ---- Meaning search over all notes (Phase 2, spec part 6): a switch per Private Space, kept by the host.
   /** Whether this Private Space's notes are searched by meaning too (default `memories`: memories only). */
-  "meaning.scope.get": { args: { vault: string }; result: MeaningScope };
+  "meaning.scope.get": { args: { vault: string }; result: MeaningScopeState };
   /**
    * Sets it. `all` starts the first build in the background (progress as `meaning.build.progress`) if the module is
    * installed, else when it is; `memories` deletes every page vector. Returns the scope now kept.
@@ -863,6 +871,44 @@ export interface MeaningSimilar {
 }
 
 export type MeaningScope = "memories" | "all";
+
+/** `meaning.scope.get`: the switch, and the page build running now for this Private Space (null: none), so a window that opens mid-build shows it. */
+export interface MeaningScopeState {
+  scope: MeaningScope;
+  building: { done: number; total: number } | null;
+}
+
+export type ModuleName = "ocr" | "meaning";
+
+export type MeaningJob =
+  | { state: "idle" }
+  | { state: "downloading"; received: number; total: number | null }
+  | { state: "checking" }
+  | { state: "failed"; reason: "offline" | "verify" | "disk" | "cancelled" | "failed" | "test" };
+
+/** Meaning search's card (`module.status` with `module: "meaning"`). `reason` says why it is not available. */
+export interface MeaningModuleStatus {
+  available: boolean;
+  reason: "computer" | "build" | null;
+  model: string | null;
+  installed: string | null;
+  program: string | null;
+  /** The newer model version the signed list offers, if any. */
+  update: string | null;
+  downloadSize: number;
+  /** Bytes the downloaded model uses. */
+  size: number;
+  offered: boolean;
+  autoUpdate: boolean;
+  job: MeaningJob;
+}
+
+/** The host's `meaning.fill.progress` event: memories embedded so far, of those to do. */
+export interface MeaningFillProgress {
+  vault: string;
+  done: number;
+  total: number;
+}
 
 /** The pages of a `meaning.pages` answer, closest first, with the model's numbers `search` merges them by. */
 export interface MeaningPages {

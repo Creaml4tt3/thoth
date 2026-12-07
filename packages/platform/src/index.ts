@@ -7,7 +7,7 @@
 import type { AgentHost } from "@thoth/agent-core";
 import type { SourceHost } from "@thoth/importer-core";
 import type { SqlDriver, VaultFs, Writer } from "@thoth/local-store";
-import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, InstallState, LinkPreview, MeaningPages, MeaningScope, MeaningSettings, MeaningSimilar, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
+import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, InstallState, LinkPreview, MeaningFillProgress, MeaningModuleStatus, MeaningPages, MeaningScopeState, MeaningScope, MeaningSettings, MeaningSimilar, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
 
 export type * from "./ipc.ts";
 
@@ -54,8 +54,10 @@ export interface MeaningSearch {
   /** Embeds the memories of `folder` without a vector, in the background. */
   fill(folder: string): Promise<void>;
   /** Whether this Private Space's pages are searched by meaning too. */
-  scope(): Promise<MeaningScope>;
+  scope(): Promise<MeaningScopeState>;
   setScope(scope: MeaningScope): Promise<MeaningScope>;
+  /** This Space's page build progress (the host's `meaning.build.progress`, for this Space only). Returns the remover. */
+  onBuildProgress?(listener: (progress: { done: number; total: number }) => void): Promise<() => void>;
   /** The pages closest in meaning to `query` (what `Vault.search` merges in); null: words only. */
   pages(query: string, limit: number): Promise<MeaningPages | null>;
 }
@@ -176,6 +178,21 @@ export interface Modules {
   onProgress(listener: (status: ModuleStatus) => void): Promise<() => void>;
   /** The host's `ocr.progress` events: pages read so far. */
   onReadProgress(listener: (progress: { page: number; pages: number }) => void): Promise<() => void>;
+  /** Meaning search's card (the same `module.*` commands with `module: "meaning"`). Absent: this host has none. */
+  readonly meaning?: MeaningModule;
+}
+
+/** Meaning search as a module: one model, its own download and its own automatic-update switch. */
+export interface MeaningModule {
+  status(options?: { refresh?: boolean }): Promise<MeaningModuleStatus>;
+  install(): Promise<MeaningModuleStatus>;
+  cancel(): Promise<MeaningModuleStatus>;
+  remove(): Promise<MeaningModuleStatus>;
+  setAutoUpdate(on: boolean): Promise<MeaningModuleStatus>;
+  /** The host's `module.meaning.progress` events (the whole status). */
+  onProgress(listener: (status: MeaningModuleStatus) => void): Promise<() => void>;
+  /** The host's `meaning.fill.progress` events: memories made ready for meaning search so far. */
+  onFillProgress(listener: (progress: MeaningFillProgress) => void): Promise<() => void>;
 }
 
 /** Connected apps (ADR-0021): the user's settings, and the requests the host sends a window to answer. */

@@ -35,7 +35,7 @@ class FakeMeaning implements MeaningSearch {
   }
   scopeNow: MeaningScope = "memories";
   async scope() {
-    return this.scopeNow;
+    return { scope: this.scopeNow, building: null };
   }
   async setScope(scope: MeaningScope) {
     this.scopeNow = scope;

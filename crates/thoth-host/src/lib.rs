@@ -39,6 +39,8 @@ pub mod opened;
 mod page_meaning;
 /// The event of a meaning build's progress (`{ vault, done, total }`), for the shell to send to the windows.
 pub use page_meaning::BUILD_EVENT as MEANING_BUILD_EVENT;
+/// The event of the memory fill's progress (`{ vault, done, total }`), the same shape as a build's.
+pub const MEANING_FILL_EVENT: &str = "meaning.fill.progress";
 pub mod paths;
 pub mod recall_meaning;
 pub mod remote;
@@ -68,7 +70,7 @@ use source::{OpenFile, Source};
 use sql::Sql;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use updates::{UpdateOptions, Updates};
 use vault_fs::VaultFs;
@@ -728,16 +730,17 @@ impl Host {
             "update.status" => json(self.update_status(bool_arg(args, "reopen")?)),
             "update.restart" => json(self.update_restart(args)?),
             // The OCR module (ADR-0055): downloads only after Download; progress comes as `module.progress`.
+            // `module` picks the card: OCR (the default) or meaning search; each has its own status and job.
             "module.status" => {
                 if bool_arg(args, "refresh")? {
                     self.modules.refresh();
                 }
-                json(self.modules.status())
+                json(if modules_meaning(args)? { self.modules.meaning_status() } else { self.modules.status() })
             }
-            "module.install" => json(self.modules.install(modules_model(args)?)?),
-            "module.cancel" => json(self.modules.cancel()),
-            "module.remove" => json(self.modules.remove(modules_model(args)?)?),
-            "module.settings" => json(self.modules.settings(args)?),
+            "module.install" => json(if modules_meaning(args)? { self.modules.install_meaning()? } else { self.modules.install(modules_model(args)?)? }),
+            "module.cancel" => json(if modules_meaning(args)? { self.modules.cancel_meaning() } else { self.modules.cancel() }),
+            "module.remove" => json(if modules_meaning(args)? { self.modules.remove_meaning()? } else { self.modules.remove(modules_model(args)?)? }),
+            "module.settings" => json(if modules_meaning(args)? { self.modules.meaning_settings(args)? } else { self.modules.settings(args)? }),
             // The bytes are the image or PDF; they go to the program on stdin and nowhere else. Pages: `ocr.progress`.
             "ocr.read" => {
                 let data = bytes.ok_or_else(|| HostError::bad_argument("ocr.read needs request bytes"))?;
@@ -756,7 +759,11 @@ impl Host {
                 null()
             }
             // Meaning search over all notes (spec part 6): a switch per Private Space, and the pages closest in meaning.
-            "meaning.scope.get" => json(json!(page_meaning::load_scope(&self.vault(args)?.index_db).as_str())),
+            "meaning.scope.get" => {
+                let entry = self.vault(args)?;
+                let building = page_meaning::building_progress(&self.meaning_env(), &entry.root).map(|(done, total)| json!({ "done": done, "total": total }));
+                json(json!({ "scope": page_meaning::load_scope(&entry.index_db).as_str(), "building": building }))
+            }
             "meaning.scope.set" => {
                 let entry = self.vault(args)?;
                 let scope =
@@ -1127,7 +1134,7 @@ impl Host {
     fn meaning_fill(&self, args: &Value) -> HostResult<()> {
         let entry = self.vault(args)?;
         let folder = mcp::tools::memory_folder(str_arg(args, "folder")?)?;
-        start_fill(&self.meaning_env(), &entry, &folder);
+        start_fill(&self.meaning_env(), &entry, str_arg(args, "vault")?, &folder);
         Ok(())
     }
 
@@ -1638,17 +1645,24 @@ fn hex_digest(bytes: &[u8]) -> String {
 }
 
 /// Embeds the memories of `folder` in `entry`'s Space that have no vector, on a thread of its own, one at a time per Space.
-fn start_fill(env: &page_meaning::Env, entry: &Arc<VaultEntry>, folder: &str) {
+fn start_fill(env: &page_meaning::Env, entry: &Arc<VaultEntry>, handle: &str, folder: &str) {
     let Some((key, _)) = env.modules.meaning_thresholds() else { return };
     let Some(index) = meaning::MeaningIndex::open_beside(&entry.index_db, &key) else { return };
     if !lock(&env.meaning.filling).insert(entry.root.clone()) {
         return;
     }
-    let (env, entry, folder) = (env.clone(), entry.clone(), folder.to_owned());
+    let (env, entry, handle, folder) = (env.clone(), entry.clone(), handle.to_owned(), folder.to_owned());
     std::thread::spawn(move || {
         let texts = mcp::closed::meaning_texts(&entry.fs, &folder);
-        let pairs: Vec<(&str, &str)> = texts.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
-        env.meaning.searcher.fill(env.modules.embedder(), &index, &pairs);
+        let rows: Vec<(String, String)> = texts.iter().map(|(p, t)| (recall_meaning::row_key(p), t.clone())).collect();
+        let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        let mut report = |done: usize, total: usize| {
+            if done == total || last.elapsed() >= std::time::Duration::from_millis(250) {
+                last = std::time::Instant::now();
+                (env.events)(MEANING_FILL_EVENT, json!({ "vault": handle, "done": done, "total": total }));
+            }
+        };
+        env.meaning.searcher.fill_rows(env.modules.embedder(), &index, &rows, &AtomicBool::new(false), &mut report);
         lock(&env.meaning.filling).remove(&entry.root);
     });
 }
@@ -1663,7 +1677,7 @@ fn after_install(env: &page_meaning::Env, state: &Mutex<State>, folders: &dyn Fn
             continue;
         }
         if let Some(folder) = folders(&entry.root.to_string_lossy()) {
-            start_fill(env, &entry, &folder);
+            start_fill(env, &entry, &handle, &folder);
         }
         page_meaning::request(env, &entry, &handle, page_meaning::Work::All, std::time::Duration::ZERO);
     }
@@ -1744,6 +1758,15 @@ fn writer_arg(args: &Value) -> HostResult<Writer> {
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> HostResult<&'a str> {
     args.get(key).and_then(Value::as_str).ok_or_else(|| HostError::bad_argument(format!("{key} must be a string")))
+}
+
+/// Whether a `module.*` call is for meaning search (`module: "meaning"`) rather than OCR (absent or `"ocr"`).
+fn modules_meaning(args: &Value) -> HostResult<bool> {
+    match args.get("module").and_then(Value::as_str) {
+        None | Some("ocr") => Ok(false),
+        Some("meaning") => Ok(true),
+        _ => Err(HostError::bad_argument("module must be \"ocr\" or \"meaning\"")),
+    }
 }
 
 fn modules_model(args: &Value) -> HostResult<modules::catalog::ModelId> {
@@ -1975,7 +1998,7 @@ mod history_tests {
         let ask = on(json!({ "query": "which typeface", "limit": 10 }));
 
         // The default is memories only: nothing is built and `meaning.pages` has nothing.
-        assert_eq!(h.call("meaning.scope.get", &on(json!({})), None).unwrap().0, json!("memories"));
+        assert_eq!(h.call("meaning.scope.get", &on(json!({})), None).unwrap().0, json!({ "scope": "memories", "building": null }));
         assert_eq!(h.call("meaning.pages", &ask, None).unwrap().0, Value::Null);
         assert_eq!(h.call("meaning.scope.set", &on(json!({ "scope": "everything" })), None).unwrap_err().code, "BAD_ARGUMENT");
         assert_eq!(h.call("meaning.pages", &on(json!({ "query": "x", "limit": 0 })), None).unwrap_err().code, "BAD_ARGUMENT");
@@ -1983,7 +2006,7 @@ mod history_tests {
 
         // `all`: the first build runs in the background; Design has 2 pieces, Colors 1.
         assert_eq!(h.call("meaning.scope.set", &on(json!({ "scope": "all" })), None).unwrap().0, json!("all"));
-        assert_eq!(h.call("meaning.scope.get", &on(json!({})), None).unwrap().0, json!("all"));
+        assert_eq!(h.call("meaning.scope.get", &on(json!({})), None).unwrap().0["scope"], json!("all"));
         wait_until("the first build", || page_rows(&h, &vault).len() == 3 && !building(&h));
         assert_eq!(page_rows(&h, &vault), ["page:Colors.md#0", "page:Design.md#0", "page:Design.md#1"]);
         assert_eq!(passages().len(), 3);
@@ -2029,6 +2052,40 @@ mod history_tests {
         h.modules.embedder().stop();
     }
 
+    /// A window that opens mid-build starts from `meaning.scope.get`'s `building`: the running build's latest numbers, and
+    /// null when none runs.
+    #[cfg(unix)]
+    #[test]
+    fn scope_get_reports_the_build_running_now() {
+        let s = space();
+        let (h, vault) = meaning_host(&s, Arc::default());
+        let get = || h.call("meaning.scope.get", &json!({ "vault": vault }), None).unwrap().0;
+        assert_eq!(get()["building"], Value::Null);
+        let root = h.state().vaults[&vault].root.clone();
+        let slot = Arc::new(page_meaning::Slot::default());
+        lock(&h.meaning.building).insert(root.clone(), slot.clone());
+        assert_eq!(get()["building"], json!({ "done": 0, "total": 0 }), "asked for, not started reading");
+        *lock(&slot.progress) = Some((40, 120));
+        assert_eq!(get()["building"], json!({ "done": 40, "total": 120 }));
+        lock(&h.meaning.building).remove(&root);
+        assert_eq!(get()["building"], Value::Null);
+    }
+
+    /// `module.*` with `module: "meaning"` is meaning search's card; without it, OCR's. Anything else is refused.
+    #[cfg(unix)]
+    #[test]
+    fn module_commands_pick_ocr_or_meaning() {
+        let s = space();
+        let (h, _) = meaning_host(&s, Arc::default());
+        let ocr = h.call("module.status", &json!({}), None).unwrap().0;
+        assert!(ocr["models"].is_array(), "OCR is the default: {ocr}");
+        assert_eq!(h.call("module.status", &json!({ "module": "ocr" }), None).unwrap().0, ocr);
+        let meaning = h.call("module.status", &json!({ "module": "meaning" }), None).unwrap().0;
+        assert!(meaning.get("models").is_none() && meaning.get("offered").is_some(), "{meaning}");
+        assert_eq!(h.call("module.status", &json!({ "module": "audio" }), None).unwrap_err().code, "BAD_ARGUMENT");
+        assert_eq!(h.call("module.settings", &json!({ "module": "meaning", "autoUpdate": "yes" }), None).unwrap_err().code, "BAD_ARGUMENT");
+    }
+
     /// Without the module, or with one that fails: the switch is kept, nothing is built, and `meaning.pages` is null,
     /// never an error, so `search` answers by words.
     #[cfg(unix)]
@@ -2041,7 +2098,7 @@ mod history_tests {
         let ask = json!({ "vault": vault, "query": "typeface", "limit": 5 });
         assert_eq!(h.call("meaning.scope.set", &json!({ "vault": vault, "scope": "all" }), None).unwrap().0, json!("all"));
         assert_eq!(h.call("meaning.pages", &ask, None).unwrap().0, Value::Null, "not installed");
-        assert_eq!(h.call("meaning.scope.get", &json!({ "vault": vault }), None).unwrap().0, json!("all"));
+        assert_eq!(h.call("meaning.scope.get", &json!({ "vault": vault }), None).unwrap().0["scope"], json!("all"));
         // Installed, but the program exits at once.
         crate::recall_meaning::fake::install(&data, "#!/bin/sh\nexit 1\n");
         h.call("meaning.scope.set", &json!({ "vault": vault, "scope": "memories" }), None).unwrap();
@@ -2059,7 +2116,8 @@ mod history_tests {
         let s = space();
         let data = s._dirs.1.path().to_owned();
         crate::recall_meaning::fake::install(&data, crate::recall_meaning::fake::BY_WORD);
-        let (h, vault) = meaning_host(&s, Arc::default());
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let (h, vault) = meaning_host(&s, events.clone());
         std::fs::create_dir_all(s.root.join("Memory")).unwrap();
         std::fs::write(s.root.join("Memory/fonts.md"), "---\ntitle: Fonts\n---\nHeadings use Inter.\n").unwrap();
         std::fs::write(s.root.join("Design.md"), "# Design\n\nA typeface.\n").unwrap();
@@ -2070,6 +2128,8 @@ mod history_tests {
         h.meaning_installed();
         wait_until("the memory fill", || !index.keys("memory:").unwrap().is_empty());
         wait_until("the fill to end", || lock(&h.meaning.filling).is_empty());
+        let fill: Vec<Value> = lock(&events).iter().filter(|(n, _)| n == MEANING_FILL_EVENT).map(|(_, p)| p.clone()).collect();
+        assert_eq!(fill.last(), Some(&json!({ "vault": vault, "done": 1, "total": 1 })), "the fill reports its progress");
         assert!(index.keys("page:").unwrap().is_empty(), "the switch is on memories: no page is embedded");
 
         page_meaning::save_scope(&h.state().vaults[&vault].index_db, page_meaning::Scope::All).unwrap();

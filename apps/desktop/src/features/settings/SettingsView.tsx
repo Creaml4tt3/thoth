@@ -15,6 +15,7 @@ import { LinkPreviewSettings } from "./LinkPreviewSettings.tsx";
 import { DailySettingsSection } from "./DailySettings.tsx";
 import { UpdateSettings } from "../updates/UpdateSettings.tsx";
 import { ModulesSettings } from "../modules/ModulesSettings.tsx";
+import { MeaningScopeSetting } from "./MeaningScopeSetting.tsx";
 import { usePageHost } from "@thoth/app-ui/editor/host.ts";
 import { SettingsLayout, type SettingsSectionLink } from "@thoth/app-ui/ui/SettingsLayout.tsx";
 import { EDITOR_MODES, defaultEditorMode, setDefaultEditorMode, type EditorMode } from "@thoth/app-ui/editor/mode.ts";
@@ -31,7 +32,7 @@ type Rebuild = { state: "idle" } | { state: "running" } | { state: "done"; pages
  * Today (the daily notes setting), Import, Servers, the assistant, Modules (OCR, desktop only), Connected apps, Notifications, Updates, and Help and feedback (with the tour).
  */
 export function SettingsView({ section = "top", request }: { section?: "top" | "servers" | "agents" | "import" | "today" | "modules" | "backup"; request?: object }) {
-  const { connection, vault, refresh, switchVault, openPage, openFolder, platform } = useSession();
+  const { connection, vault, refresh, switchVault, openPage, openFolder, openSettings, platform } = useSession();
   const previews = usePageHost().links;
   const t = useDesktopStrings().settings;
   const modes = useStrings().editor.modes;
@@ -196,6 +197,7 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
             </p>
           )}
         </div>
+        {connection.meaning && <MeaningScopeSetting meaning={connection.meaning} modules={platform.modules?.meaning} onOpenModules={() => openSettings("modules")} />}
         {connection.history && <HistorySettings history={connection.history} vault={vault} onOpen={openPage} onWritten={(path) => void refresh([path]).catch(() => undefined)} />}
       </section>
 

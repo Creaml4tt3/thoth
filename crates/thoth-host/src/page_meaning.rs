@@ -353,6 +353,16 @@ pub(crate) struct Env {
 pub(crate) struct Slot {
     cancel: AtomicBool,
     pending: std::sync::Mutex<Option<Work>>,
+    /// The latest (done, total) of the run going now, for a window that opens mid-build; none between runs.
+    pub(crate) progress: std::sync::Mutex<Option<(usize, usize)>>,
+}
+
+/// The running build's latest (done, total) for the Space at `root`, or none when no build is running there.
+pub(crate) fn building_progress(env: &Env, root: &std::path::Path) -> Option<(usize, usize)> {
+    let slot = lock(&env.meaning.building).get(root).cloned()?;
+    let progress = *lock(&slot.progress);
+    // A build that has been asked for but not started reading yet counts as 0 of 0.
+    Some(progress.unwrap_or((0, 0)))
 }
 
 /// Starts a build of `work` for `entry`'s Space on a thread of its own after `delay`, or hands the work to the build
@@ -371,7 +381,10 @@ pub(crate) fn request(env: &Env, entry: &Arc<VaultEntry>, handle: &str, work: Wo
             });
             return;
         }
-        building.insert(entry.root.clone(), Arc::new(Slot { cancel: AtomicBool::new(false), pending: std::sync::Mutex::new(Some(work)) }));
+        building.insert(
+            entry.root.clone(),
+            Arc::new(Slot { cancel: AtomicBool::new(false), pending: std::sync::Mutex::new(Some(work)), progress: std::sync::Mutex::new(None) }),
+        );
     }
     let (env, entry, handle) = (env.clone(), entry.clone(), handle.to_owned());
     std::thread::spawn(move || {
@@ -391,12 +404,14 @@ pub(crate) fn request(env: &Env, entry: &Arc<VaultEntry>, handle: &str, work: Wo
             };
             let mut last = Instant::now() - Duration::from_secs(1);
             let mut report = |done: usize, total: usize| {
+                *lock(&slot.progress) = Some((done, total));
                 if done == total || last.elapsed() >= Duration::from_millis(250) {
                     last = Instant::now();
                     (env.events)(BUILD_EVENT, json!({ "vault": handle, "done": done, "total": total }));
                 }
             };
             run(&entry, &env.modules, &env.meaning.searcher, &work, &slot.cancel, &mut report);
+            *lock(&slot.progress) = None;
             // Switched off while this ran: no page row stays.
             if load_scope(&entry.index_db) != Scope::All
                 && let Some((key, _)) = env.modules.meaning_thresholds()
