@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["onnxruntime==1.22.1", "tokenizers==0.21.4", "huggingface_hub==0.34.4", "numpy==2.3.2"]
+# dependencies = ["onnxruntime==1.28.0", "tokenizers==0.21.4", "huggingface_hub==0.34.4", "numpy==2.3.2"]
 # ///
 """Phase 2 spike (plan Task 3), throwaway tooling: embeds the benchmark set and questions with one candidate model's
 ONNX export, the way thoth-embed would, and writes cache/<name>.json for `THOTH_BENCH_MEANING`. Not shipped.
@@ -22,6 +22,8 @@ MODELS = {
                      pool="mean", query="query: ", passage="passage: ", max=512),
     "gemma-300m": dict(repo="onnx-community/embeddinggemma-300m-ONNX", onnx="onnx/model_q4.onnx", data=["onnx/model_q4.onnx_data"], tok="tokenizer.json",
                        pool="sentence", query="task: search result | query: ", passage="title: none | text: ", max=1024),
+    "gemma2-text": dict(repo="onnx-community/embeddinggemma-2-ONNX", onnx="onnx/model_q4.onnx", data=["onnx/model_q4.onnx_data"], tok="tokenizer.json",
+                        pool="sentence", query="task: search result | query: ", passage="title: none | text: ", max=1024),
     "qwen3-0.6b": dict(repo="onnx-community/Qwen3-Embedding-0.6B-ONNX", onnx="onnx/model_int8.onnx", tok="tokenizer.json", pool="last",
                        query="Instruct: Given a question, retrieve the saved memory that answers it\nQuery:", passage="", max=1024),
 }
@@ -56,6 +58,9 @@ class Embedder:
         feed = {"input_ids": ids, "attention_mask": mask}
         if "token_type_ids" in self.inputs:
             feed["token_type_ids"] = np.zeros_like(ids)
+        for name in ("image_features", "video_features", "audio_features"):  # EmbeddingGemma 2: text only
+            if name in self.inputs:
+                feed[name] = np.zeros((0, 512), dtype=np.float32)
         if "position_ids" in self.inputs:
             feed["position_ids"] = np.arange(ids.shape[1], dtype=np.int64)[None, :]
         for name in self.inputs:  # decoder exports want an empty cache
