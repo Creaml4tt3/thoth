@@ -729,6 +729,8 @@ pub fn answer(call: &Call, found: &[Found<'_>]) -> HostResult<Answer> {
             let mut lists = Vec::new();
             let mut total = 0;
             let mut held: Vec<(String, u64)> = Vec::new();
+            // Memories meaning search could not place this time (more than it embeds in one recall): words only.
+            let not_yet: u64 = found.iter().filter_map(|f| f.value.get("notSearchable").and_then(Value::as_u64)).sum();
             let mut areas: Option<Vec<String>> = project.as_ref().map(|_| Vec::new());
             for f in found.iter().filter(|f| nothing || !flag(f, "nothingMatched")) {
                 if let Some(a) = f.value.get("about").filter(|a| !a.is_null()) {
@@ -782,6 +784,10 @@ pub fn answer(call: &Call, found: &[Found<'_>]) -> HostResult<Answer> {
             let mut notes = Vec::new();
             if let (true, Some(query)) = (nothing, query) {
                 notes.push(format!("nothing matched \"{query}\": these are the memories read at the start instead."));
+            }
+            if not_yet > 0 {
+                let memories = if not_yet == 1 { "memory" } else { "memories" };
+                notes.push(format!("{not_yet} {memories} not yet searchable by meaning: ranked by words only."));
             }
             if let (Some(areas), Some(project)) = (&areas, project) {
                 let listed = if areas.is_empty() { String::new() } else { format!(" Areas: {}.", areas.join(", ")) };
@@ -886,9 +892,12 @@ fn memory_of(space: &str, m: &Value, with_text: bool) -> HostResult<Value> {
     out["replaces"] = json!(maybe("replaces")?);
     out["until"] = json!(maybe("until")?);
     let of = m.get("of").and_then(Value::as_u64).unwrap_or(0);
-    if of > 0 {
+    let weak = if m.get("weak").and_then(Value::as_bool).unwrap_or(false) { "; weak match" } else { "" };
+    // Found by meaning alone (Phase 2): no word of the question is in it.
+    if m.get("meaningOnly").and_then(Value::as_bool).unwrap_or(false) {
+        out["match"] = json!(format!("meaning match{weak}"));
+    } else if of > 0 {
         let matched = m.get("matched").and_then(Value::as_u64).ok_or_else(malformed)?;
-        let weak = if m.get("weak").and_then(Value::as_bool).unwrap_or(false) { "; weak match" } else { "" };
         out["match"] = json!(format!("matched {matched} of {of} words{weak}"));
     }
     if let Some(by) = m.get("replacedBy").filter(|b| !b.is_null()) {
@@ -1590,6 +1599,39 @@ mod tests {
     fn recall(args: Value, spaces: &[(&str, Value)]) -> Answer {
         let found: Vec<Found<'_>> = spaces.iter().map(|(space, value)| Found { space, value }).collect();
         super::answer(&Call::parse("recall", &args).unwrap(), &found).unwrap()
+    }
+
+    #[test]
+    fn a_memory_found_by_meaning_alone_says_meaning_match() {
+        let notes = space(
+            vec![
+                mem("Memory/fonts.md", "Fonts", "2026-12-05T10:00:00+07:00", json!({ "of": 3, "meaningOnly": true })),
+                mem("Memory/release.md", "Release steps", "2026-12-04T10:00:00+07:00", json!({ "score": 0.9, "matched": 2, "of": 3 })),
+                mem("Memory/maybe.md", "Maybe", "2026-12-03T10:00:00+07:00", json!({ "of": 3, "meaningOnly": true, "weak": true })),
+            ],
+            json!({ "notSearchable": 21 }),
+        );
+        let other =
+            space(vec![mem("Memory/b.md", "B", "2026-12-01T10:00:00+07:00", json!({ "score": 0.5, "matched": 2, "of": 3 }))], json!({ "notSearchable": 1 }));
+        let answer = recall(json!({ "query": "which typeface release" }), &[("Notes", notes), ("Work", other)]);
+        let by = |title: &str| answer.structured["memories"].as_array().unwrap().iter().find(|m| m["title"] == title).unwrap()["match"].clone();
+        assert_eq!(by("Fonts"), "meaning match");
+        assert_eq!(by("Release steps"), "matched 2 of 3 words", "found by words: the word line stays");
+        assert_eq!(by("Maybe"), "meaning match; weak match");
+        for said in ["   meaning match.\n", "   meaning match; weak match.\n", "22 memories not yet searchable by meaning: ranked by words only.\n"] {
+            assert!(answer.text.contains(said), "{said:?} in {}", answer.text);
+        }
+        assert!(answer.structured["message"].as_str().unwrap().contains("22 memories not yet searchable by meaning"));
+        let one = recall(
+            json!({ "query": "x" }),
+            &[("Notes", space(vec![mem("Memory/a.md", "A", "2026-12-01T10:00:00+07:00", json!({ "of": 1, "matched": 1 }))], json!({ "notSearchable": 1 })))],
+        );
+        assert!(one.text.contains("1 memory not yet searchable by meaning"), "{}", one.text);
+        let none = recall(
+            json!({ "query": "x" }),
+            &[("Notes", space(vec![mem("Memory/a.md", "A", "2026-12-01T10:00:00+07:00", json!({ "of": 1, "matched": 1 }))], json!({})))],
+        );
+        assert!(!none.text.contains("searchable by meaning") && none.structured.get("message").is_none());
     }
 
     #[test]

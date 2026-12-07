@@ -348,6 +348,16 @@ export interface Commands {
   "ocr.read": { args: { kind: "image" | "pdf"; model?: OcrModel }; result: { model: OcrModel; pages: { text: string; source: "ocr" | "text" }[]; total?: number } };
   /** Stops the read going (it answers `OCR_CANCELLED`). */
   "ocr.cancel": { args: Record<string, never>; result: null };
+  // ---- Meaning search in recall (Phase 2, spec 2026-12-07 part 5). Desktop only; null whenever it cannot help.
+  /** The installed meaning model's thresholds; null: not installed. */
+  "meaning.status": { args: Record<string, never>; result: MeaningSettings | null };
+  /**
+   * The query's similarity to each memory asked (vault-relative paths). A memory without a vector is embedded now, at
+   * most 20 per call; `notYet` counts the rest. Null: no meaning this time (recall uses words).
+   */
+  "meaning.similar": { args: { vault: string; query: string; paths: string[] }; result: MeaningSimilar | null };
+  /** Embeds every memory of `folder` that has no vector yet, in the background; returns at once. */
+  "meaning.fill": { args: { vault: string; folder: string }; result: null };
   // ---- Connected apps (ADR-0021). Desktop only: other apps read shared Private Spaces through `thoth-mcp`.
   "mcp.settings": { args: Record<string, never>; result: ConnectedAppsSettings };
   /**
@@ -826,6 +836,20 @@ export interface ApiCallResult {
   body: string;
   /** With `responseBytes`, a successful response's body, base64. */
   bodyBase64?: string;
+}
+
+/** `MeaningOptions` of `@thoth/local-store`, from the installed model's list entry. */
+export interface MeaningSettings {
+  floor: number;
+  sure: number;
+  k: number;
+}
+
+export interface MeaningSimilar {
+  /** [path, cosine similarity], for the memories that have a vector, in the order asked. */
+  similar: [string, number][];
+  /** Memories left to words this time. */
+  notYet: number;
 }
 
 export type CommandName = keyof Commands;

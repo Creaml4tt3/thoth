@@ -30,6 +30,10 @@ real memory text into it: the repo is public.
 - `metrics.ts`: the scores. `bench.ts`: loads the set into a temporary Private Space, asks the questions and scores
   them. `bench.test.ts`: the metric test, the gate, and the run behind `pnpm bench:memory`.
 - `baseline.json`: today's recall (before Phase 1), frozen. `results/`: one Markdown report per run.
+- `open-top3.json` and `open-top3-meaning.json`: the app's top 3 per question (not link), written by
+  `pnpm bench:memory`, which `closed.rs` checks the closed path against, without and with meaning. Meaning comes from
+  `meaning-sims.json`: voyage-4-nano's similarities from the spike's vectors (`meaning/cache/voyage-nano.json`) of each
+  of those questions to each memory, at or above its floor 0.30, rounded to 4 places, so CI needs no model.
 
 ## Running it
 

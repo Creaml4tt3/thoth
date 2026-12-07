@@ -276,6 +276,8 @@ describe("OCR module (ADR-0055)", () => {
     await expect(t.call("ocr.read", { kind: "image" }, text("png"))).rejects.toMatchObject({ code: "OCR_NOT_INSTALLED" });
     await expect(t.call("module.status", {}, text("x"))).rejects.toMatchObject({ code: "BAD_ARGUMENT" });
     expect(await t.call("ocr.cancel", {})).toBeNull();
+    // Meaning search in recall (Phase 2): nothing installed, so null, never an error.
+    expect(await t.call("meaning.status", {})).toBeNull();
   });
 });
 

@@ -298,6 +298,11 @@ export async function openRemoteVault(transport: Transport, root: string): Promi
       reveal: async () => void (await transport.call("backup.reveal", { vault })),
       restore: () => transport.call("backup.restore", { vault }),
     },
+    meaning: {
+      status: () => transport.call("meaning.status", {}),
+      similar: (query, paths) => transport.call("meaning.similar", { vault, query, paths: [...paths] }),
+      fill: async (folder) => void (await transport.call("meaning.fill", { vault, folder })),
+    },
     isShared: () => transport.call("vault.shared", { vault }),
     close() {
       closed ??= transport.call("vault.close", { vault }).then(() => undefined);

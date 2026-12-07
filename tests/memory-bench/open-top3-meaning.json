@@ -1,0 +1,507 @@
+{
+  "paraphrase-01": [
+    "Memory/beta-website.md",
+    "Memory/freeze-over.md",
+    "Memory/quill-release-day-thai.md"
+  ],
+  "paraphrase-02": [
+    "Memory/ton-illustration-contract.md",
+    "Memory/price-4.md",
+    "Memory/wholesale-thai.md"
+  ],
+  "paraphrase-03": [
+    "Memory/ocr-plan-b.md",
+    "Memory/ocr-plan-a.md",
+    "Memory/quill-ocr-thai.md"
+  ],
+  "paraphrase-04": [
+    "Memory/shop-supplies.md",
+    "Memory/packaging.md",
+    "Memory/product-photo-shotlist.md"
+  ],
+  "paraphrase-05": [
+    "Memory/restock-rule.md",
+    "Memory/reorder-below-20.md",
+    "Memory/wholesale-thai.md"
+  ],
+  "paraphrase-06": [
+    "Memory/quill-perf-budget.md",
+    "Memory/quill-autosave.md",
+    "Memory/quill-auto-update.md"
+  ],
+  "paraphrase-07": [
+    "Memory/disk-full.md",
+    "Memory/installer-smaller.md",
+    "Memory/installer-size.md"
+  ],
+  "paraphrase-08": [
+    "Memory/portfolio-fonts.md",
+    "Memory/portfolio-typography.md",
+    "Memory/quill-ui-fonts.md"
+  ],
+  "paraphrase-09": [
+    "Memory/quill-telemetry.md",
+    "Memory/analytics-plausible.md",
+    "Memory/quill-downloads.md"
+  ],
+  "paraphrase-10": [
+    "Memory/commit-message-style.md",
+    "Memory/quill-changelog-two-languages.md",
+    "Memory/status-updates-blockers-first.md"
+  ],
+  "paraphrase-11": [
+    "Memory/offline-conflicts.md",
+    "Memory/incident-1-3-tags.md",
+    "Memory/thai-ime-autosave.md"
+  ],
+  "paraphrase-12": [
+    "Memory/quill-data-folder.md",
+    "Memory/screenshot-tool.md",
+    "Memory/disk-full.md"
+  ],
+  "paraphrase-13": [
+    "Memory/customer-damaged-thai.md",
+    "Memory/customer-messages.md",
+    "Memory/shipping-parcelgo.md"
+  ],
+  "keyword-01": [
+    "Memory/quill-notarization.md",
+    "Memory/apple-id-app-password.md",
+    "Memory/ssh-signing.md"
+  ],
+  "keyword-02": [
+    "Memory/analytics-plausible.md",
+    "Memory/quill-telemetry.md",
+    "Memory/quill-case-study.md"
+  ],
+  "keyword-03": [
+    "Memory/quill-icons.md",
+    "Memory/product-photos.md",
+    "Memory/product-photo-shotlist.md"
+  ],
+  "keyword-04": [
+    "Memory/shipping-international.md",
+    "Memory/shipping-parcelgo.md",
+    "Memory/shipping-domestic.md"
+  ],
+  "keyword-05": [
+    "Memory/portfolio-images.md",
+    "Memory/image-tool-sizes.md",
+    "Memory/image-router-imgflow.md"
+  ],
+  "keyword-06": [
+    "Memory/terminal.md",
+    "Memory/dotfiles.md"
+  ],
+  "keyword-07": [
+    "Memory/backup-alert-thai.md",
+    "Memory/backups.md",
+    "Memory/tools-overview.md"
+  ],
+  "keyword-08": [
+    "Memory/editor-codemirror.md",
+    "Memory/editor-vscode.md",
+    "Memory/prosemirror-trial.md"
+  ],
+  "keyword-09": [
+    "Memory/quill-crash-reports.md",
+    "Memory/quill-telemetry.md",
+    "Memory/tests-first-bugs.md"
+  ],
+  "keyword-10": [
+    "Memory/holiday-sale.md"
+  ],
+  "keyword-11": [
+    "Memory/etsy-tags.md",
+    "Memory/shop-banner.md",
+    "Memory/etsy-fees.md"
+  ],
+  "keyword-12": [
+    "Memory/quill-shortcuts.md",
+    "Memory/terminal.md",
+    "Memory/thai-keyboard.md"
+  ],
+  "keyword-13": [
+    "Memory/portfolio-grid.md",
+    "Memory/shopee-shop.md",
+    "Memory/portfolio-og-images.md"
+  ],
+  "stale-01": [
+    "Memory/image-router-imgflow.md",
+    "Memory/image-tools-compare.md",
+    "Memory/tools-overview.md"
+  ],
+  "stale-02": [
+    "Memory/image-router-imgflow.md",
+    "Memory/image-tool-sizes.md",
+    "Memory/image-tools-compare.md"
+  ],
+  "stale-03": [
+    "Memory/offline-conflicts.md",
+    "Memory/sync-couchdb.md",
+    "Memory/quill-case-study.md"
+  ],
+  "stale-04": [
+    "Memory/beta-website.md",
+    "Memory/windows-builds-paused.md",
+    "Memory/browser-for-testing.md"
+  ],
+  "stale-05": [
+    "Memory/hosting-cloudflare.md",
+    "Memory/portfolio-overview.md",
+    "Memory/portfolio-astro-upgrade.md"
+  ],
+  "stale-06": [
+    "Memory/contact-worker.md",
+    "Memory/portfolio-testimonials.md",
+    "Memory/portfolio-colors.md"
+  ],
+  "stale-07": [
+    "Memory/printer-inkroll.md",
+    "Memory/sticker-shop-overview.md",
+    "Memory/reorder-below-20.md"
+  ],
+  "stale-08": [
+    "Memory/price-4.md",
+    "Memory/shopee-shop.md",
+    "Memory/market-stall.md"
+  ],
+  "stale-09": [
+    "Memory/freeze-over.md",
+    "Memory/quill-telemetry.md",
+    "Memory/quill-electron-security.md"
+  ],
+  "stale-10": [
+    "Memory/booked-badge.md",
+    "Memory/portfolio-resume.md",
+    "Memory/portfolio-testimonials.md"
+  ],
+  "stale-11": [
+    "Memory/beta-website.md",
+    "Memory/browser-for-testing.md",
+    "Memory/windows-builds-paused.md"
+  ],
+  "stale-12": [
+    "Memory/sync-couchdb.md",
+    "Memory/quill-telemetry.md",
+    "Memory/analytics-plausible.md"
+  ],
+  "stale-13": [
+    "Memory/hosting-cloudflare.md",
+    "Memory/ask-before-push.md",
+    "Memory/sync-server-access.md"
+  ],
+  "project-01": [
+    "Memory/ask-before-push.md",
+    "Memory/hosting-cloudflare.md",
+    "Memory/hosting-netlify.md"
+  ],
+  "project-02": [
+    "Memory/ask-before-push.md",
+    "Memory/sync-server-access.md",
+    "Memory/quill-release-steps.md"
+  ],
+  "project-03": [
+    "Memory/portfolio-colors.md",
+    "Memory/portfolio-dark-mode.md",
+    "Memory/portfolio-fonts.md"
+  ],
+  "project-04": [
+    "Memory/quill-colors.md",
+    "Memory/quill-ui-fonts.md",
+    "Memory/quill-icons.md"
+  ],
+  "project-05": [
+    "Memory/price-4.md",
+    "Memory/shopee-shop.md",
+    "Memory/market-stall.md"
+  ],
+  "project-06": [
+    "Memory/quill-pricing.md",
+    "Memory/market-stall.md",
+    "Memory/shop-returns.md"
+  ],
+  "project-07": [
+    "Memory/portfolio-overview.md",
+    "Memory/status-updates-blockers-first.md",
+    "Memory/portfolio-astro-upgrade.md"
+  ],
+  "project-08": [
+    "Memory/quill-overview.md",
+    "Memory/diagrams-mermaid.md",
+    "Memory/quill-release-day-thai.md"
+  ],
+  "project-09": [
+    "Memory/sticker-shop-overview.md",
+    "Memory/diagrams-mermaid.md",
+    "Memory/quill-release-day-thai.md"
+  ],
+  "project-10": [
+    "Memory/portfolio-overview.md",
+    "Memory/diagrams-mermaid.md",
+    "Memory/quill-release-day-thai.md"
+  ],
+  "project-11": [
+    "Memory/tools-overview.md",
+    "Memory/diagrams-mermaid.md",
+    "Memory/quill-release-day-thai.md"
+  ],
+  "project-12": [
+    "Memory/portfolio-og-images.md",
+    "Memory/portfolio-images.md",
+    "Memory/image-tools-compare.md"
+  ],
+  "project-13": [
+    "Memory/image-tools-compare.md",
+    "Memory/image-tool-sizes.md",
+    "Memory/image-router-imgflow.md"
+  ],
+  "time-01": [
+    "Memory/portfolio-astro-upgrade.md",
+    "Memory/electron-upgrade.md",
+    "Memory/holiday-sale.md"
+  ],
+  "time-02": [
+    "Memory/reorder-below-20.md",
+    "Memory/dns-cloudflare.md",
+    "Memory/hosting-cloudflare.md"
+  ],
+  "time-03": [
+    "Memory/printer-inkroll.md",
+    "Memory/inkroll-contact.md",
+    "Memory/image-tools-compare.md"
+  ],
+  "time-04": [
+    "Memory/freeze-over.md",
+    "Memory/sync-couchdb.md",
+    "Memory/offline-conflicts.md"
+  ],
+  "time-05": [
+    "Memory/booked-badge.md",
+    "Memory/portfolio-thai-about.md",
+    "Memory/contact-worker.md"
+  ],
+  "time-06": [
+    "Memory/portfolio-astro-upgrade.md",
+    "Memory/sync-server-access.md"
+  ],
+  "time-07": [
+    "Memory/image-router-imgflow.md",
+    "Memory/tools-overview.md",
+    "Memory/quill-overview.md"
+  ],
+  "time-08": [
+    "Memory/shop-banner.md",
+    "Memory/installer-size.md",
+    "Memory/learning-japanese.md"
+  ],
+  "time-09": [
+    "Memory/people-jay.md",
+    "Memory/sync-firebase.md"
+  ],
+  "time-10": [
+    "Memory/price-4.md",
+    "Memory/holiday-sale.md"
+  ],
+  "time-11": [
+    "Memory/tests-first-bugs.md",
+    "Memory/beta-testflight.md"
+  ],
+  "time-12": [
+    "Memory/freeze-over.md",
+    "Memory/code-signing-cert.md",
+    "Memory/new-designs-december.md"
+  ],
+  "time-13": [
+    "Memory/domain-renewal.md",
+    "Memory/hosting-netlify.md"
+  ],
+  "time-14": [
+    "Memory/windows-builds-paused.md",
+    "Memory/quill-downloads.md",
+    "Memory/quill-overview.md"
+  ],
+  "thai-01": [
+    "Memory/quill-release-day-thai.md",
+    "Memory/quill-thai-strings.md",
+    "Memory/thai-dates.md"
+  ],
+  "thai-02": [
+    "Memory/shipping-domestic.md",
+    "Memory/wholesale-thai.md",
+    "Memory/shipping-international.md"
+  ],
+  "thai-03": [
+    "Memory/quill-thai-strings.md",
+    "Memory/thai-dates.md",
+    "Memory/quill-ocr-thai.md"
+  ],
+  "thai-04": [
+    "Memory/customer-damaged-thai.md",
+    "Memory/customer-messages.md",
+    "Memory/printer-inkroll.md"
+  ],
+  "thai-05": [
+    "Memory/new-designs-december.md",
+    "Memory/thai-dates.md",
+    "Memory/holiday-sale.md"
+  ],
+  "thai-06": [
+    "Memory/sticker-sizes-thai.md",
+    "Memory/image-tool-sizes.md",
+    "Memory/shop-banner.md"
+  ],
+  "thai-07": [
+    "Memory/thai-keyboard.md",
+    "Memory/reply-language.md",
+    "Memory/thai-ime-autosave.md"
+  ],
+  "thai-08": [
+    "Memory/backup-alert-thai.md",
+    "Memory/db-backup-before-migration.md",
+    "Memory/incident-1-3-tags.md"
+  ],
+  "thai-09": [
+    "Memory/thai-dates.md",
+    "Memory/reply-language.md",
+    "Memory/quill-release-day-thai.md"
+  ],
+  "thai-10": [
+    "Memory/quill-sync-thai.md",
+    "Memory/sync-couchdb.md",
+    "Memory/people-jay.md"
+  ],
+  "thai-11": [
+    "Memory/portfolio-thai-about.md",
+    "Memory/portfolio-seo-thai.md",
+    "Memory/thai-dates.md"
+  ],
+  "thai-12": [
+    "Memory/wholesale-thai.md",
+    "Memory/shopee-shop.md",
+    "Memory/shop-bundles.md"
+  ],
+  "thai-13": [
+    "Memory/quill-ocr-thai.md",
+    "Memory/thai-dates.md",
+    "Memory/portfolio-thai-about.md"
+  ],
+  "thai-14": [
+    "Memory/family-sundays.md",
+    "Memory/quiet-hours.md",
+    "Memory/tools-calendar.md"
+  ],
+  "none-01": [
+    "Memory/portfolio-astro-upgrade.md",
+    "Memory/electron-upgrade.md",
+    "Memory/holiday-sale.md"
+  ],
+  "none-02": [
+    "Memory/portfolio-astro-upgrade.md",
+    "Memory/electron-upgrade.md",
+    "Memory/holiday-sale.md"
+  ],
+  "none-03": [
+    "Memory/booked-badge.md",
+    "Memory/short-answers.md"
+  ],
+  "none-04": [
+    "Memory/booked-badge.md",
+    "Memory/people-fon.md"
+  ],
+  "none-05": [
+    "Memory/quill-roadmap-2027.md"
+  ],
+  "none-06": [
+    "Memory/portfolio-astro-upgrade.md",
+    "Memory/electron-upgrade.md",
+    "Memory/holiday-sale.md"
+  ],
+  "none-07": [
+    "Memory/learning-japanese.md",
+    "Memory/booked-badge.md",
+    "Memory/quiet-hours.md"
+  ],
+  "none-08": [
+    "Memory/portfolio-astro-upgrade.md",
+    "Memory/electron-upgrade.md",
+    "Memory/holiday-sale.md"
+  ],
+  "none-09": [
+    "Memory/portfolio-astro-upgrade.md",
+    "Memory/electron-upgrade.md",
+    "Memory/holiday-sale.md"
+  ],
+  "none-10": [
+    "Memory/quill-telemetry.md"
+  ],
+  "none-11": [
+    "Memory/ton-illustration-contract.md",
+    "Memory/ton-payment-schedule.md"
+  ],
+  "none-12": [
+    "Memory/portfolio-astro-upgrade.md",
+    "Memory/electron-upgrade.md",
+    "Memory/holiday-sale.md"
+  ],
+  "none-13": [
+    "Memory/ssh-signing.md",
+    "Memory/thai-keyboard.md"
+  ],
+  "none-14": [
+    "Memory/coffee-order.md",
+    "Memory/shop-design-names.md",
+    "Memory/shop-bundles.md"
+  ],
+  "paraphrase-14": [
+    "Memory/quill-colors.md",
+    "Memory/portfolio-colors.md",
+    "Memory/image-tool-prompts.md"
+  ],
+  "paraphrase-15": [
+    "Memory/installer-smaller.md",
+    "Memory/installer-size.md",
+    "Memory/quill-auto-update.md"
+  ],
+  "keyword-14": [
+    "Memory/domain-renewal.md",
+    "Memory/quill-auto-update.md",
+    "Memory/quill-autosave.md"
+  ],
+  "keyword-15": [
+    "Memory/node-version.md",
+    "Memory/tools-overview.md",
+    "Memory/quill-testing-before-commit.md"
+  ],
+  "stale-14": [
+    "Memory/shipping-parcelgo.md",
+    "Memory/shipping-domestic.md",
+    "Memory/shipping-international.md"
+  ],
+  "stale-15": [
+    "Memory/newsletter-code-15.md",
+    "Memory/holiday-sale.md",
+    "Memory/portfolio-newsletter.md"
+  ],
+  "project-14": [
+    "Memory/product-photo-shotlist.md",
+    "Memory/product-photos.md",
+    "Memory/people-fon.md"
+  ],
+  "project-15": [
+    "Memory/photo-credits.md",
+    "Memory/people-fon.md",
+    "Memory/portfolio-og-images.md"
+  ],
+  "time-15": [
+    "Memory/sync-server-access.md"
+  ],
+  "thai-15": [
+    "Memory/portfolio-thai-about.md",
+    "Memory/portfolio-seo-thai.md",
+    "Memory/thai-keyboard.md"
+  ],
+  "none-15": [
+    "Memory/dns-cloudflare.md"
+  ]
+}

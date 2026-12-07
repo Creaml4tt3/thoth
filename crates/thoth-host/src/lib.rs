@@ -37,6 +37,7 @@ pub mod modules;
 pub mod network;
 pub mod opened;
 pub mod paths;
+pub mod recall_meaning;
 pub mod remote;
 #[cfg_attr(windows, path = "source_windows.rs")]
 pub mod source;
@@ -90,6 +91,7 @@ pub const COMMANDS: &[&str] = &[
     "link.preview", "link.preview.clear", "link.open",
     "update.check", "update.settings", "update.install", "update.cancel", "update.status", "update.restart",
     "module.status", "module.install", "module.cancel", "module.remove", "module.settings", "ocr.read", "ocr.cancel",
+    "meaning.status", "meaning.similar", "meaning.fill",
     "mcp.settings", "mcp.configure", "mcp.decide", "mcp.forget", "mcp.answer", "mcp.log",
     "mcp.mayPropose", "mcp.proposals", "mcp.proposal", "mcp.settle",
     "mcp.mayRemember", "mcp.memoryFolder", "mcp.memoryHistory", "mcp.skillLinks", "mcp.install", "mcp.setupStatus",
@@ -109,6 +111,9 @@ const REOPEN_FILE: &str = "update-reopen.json";
 pub const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico"];
 const MAX_PICKED_IMAGES: usize = 16;
+/// `meaning.similar`'s limits: the memory folder's 2,000 (with room), and the largest memory file read.
+const MAX_MEANING_PATHS: usize = 5000;
+const MAX_MEANING_FILE: u64 = 1024 * 1024;
 /// The most webview error reports one Host logs (`diag.report`); later ones are accepted and dropped.
 const MAX_REPORTS: usize = 50;
 /// A reported message or stack is cut to this many characters before it is formatted, so a huge one costs little.
@@ -236,6 +241,21 @@ pub struct Host {
     histories: history::Histories,
     /// Backups of the Private Spaces (ADR-0059): one run at a time per Space.
     backups: backup::Backups,
+    /// Meaning search in recall (spec 2026-12-07 part 5), on the modules' warm thoth-embed.
+    meaning: MeaningSearch,
+}
+
+/// (root, path) → (size, modified time, the text embedded).
+type MeaningTexts = HashMap<(PathBuf, String), (u64, f64, String)>;
+
+/// Meaning search's state in the app: its failures, the memory texts read for it, and the background fills running.
+#[derive(Default)]
+struct MeaningSearch {
+    searcher: Arc<recall_meaning::Searcher>,
+    /// Per Private Space root and memory path: the file's size and modified time, and what is embedded for it.
+    texts: Mutex<MeaningTexts>,
+    /// The Private Spaces a fill runs for now (at most one each).
+    filling: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
 type Reply = (Value, Option<Vec<u8>>);
@@ -273,6 +293,7 @@ impl Host {
             scratch_indexes: std::sync::OnceLock::new(),
             histories: history::Histories::default(),
             backups: backup::Backups::default(),
+            meaning: MeaningSearch::default(),
         }
     }
 
@@ -707,6 +728,14 @@ impl Host {
                 self.modules.cancel_read(owner);
                 null()
             }
+            // Meaning search in recall (spec 2026-12-07 part 5): null whenever it cannot help, never an error but for
+            // bad arguments, so recall falls back to words. Memory text goes to the program on stdin and nowhere else.
+            "meaning.status" => json(self.modules.meaning_thresholds().map_or(Value::Null, |(_, t)| json!(t))),
+            "meaning.similar" => json(self.meaning_similar(args)?),
+            "meaning.fill" => {
+                self.meaning_fill(args)?;
+                null()
+            }
             // Connected apps (ADR-0021): the switch, the shared Private Spaces and each app's Allow or Deny, set by the
             // user in a window; `mcp.answer` is a window's answer to an app's request (`mcp.request` event).
             "mcp.settings" => json(self.mcp.settings()),
@@ -1001,6 +1030,85 @@ impl Host {
     fn vault(&self, args: &Value) -> HostResult<Arc<VaultEntry>> {
         let handle = str_arg(args, "vault")?;
         self.state().vaults.get(handle).cloned().ok_or_else(|| HostError::bad_handle("vault"))
+    }
+
+    /// `meaning.similar { vault, query, paths }`: the query's similarity to each memory asked that has (or now gets)
+    /// a vector, as `[[path, similarity], …]`, and how many were left to words; null when meaning cannot help.
+    fn meaning_similar(&self, args: &Value) -> HostResult<Value> {
+        let entry = self.vault(args)?;
+        let query = str_arg(args, "query")?;
+        let paths: Vec<&str> = args
+            .get("paths")
+            .and_then(Value::as_array)
+            .ok_or_else(|| HostError::bad_argument("paths must be a list"))?
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<_>>()
+            .ok_or_else(|| HostError::bad_argument("paths must be strings"))?;
+        if paths.len() > MAX_MEANING_PATHS {
+            return Err(HostError::bad_argument("Too many paths"));
+        }
+        let Some((key, _)) = self.modules.meaning_thresholds() else { return Ok(Value::Null) };
+        let texts = self.meaning_texts(&entry, &paths);
+        let pairs: Vec<(&str, &str)> = texts.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let Some(index) = self.meaning_index(&entry.root, &key) else { return Ok(Value::Null) };
+        Ok(match self.meaning.searcher.similar(self.modules.embedder(), &index, query, &pairs) {
+            Some(found) => json!({ "similar": found.sims.iter().map(|(p, s)| json!([p, s])).collect::<Vec<_>>(), "notYet": found.not_yet }),
+            None => Value::Null,
+        })
+    }
+
+    /// The memories of `paths` that can be read (at most 1 MB each), with what is embedded for each; files read before
+    /// and unchanged since come from memory.
+    fn meaning_texts(&self, entry: &VaultEntry, paths: &[&str]) -> Vec<(String, String)> {
+        let mut cache = lock(&self.meaning.texts);
+        paths
+            .iter()
+            .filter_map(|path| {
+                let stat = entry.fs.stat(path).ok()?;
+                let (size, mtime) = (stat["size"].as_u64()?, stat["mtimeMs"].as_f64().unwrap_or(0.0));
+                if stat["kind"] != "file" || size > MAX_MEANING_FILE {
+                    return None;
+                }
+                let key = (entry.root.clone(), (*path).to_owned());
+                if let Some((s, m, text)) = cache.get(&key)
+                    && (*s, *m) == (size, mtime)
+                {
+                    return Some(((*path).to_owned(), text.clone()));
+                }
+                let text = recall_meaning::memory_text(&String::from_utf8_lossy(&entry.fs.read(path).ok()?));
+                cache.insert(key, (size, mtime, text.clone()));
+                Some(((*path).to_owned(), text))
+            })
+            .collect()
+    }
+
+    /// `root`'s `meaning.sqlite`, beside its search index (ADR-0046).
+    fn meaning_index(&self, root: &Path, key: &meaning::ModelKey) -> Option<meaning::MeaningIndex> {
+        let db = self.index_database(root).ok()?;
+        #[cfg(windows)]
+        let db = win::paths::for_win32(&db);
+        meaning::MeaningIndex::open(db.parent()?, key).map_err(|e| log::warn!("Meaning search could not open its vectors ({})", e.code)).ok()
+    }
+
+    /// `meaning.fill { vault, folder }`: embeds every memory of `folder` without a vector, on a thread of its own (the
+    /// app calls it when the module is installed and when a memory changes). One fill per Private Space at a time.
+    fn meaning_fill(&self, args: &Value) -> HostResult<()> {
+        let entry = self.vault(args)?;
+        let folder = mcp::tools::memory_folder(str_arg(args, "folder")?)?;
+        let Some((key, _)) = self.modules.meaning_thresholds() else { return Ok(()) };
+        let Some(index) = self.meaning_index(&entry.root, &key) else { return Ok(()) };
+        if !lock(&self.meaning.filling).insert(entry.root.clone()) {
+            return Ok(());
+        }
+        let (modules, searcher, filling) = (self.modules.clone(), self.meaning.searcher.clone(), self.meaning.filling.clone());
+        std::thread::spawn(move || {
+            let texts = mcp::closed::meaning_texts(&entry.fs, &folder);
+            let pairs: Vec<(&str, &str)> = texts.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+            searcher.fill(modules.embedder(), &index, &pairs);
+            lock(&filling).remove(&entry.root);
+        });
+        Ok(())
     }
 
     /// Canonical roots of the open vaults: an agent's environment never names one.
@@ -1671,6 +1779,65 @@ mod history_tests {
 
     fn space() -> Space {
         space_with(true)
+    }
+
+    /// `meaning.*` (Phase 2, plan Task 6): null without the module; with it, the similarities of the memories asked
+    /// (embedded on the spot), and a fill in the background that leaves nothing to embed.
+    #[cfg(unix)]
+    #[test]
+    fn meaning_similar_places_the_memories_asked_and_fill_embeds_the_rest() {
+        let s = space();
+        let data = s._dirs.1.path().to_owned();
+        let host = |modules: bool| {
+            let h = Host::new(HostConfig {
+                data_dir: Some(data.clone()),
+                allow_roots: vec![s.root.clone()],
+                picker: Arc::new(None_),
+                events: Arc::new(|_, _| {}),
+                disable_hardlink: false,
+                secrets: Arc::new(MemorySecretStore::default()),
+                browser: Arc::new(None_),
+                file_manager: Arc::new(None_),
+                agent_search_dirs: Some(Vec::new()),
+                link_preview_loopback: false,
+            });
+            let h = if modules { h.with_modules(ModuleOptions::new(Some(data.join("modules").join("ocr")), "0.13.0")) } else { h };
+            let vault = h.call("vault.open", &json!({ "root": s.root.to_string_lossy() }), None).unwrap().0["vault"].as_str().unwrap().to_owned();
+            (h, vault)
+        };
+        std::fs::create_dir_all(s.root.join("Memory")).unwrap();
+        std::fs::write(s.root.join("Memory/fonts.md"), "---\ntitle: Fonts\n---\nHeadings use Inter.\n").unwrap();
+        std::fs::write(s.root.join("Memory/release.md"), "Run pnpm release.\n").unwrap();
+        let ask = json!({ "query": "which typeface", "paths": ["Memory/fonts.md", "Memory/release.md", "Memory/gone.md"] });
+
+        let (h, vault) = host(true);
+        let with = |v: &Value| {
+            let mut v = v.clone();
+            v["vault"] = json!(vault);
+            v
+        };
+        assert_eq!(h.call("meaning.status", &json!({}), None).unwrap().0, Value::Null, "not installed");
+        assert_eq!(h.call("meaning.similar", &with(&ask), None).unwrap().0, Value::Null);
+        assert_eq!(h.call("meaning.similar", &with(&json!({ "query": "x", "paths": [1] })), None).unwrap_err().code, "BAD_ARGUMENT");
+
+        crate::recall_meaning::fake::install(&data, crate::recall_meaning::fake::BY_WORD);
+        assert_eq!(h.call("meaning.status", &json!({}), None).unwrap().0, json!({ "floor": 0.3, "sure": 0.56, "k": 60.0 }));
+        let got = h.call("meaning.similar", &with(&ask), None).unwrap().0;
+        assert_eq!(got, json!({ "similar": [["Memory/fonts.md", 1.0], ["Memory/release.md", 0.0]], "notYet": 0 }));
+
+        // A new memory is placed by the fill, off the caller's thread.
+        std::fs::write(s.root.join("Memory/type.md"), "Body type is Source Serif, a typeface.\n").unwrap();
+        assert_eq!(h.call("meaning.fill", &with(&json!({ "folder": "Memory" })), None).unwrap().0, Value::Null);
+        let key = meaning::ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() };
+        let index = h.meaning_index(&s.root, &key).unwrap();
+        let row = || (recall_meaning::row_key("Memory/type.md"), recall_meaning::text_hash("Body type is Source Serif, a typeface."));
+        let started = std::time::Instant::now();
+        while index.get(&[row()]).unwrap().is_empty() && started.elapsed() < std::time::Duration::from_secs(10) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(index.get(&[row()]).unwrap().len(), 1);
+        assert_eq!(h.call("meaning.fill", &with(&json!({ "folder": "../x" })), None).unwrap_err().code, "BAD_ARGUMENT");
+        h.modules.embedder().stop();
     }
 
     impl Space {

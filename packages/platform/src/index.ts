@@ -7,7 +7,7 @@
 import type { AgentHost } from "@thoth/agent-core";
 import type { SourceHost } from "@thoth/importer-core";
 import type { SqlDriver, VaultFs, Writer } from "@thoth/local-store";
-import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, InstallState, LinkPreview, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
+import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, InstallState, LinkPreview, MeaningSettings, MeaningSimilar, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
 
 export type * from "./ipc.ts";
 
@@ -41,7 +41,18 @@ export interface VaultConnection {
   readonly history?: PageHistory;
   /** Backups of this Space to a folder the user picks (ADR-0059). Absent: no backups here. */
   readonly backups?: Backups;
+  /** Meaning search in recall (Phase 2), when the host has the module. Absent: words only. */
+  readonly meaning?: MeaningSearch;
   close(): Promise<void>;
+}
+
+/** The host's meaning search for one open Private Space (`meaning.*`). Every call answers null when it cannot help. */
+export interface MeaningSearch {
+  /** The installed model's thresholds; null: not installed. */
+  status(): Promise<MeaningSettings | null>;
+  similar(query: string, paths: readonly string[]): Promise<MeaningSimilar | null>;
+  /** Embeds the memories of `folder` without a vector, in the background. */
+  fill(folder: string): Promise<void>;
 }
 
 /** Backups of one open Private Space (`backup.*`). */

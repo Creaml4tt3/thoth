@@ -573,6 +573,11 @@ impl Modules {
         &self.embedder
     }
 
+    /// The installed meaning model and its thresholds (`meaning.status`); `None`: not installed.
+    pub fn meaning_thresholds(&self) -> Option<(ModelKey, crate::recall_meaning::Thresholds)> {
+        crate::recall_meaning::installed(self.store.as_ref()?.root(), &locked(&self.meaning_list))
+    }
+
     /// Meaning search's card: `available` false with `reason` `computer` where ONNX Runtime has no build (an Intel
     /// Mac) or `build` without a data folder; `offered` false when the list has nothing this app can run.
     pub fn meaning_status(&self) -> Value {
@@ -705,6 +710,10 @@ impl Modules {
         }
         for s in &staged {
             let _ = store.forget_previous(s.dest);
+        }
+        // Its thresholds go with it, for a closed-mode thoth-mcp, which never reads the signed list (Task 6).
+        if let Some(dir) = store.active(Dest::Meaning) {
+            let _ = crate::recall_meaning::write_thresholds(&dir, entry);
         }
         Ok(())
     }
@@ -1126,6 +1135,10 @@ echo '{"done":true}'
         assert_eq!(ocr["job"]["state"], "idle");
         warm(&m);
         assert_eq!(ModelKey::installed(dir.path()), Some(ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() }));
+        // Its thresholds are beside it for closed mode, which reads no signed list (Task 6).
+        let closed = crate::recall_meaning::installed(dir.path(), &MeaningList::compiled()).unwrap();
+        assert_eq!(closed.1, crate::recall_meaning::Thresholds { floor: 0.3, sure: 0.56, k: 60.0 });
+        assert_eq!(m.meaning_thresholds(), Some(closed));
     }
 
     #[test]

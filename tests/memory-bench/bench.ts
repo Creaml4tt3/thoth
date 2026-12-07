@@ -193,6 +193,27 @@ export async function runBench(opts: { questions: Question[]; recall: RecallFn; 
  * index to follow links with (ADR-0061 decision 9), and checks it agrees with the rest.
  */
 export const OPEN_TOP3_PATH = join(BENCH_DIR, "open-top3.json");
+/** The same with meaning on, from the fixed similarities in meaning-sims.json (Phase 2 parity, plan Task 6). */
+export const OPEN_TOP3_MEANING_PATH = join(BENCH_DIR, "open-top3-meaning.json");
+export const MEANING_SIMS_PATH = join(BENCH_DIR, "meaning-sims.json");
+
+/** meaning-sims.json: each question's similarity to each memory at or above `floor`, with the model's thresholds. */
+export interface SimsFile {
+  floor: number;
+  sure: number;
+  k: number;
+  sims: Record<string, Record<string, number>>;
+}
+
+/** Meaning from fixed similarities: only the paths asked, in the order asked; a question it has none for gets none. */
+export function simsSource(file: SimsFile): MeaningSource {
+  return {
+    similar: async (query, paths) => {
+      const row = file.sims[query];
+      return row ? new Map(paths.flatMap((p) => (row[p] === undefined ? [] : [[p, row[p]] as const]))) : null;
+    },
+  };
+}
 
 async function writeOpenTop3(vault: Vault): Promise<void> {
   const questions = [...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))].filter((q) => q.type !== "link");
@@ -203,10 +224,16 @@ async function writeOpenTop3(vault: Vault): Promise<void> {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const recall = recallAdapter(noLinks);
-  const top3: Record<string, string[]> = {};
-  for (const q of questions) top3[q.id] = (await recall(argsOf(q, BENCH_NOW))).paths.slice(0, 3);
-  await writeFile(OPEN_TOP3_PATH, JSON.stringify(top3, null, 2) + "\n");
+  const sims = JSON.parse(await readFile(MEANING_SIMS_PATH, "utf8")) as SimsFile;
+  for (const [path, meaning] of [
+    [OPEN_TOP3_PATH, undefined],
+    [OPEN_TOP3_MEANING_PATH, { source: simsSource(sims), floor: sims.floor, sure: sims.sure, k: sims.k }],
+  ] as const) {
+    const recall = recallAdapter(noLinks, meaning);
+    const top3: Record<string, string[]> = {};
+    for (const q of questions) top3[q.id] = (await recall(argsOf(q, BENCH_NOW))).paths.slice(0, 3);
+    await writeFile(path, JSON.stringify(top3, null, 2) + "\n");
+  }
 }
 
 /** A spike's vectors (`meaning/embed.py`): the model's vector for each set memory and each question. */
