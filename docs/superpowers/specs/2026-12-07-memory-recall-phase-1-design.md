@@ -300,7 +300,7 @@ same top 3 as the app for at least 95% of them. The rest are listed by name, so 
 ### What counts as "better" (the gate)
 
 Phase 1 can merge when all of these hold against the baseline:
-- **Hit@3** overall reaches at least 75% (the baseline is 44%; the stretch goal is 90%). The paraphrase type, today's worst, reaches 70% or more.
+- **Hit@3** overall reaches at least 75% (the baseline is 44%; the stretch goal is 90%). The paraphrase type, today's worst, must not get worse; its 70% target moved to Phase 2 (owner, 2026-12-07), because word matching cannot link words a memory never uses (blind `asks` reach 27%).
 - **Stale rate** is 0 on the stale-trap questions.
 - **Empty rate** is 0 for questions that have an answer.
 - **No question type gets worse** by more than 2 points.

@@ -69,7 +69,7 @@ otherwise.
 files and checks against the baseline's `all` scores:
 
 - Hit@3 overall is at least 0.75 (the owner's number; the baseline is 0.44, and 0.90 is the stretch goal);
-- paraphrase Hit@3 is at least 0.70;
+- paraphrase Hit@3 is no worse than the baseline (the 0.70 target moved to Phase 2, owner 2026-12-07);
 - the stale rate is 0;
 - the empty rate is 0;
 - no type's Hit@3 drops more than 0.02 below the baseline;

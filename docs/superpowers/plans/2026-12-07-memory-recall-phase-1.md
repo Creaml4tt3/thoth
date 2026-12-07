@@ -139,7 +139,7 @@ numbers ("part 3") are used below.
   - It is skipped while `baseline.json` has `"gate": false`.
   - When it runs, it asserts that:
     - Hit@3 overall is at least 0.75 (set by the owner 2026-12-07; stretch goal 0.90);
-    - paraphrase Hit@3 is at least 0.70;
+    - paraphrase Hit@3 is no worse than the baseline (0.70 moved to Phase 2, owner 2026-12-07);
     - stale staleRate is 0;
     - emptyRate on questions with an answer is 0;
     - no type's Hit@3 is below the baseline − 0.02;

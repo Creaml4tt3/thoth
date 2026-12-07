@@ -78,7 +78,8 @@ describe("memory benchmark gate", () => {
       const base = baseline.all;
       // The owner set 0.75 on 2026-12-07 (baseline 0.44); 0.90 is the stretch goal, reported but not gated.
       expect(now.overall.hit3, "Hit@3 overall: at least 0.75").toBeGreaterThanOrEqual(0.75);
-      expect(now.byType.paraphrase.hit3, "paraphrase Hit@3").toBeGreaterThanOrEqual(0.7);
+      // Paraphrase at 0.70 moved to Phase 2 (meaning search), owner 2026-12-07: word matching and blind asks reach 0.27.
+      // The per-type floor below keeps it from getting worse; Phase 2 must reach 0.70.
       expect(now.byType.stale.staleRate, "stale rate on stale questions").toBe(0);
       expect(now.overall.emptyRate, "empty rate on questions with an answer").toBe(0);
       for (const t of Q_TYPES) expect(now.byType[t].hit3, `${t} Hit@3: no worse than baseline - 0.02`).toBeGreaterThanOrEqual(base.byType[t].hit3 - 0.02);

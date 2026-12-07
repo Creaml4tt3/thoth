@@ -46,7 +46,8 @@ several agents share as plain files the user owns.
 9. **With Thoth closed,** recall uses the same rules, except the link hop.
 10. **A benchmark gates it.** `tests/memory-bench` scores today's recall first and freezes that as the baseline, with a
     held-out set. Phase 1 merges only if it beats the gate set in the spec. Every later phase must beat the last
-    score.
+    score. The paraphrase target (70%) belongs to Phase 2: word matching cannot link words a memory never uses, and
+    `asks` written blind lift it only to 27% (owner, 2026-12-07).
 
 ## Consequences
 
