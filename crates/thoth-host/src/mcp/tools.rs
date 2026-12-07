@@ -861,6 +861,8 @@ pub fn memory_change(value: &Value, folder: &str) -> HostResult<MemoryChange> {
         "create" => change.before.is_none() && change.after.is_some() && change.base_hash.is_none(),
         "update" => change.before.is_some() && change.after.is_some() && change.base_hash.is_some(),
         "forget" => change.before.is_some() && change.after.is_none() && change.base_hash.is_some(),
+        // An exact copy already saved: nothing to write, so `memory_write` answers "unchanged".
+        "already" => change.before.is_some() && change.before == change.after && change.base_hash.is_some(),
         _ => false,
     };
     if !shape || !is_memory_path(&change.path, folder) {

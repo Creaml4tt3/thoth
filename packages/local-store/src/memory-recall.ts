@@ -162,22 +162,7 @@ export async function recallMemories(
   const folder = await loadMemories(vault, args.folder);
   const all = folder.memories;
 
-  // Replaced while a live memory in the folder says so: worked out from the files, never stored on the old one.
-  const byRef = new Map<string, Memory>();
-  for (const m of all) byRef.set(m.id, m).set(collisionKey(m.path), m);
-  const replacer = new Map<Memory, Memory>();
-  for (const o of all) {
-    const m = o.replaces === null ? undefined : (byRef.get(o.replaces) ?? byRef.get(collisionKey(o.replaces.replace(/^\/+/, ""))));
-    const by = m && replacer.get(m);
-    if (m && m !== o && (!by || newestFirst(o, by) < 0)) replacer.set(m, o);
-  }
-  const recalled = (m: Memory, extra: Partial<Recalled> = {}): Recalled => {
-    const by = replacer.get(m);
-    const ended = m.until !== null && Date.parse(m.until) < now.getTime() ? m.until : null;
-    const replacedBy = by ? { id: by.id, path: by.path, title: by.title, updated: by.updated } : null;
-    return { ...m, score: 0, matched: 0, of: 0, weak: false, replacedBy, ended, linkedFrom: null, ...extra };
-  };
-  const old = (r: Recalled) => r.replacedBy !== null || r.ended !== null;
+  const recalled = recaller(all, now);
 
   // Project scope: an unknown project scopes nothing and lists the areas instead.
   const project = args.project?.trim() ? args.project : undefined;
@@ -198,19 +183,7 @@ export async function recallMemories(
   let ranked: Recalled[] = [];
   let nothingMatched = false;
   if (terms.length > 0) {
-    // A word few memories hold says more than one most hold.
-    const found = all.map((m) => ({ m, where: terms.map((t) => holds(m, t)) })).filter((f) => f.where.some((w) => w > 0));
-    const weight = terms.map((_, i) => Math.log(1 + (all.length + 1) / (1 + found.filter((f) => f.where[i]! > 0).length)));
-    const most = weight.reduce((s, w) => s + w * FIELD_WEIGHT, 0);
-    const hits = filtered(
-      found.map(({ m, where }) => {
-        const matched = where.filter((w) => w > 0).length;
-        const score = (where.reduce<number>((s, w, i) => s + w * weight[i]!, 0) / most) * (known && inProject(m, project!) ? PROJECT_WEIGHT : 1);
-        return recalled(m, { score, matched, of: terms.length, weak: matched * 2 <= terms.length });
-      }),
-    ).filter(keep);
-    const rank = (r: Recalled) => (old(r) ? 2 : r.weak ? 1 : 0);
-    hits.sort((a, b) => rank(a) - rank(b) || b.score - a.score || newestFirst(a, b));
+    const hits = filtered(rank(all, terms, recalled, (m) => (known && inProject(m, project!) ? PROJECT_WEIGHT : 1))).filter(keep);
     nothingMatched = hits.length === 0;
     ranked = nothingMatched ? [] : await hop(vault, hits, all, (m) => recalled(m, { of: terms.length }), (r) => !old(r) && matches(r, args) && !args.replaced && inScope(r));
   }
@@ -226,6 +199,69 @@ export async function recallMemories(
   let about = folder.about;
   if (about?.text === "" || (terms.length > 0 && !nothingMatched && about && !terms.some((t) => holds(about!, t) > 0))) about = null;
   return { about, memories: ranked.slice(0, args.limit), total: ranked.length, heldBack, nothingMatched, unknownProject };
+}
+
+/** The memory `ref` names among `all`: its id, or its path (leading `/` and case ignored), as `replaces:` names one. */
+export function memoryByRef(all: readonly Memory[]): (ref: string) => Memory | undefined {
+  const byRef = new Map<string, Memory>();
+  for (const m of all) byRef.set(m.id, m).set(collisionKey(m.path), m);
+  return (ref) => byRef.get(ref) ?? byRef.get(collisionKey(ref.replace(/^\/+/, "")));
+}
+
+/**
+ * Which live memory replaces which (spec part 3): a memory is replaced while another in the same folder says
+ * `replaces:` its id or path; the newest such one replaces it. Worked out from the files, never stored on the old one.
+ */
+export function replacers(all: readonly Memory[]): Map<Memory, Memory> {
+  const find = memoryByRef(all);
+  const replacer = new Map<Memory, Memory>();
+  for (const o of all) {
+    const m = o.replaces === null ? undefined : find(o.replaces);
+    const by = m && replacer.get(m);
+    if (m && m !== o && (!by || newestFirst(o, by) < 0)) replacer.set(m, o);
+  }
+  return replacer;
+}
+
+/** `until`, when it is before `now`: the memory has ended. */
+export const endedAt = (m: Pick<Memory, "until">, now: Date): string | null => (m.until !== null && Date.parse(m.until) < now.getTime() ? m.until : null);
+
+type Recaller = (m: Memory, extra?: Partial<Recalled>) => Recalled;
+
+/** A memory of `all` as recall gives it: replaced or ended worked out, the rest of `extra` added. */
+function recaller(all: readonly Memory[], now: Date): Recaller {
+  const replacer = replacers(all);
+  return (m, extra = {}) => {
+    const by = replacer.get(m);
+    const replacedBy = by ? { id: by.id, path: by.path, title: by.title, updated: by.updated } : null;
+    return { ...m, score: 0, matched: 0, of: 0, weak: false, replacedBy, ended: endedAt(m, now), linkedFrom: null, ...extra };
+  };
+}
+
+const old = (r: Recalled) => r.replacedBy !== null || r.ended !== null;
+
+/**
+ * The ranking (spec part 1): every memory of `all` holding any of `terms`, by the share of the query found, times
+ * `boost`; weak matches after strong ones, replaced and ended memories last.
+ */
+function rank(all: readonly Memory[], terms: Term[], recalled: Recaller, boost: (m: Memory) => number): Recalled[] {
+  // A word few memories hold says more than one most hold.
+  const found = all.map((m) => ({ m, where: terms.map((t) => holds(m, t)) })).filter((f) => f.where.some((w) => w > 0));
+  const weight = terms.map((_, i) => Math.log(1 + (all.length + 1) / (1 + found.filter((f) => f.where[i]! > 0).length)));
+  const most = weight.reduce((s, w) => s + w * FIELD_WEIGHT, 0);
+  const hits = found.map(({ m, where }) => {
+    const matched = where.filter((w) => w > 0).length;
+    const score = (where.reduce<number>((s, w, i) => s + w * weight[i]!, 0) / most) * boost(m);
+    return recalled(m, { score, matched, of: terms.length, weak: matched * 2 <= terms.length });
+  });
+  const order = (r: Recalled) => (old(r) ? 2 : r.weak ? 1 : 0);
+  return hits.sort((a, b) => order(a) - order(b) || b.score - a.score || newestFirst(a, b));
+}
+
+/** Memories of `all` like `text` (spec part 4): the recall ranking on it, best first. */
+export function similarMemories(all: readonly Memory[], text: string, now: Date): Recalled[] {
+  const terms = recallTerms(text);
+  return terms.length === 0 ? [] : rank(all, terms, recaller(all, now), () => 1);
 }
 
 /** The brief (spec part 6): the overview, preferences (stated first), the project's work of the last 30 days, the rest. */

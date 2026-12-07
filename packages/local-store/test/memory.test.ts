@@ -451,3 +451,138 @@ describe("loadMemoriesAt", () => {
     expect(found[0]!.memory).toEqual((await loadMemories(vault)).memories.find((m) => m.path === kept.path));
   });
 });
+
+describe("remember and update_memory: asks, replaces, until, copies and similar (Phase 1)", () => {
+  const update = (input: Partial<Parameters<typeof planUpdate>[1]> & Pick<Parameters<typeof planUpdate>[1], "page">, at = now) => planUpdate(vault, { app: "Codex", ...input }, at);
+  const memoryAt = async (path: string) => (await loadMemories(vault)).memories.find((m) => m.path === path)!;
+
+  it("remember writes asks, replaces and until; the old file is untouched", async () => {
+    const old = await save(await remember("Release from the dev branch.", { topic: "release", kind: "work" }));
+    const oldBytes = await readFile(join(root, old.path));
+    const change = await save(
+      await remember("Release from main after the checklist passes.", { kind: "work", asks: [" ship a new version ", "Ship a new version", "make a release"], replaces: old.id, until: "2027-01-31" }),
+    );
+    expect(change.op).toBe("create");
+    expect(await readFile(join(root, old.path))).toEqual(oldBytes);
+    const saved = await memoryAt(change.path);
+    expect(saved).toMatchObject({ asks: ["ship a new version", "make a release"], replaces: old.id });
+    expect(Date.parse(saved.until!)).toBe(Date.parse("2027-01-31"));
+    // Recall works "replaced" out from the new file alone.
+    const found = await recallMemories(vault, { query: "release", limit: 10 }, now);
+    expect(found.memories.find((m) => m.path === old.path)?.replacedBy?.id).toBe(change.id);
+
+    // A memory written by hand has no thoth_id: it is named by its path.
+    await put("Memory/Coffee.md", "I like my coffee black.\n");
+    await vault.reconcile();
+    const coffee = await save(await remember("I like my coffee with milk now.", { replaces: "Memory/Coffee.md", certainty: "stated" }));
+    expect((await memoryAt(coffee.path)).replaces).toBe("Memory/Coffee.md");
+
+    // update_memory sets them on a memory too, with the text unchanged.
+    const set = await update({ page: { path: change.path }, asks: ["publish an update"], until: "2027-02-28" });
+    expect(set.op).toBe("update");
+    const fm = parseMemory(set.path, set.after!, "h", { id: "x", fileTime: "2026-01-01T00:00:00Z" });
+    expect(fm).toMatchObject({ asks: ["publish an update"], replaces: old.id, text: "Release from main after the checklist passes." });
+    expect(Date.parse(fm.until!)).toBe(Date.parse("2027-02-28"));
+  });
+
+  it("replaces refuses another folder, itself, and a loop", async () => {
+    const a = await save(await remember("A first.", { topic: "a" }));
+    expect(await code(remember("x", { replaces: "Notes/Plan.md" }))).toBe("BAD_ARGUMENT");
+    expect(await code(remember("x", { replaces: "no-such-id" }))).toBe("BAD_ARGUMENT");
+    expect(await code(remember("x", { replaces: ABOUT_ME_PATH }))).toBe("BAD_ARGUMENT");
+    // Itself: through the topic it updates, or by update_memory.
+    expect(await code(remember("A again.", { topic: "a", replaces: a.id }))).toBe("BAD_ARGUMENT");
+    expect(await code(update({ page: { path: a.path }, replaces: a.path }))).toBe("BAD_ARGUMENT");
+    // A loop: b replaces a, c replaces b; a cannot then replace b or c.
+    const b = await save(await remember("B second.", { replaces: a.id }));
+    const c = await save(await remember("C third.", { replaces: b.id }));
+    expect(await code(update({ page: { path: a.path }, replaces: b.id }))).toBe("BAD_ARGUMENT");
+    expect(await code(update({ page: { path: a.path }, replaces: c.id }))).toBe("BAD_ARGUMENT");
+    expect(await code(remember("A once more.", { topic: "a", replaces: c.id }))).toBe("BAD_ARGUMENT");
+    // A memory in another memory folder is not this folder's.
+    const elsewhere = await planRemember(vault, { text: "Elsewhere.", kind: "note", certainty: "inferred", app: "Claude", folder: "Agents/Memory" }, now);
+    await commitMemory(vault, elsewhere.path, elsewhere.after!, null, now, "Agents/Memory");
+    expect(await code(remember("x", { replaces: elsewhere.id }))).toBe("BAD_ARGUMENT");
+    expect(await code(remember("x", { replaces: elsewhere.path }))).toBe("BAD_ARGUMENT");
+  });
+
+  it("replacing a stated memory needs certainty stated", async () => {
+    const said = await save(await remember("Call me Ploy.", { kind: "profile", certainty: "stated" }));
+    const guess = await save(await remember("Likes short answers.", { topic: "answers" }));
+    expect(await code(remember("Call me P.", { kind: "profile", replaces: said.id }))).toBe("STATED");
+    expect(await code(update({ page: { path: guess.path }, replaces: said.id }))).toBe("STATED");
+    expect((await remember("Call me P.", { kind: "profile", replaces: said.id, certainty: "stated" })).op).toBe("create");
+    expect((await update({ page: { path: guess.path }, replaces: said.id, certainty: "stated" })).op).toBe("update");
+  });
+
+  it("until in the past is refused", async () => {
+    expect(await code(remember("For now, use the beta.", { until: later(-1).toISOString() }))).toBe("BAD_ARGUMENT");
+    expect(await code(remember("For now, use the beta.", { until: "soon" }))).toBe("BAD_ARGUMENT");
+    const m = await save(await remember("For now, use the beta.", { until: later(30).toISOString() }));
+    expect(await code(update({ page: { path: m.path }, until: "2020-01-01" }))).toBe("BAD_ARGUMENT");
+    expect((await update({ page: { path: m.path }, until: later(60).toISOString() })).op).toBe("update");
+  });
+
+  it("an exact copy is already saved; a stated copy upgrades an inferred one", async () => {
+    const tea = await save(await remember("Prefers tea."));
+    const source = await readFile(join(root, tea.path), "utf8");
+    const again = await remember("  Prefers tea.\n");
+    expect(again).toMatchObject({ op: "already", path: tea.path, id: tea.id, before: source, after: source });
+    expect(again.similar).toBeUndefined();
+    const upgrade = await remember("Prefers tea.", { certainty: "stated" });
+    expect(upgrade).toMatchObject({ op: "update", path: tea.path, id: tea.id, before: source });
+    expect(parseMemory(upgrade.path, upgrade.after!, "h", { id: "x", fileTime: "" })).toMatchObject({ certainty: "stated", text: "Prefers tea." });
+    await save(upgrade);
+    // Stated now: an inferred copy is already saved, never refused as STATED.
+    expect((await remember("Prefers tea.")).op).toBe("already");
+    expect((await remember("Prefers tea.", { certainty: "stated" })).op).toBe("already");
+  });
+
+  it("a replaced or ended copy never blocks a save", async () => {
+    const fridays = await save(await remember("Deploy on Fridays."));
+    await save(await remember("Deploy on Mondays.", { replaces: fridays.id }));
+    const back = await remember("Deploy on Fridays.");
+    expect(back.op).toBe("create");
+    expect(back.path).not.toBe(fridays.path);
+
+    await save(await remember("Works from Bangkok this month.", { until: later(10).toISOString() }));
+    expect((await remember("Works from Bangkok this month.", {}, later(20))).op).toBe("create");
+    expect((await remember("Works from Bangkok this month.", {}, later(5))).op).toBe("already");
+  });
+
+  it("a new memory lists up to 3 similar ones, never itself", async () => {
+    const main = await save(await remember("Release from main.", { kind: "work" }));
+    for (const text of ["Release notes go in the changelog.", "Release needs the owner's yes.", "Release on Tuesdays.", "Prefers green tea."]) await save(await remember(text, { kind: "work" }));
+    const change = await remember("Release from main after the checklist.", { kind: "work" });
+    expect(change.op).toBe("create");
+    expect(change.similar).toHaveLength(3);
+    expect(change.similar![0]).toEqual({ id: main.id, path: main.path, title: "Release from main.", kind: "work", certainty: "inferred", updated: expect.any(String) });
+    expect(change.similar!.map((s) => s.path)).not.toContain(change.path);
+    expect(change.similar!.map((s) => s.title)).not.toContain("Prefers green tea.");
+    // The memory it replaces is not offered as similar.
+    expect((await remember("Release from main after the checklist.", { kind: "work", replaces: main.id })).similar!.map((s) => s.path)).not.toContain(main.path);
+    expect((await remember("Zebras are striped.")).similar).toEqual([]);
+    // An update by topic lists none.
+    await save(await remember("Blockers first.", { topic: "updates" }));
+    expect((await remember("Release blockers first.", { topic: "updates" })).similar).toBeUndefined();
+  });
+
+  it("work without a topic gets a suggested topic, never applied", async () => {
+    await save(await remember("Thoth ships from main.", { kind: "work", topic: "thoth/release" }));
+    const change = await remember("Thoth ships after the checklist passes.", { kind: "work", title: "Ships after checklist" });
+    expect(change.suggestedTopic).toBe("thoth/ships-after-checklist");
+    expect(change.path).toBe("Memory/ships-after-checklist.md");
+    expect(parseFrontmatter(change.after!).data.topic).toBeUndefined();
+    expect((await remember("Thoth ships after the checklist passes.", { kind: "preference" })).suggestedTopic).toBeUndefined();
+    expect((await remember("Thoth ships after the checklist passes.", { kind: "reference", topic: "thoth/checklist" })).suggestedTopic).toBeUndefined();
+    expect((await remember("Zebras are striped.", { kind: "work" })).suggestedTopic).toBeUndefined();
+  });
+
+  it("asks go through cleanAsks (the secret check is the host's)", async () => {
+    expect(await code(remember("x", { asks: ["a", "b", "c", "d", "e", "f"] }))).toBe("BAD_ARGUMENT");
+    expect(await code(remember("x", { asks: ["x".repeat(81)] }))).toBe("BAD_ARGUMENT");
+    const m = await save(await remember("Prefers tea."));
+    expect(await code(update({ page: { path: m.path }, asks: ["a", "b", "c", "d", "e", "f"] }))).toBe("BAD_ARGUMENT");
+    expect(parseFrontmatter((await remember("Prefers coffee.", { asks: ["", "  "] })).after!).data.asks).toBeUndefined();
+  });
+});
