@@ -2220,6 +2220,205 @@ Rules:
         }
     }
 
+    /// The meaning gate by hand (plan Task 6 Step 5, benchmark part), closed mode with the real model: run with
+    /// `THOTH_EMBED_MODEL_DIR` (voyage-4-nano with its config.json), `THOTH_EMBED_EXE` (a release thoth-embed) and
+    /// `ORT_DYLIB_PATH` (ONNX Runtime 1.28), `--ignored --nocapture`. Prints the cold start (hashing and model load
+    /// apart), Hit@3 by type, the round 4 counts, the stale rate and p95 per recall on the set and on 2,000 memories.
+    #[test]
+    #[ignore = "needs the real model; run by hand"]
+    fn real_meaning_gate_in_closed_mode() {
+        use crate::meaning::{EmbedKind, Program};
+        use std::time::{Duration, Instant};
+        let (Some(model_dir), Some(exe), Some(ort)) =
+            (std::env::var_os("THOTH_EMBED_MODEL_DIR"), std::env::var_os("THOTH_EMBED_EXE"), std::env::var_os("ORT_DYLIB_PATH"))
+        else {
+            println!("skipped: THOTH_EMBED_MODEL_DIR, THOTH_EMBED_EXE and ORT_DYLIB_PATH are needed");
+            return;
+        };
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        // The module as the app installs it, the files linked (or copied) in, hashed into files.json.
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().canonicalize().unwrap();
+        let modules = data.join("modules").join("ocr");
+        let put = |dir: PathBuf, files: Vec<(String, PathBuf)>| {
+            use sha2::{Digest, Sha256};
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut hashes = serde_json::Map::new();
+            for (name, from) in files {
+                let to = dir.join(&name);
+                if std::fs::hard_link(&from, &to).is_err() {
+                    std::fs::copy(&from, &to).unwrap();
+                }
+                let mut hash = Sha256::new();
+                std::io::copy(&mut std::fs::File::open(&to).unwrap(), &mut hash).unwrap();
+                hashes.insert(name, json!(hash.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>()));
+            }
+            std::fs::write(dir.join("files.json"), Value::Object(hashes).to_string()).unwrap();
+            dir
+        };
+        let runtime = put(modules.join("runtime/1.28.0"), vec![(crate::modules::ORT.to_owned(), PathBuf::from(&ort))]);
+        let program = put(modules.join("meaning/program/0.1.0"), vec![(crate::modules::EMBED_EXE.to_owned(), PathBuf::from(&exe))]);
+        let model_files = std::fs::read_dir(&model_dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_file())
+            .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), p))
+            .collect();
+        let model = put(modules.join("meaning/models/voyage-4-nano.q4-1"), model_files);
+        std::fs::write(model.join(recall_meaning::THRESHOLDS_FILE), r#"{"floor":0.3,"sure":0.56,"k":60}"#).unwrap();
+        std::fs::write(modules.join("state.json"), r#"{"active":{"runtime":"1.28.0","embed":"0.1.0","meaning":"voyage-4-nano.q4-1"}}"#).unwrap();
+
+        // 1. The cold start's two parts, apart: hashing every file, then the program's start and model load.
+        let mut hashing = Vec::new();
+        for (name, dir) in [("runtime", &runtime), ("program", &program), ("model", &model)] {
+            let t = Instant::now();
+            assert!(crate::modules::store::verified(dir));
+            hashing.push((name, ms(t.elapsed())));
+        }
+        let fixed = Program { exe: program.join(crate::modules::EMBED_EXE), ort: Some(runtime.join(crate::modules::ORT)), model: model.clone() };
+        let direct = Embedder::new(EmbedProgram::new(move || Ok(fixed.clone())), CLOSED_IDLE);
+        let t = Instant::now();
+        direct.embed(EmbedKind::Query, &["which typeface do titles use".into()], Duration::from_secs(60)).unwrap();
+        let first = ms(t.elapsed());
+        let t = Instant::now();
+        direct.embed(EmbedKind::Query, &["which font for body text".into()], Duration::from_secs(60)).unwrap();
+        let warm_query = ms(t.elapsed());
+        println!("## Cold start (closed mode)\n");
+        for (name, took) in &hashing {
+            println!("- hashing {name}: {took:.0} ms");
+        }
+        println!("- hashing, all: {:.0} ms", hashing.iter().map(|h| h.1).sum::<f64>());
+        println!("- program start + model load + first query: {first:.0} ms (a warm query: {warm_query:.1} ms; load ≈ {:.0} ms)", first - warm_query);
+
+        // 2. The benchmark set, its vectors filled first (as the app's background fill would), timed.
+        let (_set, space, _) = bench_space();
+        let fs = open(&space).unwrap();
+        let texts = meaning_texts(&fs, "Memory");
+        let pairs: Vec<(&str, &str)> = texts.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let index_dir = crate::index_home::database(&crate::index_home::canonical_base(&data).unwrap(), Path::new(&space.root)).unwrap();
+        let index = MeaningIndex::open(index_dir.parent().unwrap(), &ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() }).unwrap();
+        let t = Instant::now();
+        let filled = Searcher::default().fill(&direct, &index, &pairs);
+        println!("- fill of the set: {filled} memories in {:.1} s", t.elapsed().as_secs_f64());
+        direct.stop();
+
+        // 3. The first closed recall after a cold start: hashing, start, load, query and the recall itself.
+        let installed = Installed::of(&data);
+        let now = parse_time(BENCH_NOW).unwrap();
+        let ask = |q: &Value, meaning: &dyn Lookup| {
+            let t = Instant::now();
+            let got = read(&space, &Call::parse("recall", &bench_args(q)).unwrap(), now, meaning).unwrap();
+            (got, ms(t.elapsed()))
+        };
+        let (_, cold) = ask(&json!({ "query": "which typeface do the titles use" }), &installed);
+        println!("- first closed recall after a cold start: {cold:.0} ms\n");
+
+        // 4. Every question file, closed, with meaning.
+        let bench = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/memory-bench");
+        let load_q = |f: &str| serde_json::from_str::<Value>(&std::fs::read_to_string(bench.join(f)).unwrap()).unwrap().as_array().unwrap().clone();
+        struct Row {
+            q: Value,
+            paths: Vec<String>,
+            honest_none: bool,
+            all_weak: bool,
+            ms: f64,
+        }
+        let run = |qs: &[Value], meaning: &dyn Lookup| -> Vec<Row> {
+            qs.iter()
+                .map(|q| {
+                    let (got, took) = ask(q, meaning);
+                    let memories = got["memories"].as_array().unwrap();
+                    let paths: Vec<String> = memories.iter().map(|m| m["path"].as_str().unwrap().to_owned()).collect();
+                    let all_weak = memories.iter().all(|m| m["weak"] == true);
+                    let honest_none = paths.is_empty() || got["nothingMatched"] == true || all_weak;
+                    Row { q: q.clone(), paths, honest_none, all_weak, ms: took }
+                })
+                .collect()
+        };
+        let hit = |r: &Row| {
+            let rel = r.q["relevant"].as_object().unwrap();
+            if rel.is_empty() { r.honest_none } else { r.paths.iter().take(3).any(|p| rel.get(p).and_then(Value::as_u64) == Some(2)) }
+        };
+        let stale_win = |r: &Row| {
+            let rank = |p: &str| r.paths.iter().position(|x| x == p).unwrap_or(usize::MAX);
+            let best = r.q["relevant"].as_object().unwrap().iter().filter(|(_, g)| g.as_u64() == Some(2)).map(|(p, _)| rank(p)).min().unwrap_or(usize::MAX);
+            r.q.get("mustNotOutrank").and_then(Value::as_array).is_some_and(|m| m.iter().any(|p| rank(p.as_str().unwrap()) < best))
+        };
+        let p95 = |mut v: Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v[((0.95 * v.len() as f64).ceil() as usize).max(1) - 1]
+        };
+        let main: Vec<Value> = [load_q("questions.json"), load_q("holdout.json")].concat();
+        for (label, meaning) in [("words only", &NoMeaning as &dyn Lookup), ("with meaning", &installed as &dyn Lookup)] {
+            let rows = run(&main, meaning);
+            println!("### questions.json + holdout.json, closed, {label}\n\n| type | Hit@3 | stale |\n|---|---|---|");
+            for t in ["paraphrase", "keyword", "stale", "project", "time", "link", "thai", "none"] {
+                let of: Vec<&Row> = rows.iter().filter(|r| r.q["type"] == t).collect();
+                let stale: Vec<&&Row> = of.iter().filter(|r| r.q.get("mustNotOutrank").is_some()).collect();
+                let rate = if stale.is_empty() { 0.0 } else { stale.iter().filter(|r| stale_win(r)).count() as f64 / stale.len() as f64 };
+                println!("| {t} ({}) | {:.2} | {rate:.2} |", of.len(), of.iter().filter(|r| hit(r)).count() as f64 / of.len() as f64);
+            }
+            let stale: Vec<&Row> = rows.iter().filter(|r| r.q.get("mustNotOutrank").is_some()).collect();
+            println!(
+                "| overall ({}) | {:.2} | {:.2} |\n\np95 per recall: {:.1} ms\n",
+                rows.len(),
+                rows.iter().filter(|r| hit(r)).count() as f64 / rows.len() as f64,
+                stale.iter().filter(|r| stale_win(r)).count() as f64 / stale.len().max(1) as f64,
+                p95(rows.iter().map(|r| r.ms).collect())
+            );
+        }
+        // Round 4's counts (the spike's table), with meaning.
+        let none: Vec<Value> = main.iter().filter(|q| q["type"] == "none").cloned().collect();
+        let offtopic = load_q("meaning-offtopic.json");
+        let blind = [load_q("meaning-holdout.json"), load_q("meaning-holdout-2.json")].concat();
+        let thai = load_q("meaning-thai.json");
+        let honesty = run(&[none, offtopic].concat(), &installed);
+        let blind_rows = run(&blind, &installed);
+        let thai_rows = run(&thai, &installed);
+        let para: Vec<&Value> = main.iter().filter(|q| q["type"] == "paraphrase").collect();
+        let para_rows = run(&para.into_iter().cloned().collect::<Vec<_>>(), &installed);
+        println!("### Round 4's counts, closed, with meaning\n");
+        println!("- off-topic wrongly answered: {} of {}", honesty.iter().filter(|r| !hit(r)).count(), honesty.len());
+        println!(
+            "- blind Hit@3: {} of {}, shown as good: {}",
+            blind_rows.iter().filter(|r| hit(r)).count(),
+            blind_rows.len(),
+            blind_rows.iter().filter(|r| hit(r) && !r.all_weak).count()
+        );
+        println!("- Thai: {} of {}", thai_rows.iter().filter(|r| hit(r)).count(), thai_rows.len());
+        println!("- paraphrase (15): {:.2}\n", para_rows.iter().filter(|r| hit(r)).count() as f64 / para_rows.len() as f64);
+
+        // 5. p95 on 2,000 memories (the folder's limit): filler memories, filled first, then 3 rounds of the questions.
+        let mut seed: u64 = 7;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed >> 33
+        };
+        let root = Path::new(&space.root);
+        let have = texts.len();
+        for i in 0..(2000 - have) {
+            let words: Vec<String> =
+                (0..(30 + next() % 40)).map(|_| (0..(3 + next() % 6)).map(|_| b"jkqvxz"[(next() % 6) as usize] as char).collect()).collect();
+            std::fs::write(
+                root.join(format!("Memory/filler-{i:04}.md")),
+                format!("---\nkind: note\ntitle: Filler {i}\nupdated: 2026-0{}-1{}T10:00:00Z\n---\n{}.\n", 1 + next() % 9, next() % 9, words.join(" ")),
+            )
+            .unwrap();
+        }
+        let texts = meaning_texts(&fs, "Memory");
+        let pairs: Vec<(&str, &str)> = texts.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let t = Instant::now();
+        let filled = Searcher::default().fill(&installed.warm.embedder, &index, &pairs);
+        println!("### 2,000 memories\n\n- fill: {filled} memories in {:.1} s", t.elapsed().as_secs_f64());
+        let mut times = Vec::new();
+        for _ in 0..3 {
+            times.extend(run(&main, &installed).into_iter().map(|r| r.ms));
+        }
+        let words_times: Vec<f64> = run(&main, &NoMeaning).into_iter().map(|r| r.ms).collect();
+        println!("- p95 per recall, with meaning (warm): {:.1} ms; words only: {:.1} ms", p95(times), p95(words_times));
+        installed.warm.embedder.stop();
+    }
+
     #[test]
     fn the_readme_is_the_apps_word_for_word() {
         let ts = include_str!("../../../../packages/local-store/src/memory.ts");
