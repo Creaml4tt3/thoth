@@ -208,6 +208,9 @@ pub(crate) struct Inner {
     history: History,
 }
 
+/// Finds the memory folder recorded for a Private Space's root.
+pub type FolderLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// Connected apps: the settings the windows change (`mcp.*` commands) and the socket `thoth-mcp` talks to.
 pub struct Relay {
     inner: Arc<Inner>,
@@ -455,6 +458,13 @@ impl Relay {
             self.inner.save(&state.settings)?;
         }
         Ok(self.settings())
+    }
+
+    /// The memory folder recorded for a Private Space's root, for work that runs without a request (meaning search's
+    /// fill right after install). Kept by the settings, not by this handle.
+    pub fn folder_lookup(&self) -> FolderLookup {
+        let inner = self.inner.clone();
+        Arc::new(move |root: &str| inner.state().settings.memory_folders.get(root).cloned())
     }
 
     /// `mcp.memoryFolder { root, folder }` from the window `owner`, which must have that Private Space open: the folder

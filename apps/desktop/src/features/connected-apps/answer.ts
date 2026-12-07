@@ -64,8 +64,10 @@ export async function answerRequest(vault: Vault, request: McpRequest, options: 
 async function run(vault: Vault, request: McpRequest, now: Date, options: AnswerOptions): Promise<unknown> {
   switch (request.tool) {
     case "search": {
-      const hits = await vault.search(request.args.query, request.args.limit);
-      return { hits: hits.map((h) => ({ id: h.id, path: h.path, title: h.title, snippet: h.snippet })) };
+      // With the Space set to search all its notes by meaning, the host's pages close in meaning are merged in; for a
+      // Space on memories only, the host has none and this is the words' search as before.
+      const hits = await vault.search(request.args.query, request.args.limit, options.meaning);
+      return { hits: hits.map((h) => ({ id: h.id, path: h.path, title: h.title, snippet: h.snippet, ...(h.meaningOnly ? { meaningOnly: true } : {}), ...(h.weak ? { weak: true } : {}) })) };
     }
     case "list_pages": {
       const prefix = request.args.folder === "" ? "" : `${request.args.folder}/`;

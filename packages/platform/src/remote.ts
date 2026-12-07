@@ -302,6 +302,9 @@ export async function openRemoteVault(transport: Transport, root: string): Promi
       status: () => transport.call("meaning.status", {}),
       similar: (query, paths) => transport.call("meaning.similar", { vault, query, paths: [...paths] }),
       fill: async (folder) => void (await transport.call("meaning.fill", { vault, folder })),
+      scope: () => transport.call("meaning.scope.get", { vault }),
+      setScope: (scope) => transport.call("meaning.scope.set", { vault, scope }),
+      pages: (query, limit) => transport.call("meaning.pages", { vault, query, limit }),
     },
     isShared: () => transport.call("vault.shared", { vault }),
     close() {

@@ -234,6 +234,8 @@ pub const UPDATE_PROGRESS_EVENT: &str = "thoth:update-progress";
 /// The OCR module (ADR-0055): the host's `module.progress` (downloads) and `ocr.progress` (pages read), to every window.
 pub const MODULE_PROGRESS_EVENT: &str = "thoth:module-progress";
 pub const OCR_PROGRESS_EVENT: &str = "thoth:ocr-progress";
+/// Meaning search over all notes: the host's `meaning.build.progress` (`{ vault, done, total }`), to every window.
+pub const MEANING_BUILD_EVENT: &str = "thoth:meaning-build-progress";
 
 /// Native dialogs, shown by the host so that only paths the user chose enter the allow-list.
 struct DialogPicker {
@@ -1398,6 +1400,7 @@ pub fn run(files: Vec<PathBuf>) {
                         thoth_host::install::PROGRESS_EVENT => emitter.emit(UPDATE_PROGRESS_EVENT, payload),
                         thoth_host::modules::PROGRESS_EVENT => emitter.emit(MODULE_PROGRESS_EVENT, payload),
                         thoth_host::modules::OCR_PROGRESS_EVENT => emitter.emit(OCR_PROGRESS_EVENT, payload),
+                        thoth_host::MEANING_BUILD_EVENT => emitter.emit(MEANING_BUILD_EVENT, payload),
                         _ => emitter.emit(VAULT_CHANGED_EVENT, payload),
                     };
                 }),

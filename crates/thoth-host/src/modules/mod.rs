@@ -69,6 +69,8 @@ pub(crate) const ORT: &str = if cfg!(windows) {
 };
 
 type Sink = Arc<dyn Fn(&str, Value) + Send + Sync>;
+/// What runs when meaning search has just been installed.
+pub type InstalledHook = Arc<dyn Fn(&Arc<Modules>) + Send + Sync>;
 
 /// The real downloads: `links::fetch`'s fetcher, https only, public addresses, capped at the listed size.
 pub struct HttpFetch {
@@ -214,6 +216,8 @@ pub struct Modules {
     tester: Tester,
     job: Mutex<Job>,
     cancel: AtomicBool,
+    /// Called when meaning search has just been installed and checked (the host starts its fill and build).
+    after_meaning: Mutex<Option<InstalledHook>>,
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -251,7 +255,13 @@ impl Modules {
             tester: options.tester.unwrap_or_else(|| Arc::new(run_test)),
             job: Mutex::new(Job::Idle),
             cancel: AtomicBool::new(false),
+            after_meaning: Mutex::new(None),
         })
+    }
+
+    /// Sets what runs when meaning search has just been installed.
+    pub fn on_meaning_installed(&self, hook: InstalledHook) {
+        *locked(&self.after_meaning) = Some(hook);
     }
 
     fn available(&self) -> bool {
@@ -647,10 +657,16 @@ impl Modules {
         let me = self.clone();
         std::thread::spawn(move || {
             let outcome = me.install_meaning_now(&runtime, &program, &entry);
+            let installed = outcome.is_ok();
             me.set_job(match outcome {
                 Ok(()) => Job::Idle,
                 Err(reason) => Job::Failed { part: Part::Meaning, reason },
             });
+            // Installed and the job done: the memories get their vectors at once, not at the next window open.
+            let hook = locked(&me.after_meaning).clone();
+            if let (true, Some(hook)) = (installed, hook) {
+                hook(&me);
+            }
         });
         Ok(self.meaning_status())
     }
@@ -1139,6 +1155,33 @@ echo '{"done":true}'
         let closed = crate::recall_meaning::installed(dir.path(), &MeaningList::compiled()).unwrap();
         assert_eq!(closed.1, crate::recall_meaning::Thresholds { floor: 0.3, sure: 0.56, k: 60.0 });
         assert_eq!(m.meaning_thresholds(), Some(closed));
+    }
+
+    #[test]
+    fn the_host_is_told_when_meaning_is_installed_and_not_when_it_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, served) = setup(dir.path(), None);
+        let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = told.clone();
+        m.on_meaning_installed(Arc::new(move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+        }));
+        let good = locked(&m.meaning_list).models.clone();
+        locked(&m.meaning_list).models = vec![meaning_entry(&served, "q4-2", ONE, ACROSS)];
+        m.install_meaning().unwrap();
+        assert_eq!(wait_meaning(&m)["job"]["state"], "failed");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(told.load(Ordering::SeqCst), 0, "a failed install tells nobody");
+        locked(&m.meaning_list).models = good;
+        m.install_meaning().unwrap();
+        assert_eq!(wait_meaning(&m)["installed"], "q4-1");
+        for _ in 0..500 {
+            if told.load(Ordering::SeqCst) > 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(told.load(Ordering::SeqCst), 1);
     }
 
     #[test]

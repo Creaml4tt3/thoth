@@ -125,6 +125,43 @@ impl MeaningIndex {
         tx.commit().map_err(sql_error)
     }
 
+    /// The keys of every row (any model) that starts with `key_prefix`.
+    pub fn keys(&self, key_prefix: &str) -> HostResult<Vec<String>> {
+        let conn = locked(&self.conn);
+        let mut stmt = conn.prepare_cached("SELECT key FROM vectors WHERE substr(key, 1, length(?1)) = ?1").map_err(sql_error)?;
+        let rows = stmt.query_map(params![key_prefix], |r| r.get::<_, String>(0)).map_err(sql_error)?;
+        rows.collect::<Result<_, _>>().map_err(sql_error)
+    }
+
+    /// Calls `each` with the key and vector of every row of this model whose key starts with `key_prefix`.
+    pub fn scan(&self, key_prefix: &str, each: &mut dyn FnMut(&str, &[f32])) -> HostResult<()> {
+        let conn = locked(&self.conn);
+        let mut stmt =
+            conn.prepare_cached("SELECT key, vector FROM vectors WHERE substr(key, 1, length(?1)) = ?1 AND model = ?2 AND version = ?3").map_err(sql_error)?;
+        let mut rows = stmt.query(params![key_prefix, self.model.id, self.model.version]).map_err(sql_error)?;
+        while let Some(row) = rows.next().map_err(sql_error)? {
+            let (key, blob): (String, Vec<u8>) = (row.get(0).map_err(sql_error)?, row.get(1).map_err(sql_error)?);
+            if blob.is_empty() || blob.len() % 4 != 0 {
+                continue;
+            }
+            let vector: Vec<f32> = blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
+            each(&key, &vector);
+        }
+        Ok(())
+    }
+
+    /// Deletes the rows of page `path` from its piece number `keep` on: the pieces a shorter page no longer has.
+    pub fn trim_page(&self, path: &str, keep: usize) -> HostResult<()> {
+        let prefix = format!("page:{path}#");
+        locked(&self.conn)
+            .execute(
+                "DELETE FROM vectors WHERE substr(key, 1, length(?1)) = ?1 AND CAST(substr(key, length(?1) + 1) AS INTEGER) >= ?2",
+                params![prefix, keep as i64],
+            )
+            .map(drop)
+            .map_err(sql_error)
+    }
+
     /// Deletes every row whose key starts with `key_prefix` (`page:` when notes are switched off), of any model.
     pub fn forget(&self, key_prefix: &str) -> HostResult<()> {
         locked(&self.conn).execute("DELETE FROM vectors WHERE substr(key, 1, length(?1)) = ?1", params![key_prefix]).map(drop).map_err(sql_error)

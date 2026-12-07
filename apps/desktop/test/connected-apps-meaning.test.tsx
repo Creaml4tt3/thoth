@@ -8,7 +8,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { MeaningSearch, MeaningSettings, MeaningSimilar } from "@thoth/platform";
+import type { MeaningPages, MeaningScope, MeaningSearch, MeaningSettings, MeaningSimilar } from "@thoth/platform";
 import { MEMORY_README_TEXT } from "@thoth/local-store";
 import { cleanup, openApp, screen, waitFor } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
@@ -32,6 +32,20 @@ class FakeMeaning implements MeaningSearch {
   }
   async fill(folder: string) {
     this.calls.push(["fill", folder]);
+  }
+  scopeNow: MeaningScope = "memories";
+  async scope() {
+    return this.scopeNow;
+  }
+  async setScope(scope: MeaningScope) {
+    this.scopeNow = scope;
+    return scope;
+  }
+  /** What the host says for pages: null while the scope is `memories`. */
+  pagesAnswer: (query: string) => Promise<MeaningPages | null> = async () => null;
+  async pages(query: string, limit: number) {
+    this.calls.push(["pages", query, String(limit)]);
+    return this.pagesAnswer(query);
   }
 }
 
@@ -134,4 +148,45 @@ describe("Recall with meaning search", () => {
     platform.emit({ paths: [join(root, "Memory/type.md")] });
     await waitFor(() => expect(fills()).toHaveLength(2), { timeout: 5000 });
   }, 20_000);
+});
+
+let nextSearch = 0;
+async function search(shown: string, query: string) {
+  const id = `s${nextSearch++}`;
+  apps.request({ id, owner: "main", root: shown, space: "Notes", tool: "search", args: { query, limit: 10 } });
+  await waitFor(() => expect(apps.answers.find((a) => a.id === id)).toBeDefined());
+  const { answer } = apps.answers.find((a) => a.id === id)!;
+  return (answer as { result: { hits: { path: string; snippet: string; meaningOnly?: true; weak?: true }[] } }).result;
+}
+
+describe("Search over all notes with meaning search", () => {
+  const pages: MeaningPages = { hits: [{ path: "Design/Type.md", similarity: 0.8, snippet: "Body type is Source Serif." }], floor: 0.3, sure: 0.56, k: 60 };
+
+  beforeEach(async () => {
+    await mkdir(join(root, "Design"));
+    await writeFile(join(root, "Design/Type.md"), "# Type\n\nBody type is Source Serif.\n");
+    await writeFile(join(root, "Design/Colors.md"), "# Colors\n\nWarm orange.\n");
+  });
+
+  it("marks a page found by meaning alone and gives its best piece as the snippet", async () => {
+    meaning.pagesAnswer = async () => pages;
+    const { shown } = await open();
+    const found = await search(shown, "typeface");
+    expect(found.hits).toEqual([{ id: expect.any(String), path: "Design/Type.md", title: "Type", snippet: "Body type is Source Serif.", meaningOnly: true }]);
+    expect(meaning.calls).toContainEqual(["pages", "typeface", "10"]);
+  });
+
+  it("answers as before when the Space searches memories only, or meaning fails or throws", async () => {
+    const { shown } = await open();
+    const words = await search(shown, "orange");
+    expect(words.hits.map((h) => h.path)).toEqual(["Design/Colors.md"]);
+    meaning.pagesAnswer = async () => pages;
+    expect((await search(shown, "orange")).hits.map((h) => h.path)).toEqual(["Design/Colors.md", "Design/Type.md"]);
+    meaning.pagesAnswer = async () => null;
+    expect(await search(shown, "orange")).toEqual(words);
+    meaning.pagesAnswer = async () => {
+      throw new Error("thoth-embed exited");
+    };
+    expect(await search(shown, "orange")).toEqual(words);
+  });
 });

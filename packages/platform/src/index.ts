@@ -7,7 +7,7 @@
 import type { AgentHost } from "@thoth/agent-core";
 import type { SourceHost } from "@thoth/importer-core";
 import type { SqlDriver, VaultFs, Writer } from "@thoth/local-store";
-import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, InstallState, LinkPreview, MeaningSettings, MeaningSimilar, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
+import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, InstallState, LinkPreview, MeaningPages, MeaningScope, MeaningSettings, MeaningSimilar, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
 
 export type * from "./ipc.ts";
 
@@ -53,6 +53,11 @@ export interface MeaningSearch {
   similar(query: string, paths: readonly string[]): Promise<MeaningSimilar | null>;
   /** Embeds the memories of `folder` without a vector, in the background. */
   fill(folder: string): Promise<void>;
+  /** Whether this Private Space's pages are searched by meaning too. */
+  scope(): Promise<MeaningScope>;
+  setScope(scope: MeaningScope): Promise<MeaningScope>;
+  /** The pages closest in meaning to `query` (what `Vault.search` merges in); null: words only. */
+  pages(query: string, limit: number): Promise<MeaningPages | null>;
 }
 
 /** Backups of one open Private Space (`backup.*`). */

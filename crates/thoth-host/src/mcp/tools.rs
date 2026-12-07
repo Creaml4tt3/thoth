@@ -636,7 +636,13 @@ pub fn answer(call: &Call, found: &[Found<'_>]) -> HostResult<Answer> {
             let mut results = Vec::new();
             for f in found {
                 for hit in list(f.value, "hits")? {
-                    results.push(json!({ "space": f.space, "path": text(hit, "path")?, "title": text(hit, "title")?, "id": text(hit, "id")?, "snippet": text(hit, "snippet")? }));
+                    let mut out = json!({ "space": f.space, "path": text(hit, "path")?, "title": text(hit, "title")?, "id": text(hit, "id")?, "snippet": text(hit, "snippet")? });
+                    // Found by meaning alone (all-notes meaning search): no word of the query is in the page.
+                    if hit.get("meaningOnly").and_then(Value::as_bool).unwrap_or(false) {
+                        let weak = if hit.get("weak").and_then(Value::as_bool).unwrap_or(false) { "; weak match" } else { "" };
+                        out["match"] = json!(format!("meaning match{weak}"));
+                    }
+                    results.push(out);
                 }
             }
             results.truncate(*limit as usize);
@@ -1599,6 +1605,22 @@ mod tests {
     fn recall(args: Value, spaces: &[(&str, Value)]) -> Answer {
         let found: Vec<Found<'_>> = spaces.iter().map(|(space, value)| Found { space, value }).collect();
         super::answer(&Call::parse("recall", &args).unwrap(), &found).unwrap()
+    }
+
+    #[test]
+    fn a_page_found_by_meaning_alone_says_meaning_match() {
+        let call = Call::parse("search", &json!({ "query": "typeface" })).unwrap();
+        let notes = json!({ "hits": [
+            { "id": "1", "path": "Fonts.md", "title": "Fonts", "snippet": "Headings use Inter.", "meaningOnly": true },
+            { "id": "2", "path": "Release.md", "title": "Release", "snippet": "[fonts] first" },
+            { "id": "3", "path": "Maybe.md", "title": "Maybe", "snippet": "a piece", "meaningOnly": true, "weak": true },
+        ] });
+        let answer = answer(&call, &[Found { space: "Notes", value: &notes }]).unwrap();
+        let results = answer.structured["results"].as_array().unwrap();
+        assert_eq!(results[0]["match"], "meaning match");
+        assert!(results[1].get("match").is_none(), "found by words: as before");
+        assert_eq!(results[2]["match"], "meaning match; weak match");
+        assert!(answer.text.contains("meaning match"));
     }
 
     #[test]

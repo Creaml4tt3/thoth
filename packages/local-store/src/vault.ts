@@ -28,6 +28,7 @@ import {
   writeRecordAtomic,
   type JournalEntry,
 } from "./journal.ts";
+import { fuse } from "./memory-meaning.ts";
 import { mimeTypeFor } from "./mime.ts";
 import type { FileStat, ScanEntry, SqlDriver, SqlValue, VaultFs, Writer } from "./ports.ts";
 import { scanByListing } from "./scan.ts";
@@ -126,6 +127,26 @@ export interface SearchHit {
   path: string;
   title: string;
   snippet: string;
+  /** Found by meaning alone (all-notes meaning search): no word of the query is in it. */
+  meaningOnly?: true;
+  /** A meaning-only hit less close than the model's `sure`: listed after the others. */
+  weak?: true;
+}
+
+/**
+ * The host's meaning search over pages (spec 2026-12-07 part 6): the closest page of each, with its best piece as the
+ * snippet, closest first. Null: not on for this Private Space, or no meaning this time (search uses words only).
+ */
+export interface PageMeaningSource {
+  pages(query: string, limit: number): Promise<PageMeaningResult | null>;
+}
+
+export interface PageMeaningResult {
+  hits: { path: string; similarity: number; snippet: string }[];
+  /** The installed model's numbers, as `MeaningOptions` in memory-meaning.ts. */
+  floor: number;
+  sure: number;
+  k: number;
 }
 
 export interface GraphPage {
@@ -797,7 +818,44 @@ export class Vault {
     return out;
   }
 
-  async search(query: string, limit = 20): Promise<SearchHit[]> {
+  /**
+   * Pages by words. With `meaning` (a Private Space that searches all its notes by meaning), the pages close in meaning
+   * are merged in as recall merges memories: by reciprocal rank fusion, a meaning-only page below `sure` last. Without
+   * it, or when it has nothing or fails, the answer is the words' alone.
+   */
+  async search(query: string, limit = 20, meaning?: PageMeaningSource): Promise<SearchHit[]> {
+    const byWords = await this.searchWords(query, limit);
+    if (!meaning) return byWords;
+    let found: PageMeaningResult | null;
+    try {
+      found = await meaning.pages(query, limit);
+    } catch {
+      return byWords;
+    }
+    const close = found?.hits.filter((h) => h.similarity >= found.floor) ?? [];
+    if (!found || close.length === 0) return byWords;
+    const word = new Map(byWords.map((h) => [h.path, h]));
+    const sim = new Map(close.map((h) => [h.path, h]));
+    const merged = fuse(byWords.map((h) => h.path), close.map((h) => h.path), found.k);
+    const results: SearchHit[] = [];
+    const weak: SearchHit[] = [];
+    for (const path of merged) {
+      const hit = word.get(path);
+      if (hit) {
+        results.push(hit);
+        continue;
+      }
+      const page = await this.sql.get<{ id: string; title: string }>("SELECT id, title FROM pages WHERE path = ?", [path]);
+      if (!page) continue; // deleted since it was embedded
+      const near = sim.get(path)!;
+      const out: SearchHit = { id: page.id, path, title: page.title, snippet: near.snippet, meaningOnly: true };
+      if (near.similarity < found.sure) weak.push({ ...out, weak: true });
+      else results.push(out);
+    }
+    return [...results, ...weak].slice(0, limit);
+  }
+
+  private async searchWords(query: string, limit: number): Promise<SearchHit[]> {
     const tokens = tokenize(query);
     const hits = new Map<string, SearchHit>();
     const word = wordMatch(tokens);

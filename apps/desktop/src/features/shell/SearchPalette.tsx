@@ -55,7 +55,7 @@ const titleOf = (path: string): string => stripExtension(basename(path));
  * 7): new page, rename, move, theme, tabs, Settings, the shortcuts list and, with text selected, its styles.
  */
 export function SearchPalette({ commands, onRun, onClose }: { commands: readonly Command[]; onRun(command: Command): void; onClose(): void }) {
-  const { vault, openPage, recent } = useSession();
+  const { vault, connection, openPage, recent } = useSession();
   const t = useDesktopStrings().search;
   const k = useStrings().keyboard;
   const [query, setQuery] = useState("");
@@ -76,7 +76,8 @@ export function SearchPalette({ commands, onRun, onClose }: { commands: readonly
     }
     const timer = setTimeout(() => {
       vault
-        .search(query)
+        // A Private Space set to search all its notes by meaning adds the pages close in meaning (host: null otherwise).
+        .search(query, undefined, connection.meaning)
         .then((result) => {
           if (mine !== seq.current) return;
           setHits(result);
@@ -86,7 +87,7 @@ export function SearchPalette({ commands, onRun, onClose }: { commands: readonly
         .catch((e: unknown) => mine === seq.current && setError(e instanceof Error ? e.message : String(e)));
     }, 80);
     return () => clearTimeout(timer);
-  }, [vault, query, cmd.on]);
+  }, [vault, connection, query, cmd.on]);
 
   // Before anything is typed: the pages opened last in this Private Space, so the palette is useful at once.
   const recentPages = query.trim() === "" && !cmd.on ? recent.get().flatMap((e) => (e.ref.kind === "private" ? [e.ref.path] : [])).slice(0, 5) : [];

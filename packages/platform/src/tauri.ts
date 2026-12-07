@@ -34,6 +34,8 @@ export const UPDATE_PROGRESS_EVENT = "thoth:update-progress";
 /** The OCR module (ADR-0055): the host's `module.progress` and `ocr.progress`. */
 export const MODULE_PROGRESS_EVENT = "thoth:module-progress";
 export const OCR_PROGRESS_EVENT = "thoth:ocr-progress";
+/** Meaning search over all notes: the host's `meaning.build.progress` (`MeaningBuildProgress`). */
+export const MEANING_BUILD_EVENT = "thoth:meaning-build-progress";
 
 export type TauriInvoke = (command: string, args?: Record<string, unknown> | Uint8Array, options?: { headers: Record<string, string> }) => Promise<unknown>;
 export type TauriListen = <T>(event: string, handler: (event: { payload: T }) => void) => Promise<() => void>;

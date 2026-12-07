@@ -358,6 +358,16 @@ export interface Commands {
   "meaning.similar": { args: { vault: string; query: string; paths: string[] }; result: MeaningSimilar | null };
   /** Embeds every memory of `folder` that has no vector yet, in the background; returns at once. */
   "meaning.fill": { args: { vault: string; folder: string }; result: null };
+  // ---- Meaning search over all notes (Phase 2, spec part 6): a switch per Private Space, kept by the host.
+  /** Whether this Private Space's notes are searched by meaning too (default `memories`: memories only). */
+  "meaning.scope.get": { args: { vault: string }; result: MeaningScope };
+  /**
+   * Sets it. `all` starts the first build in the background (progress as `meaning.build.progress`) if the module is
+   * installed, else when it is; `memories` deletes every page vector. Returns the scope now kept.
+   */
+  "meaning.scope.set": { args: { vault: string; scope: MeaningScope }; result: MeaningScope };
+  /** The pages closest in meaning to `query`, best piece each; null when the scope is `memories` or meaning cannot help. */
+  "meaning.pages": { args: { vault: string; query: string; limit: number }; result: MeaningPages | null };
   // ---- Connected apps (ADR-0021). Desktop only: other apps read shared Private Spaces through `thoth-mcp`.
   "mcp.settings": { args: Record<string, never>; result: ConnectedAppsSettings };
   /**
@@ -850,6 +860,23 @@ export interface MeaningSimilar {
   similar: [string, number][];
   /** Memories left to words this time. */
   notYet: number;
+}
+
+export type MeaningScope = "memories" | "all";
+
+/** The pages of a `meaning.pages` answer, closest first, with the model's numbers `search` merges them by. */
+export interface MeaningPages {
+  hits: { path: string; similarity: number; snippet: string }[];
+  floor: number;
+  sure: number;
+  k: number;
+}
+
+/** The host's `meaning.build.progress` event: the pieces of a Private Space's pages embedded so far, of those to do. */
+export interface MeaningBuildProgress {
+  vault: string;
+  done: number;
+  total: number;
 }
 
 export type CommandName = keyof Commands;

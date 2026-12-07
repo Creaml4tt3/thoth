@@ -16,6 +16,7 @@ use crate::modules::store::{Dest, active_in};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -236,6 +237,69 @@ impl Searcher {
         Some(Similar { sims, not_yet })
     }
 
+    /// The query's vector, or `None` (no meaning this time) when meaning is cooling down or fails.
+    pub fn query(&self, embed: &dyn Embed, text: &str) -> Option<Vec<f32>> {
+        if self.cooling() {
+            return None;
+        }
+        match embed.embed(EmbedKind::Query, &[text.to_owned()], self.query_time) {
+            Ok(mut v) if v.len() == 1 => Some(v.remove(0)),
+            Ok(_) => {
+                self.fail("MEANING_FAILED");
+                None
+            }
+            Err(e) => {
+                self.fail(e.code);
+                None
+            }
+        }
+    }
+
+    /// Embeds the `rows` (key, text) that have no vector for their text yet, in batches, reporting (done, total) as each
+    /// batch is stored; stops when `cancel` is set and at the first failure. Returns how many were stored.
+    pub fn fill_rows(
+        &self,
+        embed: &dyn Embed,
+        index: &MeaningIndex,
+        rows: &[(String, String)],
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> usize {
+        if self.cooling() {
+            return 0;
+        }
+        let keys: Vec<(String, String)> = rows.iter().map(|(key, text)| (key.clone(), text_hash(text))).collect();
+        let Ok(have) = index.get(&keys) else { return 0 };
+        let missing: Vec<usize> = (0..rows.len()).filter(|&i| !have.contains_key(&keys[i].0)).collect();
+        let total = missing.len();
+        let mut stored = 0;
+        for batch in missing.chunks(FILL_BATCH) {
+            if cancel.load(Ordering::SeqCst) {
+                break;
+            }
+            let texts: Vec<String> = batch.iter().map(|&i| rows[i].1.clone()).collect();
+            match embed.embed(EmbedKind::Passage, &texts, self.passage_time) {
+                Ok(vectors) if vectors.len() == batch.len() => {
+                    let put: Vec<(String, String, Vec<f32>)> = batch.iter().zip(vectors).map(|(&i, v)| (keys[i].0.clone(), keys[i].1.clone(), v)).collect();
+                    if index.put(&put).is_err() {
+                        break;
+                    }
+                    stored += put.len();
+                    progress(stored, total);
+                }
+                Ok(_) => {
+                    self.fail("MEANING_FAILED");
+                    break;
+                }
+                Err(e) => {
+                    self.fail(e.code);
+                    break;
+                }
+            }
+        }
+        stored
+    }
+
     /// Embeds every memory of `memories` without a row (the app's background fill). Stops at the first failure.
     /// Returns how many were stored.
     pub fn fill(&self, embed: &dyn Embed, index: &MeaningIndex, memories: &[(&str, &str)]) -> usize {
@@ -310,6 +374,20 @@ exec awk '{
   s = $0; sub(/^.*"texts":\["/, "", s); sub(/"\]\}[ \t\r]*$/, "", s)
   n = split(s, t, "\",\""); out = "{\"vectors\":["
   for (i = 1; i <= n; i++) out = out (i > 1 ? "," : "") (tolower(t[i]) ~ /font|typeface/ ? "[1,0]" : "[0,1]")
+  print out "]}"; fflush()
+}'
+"#;
+
+    /// `BY_WORD`, and every passage text it is asked for is added to `passages` in the model's folder, one per line.
+    pub const BY_WORD_LOGGED: &str = r#"#!/bin/sh
+echo $$ >> "$1/pids"
+exec awk -v D="$1" '{
+  s = $0; sub(/^.*"texts":\["/, "", s); sub(/"\]\}[ \t\r]*$/, "", s)
+  n = split(s, t, "\",\""); out = "{\"vectors\":["
+  for (i = 1; i <= n; i++) {
+    out = out (i > 1 ? "," : "") (tolower(t[i]) ~ /font|typeface/ ? "[1,0]" : "[0,1]")
+    if ($0 ~ /"kind":"passage"/) { print t[i] >> (D "/passages"); close(D "/passages") }
+  }
   print out "]}"; fflush()
 }'
 "#;
