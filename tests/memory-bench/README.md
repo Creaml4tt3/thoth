@@ -68,7 +68,7 @@ otherwise.
 `"Phase 1 beats the baseline (spec gate)"` runs once the owner sets `"gate": true` in `baseline.json`. It runs both
 files and checks against the baseline's `all` scores:
 
-- Hit@3 overall is at least the baseline + 0.20;
+- Hit@3 overall is at least 0.75 (the owner's number; the baseline is 0.44, and 0.90 is the stretch goal);
 - paraphrase Hit@3 is at least 0.70;
 - the stale rate is 0;
 - the empty rate is 0;

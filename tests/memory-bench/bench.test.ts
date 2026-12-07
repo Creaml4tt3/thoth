@@ -75,7 +75,8 @@ describe("memory benchmark gate", () => {
       const questions = [...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))];
       const now = await benchRecall(questions);
       const base = baseline.all;
-      expect(now.overall.hit3, "Hit@3 overall: baseline + 0.20").toBeGreaterThanOrEqual(base.overall.hit3 + 0.2);
+      // The owner set 0.75 on 2026-12-07 (baseline 0.44); 0.90 is the stretch goal, reported but not gated.
+      expect(now.overall.hit3, "Hit@3 overall: at least 0.75").toBeGreaterThanOrEqual(0.75);
       expect(now.byType.paraphrase.hit3, "paraphrase Hit@3").toBeGreaterThanOrEqual(0.7);
       expect(now.byType.stale.staleRate, "stale rate on stale questions").toBe(0);
       expect(now.overall.emptyRate, "empty rate on questions with an answer").toBe(0);

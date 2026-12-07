@@ -1,5 +1,5 @@
 {
-  "gate": false,
+  "gate": true,
   "note": "Today's recall (recallMemories before Phase 1). Frozen: change only in a commit that says why.",
   "now": "2026-12-07T00:00:00.000Z",
   "limit": 10,

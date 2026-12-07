@@ -300,15 +300,15 @@ same top 3 as the app for at least 95% of them. The rest are listed by name, so 
 ### What counts as "better" (the gate)
 
 Phase 1 can merge when all of these hold against the baseline:
-- **Hit@3** overall goes up by at least 20 points. The paraphrase type, today's worst, reaches 70% or more.
+- **Hit@3** overall reaches at least 75% (the baseline is 44%; the stretch goal is 90%). The paraphrase type, today's worst, reaches 70% or more.
 - **Stale rate** is 0 on the stale-trap questions.
 - **Empty rate** is 0 for questions that have an answer.
 - **No question type gets worse** by more than 2 points.
 - **p95 speed** stays under 100 ms on 2,000 memories.
 - **Real agents:** at least as many tasks right as today, and no stale fact used.
 
-The numbers 20, 70 and 2 are first guesses. If the baseline shows that today's recall already does better than
-expected on some type, the owner re-sets them before any Phase 1 code is written.
+The first guesses were +20 points, 70 and 2. After seeing the baseline (2026-12-07) the owner set overall Hit@3 to
+75%, best if it reaches 90%; 70 and 2 stay.
 
 ### Keeping it honest
 

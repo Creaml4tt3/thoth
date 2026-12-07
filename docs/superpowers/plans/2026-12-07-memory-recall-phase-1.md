@@ -138,7 +138,7 @@ numbers ("part 3") are used below.
 - [ ] **Step 6: Add the gate test.** `bench.test.ts` gets `"Phase 1 beats the baseline (spec gate)"`.
   - It is skipped while `baseline.json` has `"gate": false`.
   - When it runs, it asserts that:
-    - Hit@3 overall is at least the baseline + 0.20;
+    - Hit@3 overall is at least 0.75 (set by the owner 2026-12-07; stretch goal 0.90);
     - paraphrase Hit@3 is at least 0.70;
     - stale staleRate is 0;
     - emptyRate on questions with an answer is 0;
@@ -148,7 +148,8 @@ numbers ("part 3") are used below.
 - [ ] **Step 7: Run and commit.**
   - Run `pnpm vitest run tests/memory-bench`. Expected: the metrics test PASSES and the gate test is SKIPPED.
   - Commit: `test(memory): recall benchmark and today's baseline`.
-- [ ] **Step 8: STOP. The owner reviews the baseline table and the gate numbers (20 / 70 / 2).** Change
+- [x] **Step 8: STOP. The owner reviews the baseline table and the gate numbers.** Done 2026-12-07: overall Hit@3 at
+  least 0.75 (stretch 0.90); 70 and 2 kept. Change
   `"gate": true` only after the owner answers. No Phase 1 code goes in before then.
 
 ### Task 2: The new fields and the short title
