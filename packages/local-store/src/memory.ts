@@ -752,17 +752,21 @@ export async function undoMemory(
   }
 }
 
-/** README and About me, when the folder has none yet. Best effort: another window may add them at the same moment. */
+/**
+ * README and About me, when the folder has none yet, and the current README in place of an earlier one of Thoth's
+ * that nobody edited. Best effort: another window may add them at the same moment.
+ */
 export async function setUpFolder(vault: Pick<Vault, "writePage" | "readPage">, now: Date, folder: string = MEMORY_FOLDER): Promise<void> {
   for (const [path, source] of [
     [readmePath(folder), MEMORY_README_TEXT],
     [aboutMePath(folder), updateFrontmatter("\n", { kind: "profile", title: "About me", updated: localIso(now), thoth_id: newStableId(now.getTime()) })],
   ] as const) {
-    const exists = await vault.readPage(path).then(
-      () => true,
-      () => false,
+    const hash = await vault.readPage(path).then(
+      (r) => r.hash,
+      () => null,
     );
-    if (!exists) await vault.writePage(path, source, { expectedHash: null }).catch(() => undefined);
+    const earlier = hash !== null && source === MEMORY_README_TEXT && EARLIER_READMES.has(hash);
+    if (hash === null || earlier) await vault.writePage(path, source, { expectedHash: hash }).catch(() => undefined);
   }
 }
 
@@ -831,7 +835,15 @@ export function statedMemoryError(path: string): MemoryError {
 /** The sentence that marks a README as Thoth's: a folder whose README has it was set up by Thoth. */
 const README_MARK = "This folder is the memory the user's AI agents share.";
 
-/** The memory folder's `README.md`: how the folder works, for agents that read it directly (ADR-0052 rule 9). */
+/**
+ * The hashes of Thoth's earlier READMEs, word for word. Only one of these is replaced by the current text, so a README
+ * the user edited stays theirs. When `MEMORY_README_TEXT` changes, add the old text's hash here (that is its version).
+ */
+const EARLIER_READMES = new Set([
+  "5c4effa8dc60fbdda490bae602c1581d91a1cc7f4f5c26971c36dfb898b59330", // 1: ADR-0052
+]);
+
+/** The memory folder's `README.md`: how the folder works, for agents that read it directly (ADR-0052 rule 9, ADR-0061). */
 export const MEMORY_README_TEXT = `# Memory
 
 ${README_MARK} Thoth keeps it; any agent may read it.
@@ -849,6 +861,9 @@ updated_by: Claude Code
 topic: updates/format   # optional; the same topic updates this memory
 tags: [writing, correction]
 certainty: stated       # stated (the user said it) | inferred (an agent concluded it)
+asks: [status report, weekly update]  # optional; other ways the user might ask for it
+replaces: Memory/old-updates.md       # optional; the id or path of the memory this one replaces
+until: 2027-01-31       # optional; the last day it is true
 \`\`\`
 
 Rules:
@@ -858,5 +873,10 @@ Rules:
 - Read profile and preference memories, and work updated in the last 30 days, at the start of a session.
 - Save one topic per memory, at most 4 KB. Never save secrets, passwords, small talk, temporary progress or code.
 - Never replace a stated memory with an inferred one; ask the user.
+- \`asks\` are other ways to ask for a memory, so search finds it. They are not \`aliases\`: they link to nothing.
+- \`replaces\` never changes the old file. Only Thoth works out that the old memory is replaced; Obsidian and other
+  apps show it as it was. Undo or forget the new memory and the old one counts again.
+- After its \`until\` date a memory has ended: check it before relying on it.
+- A memory whose topic is a project's name (\`topic: thoth\`) is that project's overview: keep it short and current.
 - With Thoth running, use its MCP tools (recall, remember, update_memory, forget) instead of editing these files.
 `;

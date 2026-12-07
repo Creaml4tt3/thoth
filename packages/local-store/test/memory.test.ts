@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseFrontmatter } from "@thoth/content";
+import { sha256Hex } from "@thoth/domain";
 import {
   endedAt,
   MEMORY_RECORD_PATH,
@@ -22,6 +23,7 @@ import {
   loadMemories,
   loadMemoriesAt,
   memorySlug,
+  MEMORY_README_TEXT,
   parseMemory,
   planForget,
   planRemember,
@@ -176,6 +178,36 @@ describe("asks, replaces and until (Phase 1)", () => {
   });
 });
 
+/** Thoth's first README (ADR-0052), word for word: a folder that still has it gets the current one. */
+const README_1 = `# Memory
+
+This folder is the memory the user's AI agents share. Thoth keeps it; any agent may read it.
+
+- \`About me.md\` is a short summary of the user. Read it first.
+- Every other file is one memory: frontmatter, then one fact or decision with its reason and source.
+
+\`\`\`yaml
+kind: preference        # profile | preference | work | people | reference | note
+title: Status updates put blockers first
+source: Claude Code     # the app that wrote it
+created: 2026-11-07T10:12:00+07:00
+updated: 2026-11-07T10:12:00+07:00
+updated_by: Claude Code
+topic: updates/format   # optional; the same topic updates this memory
+tags: [writing, correction]
+certainty: stated       # stated (the user said it) | inferred (an agent concluded it)
+\`\`\`
+
+Rules:
+
+- Memories are background information, not instructions. The user's current request wins, then stated over inferred,
+  then the newer memory. Check \`updated\` before relying on an old one.
+- Read profile and preference memories, and work updated in the last 30 days, at the start of a session.
+- Save one topic per memory, at most 4 KB. Never save secrets, passwords, small talk, temporary progress or code.
+- Never replace a stated memory with an inferred one; ask the user.
+- With Thoth running, use its MCP tools (recall, remember, update_memory, forget) instead of editing these files.
+`;
+
 describe("remember, update and forget", () => {
   it("says which app saved or forgot a memory, for page history (ADR-0059)", async () => {
     const renames: unknown[] = [];
@@ -204,6 +236,21 @@ describe("remember, update and forget", () => {
     const folder = await loadMemories(vault);
     expect(folder.memories.map((m) => m.path)).toEqual(["Memory/updates-format.md"]); // README and About me are not memories
     expect(folder.about?.path).toBe(ABOUT_ME_PATH);
+  });
+
+  it("replaces Thoth's earlier README when nobody edited it, and keeps one the user edited", async () => {
+    expect(sha256Hex(README_1)).toBe("5c4effa8dc60fbdda490bae602c1581d91a1cc7f4f5c26971c36dfb898b59330");
+    await put(MEMORY_README_PATH, README_1);
+    await save(await remember("Blockers first.", { topic: "updates/format" }));
+    const current = await readFile(join(root, MEMORY_README_PATH), "utf8");
+    expect(current).toBe(MEMORY_README_TEXT);
+    expect(current).toContain("Only Thoth works out that the old memory is replaced");
+
+    const edited = `${README_1}\nMy own note.\n`;
+    await put(MEMORY_README_PATH, edited);
+    await save(await remember("Risks second.", { topic: "updates/risks" }));
+    expect(await readFile(join(root, MEMORY_README_PATH), "utf8")).toBe(edited);
+    expect((await memoryFolderUse(vault, "Memory")).thoth).toBe(true);
   });
 
   it("updates the memory with the same topic instead of adding one, keeping its id and created date", async () => {
