@@ -40,6 +40,9 @@
     "windows": {
       "wix": {
         "upgradeCode": "86c59b04-326e-5a3d-a791-dc519a7a35af"
+      },
+      "nsis": {
+        "installerHooks": "windows/hooks.nsh"
       }
     },
     "fileAssociations": [

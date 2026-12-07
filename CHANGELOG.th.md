@@ -4,6 +4,12 @@
 และจำนวนรายการต้องตรงกับ CHANGELOG.md เสมอ (มีเทสต์ตรวจ) หัวข้อที่เป็นโครงสร้าง เช่น `[Unreleased]`, `Added`,
 `Changed` และ `Fixed` คงเป็นภาษาอังกฤษไว้ตามรูปแบบ Keep a Changelog ส่วนหน้าเว็บจะแสดงเป็นภาษาไทยให้เอง
 
+## [Unreleased]
+
+### Fixed
+
+- บน Windows การอัปเดตไม่หยุดที่ข้อความ "Error opening file for writing: thoth-mcp.exe" อีกแล้ว แม้ Claude Desktop, Cursor หรือแอปอื่นกำลังใช้ความจำและโน้ตของ Thoth อยู่
+
 ## [0.14.2] - 2026-12-07
 
 ### Fixed

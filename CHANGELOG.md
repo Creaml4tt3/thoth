@@ -8,6 +8,12 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Fixed
+
+- On Windows, updating no longer stops on "Error opening file for writing: thoth-mcp.exe" while Claude Desktop, Cursor or another app is using Thoth's memory and notes.
+
 ## [0.14.2] - 2026-12-07
 
 ### Fixed
