@@ -375,6 +375,9 @@ pub(crate) fn request(env: &Env, entry: &Arc<VaultEntry>, handle: &str, work: Wo
     {
         let mut building = lock(&env.meaning.building);
         if let Some(slot) = building.get(&entry.root) {
+            // Wanted again after a switch to `memories` cancelled it: the running pass goes on and this work follows it,
+            // putting back the rows the switch deleted.
+            slot.cancel.store(false, Ordering::SeqCst);
             let mut pending = lock(&slot.pending);
             *pending = Some(match pending.take() {
                 Some(was) => was.merge(work),

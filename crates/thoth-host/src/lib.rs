@@ -2142,6 +2142,39 @@ exec awk '{
         h.modules.embedder().stop();
     }
 
+    /// Head of Development: notes on, off and on again while the first build is still embedding. The second `all` must
+    /// not be dropped by the cancel the `memories` set: every page row comes back.
+    #[cfg(unix)]
+    #[test]
+    fn notes_on_off_and_on_again_mid_build_ends_with_every_page_row() {
+        // BY_WORD, but each request takes a second, so the build is still running when the switch flips back.
+        const SLOW: &str = r#"#!/bin/sh
+echo $$ >> "$1/pids"
+exec awk '{
+  system("sleep 1")
+  s = $0; sub(/^.*"texts":\["/, "", s); sub(/"\]\}[ \t\r]*$/, "", s)
+  n = split(s, t, "\",\""); out = "{\"vectors\":["
+  for (i = 1; i <= n; i++) out = out (i > 1 ? "," : "") (tolower(t[i]) ~ /font|typeface/ ? "[1,0]" : "[0,1]")
+  print out "]}"; fflush()
+}'
+"#;
+        let s = space();
+        crate::recall_meaning::fake::install(s._dirs.1.path(), SLOW);
+        let (h, vault) = meaning_host(&s, Arc::default());
+        std::fs::write(s.root.join("Design.md"), "# Design\n\nBody type is a typeface.\n").unwrap();
+        std::fs::write(s.root.join("Colors.md"), "# Colors\n\nWarm orange.\n").unwrap();
+        let set = |scope: &str| h.call("meaning.scope.set", &json!({ "vault": vault, "scope": scope }), None).unwrap();
+        set("all");
+        wait_until("the build to start", || building(&h));
+        set("memories");
+        set("all");
+        assert!(building(&h), "the first build is still running");
+        wait_until("every build to end", || !building(&h));
+        assert_eq!(page_rows(&h, &vault), ["page:Colors.md#0", "page:Design.md#0"]);
+        assert_eq!(h.call("meaning.scope.get", &json!({ "vault": vault }), None).unwrap().0["scope"], json!("all"));
+        h.modules.embedder().stop();
+    }
+
     /// A window that opens mid-build starts from `meaning.scope.get`'s `building`: the running build's latest numbers, and
     /// null when none runs.
     #[cfg(unix)]
