@@ -112,18 +112,21 @@ export async function openBenchVault(opts: { padTo?: number } = {}): Promise<{ v
   };
 }
 
-/**
- * `recall` as the app runs it, through `recallMemories`. Before Phase 1 it knows `query` and `since` only: `project`
- * and `until` are dropped, as today's recall drops them. Phase 1 (Task 3) passes them through.
- */
+/** `recall` as the app runs it, through `recallMemories`, with Phase 1's `project` and `until` passed through. */
 export function recallAdapter(vault: Vault): RecallFn {
   return async (args) => {
     const found = await recallMemories(
       vault,
-      { limit: args.limit, ...(args.query !== undefined ? { query: args.query } : {}), ...(args.since !== undefined ? { since: args.since } : {}) },
+      {
+        limit: args.limit,
+        ...(args.query !== undefined ? { query: args.query } : {}),
+        ...(args.project !== undefined ? { project: args.project } : {}),
+        ...(args.since !== undefined ? { since: args.since } : {}),
+        ...(args.until !== undefined ? { until: args.until } : {}),
+      },
       args.now,
     );
-    return { paths: found.memories.map((m) => m.path) };
+    return { paths: found.memories.map((m) => m.path), nothingMatched: found.nothingMatched };
   };
 }
 

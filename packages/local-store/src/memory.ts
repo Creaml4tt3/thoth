@@ -354,6 +354,8 @@ export interface MemoryFilter {
   tags?: string[];
   /** Updated at or after this date or time. */
   since?: string;
+  /** Updated at or before this date or time. */
+  until?: string;
   /** Written by this app (case ignored). */
   source?: string;
 }
@@ -362,38 +364,16 @@ export function matches(memory: Memory, filter: MemoryFilter): boolean {
   if (filter.kind && memory.kind !== filter.kind) return false;
   if (filter.tags?.some((t) => !memory.tags.some((m) => m.toLowerCase() === t.toLowerCase()))) return false;
   if (filter.since !== undefined && Date.parse(memory.updated) < Date.parse(filter.since)) return false;
+  if (filter.until !== undefined && Date.parse(memory.updated) > Date.parse(filter.until)) return false;
   if (filter.source !== undefined && memory.source.toLowerCase() !== filter.source.toLowerCase() && memory.updatedBy.toLowerCase() !== filter.source.toLowerCase())
     return false;
   return true;
 }
 
-const newestFirst = (a: Memory, b: Memory) => Date.parse(b.updated) - Date.parse(a.updated) || a.path.localeCompare(b.path);
+export const newestFirst = (a: Pick<Memory, "updated" | "path">, b: Pick<Memory, "updated" | "path">) => Date.parse(b.updated) - Date.parse(a.updated) || a.path.localeCompare(b.path);
 
-/**
- * What `recall` finds: with a query, the memories search finds, best first; without one, what an agent reads at the
- * start of a session (profile, preference, recent work) and then the rest, newest first. About me comes separately.
- */
-export async function recallMemories(
-  vault: Reader & Pick<Vault, "search">,
-  args: MemoryFilter & { query?: string; limit: number; folder?: string },
-  now: Date,
-): Promise<{ about: Memory | null; memories: Memory[]; total: number }> {
-  const folder = await loadMemories(vault, args.folder);
-  let found: Memory[];
-  let about = folder.about;
-  if (args.query) {
-    const byPath = new Map(folder.memories.map((m) => [m.path, m]));
-    const hits = await vault.search(args.query, Math.min(MAX_MEMORIES, 500));
-    const paths = hits.map((h) => h.path);
-    found = paths.flatMap((p) => byPath.get(p) ?? []);
-    if (about && !paths.includes(about.path)) about = null;
-  } else {
-    found = [...folder.memories].sort((a, b) => Number(readAtStart(b, now)) - Number(readAtStart(a, now)) || newestFirst(a, b));
-  }
-  found = found.filter((m) => matches(m, args));
-  if (about?.text === "") about = null;
-  return { about, memories: found.slice(0, args.limit), total: found.length };
-}
+// `recall` ranks in its own file; it stays importable from here.
+export * from "./memory-recall.ts";
 
 /** `list_memories`: every memory that matches, newest first; the first `limit` of them. */
 export async function listMemories(vault: Reader, args: MemoryFilter & { limit: number; folder?: string }): Promise<{ memories: Memory[]; total: number }> {

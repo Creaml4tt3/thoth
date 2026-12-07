@@ -387,7 +387,8 @@ describe("recall and list", () => {
     expect((await recallMemories(vault, { tags: ["WRITING"], limit: 10 }, now)).memories.map((m) => m.topic)).toEqual(["spelling"]);
     expect((await recallMemories(vault, { since: later(-10).toISOString(), limit: 10 }, now)).memories.map((m) => m.topic)).toEqual(["w"]);
     expect((await recallMemories(vault, { query: "British", limit: 10 }, now)).memories.map((m) => m.topic)).toEqual(["spelling"]);
-    expect((await recallMemories(vault, { query: "Plan", limit: 10 }, now)).memories).toEqual([]); // pages outside Memory/ are not memories
+    // Pages outside Memory/ are not memories: "Plan" matches none, so recall says so and gives the start set.
+    expect((await recallMemories(vault, { query: "Plan", limit: 10 }, now)).nothingMatched).toBe(true);
     expect((await listMemories(vault, { limit: 2 })).memories.map((m) => m.topic)).toEqual(["w", "w2"]);
     expect((await listMemories(vault, { source: "claude code", limit: 10 })).total).toBe(4);
   });
