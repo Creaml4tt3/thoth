@@ -87,13 +87,30 @@ export function fillerMemories(count: number, seed = 20261207): { name: string; 
   });
 }
 
+/**
+ * `asks` written blind (`asks-blind.json`): by an agent that saw only the memories and the `remember` description,
+ * never the questions. They measure Phase 1 as agents will use it; the set itself stays frozen without them.
+ */
+export const BLIND_ASKS_PATH = join(BENCH_DIR, "asks-blind.json");
+
+/** `source` with an `asks:` line added to its frontmatter (JSON strings are valid YAML). */
+export function withAsks(source: string, asks: string[]): string {
+  if (asks.length === 0) return source;
+  const end = source.indexOf("\n---", 4);
+  return end === -1 ? source : `${source.slice(0, end)}\nasks: [${asks.map((a) => JSON.stringify(a)).join(", ")}]${source.slice(end)}`;
+}
+
 /** A temporary Private Space with the set in `Memory/` (and filler up to `padTo` memories). Never the user's home. */
-export async function openBenchVault(opts: { padTo?: number } = {}): Promise<{ vault: Vault; memories: number; close(): Promise<void> }> {
+export async function openBenchVault(opts: { padTo?: number; asks?: Record<string, string[]> } = {}): Promise<{ vault: Vault; memories: number; close(): Promise<void> }> {
   const root = await mkdtemp(join(tmpdir(), "thoth-memory-bench-"));
   const folder = join(root, "Memory");
   await cp(SET_DIR, folder, { recursive: true });
   const names = (await readdir(folder)).filter((n) => n.endsWith(".md"));
   const own = names.filter((n) => n !== "About me.md").length;
+  for (const n of names) {
+    const asks = opts.asks?.[n];
+    if (asks) await writeFile(join(folder, n), withAsks(await readFile(join(folder, n), "utf8"), asks));
+  }
   let memories = own;
   if (opts.padTo !== undefined && opts.padTo > own) {
     await mkdir(join(folder, "filler"));
@@ -192,11 +209,11 @@ async function writeOpenTop3(vault: Vault): Promise<void> {
 }
 
 /** Today's recall on the set, timed on 2,000 memories: what the benchmark command runs (and, with it, open-top3.json). */
-export async function benchRecall(questions: Question[]): Promise<Run> {
-  const set = await openBenchVault();
-  const padded = await openBenchVault({ padTo: MAX_MEMORIES });
+export async function benchRecall(questions: Question[], opts: { asks?: Record<string, string[]> } = {}): Promise<Run> {
+  const set = await openBenchVault(opts);
+  const padded = await openBenchVault({ ...opts, padTo: MAX_MEMORIES });
   try {
-    if (process.env.THOTH_BENCH === "1") await writeOpenTop3(set.vault);
+    if (process.env.THOTH_BENCH === "1" && !opts.asks) await writeOpenTop3(set.vault);
     return await runBench({ questions, recall: recallAdapter(set.vault), speedRecall: recallAdapter(padded.vault), now: BENCH_NOW });
   } finally {
     await set.close();

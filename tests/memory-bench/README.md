@@ -75,6 +75,13 @@ files and checks against the baseline's `all` scores:
 - no type's Hit@3 drops more than 0.02 below the baseline;
 - p95 is under 100 ms.
 
+## Blind asks
+
+`asks-blind.json` holds `asks` for each memory, written by an agent that saw only the memories and the `remember`
+description, never the questions. `THOTH_BENCH_BLIND_ASKS=1 pnpm vitest run tests/memory-bench/bench.test.ts -t "blind asks"`
+scores both files with them added and writes `results/<date>-blind-asks.md`. It shows what `asks` buy once agents
+write them; the set itself stays frozen without them, and the gate uses the set as it is.
+
 ## Keeping it honest
 
 - The questions and their answers are frozen with the baseline. A later change to a question, an answer or the set

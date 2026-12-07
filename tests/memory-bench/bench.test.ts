@@ -2,12 +2,13 @@
  * The memory benchmark's tests. Plain `pnpm test` runs the metric check only (the gate is skipped until the owner
  * turns it on in baseline.json) and writes nothing. `pnpm bench:memory` (THOTH_BENCH=1) runs the benchmark and writes
  * results/<date>.md; THOTH_BENCH_WRITE_BASELINE=1 also writes baseline.json; THOTH_BENCH_HOLDOUT=1 adds holdout.json.
+ * THOTH_BENCH_BLIND_ASKS=1 scores both files again with asks-blind.json added to the set (results/<date>-blind-asks.md).
  */
 import { readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BENCH_DIR, BENCH_NOW, LIMIT, benchRecall, countByType, loadQuestions, runBench, summarize, table, type QType, type Question, type RecallFn, type Run, type Scores } from "./bench.ts";
+import { BENCH_DIR, BENCH_NOW, BLIND_ASKS_PATH, LIMIT, benchRecall, countByType, loadQuestions, runBench, summarize, table, type QType, type Question, type RecallFn, type Run, type Scores } from "./bench.ts";
 import { Q_TYPES, hitAt3, ndcgAt10, reciprocalRank, staleWins } from "./metrics.ts";
 
 interface Section {
@@ -157,6 +158,34 @@ describe.runIf(env("THOTH_BENCH"))("memory benchmark run (pnpm bench:memory)", (
         console.log(report);
       }
       expect(run.rows.length).toBe(main.length + hold.length);
+    },
+    300_000,
+  );
+});
+
+describe.runIf(env("THOTH_BENCH_BLIND_ASKS"))("memory benchmark with blind asks (THOTH_BENCH_BLIND_ASKS=1)", () => {
+  it(
+    "scores both files with asks written by an agent that never saw the questions",
+    async () => {
+      const asks = JSON.parse(await readFile(BLIND_ASKS_PATH, "utf8")) as Record<string, string[]>;
+      const qs = [...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))];
+      const run = await benchRecall(qs, { asks });
+      const now = summarize(run.rows);
+      const day = new Date().toISOString().slice(0, 10);
+      const report = [
+        `# Memory benchmark with blind asks: ${day}`,
+        "",
+        "questions.json and holdout.json, with `asks-blind.json` added to each memory. Those asks were written by an agent",
+        "that saw only the memories and the `remember` description (\"Add 2–5 asks\"), never the questions. Each cell is",
+        "baseline → now (change); the baseline has no asks.",
+        "",
+        table(now, baseline.all, countByType(qs)),
+        "",
+      ].join("\n");
+      await mkdir(join(BENCH_DIR, "results"), { recursive: true });
+      await writeFile(join(BENCH_DIR, "results", `${day}-blind-asks.md`), report);
+      console.log(report);
+      expect(Object.keys(asks).length).toBeGreaterThan(0);
     },
     300_000,
   );

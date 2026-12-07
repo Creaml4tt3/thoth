@@ -1,0 +1,835 @@
+{
+ "agent-installs.md": [
+  "can agents install global packages?",
+  "npm -g install rule for agents",
+  "do I need to approve global installs"
+ ],
+ "analytics-plausible.md": [
+  "which analytics tool for the portfolio?",
+  "can I use Google Analytics on the site?",
+  "website visitor tracking choice"
+ ],
+ "apple-id-app-password.md": [
+  "notarize says invalid credentials, what now?",
+  "app-specific password expired",
+  "renew Apple notary password keychain profile"
+ ],
+ "ask-before-push.md": [
+  "may I push or deploy without asking?",
+  "rule about publishing after tests pass",
+  "should agents push automatically?"
+ ],
+ "attachment-limit.md": [
+  "max file size for Quill attachments",
+  "how big can an attachment be?",
+  "what happens to files over 50 MB?"
+ ],
+ "backup-alert-thai.md": [
+  "สำรองข้อมูลล้มเหลวต้องแจ้งตอนไหน",
+  "restic backup ตีสอง แจ้งเตือนเมื่อไหร่",
+  "แบ็กอัปไป Backblaze ทำงานกี่โมง"
+ ],
+ "backups.md": [
+  "how is my Mac backed up?",
+  "when does restic run?",
+  "Time Machine and Backblaze schedule"
+ ],
+ "beta-testflight.md": [
+  "how do beta builds reach testers via TestFlight?",
+  "how many beta testers are there?",
+  "where does the beta channel live on Discord"
+ ],
+ "beta-website.md": [
+  "where do testers download Quill beta now?",
+  "why did we leave TestFlight?",
+  "beta download for Windows testers"
+ ],
+ "booked-badge.md": [
+  "what does the portfolio header badge say?",
+  "until when is Nok booked?",
+  "is Nok available for new work?"
+ ],
+ "browser-for-testing.md": [
+  "which browser to test pages in first?",
+  "Firefox or Safari for testing",
+  "browser testing order"
+ ],
+ "bug-triage-monday.md": [
+  "when is bug triage?",
+  "Monday issue triage routine",
+  "how many issues to pick each week"
+ ],
+ "case-study-layout.md": [
+  "how to lay out a case study page",
+  "sections of a portfolio case study",
+  "what goes in a case study from top to bottom"
+ ],
+ "case-study-order.md": [
+  "which case study goes first?",
+  "ordering of case studies on the portfolio",
+  "where does Little Mochi go in the list"
+ ],
+ "client-invoices.md": [
+  "where do I make freelance invoices?",
+  "invoice payment terms",
+  "how many days to pay an invoice"
+ ],
+ "code-signing-cert.md": [
+  "when does the EV certificate arrive?",
+  "where is the USB token delivered?",
+  "status of the SignCo code signing order"
+ ],
+ "coffee-order.md": [
+  "what is Nok's usual coffee?",
+  "what to order from the cafe downstairs",
+  "coffee before a long call"
+ ],
+ "commit-message-style.md": [
+  "how should commit messages be written?",
+  "conventional commits rule",
+  "commit subject length limit"
+ ],
+ "contact-formspree.md": [
+  "where does the contact form post?",
+  "contact form service Formspree"
+ ],
+ "contact-worker.md": [
+  "why did the contact form leave Formspree?",
+  "how does the contact form send email now?",
+  "contact form spam fix"
+ ],
+ "customer-damaged-thai.md": [
+  "ลูกค้าแจ้งสติกเกอร์เสียหายต้องทำอย่างไร",
+  "ต้องขอรูปไหมถ้าของเสียหาย",
+  "ตอบลูกค้าของพังยังไง"
+ ],
+ "customer-messages.md": [
+  "how to answer late or damaged order messages",
+  "when to refund an Etsy order",
+  "how fast to reply to customers"
+ ],
+ "db-backup-before-migration.md": [
+  "what to do before a database migration",
+  "why copy index.sqlite before migrating?",
+  "migration safety step in Quill"
+ ],
+ "diagrams-mermaid.md": [
+  "how should I draw diagrams in docs?",
+  "Mermaid or images for diagrams",
+  "diagram format in Markdown"
+ ],
+ "disk-full.md": [
+  "Mac out of disk space during build",
+  "which folders can I safely delete?",
+  "never delete this folder Quill data"
+ ],
+ "dns-cloudflare.md": [
+  "where is DNS managed?",
+  "which provider hosts DNS for nok.example",
+  "DNS for quill.example"
+ ],
+ "domain-renewal.md": [
+  "when does nok.example renew?",
+  "where is the domain registered?",
+  "is auto-renew on for the domain?"
+ ],
+ "dotfiles.md": [
+  "where are my dotfiles?",
+  "how do I install dotfiles on a new machine",
+  "dotfiles repo install script"
+ ],
+ "editor-codemirror.md": [
+  "which editor library does Quill use?",
+  "should we switch Quill to ProseMirror?",
+  "Quill live preview editor"
+ ],
+ "editor-vscode.md": [
+  "which editor does Nok use?",
+  "format on save setting",
+  "VS Code Vim and Prettier"
+ ],
+ "electron-upgrade.md": [
+  "when to upgrade Electron to 39?",
+  "why stay on Electron 38?",
+  "Electron version plan"
+ ],
+ "etsy-fees.md": [
+  "how much do Etsy and Shopee take?",
+  "marketplace fee percentages",
+  "fees per sale on Shopee"
+ ],
+ "etsy-tags.md": [
+  "which tags go on every Etsy listing?",
+  "required Etsy tags",
+  "Etsy SEO tags for stickers"
+ ],
+ "family-sundays.md": [
+  "วันอาทิตย์นกทำอะไร",
+  "รับงานหรือนัดประชุมวันอาทิตย์ได้ไหม",
+  "นกอยู่กับใครที่เชียงใหม่"
+ ],
+ "feature-freeze.md": [
+  "is there a feature freeze for 1.4?",
+  "what can go into Quill 1.4?",
+  "only bug fixes until release"
+ ],
+ "freelance-badge.md": [
+  "what does the freelance badge say?",
+  "until when does the header show Available for freelance",
+  "January project confirmation date"
+ ],
+ "freeze-over.md": [
+  "is the 1.4 freeze over?",
+  "when did Quill 1.4.0 ship?",
+  "can 1.5 feature work start?"
+ ],
+ "git-rebase.md": [
+  "rebase or merge main into feature branch?",
+  "how to update a feature branch",
+  "branch update rule"
+ ],
+ "github-actions.md": [
+  "where does CI run?",
+  "which CI jobs run first and why",
+  "slow macOS runners"
+ ],
+ "holiday-sale.md": [
+  "what is the holiday sale discount code?",
+  "MOCHI15 code",
+  "when does the holiday sale end?"
+ ],
+ "hosting-cloudflare.md": [
+  "where is the portfolio hosted now?",
+  "why leave Netlify?",
+  "portfolio deploy host"
+ ],
+ "hosting-netlify.md": [
+  "where is the portfolio hosted?",
+  "Netlify deploys from which branch"
+ ],
+ "image-router-imgflow.md": [
+  "which image generation router do we use now?",
+  "why was pixelhub dropped?",
+  "which env var holds the image API key"
+ ],
+ "image-router-pixelhub.md": [
+  "which router for image generation?",
+  "pixelhub API key"
+ ],
+ "image-tool-prompts.md": [
+  "what wording goes in sticker image prompts?",
+  "standard prompt for sticker art",
+  "prompt style for mockups"
+ ],
+ "image-tool-sizes.md": [
+  "what size to generate sticker mockups?",
+  "why are sticker outlines blurry?",
+  "image resolution for mockups"
+ ],
+ "image-tools-compare.md": [
+  "which image tools did I try?",
+  "why did we choose the router approach?",
+  "November image tool trial"
+ ],
+ "incident-1-3-tags.md": [
+  "what happened in Quill 1.3 with tags?",
+  "why do we back up before migrations?",
+  "how many users lost tags?"
+ ],
+ "indent-two-spaces.md": [
+  "tabs or spaces for indentation?",
+  "indent size in TypeScript",
+  "when are tabs allowed"
+ ],
+ "inkroll-contact.md": [
+  "who do I message at InkRoll?",
+  "how to send print files to InkRoll",
+  "bleed size for the printer"
+ ],
+ "installer-size.md": [
+  "how big is the macOS installer?",
+  "installer size target",
+  "what bloats the Quill installer"
+ ],
+ "installer-smaller.md": [
+  "how to shrink the Quill installer",
+  "strip Electron locales",
+  "reduce download size to 100 MB"
+ ],
+ "learning-japanese.md": [
+  "what is Nok studying?",
+  "Japanese practice routine",
+  "trip next year preparation"
+ ],
+ "market-stall.md": [
+  "what to bring to the Sunday market",
+  "market stall checklist",
+  "stall price signs language"
+ ],
+ "new-designs-december.md": [
+  "ลายใหม่เดือนธันวาคมคืออะไร",
+  "ต้นแบบวาดเสร็จวันไหน",
+  "ลายสติกเกอร์ใหม่ปลายปี"
+ ],
+ "newsletter-code-10.md": [
+  "old newsletter discount code",
+  "NOK10 code"
+ ],
+ "newsletter-code-15.md": [
+  "current shop newsletter discount code",
+  "NOK15 code",
+  "how much off for subscribers"
+ ],
+ "no-emoji.md": [
+  "can I use emoji in commits or UI?",
+  "emoji rule",
+  "style rule for interface text"
+ ],
+ "node-version.md": [
+  "which Node version to use?",
+  "Node version manager",
+  "pnpm version"
+ ],
+ "ocr-plan-a.md": [
+  "how will OCR work for pasted images?",
+  "tesseract.js worker plan",
+  "is OCR text written into the note?"
+ ],
+ "ocr-plan-b.md": [
+  "Quill OCR design",
+  "where does OCR text go?",
+  "Tesseract languages for notes"
+ ],
+ "offline-conflicts.md": [
+  "what happens when two devices edit offline?",
+  "how sync conflicts are named",
+  "does Quill auto-merge notes?"
+ ],
+ "packaging.md": [
+  "how to pack an order",
+  "what goes in each shipment envelope",
+  "thank-you note in packages"
+ ],
+ "password-manager.md": [
+  "where are passwords stored?",
+  "can I paste an API key into notes?",
+  "1Password rule"
+ ],
+ "pdf-export.md": [
+  "how does PDF export work?",
+  "can I set a custom page size for PDF?",
+  "printToPDF limits"
+ ],
+ "people-ann-accountant.md": [
+  "who does Nok's taxes?",
+  "what does the accountant need monthly?",
+  "when is the sales export due to Ann"
+ ],
+ "people-fon.md": [
+  "who is the product photographer?",
+  "how far ahead to book Fon",
+  "who shoots the shop photos"
+ ],
+ "people-jay.md": [
+  "who set up the Quill server?",
+  "how to contact Jay",
+  "backend contractor contact"
+ ],
+ "people-pim.md": [
+  "who is Pim?",
+  "who packs orders on Saturdays?",
+  "who reviews Thai copy"
+ ],
+ "people-ton.md": [
+  "who draws the sticker designs?",
+  "who is Ton?",
+  "freelance illustrator details"
+ ],
+ "photo-credits.md": [
+  "who took the portfolio photos?",
+  "where to credit Mook Studio",
+  "photo credit placement"
+ ],
+ "plain-words.md": [
+  "writing tone rules",
+  "banned hype words",
+  "how should copy sound"
+ ],
+ "portfolio-astro-upgrade.md": [
+  "when to upgrade the portfolio to Astro 6?",
+  "Astro upgrade timing",
+  "what blocks the Astro 6 upgrade"
+ ],
+ "portfolio-colors.md": [
+  "portfolio color palette hex codes",
+  "background and accent color of nok.example",
+  "terracotta accent value"
+ ],
+ "portfolio-dark-mode.md": [
+  "does the portfolio have a dark mode toggle?",
+  "how dark mode is chosen",
+  "dark theme behavior on nok.example"
+ ],
+ "portfolio-fonts.md": [
+  "which fonts does the portfolio use?",
+  "font for Thai pages",
+  "heading font"
+ ],
+ "portfolio-grid.md": [
+  "portfolio grid columns and width",
+  "max width and gutters",
+  "layout grid spec"
+ ],
+ "portfolio-images.md": [
+  "portfolio image format and size limit",
+  "AVIF fallback rule",
+  "max KB per image"
+ ],
+ "portfolio-newsletter.md": [
+  "when does the newsletter go out?",
+  "which tool sends the newsletter?",
+  "newsletter content format"
+ ],
+ "portfolio-og-images.md": [
+  "social preview image size",
+  "how are OG images made?",
+  "1200x630 cards"
+ ],
+ "portfolio-overview.md": [
+  "state of the portfolio site",
+  "what is next for nok.example?",
+  "how many case studies are there?"
+ ],
+ "portfolio-resume.md": [
+  "how is the resume PDF built?",
+  "resume length limit",
+  "Typst resume"
+ ],
+ "portfolio-seo-thai.md": [
+  "คำค้นภาษาไทยของพอร์ตโฟลิโอ",
+  "SEO คำไทยหน้าเว็บ",
+  "ชื่อหน้าภาษาไทยใช้คำว่าอะไร"
+ ],
+ "portfolio-testimonials.md": [
+  "can I add a client quote?",
+  "where are client permissions stored?",
+  "testimonial approval rule"
+ ],
+ "portfolio-thai-about.md": [
+  "ต้องทำหน้า About ภาษาไทยอย่างไร",
+  "ใครตรวจคำไทยก่อนขึ้นเว็บ",
+  "Thai about page todo"
+ ],
+ "portfolio-typography.md": [
+  "typography on nok.example",
+  "heading and body fonts",
+  "Thai font for the site"
+ ],
+ "price-3-50.md": [
+  "old sticker prices",
+  "3.50 USD single price"
+ ],
+ "price-4.md": [
+  "current sticker prices",
+  "how much is a pack of 5 now?",
+  "why did prices go up in December?"
+ ],
+ "printer-inkroll.md": [
+  "who prints the stickers now?",
+  "why switch from PrintPop?",
+  "InkRoll minimum order and lead time"
+ ],
+ "printer-printpop.md": [
+  "old printer PrintPop",
+  "PrintPop minimum and turnaround"
+ ],
+ "product-photo-shotlist.md": [
+  "which shots per item?",
+  "product photo size and light",
+  "what frames does Fon shoot"
+ ],
+ "product-photos.md": [
+  "how to shoot product photos",
+  "photo lighting and background",
+  "second photo on laptop"
+ ],
+ "profile-role.md": [
+  "who is Nok?",
+  "what does Nok do for work?",
+  "where does Nok work from"
+ ],
+ "prosemirror-trial.md": [
+  "why did we drop ProseMirror?",
+  "what broke Thai typing in March?",
+  "ProseMirror rollback reason"
+ ],
+ "quiet-hours.md": [
+  "what are Nok's work hours?",
+  "when not to send notifications",
+  "no pings after what time"
+ ],
+ "quill-auto-update.md": [
+  "how does Quill update itself?",
+  "how often are updates checked?",
+  "does it ask before restarting?"
+ ],
+ "quill-autosave.md": [
+  "how long is the autosave delay?",
+  "autosave timing in Quill",
+  "when does Quill save"
+ ],
+ "quill-case-study.md": [
+  "what does the Quill case study need?",
+  "content for the Quill write-up",
+  "case study to-do for Quill"
+ ],
+ "quill-changelog-two-languages.md": [
+  "changelog language rules",
+  "where is the Thai changelog?",
+  "who reviews the Thai changelog"
+ ],
+ "quill-colors.md": [
+  "Quill accent color",
+  "dark mode background hex",
+  "Quill brand colors"
+ ],
+ "quill-crash-reports.md": [
+  "where do crash reports go?",
+  "what must never go in a crash report?",
+  "GlitchTip address"
+ ],
+ "quill-data-folder.md": [
+  "where does Quill store its data?",
+  "data path on Windows",
+  "user data location on macOS"
+ ],
+ "quill-downloads.md": [
+  "how many Quill downloads?",
+  "macOS vs Windows share",
+  "November download numbers"
+ ],
+ "quill-electron-security.md": [
+  "Electron security settings for Quill",
+  "contextIsolation and nodeIntegration",
+  "preload bridge for remote content"
+ ],
+ "quill-feedback-discord.md": [
+  "where does user feedback come in?",
+  "when does Nok read feedback?",
+  "Discord feedback channel"
+ ],
+ "quill-icons.md": [
+  "which icon set does Quill use?",
+  "toolbar icon size and weight",
+  "Phosphor icons"
+ ],
+ "quill-ideas.md": [
+  "ideas for Quill features",
+  "daily note template idea",
+  "backlinks panel and EPUB export"
+ ],
+ "quill-issue-labels.md": [
+  "what GitHub labels does Quill use?",
+  "how to label new issues",
+  "needs-repro label"
+ ],
+ "quill-landing-copy.md": [
+  "Quill landing page headline",
+  "can I change the hero headline?",
+  "Notes that stay yours"
+ ],
+ "quill-markdown-flavor.md": [
+  "which Markdown does Quill read?",
+  "wiki link syntax",
+  "does Quill have custom syntax?"
+ ],
+ "quill-notarization.md": [
+  "how do I notarize the macOS build?",
+  "which keychain profile for notarytool?",
+  "notarization fails invalid credentials"
+ ],
+ "quill-notion-import.md": [
+  "how does Notion import work?",
+  "what format for Notion export?",
+  "how databases and relations import"
+ ],
+ "quill-ocr-thai.md": [
+  "OCR ต้องรองรับภาษาไทยไหม",
+  "ทดสอบ OCR ด้วยอะไร",
+  "Quill OCR Thai data"
+ ],
+ "quill-overview.md": [
+  "where does Quill stand?",
+  "what is in Quill 1.5?",
+  "current version of Quill"
+ ],
+ "quill-perf-budget.md": [
+  "Quill startup performance target",
+  "how to check open time for big vaults",
+  "pnpm perf before release"
+ ],
+ "quill-pricing.md": [
+  "how much is Quill Pro?",
+  "what does Pro include?",
+  "is Quill free?"
+ ],
+ "quill-release-day-thai.md": [
+  "ออกเวอร์ชัน Quill วันไหนได้",
+  "ทำไมไม่ออกวันศุกร์",
+  "วันปล่อยเวอร์ชันใหม่"
+ ],
+ "quill-release-steps.md": [
+  "how do I release Quill?",
+  "release checklist",
+  "steps to tag and ship a version"
+ ],
+ "quill-roadmap-2027.md": [
+  "what is planned for 2027?",
+  "when does graph view ship?",
+  "mobile app timeline"
+ ],
+ "quill-shortcuts.md": [
+  "Quill keyboard shortcuts",
+  "how to open the command bar",
+  "shortcut for global search"
+ ],
+ "quill-sqlite-wal.md": [
+  "can I copy index.sqlite while the app runs?",
+  "SQLite WAL mode warning",
+  "safe way to copy the database"
+ ],
+ "quill-sync-thai.md": [
+  "เซิร์ฟเวอร์ซิงก์ของ Quill อยู่ที่ไหน",
+  "ข้อมูลผู้ใช้ไทยเก็บที่ไหน",
+  "ทำไมซิงก์ต้องอยู่ในไทย"
+ ],
+ "quill-telemetry.md": [
+  "does Quill collect usage data?",
+  "telemetry policy",
+  "what is sent opt-in"
+ ],
+ "quill-testing-before-commit.md": [
+  "what to run before committing in Quill",
+  "pre-commit test command",
+  "vitest and Playwright rule"
+ ],
+ "quill-tests.md": [
+  "how is Quill tested?",
+  "test tools for Quill",
+  "test command before commit"
+ ],
+ "quill-thai-strings.md": [
+  "ใครตรวจข้อความไทยใน Quill",
+  "ใช้แปลด้วยเครื่องได้ไหม",
+  "ตรวจคำไทยก่อนออกเวอร์ชัน"
+ ],
+ "quill-trash.md": [
+  "how long do deleted notes stay?",
+  "trash retention in Quill",
+  "when are trashed notes purged"
+ ],
+ "quill-ui-fonts.md": [
+  "which fonts does the Quill app use?",
+  "code block font",
+  "interface font in Quill"
+ ],
+ "reorder-below-20.md": [
+  "when to reorder stickers from the printer",
+  "reorder threshold",
+  "how low can stock go before printing"
+ ],
+ "reply-language.md": [
+  "which language should I reply in?",
+  "reply in Thai or English",
+  "language for code and commands"
+ ],
+ "restock-rule.md": [
+  "when to restock a design",
+  "stock level trigger",
+  "how many left before restocking"
+ ],
+ "review-style.md": [
+  "how to write code review comments",
+  "blocking vs non-blocking comments",
+  "review tone rule"
+ ],
+ "sales-export-monthly.md": [
+  "how to do the monthly sales export",
+  "which sheet holds sales",
+  "export deadline day 3"
+ ],
+ "screenshot-tool.md": [
+  "which screenshot tool?",
+  "where are screenshots saved?",
+  "CleanShot folder"
+ ],
+ "search-thai-trigram.md": [
+  "how does Quill search Thai text?",
+  "why Thai substring search works",
+  "FTS5 trigram table"
+ ],
+ "shipping-domestic.md": [
+  "ส่งของในประเทศด้วยอะไร",
+  "ค่าส่งสติกเกอร์กี่บาท",
+  "ส่งฟรีเมื่อซื้อเท่าไหร่"
+ ],
+ "shipping-international.md": [
+  "how do international orders ship?",
+  "delivery time abroad",
+  "where to put tracking number"
+ ],
+ "shipping-parcelgo.md": [
+  "how do Thai parcels ship now?",
+  "why switch from SpeedyPost?",
+  "ParcelGo pickup time"
+ ],
+ "shipping-speedypost.md": [
+  "old Thai shipping with SpeedyPost",
+  "SpeedyPost drop-off time and place"
+ ],
+ "shop-banner.md": [
+  "Etsy banner dimensions",
+  "how often to refresh the banner",
+  "shop banner size"
+ ],
+ "shop-bundles.md": [
+  "bundle ideas for the shop",
+  "Thai street food bundle price",
+  "what to try after the holiday sale"
+ ],
+ "shop-design-names.md": [
+  "how to name designs",
+  "listing name format",
+  "English and Thai names on listings"
+ ],
+ "shop-instagram.md": [
+  "when to post on Instagram?",
+  "posting schedule for new designs",
+  "what to post with new stickers"
+ ],
+ "shop-returns.md": [
+  "return policy for cheap stickers",
+  "do I need returns for under 10 USD?",
+  "refund or resend rule"
+ ],
+ "shop-supplies.md": [
+  "where to buy packing supplies",
+  "when to reorder envelopes",
+  "Lazada pack size"
+ ],
+ "shopee-shop.md": [
+  "when did the Shopee shop open?",
+  "price on Shopee in baht",
+  "who is the Shopee shop for"
+ ],
+ "short-answers.md": [
+  "how long should answers be?",
+  "answer first rule",
+  "level of detail Nok wants"
+ ],
+ "ssh-signing.md": [
+  "how to sign git commits",
+  "where is the signing key?",
+  "commit signing setup"
+ ],
+ "status-updates-blockers-first.md": [
+  "how to structure a status update",
+  "what comes first in updates",
+  "why blockers go first"
+ ],
+ "sticker-material.md": [
+  "what are stickers made of?",
+  "sticker size and border",
+  "vinyl type"
+ ],
+ "sticker-shop-overview.md": [
+  "state of Little Mochi",
+  "how many designs in the shop?",
+  "who prints and draws for the shop"
+ ],
+ "sticker-sizes-thai.md": [
+  "ขนาดสติกเกอร์มาตรฐาน",
+  "ลายใหญ่ราคาเพิ่มเท่าไหร่",
+  "สติกเกอร์กี่นิ้ว"
+ ],
+ "sync-couchdb.md": [
+  "why move sync from Firebase to CouchDB?",
+  "where does self-hosted sync run?",
+  "how are conflicts handled in the new sync"
+ ],
+ "sync-firebase.md": [
+  "old sync design with Firebase",
+  "last write wins sync",
+  "Firestore document per note"
+ ],
+ "sync-server-access.md": [
+  "how do I SSH into the sync server?",
+  "where are CouchDB logs?",
+  "couch.quill.example login"
+ ],
+ "terminal.md": [
+  "which terminal and shell?",
+  "is oh-my-zsh used?",
+  "Ghostty setup"
+ ],
+ "tests-first-bugs.md": [
+  "how to fix a bug the test way",
+  "write test before fixing",
+  "bug fix workflow"
+ ],
+ "thai-dates.md": [
+  "วันที่ภาษาไทยเขียนยังไง",
+  "รูปแบบวันที่ในโค้ดและชื่อไฟล์",
+  "พ.ศ. ย่อในข้อความ"
+ ],
+ "thai-ime-autosave.md": [
+  "why did Thai vowels break in 1.2?",
+  "autosave and composition events",
+  "Thai IME typing bug"
+ ],
+ "thai-keyboard.md": [
+  "ตั้งค่าคีย์บอร์ดไทย",
+  "สลับภาษาด้วยปุ่มอะไร",
+  "แป้นพิมพ์เกษมณี"
+ ],
+ "thai-polite.md": [
+  "เขียนข้อความถึงลูกค้าภาษาไทยอย่างไร",
+  "ลงท้ายประโยคกับลูกค้าว่าอะไร",
+  "ใช้คำแสลงกับลูกค้าได้ไหม"
+ ],
+ "ton-illustration-contract.md": [
+  "how much is Ton paid per design?",
+  "who owns the designs Ton draws?",
+  "can Ton show the work in his portfolio?"
+ ],
+ "ton-payment-schedule.md": [
+  "when does Ton get paid?",
+  "Ton payment method",
+  "what month's work is paid on the 1st"
+ ],
+ "tools-calendar.md": [
+  "when are meetings allowed?",
+  "deep work hours",
+  "calendar blocks for mornings"
+ ],
+ "tools-homebrew.md": [
+  "how to reinstall apps on a new Mac",
+  "what is the Brewfile?",
+  "brew bundle usage"
+ ],
+ "tools-overview.md": [
+  "what tools does Nok use?",
+  "summary of Nok's tool stack",
+  "which image router and backups"
+ ],
+ "wholesale-thai.md": [
+  "ราคาขายส่งสติกเกอร์",
+  "สั่งกี่ชิ้นถึงได้ราคาส่ง",
+  "เงื่อนไขการจ่ายเงินของลูกค้าขายส่ง"
+ ],
+ "windows-builds-paused.md": [
+  "can I ship Windows builds now?",
+  "why are Windows builds paused?",
+  "what blocks Windows release"
+ ]
+}
