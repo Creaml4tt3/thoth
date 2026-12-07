@@ -76,6 +76,12 @@ describe("meaning search held-out set", () => {
   it("has 20 paraphrase questions whose answers are in the set and whose ids are new", async () => {
     const meaning = await loadQuestions("meaning-holdout.json");
     const known = new Set([...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))].map((q) => q.id));
+    // The second held-out set (owner, 2026-12-07: "try those two with more questions"): 40 written from topics, 40 from
+    // the text with no shared word; replaced answers point at their replacements. Frozen like the first.
+    const second = await loadQuestions("meaning-holdout-2.json");
+    expect(second).toHaveLength(80);
+    for (const q of second) for (const path of [...Object.keys(q.relevant), ...(q.mustNotOutrank ?? [])]) expect(existsSync(join(BENCH_DIR, "set", path.replace(/^Memory\//, ""))), path).toBe(true);
+    expect(new Set([...meaning, ...second, ...[...known].map((id) => ({ id }))].map((q) => q.id)).size).toBe(100 + known.size);
     expect(meaning).toHaveLength(20);
     expect(new Set(meaning.map((q) => q.id)).size).toBe(20);
     for (const q of meaning) {
@@ -217,9 +223,11 @@ describe.runIf(env("THOTH_BENCH_MEANING"))("meaning search spike (THOTH_BENCH_ME
       const files = (await readdir(cache)).filter((f) => f.endsWith(".json")).sort();
       const main = [...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))];
       const blind = await loadQuestions("meaning-holdout.json");
-      const all = [...main, ...blind];
+      const blind2 = await loadQuestions("meaning-holdout-2.json");
+      const all = [...main, ...blind, ...blind2];
       const words = summarize((await benchRecall(main)).rows);
       const blindWords = summarize((await benchRecall(blind)).rows);
+      const blind2Words = (await benchRecall(blind2)).rows;
       const set = await openBenchVault();
       const lines: string[] = [];
       try {
@@ -239,6 +247,8 @@ describe.runIf(env("THOTH_BENCH_MEANING"))("meaning search spike (THOTH_BENCH_ME
           const ids = (qs: Question[]) => new Set(qs.map((q) => q.id));
           const now = summarize(run.rows.filter((r) => ids(main).has(r.q.id)));
           const held = summarize(run.rows.filter((r) => ids(blind).has(r.q.id)));
+          const part = (rows: Run["rows"], prefix: string) => summarize(rows.filter((r) => r.q.id.startsWith(prefix)));
+          const held2 = (prefix: string) => `${part(blind2Words, prefix).overall.hit3.toFixed(2)} → ${part(run.rows, prefix).overall.hit3.toFixed(2)}`;
           const failures = [
             now.byType.paraphrase.hit3 < 0.7 && `paraphrase ${now.byType.paraphrase.hit3.toFixed(2)} < 0.70`,
             held.overall.hit3 < 0.7 && `blind set ${held.overall.hit3.toFixed(2)} < 0.70`,
@@ -258,6 +268,7 @@ describe.runIf(env("THOTH_BENCH_MEANING"))("meaning search spike (THOTH_BENCH_ME
             table(now, words, countByType(main)),
             "",
             `meaning-holdout.json (20, blind): Hit@3 ${blindWords.overall.hit3.toFixed(2)} → ${held.overall.hit3.toFixed(2)}, MRR ${blindWords.overall.mrr.toFixed(2)} → ${held.overall.mrr.toFixed(2)}.`,
+            `meaning-holdout-2.json Hit@3, words → with meaning: from topics (40) ${held2("meaning-b-")}; from the text, no shared words (40) ${held2("meaning-c-")}; stale ${part(run.rows, "meaning-").overall.staleRate.toFixed(2)}.`,
             "",
           );
         }

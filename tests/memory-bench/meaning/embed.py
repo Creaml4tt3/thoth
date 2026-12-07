@@ -104,7 +104,7 @@ def main():
         return
     memories = {f"Memory/{p.name}": e.passage(memory_text(p.read_text())).round(5).tolist() for p in sorted((BENCH / "set").glob("*.md"))}
     queries = {}
-    for f in ["questions.json", "holdout.json", "meaning-holdout.json"]:
+    for f in ["questions.json", "holdout.json", "meaning-holdout.json", "meaning-holdout-2.json"]:
         for q in json.loads((BENCH / f).read_text()):
             if "query" in q and q["query"] not in queries:
                 queries[q["query"]] = e.query(q["query"]).round(5).tolist()

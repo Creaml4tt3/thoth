@@ -32,6 +32,29 @@ Two pass. By the plan's rule (the smallest that passes) **EmbeddingGemma-300m** 
 Gemma terms; **voyage-4-nano** passes under Apache-2.0, 35 MB bigger and about 23 ms slower per question. The owner
 decides before Part B starts.
 
+## Round 3: the two that pass, on 80 more questions
+
+Owner, 2026-12-07: "Try those two with more questions." `meaning-holdout-2.json`: 80 new paraphrase questions, frozen
+before scoring. 40 were written from each memory's topic alone (`meaning-b-`), 40 from its text with no word shared
+(`meaning-c-`, the harder kind); 16 are in Thai. Where the asked-about memory has been replaced, the answer is the
+replacement and the old one is in `mustNotOutrank`. Each model kept its floor from rounds 1 and 2 (measured on the
+`none` questions only), so nothing was tuned on these questions.
+
+| Hit@3 | Words only | EmbeddingGemma-300m | voyage-4-nano |
+|---|---|---|---|
+| From topics (40) | 0.30 | 0.78 | **0.85** |
+| From the text, no shared words (40) | 0.13 | **0.82** | 0.72 |
+| All 80 | 0.21 | **0.80** | 0.79 |
+| All 100 blind (with round 1's 20) | 0.22 | **0.82** | 0.80 |
+| Stale rate on the 80 | | 0 | 0 |
+
+- Both stay above 0.70 on the 100 blind questions; the gap between them (2 questions in 100) is noise.
+- Ranked by meaning alone, before the floor, the answer is in the top 3 for 93 (Gemma) and 96 (voyage) of the 100; the
+  two disagree on 5 questions (sign test p = 0.38). On the 20 Thai questions: 16 and 17.
+- The floor costs both about 15 points: for 15 (Gemma) and 16 (voyage) of the 100 the answer's similarity is below the
+  floor, which is set where every `none` question stays "nothing matched". A floor that adapts to each question is a
+  Part B idea, to be measured on the first two files only.
+
 ## e5-small (`intfloat/multilingual-e5-small`, `onnx/model_qint8_avx512_vnni.onnx`, 384 dims)
 
 Floor 0.84. p95 for recall and merge on 2,000 memories (query embedding not included): 11.4 ms.

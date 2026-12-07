@@ -41,7 +41,7 @@ export interface Run {
   rows: Row[];
 }
 
-export async function loadQuestions(file: "questions.json" | "holdout.json" | "meaning-holdout.json"): Promise<Question[]> {
+export async function loadQuestions(file: "questions.json" | "holdout.json" | "meaning-holdout.json" | "meaning-holdout-2.json"): Promise<Question[]> {
   return JSON.parse(await readFile(join(BENCH_DIR, file), "utf8")) as Question[];
 }
 
