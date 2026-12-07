@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseFrontmatter } from "@thoth/content";
 import {
+  endedAt,
   MEMORY_RECORD_PATH,
   aboutMePath,
   canUndoMemory,
@@ -521,6 +522,11 @@ describe("remember and update_memory: asks, replaces, until, copies and similar 
     const m = await save(await remember("For now, use the beta.", { until: later(30).toISOString() }));
     expect(await code(update({ page: { path: m.path }, until: "2020-01-01" }))).toBe("BAD_ARGUMENT");
     expect((await update({ page: { path: m.path }, until: later(60).toISOString() })).op).toBe("update");
+    // A date with no time lasts the whole day: today is accepted, and the memory is not ended until tomorrow.
+    const today = now.toISOString().slice(0, 10);
+    expect((await update({ page: { path: m.path }, until: today })).op).toBe("update");
+    expect(endedAt({ until: today }, now)).toBeNull();
+    expect(endedAt({ until: today }, later(1))).toBe(today);
   });
 
   it("an exact copy is already saved; a stated copy upgrades an inferred one", async () => {

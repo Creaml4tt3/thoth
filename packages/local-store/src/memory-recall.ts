@@ -9,7 +9,7 @@
  */
 import { collisionKey } from "@thoth/domain";
 import { tokenize } from "./search-query.ts";
-import { RECENT_WORK_DAYS, ageDays, loadMemories, matches, newestFirst, readAtStart, type Memory, type MemoryFilter } from "./memory.ts";
+import { RECENT_WORK_DAYS, ageDays, loadMemories, matches, newestFirst, readAtStart, untilTime, type Memory, type MemoryFilter } from "./memory.ts";
 import type { Vault } from "./vault.ts";
 
 export interface Recalled extends Memory {
@@ -224,7 +224,7 @@ export function replacers(all: readonly Memory[]): Map<Memory, Memory> {
 }
 
 /** `until`, when it is before `now`: the memory has ended. */
-export const endedAt = (m: Pick<Memory, "until">, now: Date): string | null => (m.until !== null && Date.parse(m.until) < now.getTime() ? m.until : null);
+export const endedAt = (m: Pick<Memory, "until">, now: Date): string | null => (m.until !== null && untilTime(m.until) <= now.getTime() ? m.until : null);
 
 type Recaller = (m: Memory, extra?: Partial<Recalled>) => Recalled;
 

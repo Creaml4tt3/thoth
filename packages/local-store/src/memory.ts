@@ -164,6 +164,9 @@ const isoDate = (value: unknown): string | null => {
   return t !== null && /^\d{4}-\d{2}-\d{2}(?:$|T)/.test(t) ? t : null;
 };
 
+/** When an `until` stops being true, in ms: a date with no time lasts the whole day (to the next UTC midnight). */
+export const untilTime = (until: string): number => Date.parse(until) + (/^\d{4}-\d{2}-\d{2}$/.test(until) ? 86_400_000 : 0);
+
 /** Phrases as a file has them: trimmed, the empty ones and repeats (case ignored) dropped. */
 function askList(raw: unknown): string[] {
   const out: string[] = [];
@@ -589,7 +592,7 @@ function checkExtras(
   if (input.until !== undefined) {
     const until = isoDate(input.until);
     if (until === null) throw new MemoryError("BAD_ARGUMENT", "until must be a date, such as 2026-12-31");
-    if (Date.parse(until) < now.getTime()) throw new MemoryError("BAD_ARGUMENT", `until ${until} is in the past: give a date still to come, or leave until out`);
+    if (untilTime(until) <= now.getTime()) throw new MemoryError("BAD_ARGUMENT", `until ${until} is in the past: give a date still to come, or leave until out`);
     fields.until = until;
   }
   return { fields, replaced };
