@@ -109,7 +109,7 @@ vitest), Python via `uv` for the spike only.
   rank by words as today; ask `similar` for every memory path; meaning list = paths with similarity ≥ `floor`, best
   first; merged order = `fuse(word, meaning)`; then apply the existing `filtered`/`keep`/`hop`/limit exactly as for the
   word list. `nothingMatched` is true only when both lists are empty. `similarMemories` takes an optional
-  `MeaningOptions` and fuses the same way.
+  `MeaningOptions` and fuses the same way. (Done in Task 6 instead: `remember` only has vectors once the module runs.)
 - [ ] **Step 4:** Run the test file and `pnpm vitest run packages/local-store`. Expected: PASS, no Phase 1 test changed.
 - [ ] **Step 5:** Commit `feat(memory): recall merges word and meaning rankings`.
 
@@ -218,7 +218,8 @@ vitest), Python via `uv` for the spike only.
 ### Task 6: Recall uses meaning, open and closed
 
 **Files:**
-- Modify: `crates/thoth-host/src/mcp/closed.rs` (merge, as Task 2), the host's memory-recall bridge used by
+- Modify: `packages/local-store/src/memory-recall.ts` (`similarMemories` takes `MeaningOptions`, for `remember`),
+  `crates/thoth-host/src/mcp/closed.rs` (merge, as Task 2), the host's memory-recall bridge used by
   `apps/desktop/src/features/connected-apps/answer.ts` (a `MeaningSource` backed by `MeaningIndex` + `Embedder`),
   `crates/thoth-host/src/mcp/tools.rs` (answer text `meaning match`), `crates/thoth-mcp/src/main.rs` (60 s idle)
 - Test: `closed.rs` tests; `tools.rs` tests; `apps/desktop/test/connected-apps-memories.test.tsx`
@@ -287,8 +288,8 @@ vitest), Python via `uv` for the spike only.
 
 ## Who does what
 
-- **Kiro** (`delegate_task`, provider `kiro`): Tasks 2, 4, 5, 6, 7 and the build of Task 8, one task per run, with this
+- **Kiro** (`delegate_task`, provider `kiro`): Tasks 4, 5, 6, 7 and the build of Task 8, one task per run, with this
   plan and the spec.
-- **This thread (Claude):** Tasks 1 and 3 (the spike), Task 9; reviews each task's diff before the next; runs the
+- **This thread (Claude):** Tasks 1, 2 and 3 (Part A, the spike), Task 9; reviews each task's diff before the next; runs the
   gates; stops at Task 3 Step 6 and Task 9 Step 4 for the owner.
 - **Head of Development:** agrees Task 8 before it is built; owns CI, the module upload and signing, and the release.
