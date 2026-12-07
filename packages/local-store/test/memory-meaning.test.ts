@@ -85,6 +85,14 @@ describe("recall by meaning", () => {
     expect(found.memories[0]!.matched).toBe(2);
   });
 
+  it("puts a clear meaning match above memories that share only a weak word with the question", async () => {
+    await open(files);
+    // "release" alone is 1 of 3 words in release.md: a weak match, which meaning does not back.
+    const found = await recall("release font typeface", { "fonts.md": 0.8 });
+    expect(names(found)).toEqual(["fonts.md", "release.md"]);
+    expect(found.memories[1]!.weak).toBe(true);
+  });
+
   it("never puts a replaced memory above its replacement, however close it is", async () => {
     await open({
       ...files,

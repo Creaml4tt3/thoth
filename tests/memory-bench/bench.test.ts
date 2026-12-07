@@ -3,12 +3,14 @@
  * turns it on in baseline.json) and writes nothing. `pnpm bench:memory` (THOTH_BENCH=1) runs the benchmark and writes
  * results/<date>.md; THOTH_BENCH_WRITE_BASELINE=1 also writes baseline.json; THOTH_BENCH_HOLDOUT=1 adds holdout.json.
  * THOTH_BENCH_BLIND_ASKS=1 scores both files again with asks-blind.json added to the set (results/<date>-blind-asks.md).
+ * THOTH_BENCH_MEANING=1 scores every model in meaning/cache/ (Phase 2 spike, plan Task 3) on all three question files
+ * (results/<date>-meaning-spike.md).
  */
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BENCH_DIR, BENCH_NOW, BLIND_ASKS_PATH, LIMIT, benchRecall, countByType, loadQuestions, runBench, summarize, table, type QType, type Question, type RecallFn, type Run, type Scores } from "./bench.ts";
+import { BENCH_DIR, BENCH_NOW, BLIND_ASKS_PATH, LIMIT, benchMeaning, benchRecall, openBenchVault, recallAdapter, vectorSource, type VectorFile, countByType, loadQuestions, runBench, summarize, table, type QType, type Question, type RecallFn, type Run, type Scores } from "./bench.ts";
 import { Q_TYPES, hitAt3, ndcgAt10, reciprocalRank, staleWins } from "./metrics.ts";
 
 interface Section {
@@ -204,5 +206,71 @@ describe.runIf(env("THOTH_BENCH_BLIND_ASKS"))("memory benchmark with blind asks 
       expect(Object.keys(asks).length).toBeGreaterThan(0);
     },
     300_000,
+  );
+});
+
+describe.runIf(env("THOTH_BENCH_MEANING"))("meaning search spike (THOTH_BENCH_MEANING=1)", () => {
+  it(
+    "scores each embedded model against the Phase 2 gate",
+    async () => {
+      const cache = join(BENCH_DIR, "meaning", "cache");
+      const files = (await readdir(cache)).filter((f) => f.endsWith(".json")).sort();
+      const main = [...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))];
+      const blind = await loadQuestions("meaning-holdout.json");
+      const all = [...main, ...blind];
+      const words = summarize((await benchRecall(main)).rows);
+      const blindWords = summarize((await benchRecall(blind)).rows);
+      const set = await openBenchVault();
+      const lines: string[] = [];
+      try {
+        for (const f of files) {
+          const vectors = JSON.parse(await readFile(join(cache, f), "utf8")) as VectorFile;
+          // The floor: the lowest that keeps every `none` question honest, in steps of 0.01 (measured on questions.json
+          // and holdout.json only, never on the blind set).
+          let floor = 1;
+          for (let x = 0.2; x <= 0.95; x += 0.01) {
+            const run = await runBench({ questions: main.filter((q) => q.type === "none"), recall: recallAdapter(set.vault, { source: vectorSource(vectors), floor: x }), now: BENCH_NOW });
+            if (run.overall.hit3 === 1) {
+              floor = Math.round(x * 100) / 100;
+              break;
+            }
+          }
+          const run = await benchMeaning(all, vectors, floor);
+          const ids = (qs: Question[]) => new Set(qs.map((q) => q.id));
+          const now = summarize(run.rows.filter((r) => ids(main).has(r.q.id)));
+          const held = summarize(run.rows.filter((r) => ids(blind).has(r.q.id)));
+          const failures = [
+            now.byType.paraphrase.hit3 < 0.7 && `paraphrase ${now.byType.paraphrase.hit3.toFixed(2)} < 0.70`,
+            held.overall.hit3 < 0.7 && `blind set ${held.overall.hit3.toFixed(2)} < 0.70`,
+            ...Q_TYPES.filter((t) => t !== "paraphrase" && now.byType[t].hit3 < words.byType[t].hit3 - 0.02).map((t) => `${t} ${now.byType[t].hit3.toFixed(2)} < ${(words.byType[t].hit3 - 0.02).toFixed(2)}`),
+            now.byType.stale.staleRate > 0 && "stale rate above 0",
+            now.overall.emptyRate > 0 && "empty rate above 0",
+            run.overall.p95ms >= 100 && `p95 ${run.overall.p95ms.toFixed(1)} ms`,
+          ].filter(Boolean);
+          lines.push(
+            `## ${vectors.model} (\`${vectors.repo}\`, \`${vectors.file}\`, ${vectors.dims} dims)`,
+            "",
+            `Floor ${floor.toFixed(2)}. p95 for recall and merge on 2,000 memories (query embedding not included): ${run.overall.p95ms.toFixed(1)} ms.`,
+            `Gate: ${failures.length === 0 ? "**passes**" : `fails: ${failures.join("; ")}`}.`,
+            "",
+            "questions.json and holdout.json, words only → with meaning:",
+            "",
+            table(now, words, countByType(main)),
+            "",
+            `meaning-holdout.json (20, blind): Hit@3 ${blindWords.overall.hit3.toFixed(2)} → ${held.overall.hit3.toFixed(2)}, MRR ${blindWords.overall.mrr.toFixed(2)} → ${held.overall.mrr.toFixed(2)}.`,
+            "",
+          );
+        }
+      } finally {
+        await set.close();
+      }
+      const day = new Date().toISOString().slice(0, 10);
+      const report = [`# Meaning search spike: ${day}`, "", ...lines].join("\n");
+      await mkdir(join(BENCH_DIR, "results"), { recursive: true });
+      await writeFile(join(BENCH_DIR, "results", `${day}-meaning-spike.md`), report);
+      console.log(report);
+      expect(files.length).toBeGreaterThan(0);
+    },
+    1_800_000,
   );
 });

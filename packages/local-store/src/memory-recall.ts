@@ -255,7 +255,11 @@ async function withMeaning(options: MeaningOptions, query: string, all: readonly
   if (near.length === 0) return byWords;
   const word = new Map(byWords.map((r) => [r.path, r]));
   const byPath = new Map(all.map((m) => [m.path, m]));
-  const merged = fuse([...word.keys()], near, options.k).flatMap((p) => {
+  // A weak word match is weak evidence: it joins the fusion only when meaning finds it too, and otherwise comes after.
+  const strong = byWords.filter((r) => !r.weak).map((r) => r.path);
+  const fused = fuse(strong, near, options.k);
+  const weakOnly = byWords.filter((r) => r.weak && !fused.includes(r.path)).map((r) => r.path);
+  const merged = [...fused, ...weakOnly].flatMap((p) => {
     const r = word.get(p) ?? (byPath.has(p) ? meaningOnly(byPath.get(p)!) : undefined);
     return r ? [r] : [];
   });
