@@ -61,6 +61,9 @@ is empty until something is saved.
   Pass `project` (the repo or project you work in): work and reference memories from other projects are held back
   and counted. With a `query`, the memories that match the most words come first. Each says how well it matched;
   replaced and ended memories come last and say so. When nothing matches, recall says so and gives the start set.
+  With **Meaning search** downloaded (Settings → Modules), recall also finds memories asked in other words or another
+  language: a memory found that way says `meaning match`, and a less sure one `meaning match; weak match`. A memory
+  saved moments ago may not be searchable by meaning yet; the answer says how many, and words still find it.
 - **Keep one overview memory per project,** with `topic` equal to the project name. `recall` with `project` and no
   query gives it first.
 - **Save with `remember`** when the person states a preference, corrects you, or makes a decision another agent
@@ -128,7 +131,8 @@ On the Board's **Overview**, memories are small cards among the pages they are a
 
 The tools answer only while Thoth is running, unless the person turns on **Let agents use my memory folder while
 Thoth is closed** (off by default). Then `recall`, `list_memories`, `list_skills`, `get_skill` and `remember` of a
-new memory still work. Changing or forgetting a memory waits until Thoth is open.
+new memory still work. Changing or forgetting a memory waits until Thoth is open. Meaning search works here too; the
+first recall after a minute's pause takes a second or two longer while it starts.
 
 An agent that can read files can also read the memory folder directly: `Memory/README.md` explains the format.
 With Thoth running, use the tools instead of editing the files.

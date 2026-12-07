@@ -15,6 +15,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - Agents find your memories even when they ask in other words: a memory can hold up to five other ways to ask for it, and recall ranks memories by how many of the question's words they share. When nothing matches, it says so.
 - An agent can say a memory replaces an older one, or give an end date for something true "for now". Recall puts the newer one first and marks the old one replaced or ended; the Board and Show memories fade them like memories past their check age.
 - Agents can pass the project they work in, so recall leaves out other projects' work and says how many it held back. Saving the same memory twice no longer makes a copy.
+- Meaning search, a separate download in Settings → Modules: agents find a memory by what it means, not only by its words, in English and Thai. Asking about "my coffee order" finds a memory about a latte, and a question about nothing you saved still says nothing matched. It runs on your computer, also while Thoth is closed. In Settings → Private Space you can turn it on for your notes too, so search finds pages by meaning.
 
 ### Changed
 

@@ -163,6 +163,11 @@ In a workspace, Connections lists only the pages you may see.
 
 Press Cmd/Ctrl+K to search the pages of your Private Space by title and text.
 
+With **Meaning search** downloaded (Settings → Modules), choose **Memories and notes** under Settings → Private Space →
+**Search by meaning** and search also finds pages by what they mean: "typeface" finds a page about fonts. The first
+time, Thoth reads every page on this computer, which takes a while in a big Private Space; you can keep working.
+Word matches show at once and pages found by meaning join them a moment later. Nothing leaves your computer.
+
 Type `>` first to run a command by its name, for example `> new page`. Every
 command can be reached from the keyboard. Press Cmd/Ctrl+/ for the list of
 shortcuts.
