@@ -153,6 +153,19 @@ vitest), Python via `uv` for the spike only.
 output `last_hidden_state`, mean-pooled over the mask, L2-normalised; 2048 dims; `maxTokens` 1024; prefixes as the spec;
 `floor` 0.30, `sure` 0.56, `k` 60. `MeaningOptions` gained `sure` in round 4; closed mode must apply it the same way.
 
+**Head of Development, 2026-12-07 (OK on Tasks 5 and 6, from the Windows locked-file bug):**
+1. `thoth-embed` and the shared ONNX Runtime live only under `<app-data>/modules/`, never beside the app as a Tauri
+   sidecar: a file in the install folder that another app's process keeps running breaks the installer.
+2. The shared runtime is never overwritten in place. As OCR: versioned folders, the new one becomes active, old ones
+   are deleted when the store next opens (a running `thoth-embed`, the app's or a `thoth-mcp`'s, locks its files on
+   Windows, and the app cannot kill one `thoth-mcp` started).
+3. Each time `thoth-mcp` starts `thoth-embed` it reads the active version from `state.json`; the path is never cached.
+4. Remove or update of the meaning module stops the app's warm `thoth-embed` first, with a test like OCR's
+   `remove_while_a_job_runs_kills_it_first`.
+
+Reviews: Task 5's and Task 6's diffs go to Head of Development one by one; Tasks 7 and 8 in the final PR. When Task 5
+fixes `meaning.json`'s layout, tell Head of Development: they own its signing, `publish-modules.ts` and the release doc.
+
 ### Task 4: `thoth-embed`, the program
 
 **Files:**
