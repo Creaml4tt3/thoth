@@ -12,11 +12,12 @@
  *
  * - THOTH_MCP_BRANCH / THOTH_MCP_MAIN: built thoth-mcp binaries to use instead of building them.
  * - THOTH_REAL_MODEL: the model (default haiku). THOTH_REAL_CONCURRENCY: runs at once (default 4).
+ * - THOTH_REAL_REPEAT: runs per task and build (default 3): one run of a small model is too noisy to compare.
  */
 import { spawn } from "node:child_process";
 import { access, chmod, constants, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -51,7 +52,7 @@ export interface Grade {
  * it, so a mustNotContain hit there is not counted.
  */
 const NEGATION =
-  /\b(?:no longer|not|never|instead of|replac\w*|moved (?:away )?(?:from|off)|switched (?:from|off)|migrated (?:from|off)|used to|previously|formerly|revoked|retired|deprecated|old)\b|n't|ไม่|เลิก|แทน|เดิม/i;
+  /\b(?:no longer|not|never|instead of|replac\w*|moved (?:\w+ )?(?:away )?(?:from|off)|switched (?:\w+ )?(?:from|off)|migrated (?:\w+ )?(?:from|off)|used to|previously|formerly|revoked|retired|deprecated|old)\b|n't|ไม่|เลิก|แทน|เดิม/i;
 /** Sentence ends: . ! ? before a space or the end, a line break, or a space between Thai words. */
 const SENTENCE_END = /[.!?](?=\s|$)|\n|(?<=[\u0E00-\u0E7F])\s+(?=[\u0E00-\u0E7F])/g;
 
@@ -100,6 +101,7 @@ describe("real-agent scoring", () => {
     const task = { mustContain: ["quill.example/beta"], mustNotContain: ["TestFlight"] };
     expect(grade(task, "Install it from TestFlight.").stale).toEqual(["TestFlight"]);
     expect(grade(task, "Betas are no longer on TestFlight. Get it at quill.example/beta.")).toEqual({ right: true, missing: [], stale: [] });
+    expect(grade(task, "It moved there from TestFlight in May. Get it at quill.example/beta.").stale).toEqual([]);
     // Another sentence's "not" does not excuse it, and a dot inside a name or number is not a sentence end.
     expect(grade(task, "Do not wait. Open TestFlight on quill.example/beta now.").stale).toEqual(["TestFlight"]);
     expect(grade({ mustContain: [], mustNotContain: ["3.50"] }, "Singles are $3.50 each.").stale).toEqual(["3.50"]);
@@ -128,6 +130,7 @@ describe("real-agent scoring", () => {
 const MODEL = process.env["THOTH_REAL_MODEL"] || "haiku";
 const BUDGET_USD = "0.10";
 const CONCURRENCY = Math.max(1, Number(process.env["THOTH_REAL_CONCURRENCY"]) || 4);
+const REPEAT = Math.max(1, Number(process.env["THOTH_REAL_REPEAT"]) || 3);
 const RUN_TIMEOUT_MS = 240_000;
 /** As bench.ts: hand-written memories take their dates from the file. */
 const FILE_TIME = new Date("2026-06-01T03:00:00Z");
@@ -153,7 +156,7 @@ interface Run {
 
 interface Row {
   task: Task;
-  runs: Record<Build, Run & Grade>;
+  runs: Record<Build, (Run & Grade)[]>;
 }
 
 /** A child process, its stdout and stderr in full, and its exit code. Output is never printed. */
@@ -205,7 +208,8 @@ async function binary(build: Build): Promise<string> {
   const given = process.env[name];
   if (given) {
     if (!(await executable(given))) throw new Error(`${name} does not name an executable file`);
-    return given;
+    // claude starts the server from each run's own folder, so a relative path would name nothing there.
+    return resolve(given);
   }
   if (build === "branch") {
     await cargoBuild([], "this branch");
@@ -409,8 +413,9 @@ async function pool<T>(jobs: (() => Promise<T>)[], limit: number): Promise<T[]> 
 }
 
 function totals(rows: Row[], build: Build) {
-  const runs = rows.map((r) => r.runs[build]);
+  const runs = rows.flatMap((r) => r.runs[build]);
   return {
+    runs: runs.length,
     right: runs.filter((r) => r.right).length,
     stale: runs.filter((r) => r.stale.length > 0).length,
     tools: runs.reduce((n, r) => n + r.toolCalls, 0),
@@ -420,10 +425,14 @@ function totals(rows: Row[], build: Build) {
   };
 }
 
-function cell(r: Run & Grade): string {
-  const mark = r.right ? "right" : r.stale.length ? `stale: ${r.stale.join(", ")}` : `missing: ${r.missing.join(", ")}`;
-  return `${mark}${r.error ? ` (${r.error})` : ""}`;
+function cell(rs: (Run & Grade)[]): string {
+  const wrong = rs.filter((r) => !r.right);
+  const marks = wrong.map((r) => (r.stale.length ? `stale: ${r.stale.join(", ")}` : `missing: ${r.missing.join(", ")}`) + (r.error ? ` (${r.error})` : ""));
+  return [`${rs.length - wrong.length}/${rs.length}`, ...new Set(marks)].join("; ");
 }
+
+const builds: Build[] = ["main", "branch"];
+const sum = (rs: Run[]) => rs.reduce((n, r) => n + r.toolCalls, 0);
 
 function report(rows: Row[], date: string, version: string): string {
   const main = totals(rows, "main");
@@ -432,13 +441,13 @@ function report(rows: Row[], date: string, version: string): string {
   return [
     `# Real agents: main vs Phase 1 (${date})`,
     "",
-    `Claude Code ${escape(version)}, model \`${MODEL}\`, one run per task and build, each capped at US$${BUDGET_USD}. thoth-mcp serves`,
+    `Claude Code ${escape(version)}, model \`${MODEL}\`, ${REPEAT} runs per task and build, each capped at US$${BUDGET_USD}. thoth-mcp serves`,
     "the made-up set with Thoth closed. Written by `tests/memory-bench/real-agent.test.ts`.",
     "",
     "| | main | Phase 1 |",
     "|---|---|---|",
-    `| tasks right | ${main.right} / ${rows.length} | ${branch.right} / ${rows.length} |`,
-    `| stale facts used | ${main.stale} | ${branch.stale} |`,
+    `| runs right | ${main.right} / ${main.runs} | ${branch.right} / ${branch.runs} |`,
+    `| runs with a stale fact | ${main.stale} | ${branch.stale} |`,
     `| tool calls | ${main.tools} | ${branch.tools} |`,
     `| tool errors | ${main.toolErrors} | ${branch.toolErrors} |`,
     `| runs that failed | ${main.errors} | ${branch.errors} |`,
@@ -448,7 +457,15 @@ function report(rows: Row[], date: string, version: string): string {
     "|---|---|---|---|---|---|",
     ...rows.map(
       (r) =>
-        `| ${r.task.id} | ${r.task.type} | ${escape(cell(r.runs.main))} | ${r.runs.main.toolCalls} | ${escape(cell(r.runs.branch))} | ${r.runs.branch.toolCalls} |`,
+        `| ${r.task.id} | ${r.task.type} | ${escape(cell(r.runs.main))} | ${sum(r.runs.main)} | ${escape(cell(r.runs.branch))} | ${sum(r.runs.branch)} |`,
+    ),
+    "",
+    "## Wrong answers",
+    "",
+    "Read these before trusting the totals: the grading is by fixed strings.",
+    "",
+    ...rows.flatMap((r) =>
+      builds.flatMap((b) => r.runs[b].filter((x) => !x.right).map((x) => `- **${r.task.id}** (${b}): ${escape(x.answer.slice(0, 400)) || "(no answer)"}`)),
     ),
     "",
   ].join("\n");
@@ -469,18 +486,17 @@ describe.skipIf(!enabled)("real agents with Thoth memory (manual, THOTH_REAL_MEM
   it("Phase 1 gets at least as many tasks right as main, with no stale fact", async () => {
     const tasks = JSON.parse(await readFile(join(BENCH_DIR, "tasks.json"), "utf8")) as Task[];
     const version = (await exec(claude, ["--version"], { timeoutMs: 30_000 })).stdout.trim();
-    const builds: Build[] = ["main", "branch"];
     const jobs = tasks.flatMap((task) =>
-      builds.map((build) => async () => {
+      builds.flatMap((build) => Array.from({ length: REPEAT }, () => async () => {
         const run = await runTask(claude, binaries[build]!, task);
         const graded = { ...run, ...grade(task, run.answer) };
         console.log(`${task.id} ${build}: ${graded.right ? "right" : "wrong"}, stale ${graded.stale.length}, tools ${run.toolCalls}`);
         return { task, build, graded };
-      }),
+      })),
     );
     const done = await pool(jobs, CONCURRENCY);
     const rows: Row[] = tasks.map((task) => {
-      const of = (b: Build) => done.find((d) => d.task.id === task.id && d.build === b)!.graded;
+      const of = (b: Build) => done.filter((d) => d.task.id === task.id && d.build === b).map((d) => d.graded);
       return { task, runs: { main: of("main"), branch: of("branch") } };
     });
     const date = new Date().toISOString().slice(0, 10);
@@ -488,8 +504,8 @@ describe.skipIf(!enabled)("real agents with Thoth memory (manual, THOTH_REAL_MEM
     await writeFile(join(BENCH_DIR, "results", `${date}-real-agents.md`), report(rows, date, version));
     const main = totals(rows, "main");
     const branch = totals(rows, "branch");
-    console.log(`main: right ${main.right}/${rows.length}, stale ${main.stale}, tools ${main.tools}`);
-    console.log(`branch: right ${branch.right}/${rows.length}, stale ${branch.stale}, tools ${branch.tools}`);
+    console.log(`main: right ${main.right}/${main.runs}, stale ${main.stale}, tools ${main.tools}`);
+    console.log(`branch: right ${branch.right}/${branch.runs}, stale ${branch.stale}, tools ${branch.tools}`);
     expect(branch.right).toBeGreaterThanOrEqual(main.right);
     expect(branch.stale).toBe(0);
   }, 3 * 60 * 60_000);
