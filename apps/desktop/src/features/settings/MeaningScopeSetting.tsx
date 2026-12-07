@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { MeaningModule, MeaningScope, MeaningSearch } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { useDesktopStrings } from "../../strings/index.ts";
+import { MODULE_FAILURES } from "../modules/meaning-service.ts";
 import { ProgressLine } from "../modules/ProgressLine.tsx";
 
 const SCOPES: MeaningScope[] = ["memories", "all"];
@@ -40,7 +41,16 @@ export function MeaningScopeSetting({ meaning, modules, onOpenModules }: { meani
         .catch(() => live && setInstalled(false));
     ask();
     void modules?.onProgress(ask).then(keep);
-    void meaning.onBuildProgress?.(({ done, total }) => setBuilding(done >= total ? null : { done, total })).then(keep);
+    void meaning
+      .onBuildProgress?.(({ done, total, failed }) => {
+        if (failed) {
+          setBuilding(null);
+          if (MODULE_FAILURES.has(failed)) setError((d.modules.errors as Record<string, string>)[failed] ?? d.modules.failed.failed);
+          return;
+        }
+        setBuilding(done >= total ? null : { done, total });
+      })
+      .then(keep);
     return () => {
       live = false;
       for (const off of offs) off();

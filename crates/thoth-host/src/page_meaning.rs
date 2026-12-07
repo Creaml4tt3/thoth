@@ -14,7 +14,7 @@
 use crate::error::{HostError, HostResult};
 use crate::meaning::MeaningIndex;
 use crate::modules::Modules;
-use crate::recall_meaning::{Searcher, widen};
+use crate::recall_meaning::{Filled, Searcher, widen};
 use crate::vault_fs::VaultFs;
 use crate::{MeaningSearch, VaultEntry, lock};
 use serde_json::{Value, json};
@@ -326,10 +326,11 @@ fn collect(fs: &VaultFs, index: &MeaningIndex, work: &Work) -> Collected {
     got
 }
 
-/// One pass: brings the page rows of `index` in line with the notes. Returns the pieces embedded.
-fn run(entry: &VaultEntry, modules: &Modules, searcher: &Searcher, work: &Work, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize)) -> usize {
-    let Some((key, _)) = modules.meaning_thresholds() else { return 0 };
-    let Some(index) = MeaningIndex::open_beside(&entry.index_db, &key) else { return 0 };
+/// One pass: brings the page rows of `index` in line with the notes. Returns what the embedding did.
+fn run(entry: &VaultEntry, modules: &Modules, searcher: &Searcher, work: &Work, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize)) -> Filled {
+    let none = Filled { stored: 0, total: 0, failed: None };
+    let Some((key, _)) = modules.meaning_thresholds() else { return none };
+    let Some(index) = MeaningIndex::open_beside(&entry.index_db, &key) else { return none };
     let got = collect(&entry.fs, &index, work);
     for path in &got.gone {
         let _ = index.forget(&format!("page:{path}#"));
@@ -410,7 +411,11 @@ pub(crate) fn request(env: &Env, entry: &Arc<VaultEntry>, handle: &str, work: Wo
                     (env.events)(BUILD_EVENT, json!({ "vault": handle, "done": done, "total": total }));
                 }
             };
-            run(&entry, &env.modules, &env.meaning.searcher, &work, &slot.cancel, &mut report);
+            let done = run(&entry, &env.modules, &env.meaning.searcher, &work, &slot.cancel, &mut report);
+            // A build that stopped on an error says so, so the screen drops its line now and can say why.
+            if let Some(code) = done.failed {
+                (env.events)(BUILD_EVENT, json!({ "vault": handle, "done": done.stored, "total": done.total, "failed": code }));
+            }
             *lock(&slot.progress) = None;
             // Switched off while this ran: no page row stays.
             if load_scope(&entry.index_db) != Scope::All

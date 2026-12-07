@@ -57,7 +57,7 @@ export interface MeaningSearch {
   scope(): Promise<MeaningScopeState>;
   setScope(scope: MeaningScope): Promise<MeaningScope>;
   /** This Space's page build progress (the host's `meaning.build.progress`, for this Space only). Returns the remover. */
-  onBuildProgress?(listener: (progress: { done: number; total: number }) => void): Promise<() => void>;
+  onBuildProgress?(listener: (progress: { done: number; total: number; failed?: string }) => void): Promise<() => void>;
   /** The pages closest in meaning to `query` (what `Vault.search` merges in); null: words only. */
   pages(query: string, limit: number): Promise<MeaningPages | null>;
 }

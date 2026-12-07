@@ -4,7 +4,7 @@
  * Space switch. The host is a fake that answers like `module.*` with `module: "meaning"` and `meaning.*`; the host's
  * own rules are tested in Rust.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MeaningFillProgress, MeaningJob, MeaningModule, MeaningModuleStatus, MeaningPages, MeaningScope, MeaningScopeState, MeaningSearch, MeaningSettings, MeaningSimilar, Modules, ModuleStatus } from "@thoth/platform";
 import { act } from "@testing-library/react";
 import { cleanup, openApp, openSettingsAt, screen, waitFor, within, type Harness } from "./support/render.tsx";
@@ -43,8 +43,8 @@ class FakeMeaningModule implements MeaningModule {
   job(job: MeaningJob) {
     this.emit({ job });
   }
-  fill(done: number, total: number) {
-    for (const l of this.fillListeners) l({ vault: "v", done, total });
+  fill(done: number, total: number, failed?: string) {
+    for (const l of this.fillListeners) l({ vault: "v", done, total, ...(failed ? { failed } : {}) });
   }
   private async call(name: string) {
     this.calls.push(name);
@@ -135,12 +135,12 @@ class FakeMeaning implements MeaningSearch {
   async pages(): Promise<MeaningPages | null> {
     return null;
   }
-  async onBuildProgress(listener: (p: { done: number; total: number }) => void) {
+  async onBuildProgress(listener: (p: { done: number; total: number; failed?: string }) => void) {
     this.builders.add(listener);
     return () => void this.builders.delete(listener);
   }
-  build(done: number, total: number) {
-    for (const l of this.builders) l({ done, total });
+  build(done: number, total: number, failed?: string) {
+    for (const l of this.builders) l({ done, total, ...(failed ? { failed } : {}) });
   }
 }
 
@@ -221,6 +221,37 @@ describe("Private Space: Search by meaning", () => {
     // Done: the line goes.
     act(() => meaning.build(4_000, 4_000));
     await waitFor(() => expect(screen.queryByRole("progressbar", { name: /Getting pages ready/ })).toBeNull());
+  });
+
+  it("shows no progress line until there is something to do (never 0 of 0)", async () => {
+    meaning.state = { scope: "all", building: { done: 0, total: 0 } };
+    await openSwitch();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByText(/0 of 0/)).toBeNull();
+    act(() => meaning.build(0, 0));
+    expect(screen.queryByText(/0 of 0/)).toBeNull();
+    act(() => meaning.build(10, 40));
+    expect(await screen.findAllByText("Getting pages ready for meaning search… 10 of 40")).toHaveLength(2);
+  });
+
+  it("a build that failed drops its line at once and says why in the card's words", async () => {
+    meaning.state = { scope: "all", building: null };
+    await openSwitch();
+    act(() => meaning.build(10, 40));
+    await screen.findByRole("progressbar", { name: /Getting pages ready/ });
+    act(() => meaning.build(10, 40, "MEANING_FAILED"));
+    expect((await screen.findByRole("alert")).textContent).toBe("Meaning search stopped working. Remove it in Settings → Modules and download it again.");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("a build that failed with another code drops its line and adds no text", async () => {
+    meaning.state = { scope: "all", building: null };
+    await openSwitch();
+    act(() => meaning.build(10, 40));
+    await screen.findByRole("progressbar", { name: /Getting pages ready/ });
+    act(() => meaning.build(10, 40, "MEANING_TIMEOUT"));
+    await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("a window that opens mid-build starts from meaning.scope.get's building", async () => {
@@ -353,6 +384,48 @@ describe("Settings → Modules: Meaning search", () => {
     expect(within(group()).getByRole("progressbar", { name: /Getting memories ready/ }).getAttribute("value")).toBe("300");
     act(() => card().fill(2_000, 2_000));
     await waitFor(() => expect(within(group()).queryByText(/Getting memories ready/)).toBeNull());
+  });
+
+  it("shows no fill line at 0 of 0", async () => {
+    card().state = { ...IDLE, model: "voyage-4-nano", installed: "q4-1", size: 243 * MB };
+    await openCard();
+    act(() => card().fill(0, 0));
+    expect(within(group()).queryByText(/Getting memories ready/)).toBeNull();
+    expect(within(group()).queryByRole("progressbar")).toBeNull();
+  });
+
+  it("a failed fill drops its line at once and shows the card's text for the code", async () => {
+    card().state = { ...IDLE, model: "voyage-4-nano", installed: "q4-1", size: 243 * MB };
+    await openCard();
+    act(() => card().fill(300, 2_000));
+    await within(group()).findByRole("progressbar", { name: /Getting memories ready/ });
+    act(() => card().fill(300, 2_000, "MEANING_CHANGED"));
+    expect((await within(group()).findByRole("alert")).textContent).toBe("The meaning search files changed on disk. Remove meaning search and download it again.");
+    expect(within(group()).queryByRole("progressbar")).toBeNull();
+  });
+
+  it("a failed fill with another code drops its line and adds no text", async () => {
+    card().state = { ...IDLE, model: "voyage-4-nano", installed: "q4-1", size: 243 * MB };
+    await openCard();
+    act(() => card().fill(300, 2_000));
+    await within(group()).findByRole("progressbar", { name: /Getting memories ready/ });
+    act(() => card().fill(300, 2_000, "MEANING_TIMEOUT"));
+    await waitFor(() => expect(within(group()).queryByRole("progressbar")).toBeNull());
+    expect(within(group()).queryByRole("alert")).toBeNull();
+  });
+
+  it("a lost final event still drops the fill line after 15 s", async () => {
+    card().state = { ...IDLE, model: "voyage-4-nano", installed: "q4-1", size: 243 * MB };
+    await openCard();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => card().fill(300, 2_000));
+      expect(within(group()).getByRole("progressbar", { name: /Getting memories ready/ })).toBeTruthy();
+      act(() => void vi.advanceTimersByTime(15_001));
+      expect(within(group()).queryByRole("progressbar")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads the Thai card", async () => {

@@ -157,6 +157,13 @@ pub struct Similar {
     pub not_yet: usize,
 }
 
+/// What `fill_rows` did: rows stored, rows it had to do, and the code of the failure that stopped it (none: it did not fail).
+pub struct Filled {
+    pub stored: usize,
+    pub total: usize,
+    pub failed: Option<&'static str>,
+}
+
 pub struct Searcher {
     failed: Mutex<Option<Instant>>,
     /// The query's vector, the program's start and model load included.
@@ -256,7 +263,7 @@ impl Searcher {
     }
 
     /// Embeds the `rows` (key, text) that have no vector for their text yet, in batches, reporting (done, total) as each
-    /// batch is stored; stops when `cancel` is set and at the first failure. Returns how many were stored.
+    /// batch is stored; stops when `cancel` is set and at the first failure, which the answer names by its code.
     pub fn fill_rows(
         &self,
         embed: &dyn Embed,
@@ -264,15 +271,21 @@ impl Searcher {
         rows: &[(String, String)],
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(usize, usize),
-    ) -> usize {
+    ) -> Filled {
+        let mut out = Filled { stored: 0, total: 0, failed: None };
         if self.cooling() {
-            return 0;
+            return out;
         }
         let keys: Vec<(String, String)> = rows.iter().map(|(key, text)| (key.clone(), text_hash(text))).collect();
-        let Ok(have) = index.get(&keys) else { return 0 };
+        let have = match index.get(&keys) {
+            Ok(have) => have,
+            Err(e) => {
+                out.failed = Some(e.code);
+                return out;
+            }
+        };
         let missing: Vec<usize> = (0..rows.len()).filter(|&i| !have.contains_key(&keys[i].0)).collect();
-        let total = missing.len();
-        let mut stored = 0;
+        out.total = missing.len();
         for batch in missing.chunks(FILL_BATCH) {
             if cancel.load(Ordering::SeqCst) {
                 break;
@@ -281,23 +294,26 @@ impl Searcher {
             match embed.embed(EmbedKind::Passage, &texts, self.passage_time) {
                 Ok(vectors) if vectors.len() == batch.len() => {
                     let put: Vec<(String, String, Vec<f32>)> = batch.iter().zip(vectors).map(|(&i, v)| (keys[i].0.clone(), keys[i].1.clone(), v)).collect();
-                    if index.put(&put).is_err() {
+                    if let Err(e) = index.put(&put) {
+                        out.failed = Some(e.code);
                         break;
                     }
-                    stored += put.len();
-                    progress(stored, total);
+                    out.stored += put.len();
+                    progress(out.stored, out.total);
                 }
                 Ok(_) => {
                     self.fail("MEANING_FAILED");
+                    out.failed = Some("MEANING_FAILED");
                     break;
                 }
                 Err(e) => {
                     self.fail(e.code);
+                    out.failed = Some(e.code);
                     break;
                 }
             }
         }
-        stored
+        out
     }
 
     /// Embeds every memory of `memories` without a row (the app's background fill). Stops at the first failure.

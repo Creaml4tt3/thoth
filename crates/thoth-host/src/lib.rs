@@ -1662,7 +1662,10 @@ fn start_fill(env: &page_meaning::Env, entry: &Arc<VaultEntry>, handle: &str, fo
                 (env.events)(MEANING_FILL_EVENT, json!({ "vault": handle, "done": done, "total": total }));
             }
         };
-        env.meaning.searcher.fill_rows(env.modules.embedder(), &index, &rows, &AtomicBool::new(false), &mut report);
+        let done = env.meaning.searcher.fill_rows(env.modules.embedder(), &index, &rows, &AtomicBool::new(false), &mut report);
+        if let Some(code) = done.failed {
+            (env.events)(MEANING_FILL_EVENT, json!({ "vault": handle, "done": done.stored, "total": done.total, "failed": code }));
+        }
         lock(&env.meaning.filling).remove(&entry.root);
     });
 }
@@ -2193,6 +2196,42 @@ exec awk '{
         wait_until("the build to give up", || !building(&h));
         assert!(page_rows(&h, &vault).is_empty());
         assert_eq!(h.call("meaning.pages", &ask, None).unwrap().0, Value::Null, "the program fails: words only");
+    }
+
+    /// Head of Development: a fill or a build that stops on an error sends one last event with its code, so the screen
+    /// can drop its progress line at once and say why.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_fill_and_a_failed_build_each_send_a_final_event_with_the_code() {
+        let s = space();
+        let data = s._dirs.1.path().to_owned();
+        crate::recall_meaning::fake::install(&data, "#!/bin/sh\nexit 1\n");
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let (h, vault) = meaning_host(&s, events.clone());
+        std::fs::create_dir_all(s.root.join("Memory")).unwrap();
+        std::fs::write(s.root.join("Memory/fonts.md"), "---\ntitle: Fonts\n---\nHeadings use Inter.\n").unwrap();
+        std::fs::write(s.root.join("Design.md"), "# Design\n\nA typeface.\n").unwrap();
+        h.mcp.memory_folder("", &s.root.to_string_lossy(), "Memory").unwrap();
+
+        h.meaning_installed();
+        wait_until("the fill to end", || lock(&h.meaning.filling).is_empty());
+        let named = |name: &str| -> Vec<Value> { lock(&events).iter().filter(|(n, _)| n == name).map(|(_, p)| p.clone()).collect() };
+        assert_eq!(named(MEANING_FILL_EVENT).last(), Some(&json!({ "vault": vault, "done": 0, "total": 1, "failed": "MEANING_FAILED" })));
+
+        // A failure puts meaning off for a minute in that Host, so the build is tried in a Host of its own.
+        let s = space();
+        crate::recall_meaning::fake::install(s._dirs.1.path(), "#!/bin/sh\nexit 1\n");
+        std::fs::write(s.root.join("Design.md"), "# Design\n\nA typeface.\n").unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let (h, vault) = meaning_host(&s, events.clone());
+        let named = |name: &str| -> Vec<Value> { lock(&events).iter().filter(|(n, _)| n == name).map(|(_, p)| p.clone()).collect() };
+        h.call("meaning.scope.set", &json!({ "vault": vault, "scope": "all" }), None).unwrap();
+        wait_until("the build to give up", || !building(&h));
+        let build = named(MEANING_BUILD_EVENT);
+        let last = build.last().expect("a build event");
+        assert_eq!(last["failed"], json!("MEANING_FAILED"), "{build:?}");
+        assert_eq!(last["vault"], json!(vault));
+        h.modules.embedder().stop();
     }
 
     /// Head of Development: the memory fill starts the moment the module is installed (not at the next window open), and

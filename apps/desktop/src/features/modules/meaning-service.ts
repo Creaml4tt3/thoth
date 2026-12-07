@@ -27,6 +27,9 @@ export interface MeaningCardService {
 /** A fill that sends nothing for this long has stopped (the host gives up at its first failure and says nothing). */
 const FILL_STALE_MS = 15_000;
 
+/** The host's codes for a module that does not work; each has its text in `modules.errors`. */
+export const MODULE_FAILURES: ReadonlySet<string> = new Set(["MEANING_FAILED", "MEANING_CHANGED", "MEANING_NOT_INSTALLED"]);
+
 const codeOf = (error: unknown): string => (typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : "MEANING_FAILED");
 
 export function createMeaningCardService(host: MeaningModule): MeaningCardService {
@@ -49,8 +52,10 @@ export function createMeaningCardService(host: MeaningModule): MeaningCardServic
   const start = () => {
     void host.onProgress((status) => set({ status, ...(status.installed === null ? { fill: null } : {}) })).then((off) => (listeners.size ? stops.push(off) : off()));
     void host
-      .onFillProgress(({ done, total }) => {
+      .onFillProgress(({ done, total, failed }) => {
         clearTimeout(stale);
+        // The host's last word on a fill that stopped on an error: the line goes now; a module failure is said as the card says a refused call.
+        if (failed) return set({ fill: null, ...(MODULE_FAILURES.has(failed) ? { error: failed } : {}) });
         if (done >= total) return set({ fill: null });
         stale = setTimeout(() => set({ fill: null }), FILL_STALE_MS);
         set({ fill: { done, total } });

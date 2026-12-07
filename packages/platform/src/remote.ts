@@ -310,7 +310,7 @@ export async function openRemoteVault(transport: Transport, root: string, events
       scope: () => transport.call("meaning.scope.get", { vault }),
       setScope: (scope) => transport.call("meaning.scope.set", { vault, scope }),
       pages: (query, limit) => transport.call("meaning.pages", { vault, query, limit }),
-      ...(events ? { onBuildProgress: (listener: (progress: { done: number; total: number }) => void) => events.onBuild((p) => p.vault === vault && listener({ done: p.done, total: p.total })) } : {}),
+      ...(events ? { onBuildProgress: (listener: (progress: { done: number; total: number; failed?: string }) => void) => events.onBuild((p) => p.vault === vault && listener({ done: p.done, total: p.total, ...(p.failed ? { failed: p.failed } : {}) })) } : {}),
     },
     isShared: () => transport.call("vault.shared", { vault }),
     close() {

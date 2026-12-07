@@ -908,6 +908,8 @@ export interface MeaningFillProgress {
   vault: string;
   done: number;
   total: number;
+  /** Only on the last event of a fill that stopped on an error: the host's code for it (`MEANING_FAILED`, …). */
+  failed?: string;
 }
 
 /** The pages of a `meaning.pages` answer, closest first, with the model's numbers `search` merges them by. */
@@ -923,6 +925,8 @@ export interface MeaningBuildProgress {
   vault: string;
   done: number;
   total: number;
+  /** Only on the last event of a build that stopped on an error: the host's code for it. */
+  failed?: string;
 }
 
 export type CommandName = keyof Commands;

@@ -8,6 +8,7 @@ export function ProgressLine({ done, total, text }: { done: number; total: numbe
   const tenth = total > 0 ? Math.min(10, Math.floor((done * 10) / total)) : 0;
   const said = useRef({ tenth: -1, text: "" });
   if (said.current.tenth !== tenth) said.current = { tenth, text };
+  if (total <= 0) return null; // nothing to do yet: "0 of 0" says nothing
   return (
     <div className="update-progress-row">
       <progress className="update-progress" aria-label={text} max={Math.max(total, 1)} value={done} />
