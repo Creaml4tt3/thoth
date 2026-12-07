@@ -80,3 +80,30 @@ files and checks against the baseline's `all` scores:
 - The questions and their answers are frozen with the baseline. A later change to a question, an answer or the set
   needs its own commit that says why, and a new baseline from the old code.
 - Tune weights on `questions.json` only. `holdout.json` is for the final score.
+
+## Real agents (by hand)
+
+Layer 3 of the spec: `real-agent.test.ts` gives the 20 tasks in `tasks.json` to a fresh Claude Code session (`claude -p`),
+once with `main`'s `thoth-mcp` and once with this branch's. Both serve the set while Thoth is closed, from a temporary
+HOME, Private Space and data folder; the agent gets only Thoth's read tools. It spends credits (40 runs, each capped
+at US$0.10; about US$1–2 in all with haiku), so it runs only when asked:
+
+```sh
+THOTH_REAL_MEMORY_BENCH=1 pnpm vitest run tests/memory-bench/real-agent.test.ts
+THOTH_MCP_MAIN=target/real-agent-main/release/thoth-mcp THOTH_MCP_BRANCH=target/release/thoth-mcp \
+  THOTH_REAL_MEMORY_BENCH=1 pnpm vitest run tests/memory-bench/real-agent.test.ts   # reuse the builds
+```
+
+- Without the two variables it builds both: this branch with `cargo build -p thoth-mcp --release`, and `main` from a
+  temporary `git worktree` into `target/real-agent-main` (the worktree is removed after). It then checks, for free,
+  that each binary answers `recall` from the set before any run starts.
+- `THOTH_REAL_MODEL` picks the model (default `haiku`); `THOTH_REAL_CONCURRENCY` the runs at once (default 4).
+- Claude Code runs under the temporary HOME. If it says it is not logged in there, export `ANTHROPIC_API_KEY`, or
+  `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, and run again.
+- A task is right when the answer has every `mustContain` fact and no `mustNotContain` fact. Each fact is a string or
+  a list of strings any one of which will do, matched without case. A `mustNotContain` fact in a sentence that calls it
+  old ("no longer", "moved from", "ไม่", …) is not counted. A stale fact used is any `mustNotContain` hit.
+- It writes `results/<date>-real-agents.md` (per task and in total: right, stale, tool calls, cost) and passes when
+  Phase 1 gets at least as many tasks right as `main` and uses no stale fact.
+
+Plain `pnpm test` runs only its scoring test.
