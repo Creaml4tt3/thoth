@@ -4,7 +4,7 @@
  * results/<date>.md; THOTH_BENCH_WRITE_BASELINE=1 also writes baseline.json; THOTH_BENCH_HOLDOUT=1 adds holdout.json.
  * THOTH_BENCH_BLIND_ASKS=1 scores both files again with asks-blind.json added to the set (results/<date>-blind-asks.md).
  * THOTH_BENCH_MEANING=1 scores every model in meaning/cache/ (Phase 2 spike, plan Task 3) on all three question files
- * (results/<date>-meaning-spike.md).
+ * (results/<date>-meaning-spike.run.md; the committed summary is results/<date>-meaning-spike.md, by hand).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -265,9 +265,10 @@ describe.runIf(env("THOTH_BENCH_MEANING"))("meaning search spike (THOTH_BENCH_ME
         await set.close();
       }
       const day = new Date().toISOString().slice(0, 10);
+      // Writes the per-model sections; the summary at the top of a committed results file is written by hand.
       const report = [`# Meaning search spike: ${day}`, "", ...lines].join("\n");
       await mkdir(join(BENCH_DIR, "results"), { recursive: true });
-      await writeFile(join(BENCH_DIR, "results", `${day}-meaning-spike.md`), report);
+      await writeFile(join(BENCH_DIR, "results", `${day}-meaning-spike.run.md`), report);
       console.log(report);
       expect(files.length).toBeGreaterThan(0);
     },

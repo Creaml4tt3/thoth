@@ -24,6 +24,12 @@ MODELS = {
                        pool="sentence", query="task: search result | query: ", passage="title: none | text: ", max=1024),
     "gemma2-text": dict(repo="onnx-community/embeddinggemma-2-ONNX", onnx="onnx/model_q4.onnx", data=["onnx/model_q4.onnx_data"], tok="tokenizer.json",
                         pool="sentence", query="task: search result | query: ", passage="title: none | text: ", max=1024),
+    "harrier-270m": dict(repo="onnx-community/harrier-oss-v1-270m-ONNX", onnx="onnx/model_q4.onnx", data=["onnx/model_q4.onnx_data"], tok="tokenizer.json",
+                         pool="sentence", query="Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ", passage="", max=1024),
+    "granite-97m": dict(repo="onnx-community/granite-embedding-97m-multilingual-r2-ONNX", onnx="onnx/model_int8.onnx", tok="tokenizer.json",
+                        pool="cls", query="", passage="", max=512),
+    "voyage-nano": dict(repo="onnx-community/voyage-4-nano-ONNX", onnx="onnx/model_q4.onnx", data=["onnx/model_q4.onnx_data"], tok="tokenizer.json",
+                        pool="mean", query="Represent the query for retrieving supporting documents: ", passage="Represent the document for retrieval: ", max=1024),
     "qwen3-0.6b": dict(repo="onnx-community/Qwen3-Embedding-0.6B-ONNX", onnx="onnx/model_int8.onnx", tok="tokenizer.json", pool="last",
                        query="Instruct: Given a question, retrieve the saved memory that answers it\nQuery:", passage="", max=1024),
 }
@@ -75,7 +81,7 @@ class Embedder:
             v = outs[names.index("sentence_embedding")][0]
         else:
             h = outs[names.index("last_hidden_state")][0]
-            v = h[-1] if pool == "last" else (h * mask[0][:, None]).sum(0) / mask[0].sum()
+            v = h[-1] if pool == "last" else h[0] if pool == "cls" else (h * mask[0][:, None]).sum(0) / mask[0].sum()
         return v / np.linalg.norm(v)
 
     def query(self, q: str) -> np.ndarray:

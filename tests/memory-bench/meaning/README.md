@@ -13,5 +13,5 @@ THOTH_BENCH_MEANING=1 pnpm vitest run tests/memory-bench/bench.test.ts -t "meani
 
 The run scores every model in `cache/` on `questions.json`, `holdout.json` and the blind `meaning-holdout.json`,
 measures each model's floor on the `none` questions of the first two files only, and writes
-`results/<date>-meaning-spike.md` with the gate verdict per model. Models download from Hugging Face into its own
+`results/<date>-meaning-spike.run.md` with the gate verdict per model (the summary in `<date>-meaning-spike.md` is by hand). Models download from Hugging Face into its own
 cache; nothing is sent anywhere else.

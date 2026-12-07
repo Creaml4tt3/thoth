@@ -28,3 +28,4 @@ tests/.tmp/
 server.env
 __pycache__/
 tests/memory-bench/meaning/cache/
+tests/memory-bench/results/*.run.md
