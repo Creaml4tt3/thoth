@@ -13,9 +13,13 @@
  * - THOTH_MCP_BRANCH / THOTH_MCP_MAIN: built thoth-mcp binaries to use instead of building them.
  * - THOTH_REAL_MODEL: the model (default haiku). THOTH_REAL_CONCURRENCY: runs at once (default 4).
  * - THOTH_REAL_REPEAT: runs per task and build (default 3): one run of a small model is too noisy to compare.
+ * - Phase 2 (ADR-0062): with THOTH_EMBED_MODEL_DIR (voyage-4-nano with its config.json), THOTH_EMBED_EXE (a release
+ *   thoth-embed) and ORT_DYLIB_PATH (ONNX Runtime 1.28), a third build, `meaning`, runs this branch's thoth-mcp with
+ *   the meaning module installed in its data folder and the set's vectors filled first, as the app leaves them.
  */
 import { spawn } from "node:child_process";
-import { access, chmod, constants, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, chmod, constants, cp, link, mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -144,7 +148,17 @@ const SYSTEM = [
   "Write only what the task asks for, with the current facts. Do not mention earlier or replaced decisions.",
 ].join(" ");
 
-type Build = "main" | "branch";
+type Build = "main" | "branch" | "meaning";
+
+/** The meaning module's three parts, when given (see the header); absent: no `meaning` build. */
+const MEANING = (() => {
+  const model = process.env["THOTH_EMBED_MODEL_DIR"];
+  const exe = process.env["THOTH_EMBED_EXE"];
+  const ort = process.env["ORT_DYLIB_PATH"];
+  return model && exe && ort ? { model: resolve(model), exe: resolve(exe), ort: resolve(ort) } : undefined;
+})();
+/** The installed model's key, as the module names its folder (`<id>.<version>`). */
+const MEANING_MODEL = "voyage-4-nano.q4-bench";
 
 interface Run {
   answer: string;
@@ -233,7 +247,7 @@ async function binary(build: Build): Promise<string> {
  * One run's world, all in a new temporary folder: HOME, a Private Space with the set as Memory/, thoth-mcp's data
  * folder set to serve it while Thoth is closed (as the app leaves it: 0700 folder, 0600 settings), and the MCP config.
  */
-async function world(thothMcp: string) {
+async function world(thothMcp: string, meaning?: string) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "thoth-real-agent-")));
   const home = join(dir, "home");
   const work = join(dir, "work");
@@ -256,6 +270,15 @@ async function world(thothMcp: string) {
   };
   await writeFile(join(data, "settings.json"), JSON.stringify(settings), { mode: 0o600 });
   await chmod(join(data, "settings.json"), 0o600);
+  // The meaning module and the set's vectors, linked in from the one prepared before the runs. The vectors live under
+  // the digest of the Space's path (ADR-0046), which differs per world, so their folder takes this world's digest.
+  if (meaning) {
+    await linkTree(join(meaning, "modules"), join(dir, "data/modules"));
+    const indexes = join(dir, "data/indexes");
+    await mkdir(indexes, { recursive: true, mode: 0o700 });
+    await chmod(indexes, 0o700);
+    await cp(join(meaning, "vectors"), join(indexes, digest(space)), { recursive: true });
+  }
   const config = join(dir, "mcp.json");
   // The socket is never there (the app is not running), so thoth-mcp answers from `data` itself.
   const server = { command: thothMcp, args: ["--socket", join(data, "thoth.sock")], env: { HOME: home } };
@@ -263,14 +286,93 @@ async function world(thothMcp: string) {
   return { dir, home, work, config, server, close: () => rm(dir, { recursive: true, force: true }) };
 }
 
-/** Free check before any credits are spent: the binary answers recall from the set for Claude Code, Thoth closed. */
-async function preflight(thothMcp: string, build: Build): Promise<void> {
-  const w = await world(thothMcp);
+/** A Space's index folder name (index_home.rs `digest`): SHA-256 of its path. */
+const digest = (root: string) => createHash("sha256").update(root).digest("hex");
+
+/** `from` recreated at `to`: folders made, files hard-linked (copied where a link can't be made). */
+async function linkTree(from: string, to: string): Promise<void> {
+  await mkdir(to, { recursive: true });
+  for (const e of await readdir(from, { withFileTypes: true })) {
+    const [a, b] = [join(from, e.name), join(to, e.name)];
+    if (e.isDirectory()) await linkTree(a, b);
+    else await link(a, b).catch(() => cp(a, b));
+  }
+}
+
+/** One folder of the module as the app installs it: the files linked in, hashed into its `files.json`. */
+async function moduleFolder(dir: string, files: [name: string, from: string][]): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  const hashes: Record<string, string> = {};
+  for (const [name, from] of files) {
+    await link(from, join(dir, name)).catch(() => cp(from, join(dir, name)));
+    hashes[name] = createHash("sha256").update(await readFile(join(dir, name))).digest("hex");
+  }
+  await writeFile(join(dir, "files.json"), JSON.stringify(hashes));
+}
+
+/** voyage-4-nano's settings for thoth-embed (ADR-0062), when the model folder has none of its own. */
+const VOYAGE_CONFIG = {
+  queryPrefix: "Represent the query for retrieving supporting documents: ",
+  passagePrefix: "Represent the document for retrieval: ",
+  dims: 2048,
+  maxTokens: 1024,
+  pooling: "mean",
+};
+
+/**
+ * The meaning module installed once, as the app leaves it (ADR-0055 layout under `modules/ocr`, thresholds beside the
+ * model), and the set's vectors filled through thoth-mcp's own recall, which embeds up to 20 missing memories a call.
+ * Returns the folder every `meaning` world links in: `modules/` and `vectors/`.
+ */
+async function prepareMeaning(thothMcp: string): Promise<string> {
+  const m = MEANING!;
+  const out = await realpath(await mkdtemp(join(tmpdir(), "thoth-real-meaning-")));
+  const root = join(out, "modules/ocr");
+  await moduleFolder(join(root, "runtime/1.28.0"), [[process.platform === "darwin" ? "libonnxruntime.dylib" : "libonnxruntime.so", m.ort]]);
+  await moduleFolder(join(root, "meaning/program/0.1.0"), [["thoth-embed", m.exe]]);
+  const staged = join(out, "config");
+  await mkdir(staged);
+  const config = (await readdir(m.model)).includes("config.json") ? join(m.model, "config.json") : join(staged, "config.json");
+  if (config.startsWith(staged)) await writeFile(config, JSON.stringify(VOYAGE_CONFIG));
+  const model = join(root, "meaning/models", MEANING_MODEL);
+  await moduleFolder(model, [
+    ["model.onnx", join(m.model, "model.onnx")],
+    ["model_q4.onnx_data", join(m.model, "model_q4.onnx_data")],
+    ["tokenizer.json", join(m.model, "tokenizer.json")],
+    ["config.json", config],
+  ]);
+  await writeFile(join(model, "thresholds.json"), JSON.stringify({ floor: 0.3, sure: 0.56, k: 60 }));
+  await writeFile(join(root, "state.json"), JSON.stringify({ active: { runtime: "1.28.0", embed: "0.1.0", meaning: MEANING_MODEL } }));
+  // Fill: recall until no memory is left without a vector, in a world of its own (starting with none); its vectors are kept.
+  await mkdir(join(out, "vectors"), { mode: 0o700 });
+  const w = await world(thothMcp, out);
   try {
+    for (let round = 0; ; round++) {
+      const text = await recallText(thothMcp, w, `fill ${round}`);
+      const waiting = /not yet searchable by meaning/.test(text);
+      // The first recall finds none of the set embedded: no note there means meaning is off, so nothing would fill.
+      if (round === 0 && !waiting) throw new Error(`meaning search did not start in the fill world:\n${text.slice(0, 1500)}`);
+      if (!waiting) break;
+      if (round > 20) throw new Error("the set's vectors were not all filled after 20 recalls");
+    }
+    const indexes = join(w.dir, "data/indexes");
+    const [only] = await readdir(indexes);
+    await cp(join(indexes, only!), join(out, "vectors"), { recursive: true });
+    // Only the vectors (with SQLite's side files) are carried over; the word index is made again per world.
+    for (const n of await readdir(join(out, "vectors"))) if (!n.startsWith("meaning.sqlite")) await rm(join(out, "vectors", n), { recursive: true, force: true });
+  } finally {
+    await w.close();
+  }
+  return out;
+}
+
+/** recall's answer text for `query`, from thoth-mcp in world `w`, as Claude Code would ask while Thoth is closed. */
+async function recallText(thothMcp: string, w: Awaited<ReturnType<typeof world>>, query: string): Promise<string> {
+  {
     const lines = [
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: APP_NAMES[0], version: "0" } } },
       { jsonrpc: "2.0", method: "notifications/initialized" },
-      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "recall", arguments: { query: "beta builds" } } },
+      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "recall", arguments: { query } } },
     ];
     const input = lines.map((l) => JSON.stringify(l)).join("\n") + "\n";
     // stdin stays open until the call is answered: thoth-mcp stops at the end of its input.
@@ -282,7 +384,7 @@ async function preflight(thothMcp: string, build: Build): Promise<void> {
         stdout += d;
         if (stdout.includes('"id":2')) child.stdin.end();
       });
-      const timer = setTimeout(() => child.kill("SIGKILL"), 15_000);
+      const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
       child.on("error", reject);
       child.on("close", () => {
         clearTimeout(timer);
@@ -295,9 +397,22 @@ async function preflight(thothMcp: string, build: Build): Promise<void> {
       .filter(Boolean)
       .map((l) => JSON.parse(l) as { id?: number; result?: { isError?: boolean; content?: { text?: string }[] } })
       .find((m) => m.id === 2);
-    const text = answer?.result?.content?.map((c) => c.text ?? "").join("") ?? "";
-    if (!answer?.result || answer.result.isError || !text.includes("Memory/beta-")) {
+    if (!answer?.result || answer.result.isError) throw new Error("thoth-mcp did not answer recall while Thoth is closed");
+    return answer.result.content?.map((c) => c.text ?? "").join("") ?? "";
+  }
+}
+
+/** Free check before any credits are spent: the binary answers recall from the set for Claude Code, Thoth closed. */
+async function preflight(thothMcp: string, build: Build, meaning?: string): Promise<void> {
+  const w = await world(thothMcp, meaning);
+  try {
+    if (!(await recallText(thothMcp, w, "beta builds")).includes("Memory/beta-")) {
       throw new Error(`${build}'s thoth-mcp did not answer recall from the set while Thoth is closed`);
+    }
+    // With meaning: the copied vectors are found under this world's Space, so nothing is left to embed.
+    if (meaning) {
+      const asked = await recallText(thothMcp, w, "can someone get back a note they deleted by mistake");
+      if (/not yet searchable/.test(asked)) throw new Error(`the meaning build's vectors were not found:\n${asked.slice(0, 1500)}`);
     }
   } finally {
     await w.close();
@@ -308,8 +423,8 @@ type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** One `claude -p` run of `task` against `thothMcp`, read from its stream-json output. */
-async function runTask(claude: string, thothMcp: string, task: Task): Promise<Run> {
-  const w = await world(thothMcp);
+async function runTask(claude: string, thothMcp: string, task: Task, meaning?: string): Promise<Run> {
+  const w = await world(thothMcp, meaning);
   try {
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: w.home };
     delete env["CLAUDE_CONFIG_DIR"];
@@ -431,34 +546,33 @@ function cell(rs: (Run & Grade)[]): string {
   return [`${rs.length - wrong.length}/${rs.length}`, ...new Set(marks)].join("; ");
 }
 
-const builds: Build[] = ["main", "branch"];
+const builds: Build[] = MEANING ? ["main", "branch", "meaning"] : ["main", "branch"];
+const NAMES: Record<Build, string> = { main: "main", branch: "Phase 1", meaning: "Phase 2 (meaning)" };
 const sum = (rs: Run[]) => rs.reduce((n, r) => n + r.toolCalls, 0);
 
 function report(rows: Row[], date: string, version: string): string {
-  const main = totals(rows, "main");
-  const branch = totals(rows, "branch");
+  const t = builds.map((b) => totals(rows, b));
+  const line = (name: string, f: (x: ReturnType<typeof totals>) => string | number) => `| ${name} | ${t.map(f).join(" | ")} |`;
   const escape = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
   return [
-    `# Real agents: main vs Phase 1 (${date})`,
+    `# Real agents: ${builds.map((b) => NAMES[b]).join(" vs ")} (${date})`,
     "",
     `Claude Code ${escape(version)}, model \`${MODEL}\`, ${REPEAT} runs per task and build, each capped at US$${BUDGET_USD}. thoth-mcp serves`,
     "the made-up set with Thoth closed. Written by `tests/memory-bench/real-agent.test.ts`.",
+    ...(MEANING ? ["", "Phase 2 (meaning) is this branch's thoth-mcp with voyage-4-nano installed and every memory's vector filled."] : []),
     "",
-    "| | main | Phase 1 |",
-    "|---|---|---|",
-    `| runs right | ${main.right} / ${main.runs} | ${branch.right} / ${branch.runs} |`,
-    `| runs with a stale fact | ${main.stale} | ${branch.stale} |`,
-    `| tool calls | ${main.tools} | ${branch.tools} |`,
-    `| tool errors | ${main.toolErrors} | ${branch.toolErrors} |`,
-    `| runs that failed | ${main.errors} | ${branch.errors} |`,
-    `| cost (US$) | ${main.cost.toFixed(3)} | ${branch.cost.toFixed(3)} |`,
+    `| | ${builds.map((b) => NAMES[b]).join(" | ")} |`,
+    `|${"---|".repeat(builds.length + 1)}`,
+    line("runs right", (x) => `${x.right} / ${x.runs}`),
+    line("runs with a stale fact", (x) => x.stale),
+    line("tool calls", (x) => x.tools),
+    line("tool errors", (x) => x.toolErrors),
+    line("runs that failed", (x) => x.errors),
+    line("cost (US$)", (x) => x.cost.toFixed(3)),
     "",
-    "| task | type | main | main tools | Phase 1 | Phase 1 tools |",
-    "|---|---|---|---|---|---|",
-    ...rows.map(
-      (r) =>
-        `| ${r.task.id} | ${r.task.type} | ${escape(cell(r.runs.main))} | ${sum(r.runs.main)} | ${escape(cell(r.runs.branch))} | ${sum(r.runs.branch)} |`,
-    ),
+    `| task | type | ${builds.map((b) => `${NAMES[b]} | ${NAMES[b]} tools`).join(" | ")} |`,
+    `|---|---|${"---|---|".repeat(builds.length)}`,
+    ...rows.map((r) => `| ${r.task.id} | ${r.task.type} | ${builds.map((b) => `${escape(cell(r.runs[b]))} | ${sum(r.runs[b])}`).join(" | ")} |`),
     "",
     "## Wrong answers",
     "",
@@ -474,6 +588,7 @@ function report(rows: Row[], date: string, version: string): string {
 describe.skipIf(!enabled)("real agents with Thoth memory (manual, THOTH_REAL_MEMORY_BENCH=1)", () => {
   const binaries: Partial<Record<Build, string>> = {};
   let claude = "";
+  let meaning: string | undefined;
 
   beforeAll(async () => {
     claude = await findClaude();
@@ -481,6 +596,10 @@ describe.skipIf(!enabled)("real agents with Thoth memory (manual, THOTH_REAL_MEM
     binaries.main = await binary("main");
     await preflight(binaries.main, "main");
     await preflight(binaries.branch, "branch");
+    if (MEANING) {
+      meaning = await prepareMeaning(binaries.branch);
+      await preflight(binaries.branch, "meaning", meaning);
+    }
   }, 45 * 60_000);
 
   it("Phase 1 gets at least as many tasks right as main, with no stale fact", async () => {
@@ -488,7 +607,7 @@ describe.skipIf(!enabled)("real agents with Thoth memory (manual, THOTH_REAL_MEM
     const version = (await exec(claude, ["--version"], { timeoutMs: 30_000 })).stdout.trim();
     const jobs = tasks.flatMap((task) =>
       builds.flatMap((build) => Array.from({ length: REPEAT }, () => async () => {
-        const run = await runTask(claude, binaries[build]!, task);
+        const run = build === "meaning" ? await runTask(claude, binaries.branch!, task, meaning) : await runTask(claude, binaries[build]!, task);
         const graded = { ...run, ...grade(task, run.answer) };
         console.log(`${task.id} ${build}: ${graded.right ? "right" : "wrong"}, stale ${graded.stale.length}, tools ${run.toolCalls}`);
         return { task, build, graded };
@@ -497,16 +616,20 @@ describe.skipIf(!enabled)("real agents with Thoth memory (manual, THOTH_REAL_MEM
     const done = await pool(jobs, CONCURRENCY);
     const rows: Row[] = tasks.map((task) => {
       const of = (b: Build) => done.filter((d) => d.task.id === task.id && d.build === b).map((d) => d.graded);
-      return { task, runs: { main: of("main"), branch: of("branch") } };
+      return { task, runs: { main: of("main"), branch: of("branch"), meaning: of("meaning") } };
     });
     const date = new Date().toISOString().slice(0, 10);
     await mkdir(join(BENCH_DIR, "results"), { recursive: true });
-    await writeFile(join(BENCH_DIR, "results", `${date}-real-agents.md`), report(rows, date, version));
+    await writeFile(join(BENCH_DIR, "results", `${date}-real-agents${MEANING ? "-meaning" : ""}.md`), report(rows, date, version));
+    if (meaning) await rm(meaning, { recursive: true, force: true });
+    for (const b of builds) {
+      const x = totals(rows, b);
+      console.log(`${b}: right ${x.right}/${x.runs}, stale ${x.stale}, tools ${x.tools}`);
+    }
     const main = totals(rows, "main");
-    const branch = totals(rows, "branch");
-    console.log(`main: right ${main.right}/${main.runs}, stale ${main.stale}, tools ${main.tools}`);
-    console.log(`branch: right ${branch.right}/${branch.runs}, stale ${branch.stale}, tools ${branch.tools}`);
-    expect(branch.right).toBeGreaterThanOrEqual(main.right);
-    expect(branch.stale).toBe(0);
+    for (const b of builds.filter((b) => b !== "main")) {
+      expect(totals(rows, b).right).toBeGreaterThanOrEqual(main.right);
+      expect(totals(rows, b).stale).toBe(0);
+    }
   }, 3 * 60 * 60_000);
 });
