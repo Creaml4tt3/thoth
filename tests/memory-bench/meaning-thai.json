@@ -1,0 +1,245 @@
+[
+ {
+  "id": "thai-m-1",
+  "type": "paraphrase",
+  "query": "ถ้าระบบคัดลอกไฟล์ประจำวันพังตอนดึก ใครต้องรู้และเมื่อไหร่",
+  "relevant": {
+   "Memory/backup-alert-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-2",
+  "type": "paraphrase",
+  "query": "ตัวช่วยคัดลอกไฟล์ขึ้นคลาวด์ทำงานตอนกี่โมง",
+  "relevant": {
+   "Memory/backup-alert-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-3",
+  "type": "paraphrase",
+  "query": "ของที่คนซื้อได้รับแล้วชำรุด ต้องทำยังไง ต้องให้เขาพิสูจน์ไหม",
+  "relevant": {
+   "Memory/customer-damaged-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-4",
+  "type": "paraphrase",
+  "query": "เมื่อของมาถึงมือคนซื้อแล้วเสียรูป ควรกล่าวอะไรเป็นการแสดงความเสียใจ",
+  "relevant": {
+   "Memory/customer-damaged-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-5",
+  "type": "paraphrase",
+  "query": "วันไหนที่ฉันขอเวลากับคนในบ้านโดยไม่ทำธุระใดๆ",
+  "relevant": {
+   "Memory/family-sundays.md": 2
+  }
+ },
+ {
+  "id": "thai-m-6",
+  "type": "paraphrase",
+  "query": "ฉันไปจับจ่ายกับผู้ใหญ่ที่บ้านที่ไหน",
+  "relevant": {
+   "Memory/family-sundays.md": 2
+  }
+ },
+ {
+  "id": "thai-m-7",
+  "type": "paraphrase",
+  "query": "ผลงานชุดปลายปีนี้มีตัวอะไรบ้าง",
+  "relevant": {
+   "Memory/new-designs-december.md": 2
+  }
+ },
+ {
+  "id": "thai-m-8",
+  "type": "paraphrase",
+  "query": "วลีสำหรับให้เสิร์ชเอนจินเจอผลงานของฉัน ฉันตั้งไว้ว่าอะไร",
+  "relevant": {
+   "Memory/portfolio-seo-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-9",
+  "type": "paraphrase",
+  "query": "ต้องทำอะไรเพิ่มกับหน้าแนะนำตัวบนเว็บส่วนตัว",
+  "relevant": {
+   "Memory/portfolio-thai-about.md": 2
+  }
+ },
+ {
+  "id": "thai-m-10",
+  "type": "paraphrase",
+  "query": "ฟีเจอร์สแกนภาพเป็นข้อความในแอปโน้ต ต้องรองรับอักษรของเราไหม ใช้เอนจินอะไร",
+  "relevant": {
+   "Memory/quill-ocr-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-11",
+  "type": "paraphrase",
+  "query": "ตัวอย่างภาพที่ใช้เช็คว่าสแกนได้ถูกต้องคือภาพอะไร",
+  "relevant": {
+   "Memory/quill-ocr-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-12",
+  "type": "paraphrase",
+  "query": "ฉันควรปล่อยอัปเดตแอปวันไหน และมีวันไหนที่ห้าม",
+  "relevant": {
+   "Memory/quill-release-day-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-13",
+  "type": "paraphrase",
+  "query": "ที่ตั้งเครื่องแม่ข่ายที่ทำให้ของในมือถือกับคอมตรงกัน ควรอยู่ที่ไหน เพราะกฎอะไร",
+  "relevant": {
+   "Memory/quill-sync-thai.md": 2,
+   "Memory/sync-couchdb.md": 2
+  }
+ },
+ {
+  "id": "thai-m-14",
+  "type": "paraphrase",
+  "query": "ถ้อยคำบนหน้าจอแอปที่เขียนเป็นอักษรของเรา ใช้ผลจากโปรแกรมอัตโนมัติได้เลยไหม หรือต้องให้ใครดู",
+  "relevant": {
+   "Memory/quill-thai-strings.md": 2
+  }
+ },
+ {
+  "id": "thai-m-15",
+  "type": "paraphrase",
+  "query": "พัสดุที่ไม่ได้ไปต่างแดน ใช้บริษัทไหนรับ และยอดรวมเท่าไหร่ถึงไม่ต้องเสียค่าเดลิเวอรีเลย",
+  "relevant": {
+   "Memory/shipping-domestic.md": 2,
+   "Memory/shipping-parcelgo.md": 2
+  }
+ },
+ {
+  "id": "thai-m-16",
+  "type": "paraphrase",
+  "query": "แบบโตกว่าปกติมีความกว้างเท่าไหร่ และต้องจ่ายเพิ่มเท่าไหร่",
+  "relevant": {
+   "Memory/sticker-sizes-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-17",
+  "type": "paraphrase",
+  "query": "รูปแบบการเขียนปฏิทินในย่อหน้าทั่วไปกับในสคริปต์ต่างกันอย่างไร",
+  "relevant": {
+   "Memory/thai-dates.md": 2
+  }
+ },
+ {
+  "id": "thai-m-18",
+  "type": "paraphrase",
+  "query": "กดปุ่มไหนเพื่อเปลี่ยนชุดอักษรที่ป้อน และผังที่ฉันชินเป็นแบบไหน",
+  "relevant": {
+   "Memory/thai-keyboard.md": 2
+  }
+ },
+ {
+  "id": "thai-m-19",
+  "type": "paraphrase",
+  "query": "ประโยคปิดท้ายและระดับถ้อยคำเวลาเขียนอีเมลหาคนซื้อควรเป็นแบบไหน",
+  "relevant": {
+   "Memory/thai-polite.md": 2
+  }
+ },
+ {
+  "id": "thai-m-20",
+  "type": "paraphrase",
+  "query": "คนที่รับของไปขายต่อจำนวนมากได้อัตราพิเศษเท่าไหร่ และต้องชำระตอนไหน",
+  "relevant": {
+   "Memory/wholesale-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-21",
+  "type": "paraphrase",
+  "query": "Which cloud storage provider receives my file copies, and what tool makes them?",
+  "relevant": {
+   "Memory/backup-alert-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-22",
+  "type": "paraphrase",
+  "query": "Who is in my immediate household?",
+  "relevant": {
+   "Memory/family-sundays.md": 2
+  }
+ },
+ {
+  "id": "thai-m-23",
+  "type": "paraphrase",
+  "query": "What is the deadline for the first rough artwork of the holiday collection?",
+  "relevant": {
+   "Memory/new-designs-december.md": 2
+  }
+ },
+ {
+  "id": "thai-m-24",
+  "type": "paraphrase",
+  "query": "What search phrase is set for my site's local-language page metadata?",
+  "relevant": {
+   "Memory/portfolio-seo-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-25",
+  "type": "paraphrase",
+  "query": "Which typeface was chosen for the native-language profile page, and who proofreads it?",
+  "relevant": {
+   "Memory/portfolio-thai-about.md": 2
+  }
+ },
+ {
+  "id": "thai-m-26",
+  "type": "paraphrase",
+  "query": "Which open-source engine powers the picture-to-text feature of my notes app?",
+  "relevant": {
+   "Memory/quill-ocr-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-27",
+  "type": "paraphrase",
+  "query": "Which day of the working week is bad for rolling out a fresh build, and why?",
+  "relevant": {
+   "Memory/quill-release-day-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-28",
+  "type": "paraphrase",
+  "query": "Where must the backend that mirrors users' writings across devices be physically located, and why?",
+  "relevant": {
+   "Memory/quill-sync-thai.md": 2,
+   "Memory/sync-couchdb.md": 2
+  }
+ },
+ {
+  "id": "thai-m-29",
+  "type": "paraphrase",
+  "query": "How wide is the everyday-sized decal, and what is the surcharge for the jumbo one?",
+  "relevant": {
+   "Memory/sticker-sizes-thai.md": 2
+  }
+ },
+ {
+  "id": "thai-m-30",
+  "type": "paraphrase",
+  "query": "What's the bulk-order unit rate for resellers, and when does the payment come due?",
+  "relevant": {
+   "Memory/wholesale-thai.md": 2
+  }
+ }
+]

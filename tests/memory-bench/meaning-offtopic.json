@@ -1,0 +1,260 @@
+[
+ {
+  "id": "offtopic-1",
+  "type": "none",
+  "query": "What time does the café near my house open on Sundays?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-2",
+  "type": "none",
+  "query": "Which customs form do I need to fill in when I send a sticker order to Japan?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-4",
+  "type": "none",
+  "query": "What is the Wi-Fi password at my sister's apartment?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-5",
+  "type": "none",
+  "query": "Which font size did I pick for the body text in the Quill mobile app?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-6",
+  "type": "none",
+  "query": "How long does Apple usually take to review a new Quill version for the App Store?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-7",
+  "type": "none",
+  "query": "What is the tracking number of the parcel I sent to Chiang Rai last week?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-8",
+  "type": "none",
+  "query": "Do I have a dentist appointment booked this month?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-9",
+  "type": "none",
+  "query": "What did Ann say about my VAT registration threshold this year?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-10",
+  "type": "none",
+  "query": "Which Linux distro do I run on my old laptop?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-12",
+  "type": "none",
+  "query": "How do I convert a 60-minute podcast episode into a short audio clip?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-13",
+  "type": "none",
+  "query": "What is the best way to cook sticky rice without a steamer?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-14",
+  "type": "none",
+  "query": "Which Tailwind version does my portfolio use?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-15",
+  "type": "none",
+  "query": "How many people subscribed to my newsletter in October?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-16",
+  "type": "none",
+  "query": "What is Jay's hourly rate for the backend work?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-17",
+  "type": "none",
+  "query": "Can you recommend a good ramen place in Tokyo for my trip?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-18",
+  "type": "none",
+  "query": "Which Android phone should I buy for testing Quill on mobile?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-19",
+  "type": "none",
+  "query": "What is the profit margin on the holiday sticker packs?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-20",
+  "type": "none",
+  "query": "How do I remove a red wine stain from a white shirt?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-22",
+  "type": "none",
+  "query": "How much did I spend on ads for the sticker shop last month?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-23",
+  "type": "none",
+  "query": "What is the capital of Laos and how far is it from Chiang Mai by bus?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-25",
+  "type": "none",
+  "query": "What is my mother's birthday?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-26",
+  "type": "none",
+  "query": "Does Quill support exporting notes to Obsidian format?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-27",
+  "type": "none",
+  "query": "What is the monthly cost of the Cloudflare plan I pay for?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-28",
+  "type": "none",
+  "query": "Which client gave me the biggest project this year?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-29",
+  "type": "none",
+  "query": "How do I set up a recurring transfer from my savings account?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-30",
+  "type": "none",
+  "query": "What is the difference between a Roth IRA and a regular savings account?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-31",
+  "type": "none",
+  "query": "Which lens did Fon use for the product photos?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-32",
+  "type": "none",
+  "query": "What is the weather going to be like in Chiang Mai this weekend?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-33",
+  "type": "none",
+  "query": "Does the portfolio have a French translation planned?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-34",
+  "type": "none",
+  "query": "How do I fix a leaking kitchen tap?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-35",
+  "type": "none",
+  "query": "What did I decide about adding a voice-notes feature to Quill?",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-36",
+  "type": "none",
+  "query": "ร้านกาแฟใกล้บ้านฉันเปิดกี่โมงวันอาทิตย์",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-37",
+  "type": "none",
+  "query": "ต้องกรอกใบสำแดงศุลกากรแบบไหนตอนส่งสติกเกอร์ไปญี่ปุ่น",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-39",
+  "type": "none",
+  "query": "ช่วยแนะนำร้านอาหารเหนือดีๆ ในเชียงใหม่หน่อย",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-41",
+  "type": "none",
+  "query": "ฉันเคยบอกไหมว่าพอร์ตโฟลิโอใช้ภาพวิดีโอเป็นพื้นหลังหน้าแรกหรือเปล่า",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-42",
+  "type": "none",
+  "query": "วันนี้ฝุ่น PM2.5 ในเชียงใหม่เท่าไหร่",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-43",
+  "type": "none",
+  "query": "อัตราภาษีเงินได้บุคคลธรรมดาของฟรีแลนซ์ปีนี้เป็นเท่าไหร่",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-44",
+  "type": "none",
+  "query": "สติกเกอร์ลายแมวของร้านขายดีที่สุดกี่ชิ้นต่อเดือน",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-45",
+  "type": "none",
+  "query": "วิธีทำน้ำพริกหนุ่มให้ไม่ขมทำยังไง",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-47",
+  "type": "none",
+  "query": "ช่วยแปลประโยค \"ขอบคุณที่รอนะคะ\" เป็นภาษาญี่ปุ่นให้หน่อย",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-48",
+  "type": "none",
+  "query": "เบอร์โทรของ Ton อีเมลหรือไลน์ไอดีคืออะไร",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-49",
+  "type": "none",
+  "query": "แนะนำหนังสือเรื่องการออกแบบผลิตภัณฑ์ที่น่าอ่านหน่อย",
+  "relevant": {}
+ },
+ {
+  "id": "offtopic-50",
+  "type": "none",
+  "query": "ฉันต้องต่ออายุประกันสุขภาพเมื่อไหร่",
+  "relevant": {}
+ }
+]
