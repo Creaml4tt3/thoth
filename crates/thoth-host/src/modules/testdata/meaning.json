@@ -1,0 +1,22 @@
+{
+  "serial": 3,
+  "program": {
+    "version": "0.1.0",
+    "protocol": 1,
+    "targets": {
+      "aarch64-apple-darwin": [
+        { "name": "thoth-embed", "url": "https://download.thothnotes.com/modules/meaning/program/0.1.0/aarch64-apple-darwin/thoth-embed.gz", "size": 30, "sha256": "00", "executable": true }
+      ]
+    }
+  },
+  "models": [
+    { "id": "voyage-4-nano", "version": "q4-1", "minApp": "0.12.0", "protocol": 1,
+      "files": [ { "name": "model.onnx", "url": "https://download.thothnotes.com/modules/meaning/models/voyage-4-nano/q4-1/model.onnx.gz", "size": 30, "sha256": "00" } ],
+      "testQuery": "Which typeface do titles use?", "testPassage": "Headings are set in Inter Bold.", "testMin": 0.5,
+      "floor": 0.30, "sure": 0.56, "k": 60 },
+    { "id": "voyage-4-nano", "version": "q4-2", "minApp": "99.0.0", "protocol": 1,
+      "files": [ { "name": "model.onnx", "url": "https://download.thothnotes.com/modules/meaning/models/voyage-4-nano/q4-2/model.onnx.gz", "size": 30, "sha256": "00" } ],
+      "testQuery": "Which typeface do titles use?", "testPassage": "Headings are set in Inter Bold.", "testMin": 0.5,
+      "floor": 0.30, "sure": 0.56, "k": 60 }
+  ]
+}

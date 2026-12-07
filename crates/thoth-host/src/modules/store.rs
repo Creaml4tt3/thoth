@@ -1,10 +1,16 @@
-//! The OCR module's files on disk (ADR-0055, plan §5):
+//! The modules' files on disk (ADR-0055, plan §5; meaning search, spec 2026-12-07 part 1):
 //!
 //! ```text
-//! <app-data>/modules/ocr/state.json                 { "autoUpdate": false, "serial": 0, "active": {...}, "previous": {...} }
+//! <app-data>/modules/ocr/state.json                 { "autoUpdate": false, "serial": 0, "active": {...}, "previous": {...},
+//!                                                     "meaningAutoUpdate": false, "meaningSerial": 0 }
 //! <app-data>/modules/ocr/runtime/<version>/         thoth-ocr, ONNX Runtime, NOTICE.txt, files.json
 //! <app-data>/modules/ocr/models/<fast|second>/<version>/
+//! <app-data>/modules/ocr/meaning/program/<version>/ thoth-embed, NOTICE.txt, files.json
+//! <app-data>/modules/ocr/meaning/models/<id>.<version>/   model.onnx, its weights, tokenizer.json, config.json
 //! ```
+//!
+//! The folder keeps OCR's name: renaming it would move every installed OCR. ONNX Runtime is the `runtime` folder's,
+//! shared: it is kept while an OCR model or meaning search is installed, and goes with the last of them.
 //!
 //! A download goes to `<version>.part/`: each `.gz` is hashed while it streams and decompressed only after its SHA-256
 //! matches. The finished folder is renamed to `<version>/` and becomes active; the previous one is kept until
@@ -46,8 +52,13 @@ fn read_on_a_thread(mut reader: Box<dyn Read + Send>) -> mpsc::Receiver<std::io:
 /// Where a set of files goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Dest {
+    /// `runtime.json`'s files: thoth-ocr and ONNX Runtime (OCR's and meaning search's).
     Runtime,
     Model(ModelId),
+    /// thoth-embed (the meaning list's program).
+    Embed,
+    /// The meaning model, its version `<id>.<version>`.
+    Meaning,
 }
 
 /// Opens a URL for reading, at most `max` bytes (the listed size). The real one is `links::fetch`'s fetcher.
@@ -69,6 +80,8 @@ pub struct Installed {
     pub runtime: Option<String>,
     pub fast: Option<String>,
     pub second: Option<String>,
+    pub embed: Option<String>,
+    pub meaning: Option<String>,
     pub bytes: u64,
 }
 
@@ -88,6 +101,9 @@ struct State {
     active: BTreeMap<String, String>,
     /// The version kept until the new one passed its test.
     previous: BTreeMap<String, String>,
+    meaning_auto_update: bool,
+    /// The serial of the last signed meaning list read.
+    meaning_serial: u64,
 }
 
 impl Dest {
@@ -95,8 +111,48 @@ impl Dest {
         match self {
             Self::Runtime => "runtime",
             Self::Model(id) => id.as_str(),
+            Self::Embed => "embed",
+            Self::Meaning => "meaning",
         }
     }
+
+    const ALL: [Dest; 5] = [Dest::Runtime, Dest::Model(ModelId::Fast), Dest::Model(ModelId::Second), Dest::Embed, Dest::Meaning];
+
+    fn dir(self, root: &Path) -> PathBuf {
+        match self {
+            Self::Runtime => root.join("runtime"),
+            Self::Model(id) => root.join("models").join(id.as_str()),
+            Self::Embed => root.join("meaning").join("program"),
+            Self::Meaning => root.join("meaning").join("models"),
+        }
+    }
+}
+
+fn read_state(root: &Path) -> State {
+    std::fs::read(root.join(STATE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// The active folder of `dest` in the store at `root`, read from `state.json` alone: no folder is touched, so another
+/// process (a `thoth-mcp`) may ask while the app downloads. Asked again at every start, never kept (Head of Development,
+/// rule 3): an update makes another folder active.
+pub fn active_in(root: &Path, dest: Dest) -> Option<PathBuf> {
+    let version = read_state(root).active.remove(dest.key())?;
+    plain_name(&version).ok()?;
+    Some(dest.dir(root).join(version))
+}
+
+/// Every file of `dir` hashes as its `files.json` says.
+pub fn verified(dir: &Path) -> bool {
+    let Some(hashes) = std::fs::read(dir.join(FILES)).ok().and_then(|b| serde_json::from_slice::<BTreeMap<String, String>>(&b).ok()) else {
+        return false;
+    };
+    hashes.into_iter().all(|(name, want)| {
+        plain_name(&name).is_ok()
+            && std::fs::File::open(dir.join(&name)).is_ok_and(|mut file| {
+                let mut hash = Sha256::new();
+                std::io::copy(&mut file, &mut hash).is_ok() && hex(&hash.finalize()) == want
+            })
+    })
 }
 
 const STATE: &str = "state.json";
@@ -137,7 +193,7 @@ impl Store {
         if !state.previous.is_empty() {
             let _ = store.change(|s| s.previous.clear());
         }
-        for dest in [Dest::Runtime, Dest::Model(ModelId::Fast), Dest::Model(ModelId::Second)] {
+        for dest in Dest::ALL {
             let active = state.active.get(dest.key());
             for e in std::fs::read_dir(store.dir(dest)).into_iter().flatten().flatten() {
                 if active.is_none_or(|v| e.file_name().to_str() != Some(v.as_str())) {
@@ -149,14 +205,16 @@ impl Store {
     }
 
     fn dir(&self, dest: Dest) -> PathBuf {
-        match dest {
-            Dest::Runtime => self.root.join("runtime"),
-            Dest::Model(id) => self.root.join("models").join(id.as_str()),
-        }
+        dest.dir(&self.root)
     }
 
     fn state(&self) -> State {
-        std::fs::read(self.root.join(STATE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        read_state(&self.root)
+    }
+
+    /// The store's folder (`<app-data>/modules/ocr`).
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     fn change(&self, f: impl FnOnce(&mut State)) -> HostResult<()> {
@@ -177,8 +235,32 @@ impl Store {
             runtime: get("runtime"),
             fast: get("fast"),
             second: get("second"),
-            bytes: folder_size(&self.root.join("runtime")) + folder_size(&self.root.join("models")),
+            embed: get("embed"),
+            meaning: get("meaning"),
+            bytes: folder_size(&self.root.join("runtime")) + folder_size(&self.root.join("models")) + folder_size(&self.root.join("meaning")),
         }
+    }
+
+    /// Bytes on disk of meaning search's own folders (the program and the model; ONNX Runtime is shared).
+    pub fn meaning_bytes(&self) -> u64 {
+        folder_size(&self.root.join("meaning"))
+    }
+
+    pub fn meaning_auto_update(&self) -> bool {
+        self.state().meaning_auto_update
+    }
+
+    pub fn set_meaning_auto_update(&self, on: bool) -> HostResult<()> {
+        self.change(|s| s.meaning_auto_update = on)
+    }
+
+    /// The serial of the last signed meaning list read (0: none).
+    pub fn meaning_serial(&self) -> u64 {
+        self.state().meaning_serial
+    }
+
+    pub fn set_meaning_serial(&self, serial: u64) -> HostResult<()> {
+        self.change(|s| s.meaning_serial = s.meaning_serial.max(serial))
     }
 
     /// Bytes on disk of one model's folder (every version kept).
@@ -205,7 +287,7 @@ impl Store {
 
     /// The active folder of `dest`, if any.
     pub fn active(&self, dest: Dest) -> Option<PathBuf> {
-        self.state().active.get(dest.key()).map(|v| self.dir(dest).join(v))
+        active_in(&self.root, dest)
     }
 
     /// Downloads `files` (version `version`) for `dest` into a `.part` folder and renames it to the version's folder.
@@ -356,45 +438,51 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes a model, and the runtime with the last one.
+    /// Deletes an OCR model, and the runtime with the last one unless meaning search still needs it.
     pub fn remove(&self, id: ModelId) -> HostResult<()> {
+        self.remove_dests(&[Dest::Model(id)], id.as_str())?;
+        let _ = std::fs::remove_dir(self.root.join("models"));
+        Ok(())
+    }
+
+    /// Deletes meaning search (its program and model), and the runtime too unless an OCR model still needs it.
+    pub fn remove_meaning(&self) -> HostResult<()> {
+        self.remove_dests(&[Dest::Embed, Dest::Meaning], "meaning")?;
+        let _ = std::fs::remove_dir(self.root.join("meaning"));
+        Ok(())
+    }
+
+    /// The shared runtime is counted by what is active: it goes when no OCR model and no meaning model is left.
+    fn remove_dests(&self, dests: &[Dest], label: &str) -> HostResult<()> {
         let mut last = false;
         self.change(|s| {
-            s.active.remove(id.as_str());
-            s.previous.remove(id.as_str());
-            last = !s.active.contains_key("fast") && !s.active.contains_key("second");
+            for d in dests {
+                s.active.remove(d.key());
+                s.previous.remove(d.key());
+            }
+            last = !["fast", "second", "meaning"].iter().any(|k| s.active.contains_key(*k));
             if last {
                 s.active.remove("runtime");
                 s.previous.remove("runtime");
             }
         })?;
         let remove = |dir: PathBuf| match std::fs::remove_dir_all(&dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(HostError::io(&e, "remove", id.as_str())),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(HostError::io(&e, "remove", label)),
             _ => Ok(()),
         };
-        remove(self.dir(Dest::Model(id)))?;
+        for d in dests {
+            remove(self.dir(*d))?;
+        }
         if last {
             remove(self.dir(Dest::Runtime))?;
-            let _ = std::fs::remove_dir(self.root.join("models"));
         }
         Ok(())
     }
 
     /// Hashes every file of `dest`'s active version again against `files.json`.
     pub fn verify(&self, dest: Dest) -> HostResult<()> {
-        let changed = || HostError::new("OCR_FAILED", "The OCR files changed on disk. Remove OCR and download it again.");
         let dir = self.active(dest).ok_or_else(|| HostError::new("OCR_NOT_INSTALLED", "OCR isn't downloaded yet"))?;
-        let hashes: BTreeMap<String, String> = std::fs::read(dir.join(FILES)).ok().and_then(|b| serde_json::from_slice(&b).ok()).ok_or_else(changed)?;
-        for (name, want) in hashes {
-            plain_name(&name).map_err(|_| changed())?;
-            let mut file = std::fs::File::open(dir.join(&name)).map_err(|_| changed())?;
-            let mut hash = Sha256::new();
-            std::io::copy(&mut file, &mut hash).map_err(|_| changed())?;
-            if hex(&hash.finalize()) != want {
-                return Err(changed());
-            }
-        }
-        Ok(())
+        if verified(&dir) { Ok(()) } else { Err(HostError::new("OCR_FAILED", "The OCR files changed on disk. Remove OCR and download it again.")) }
     }
 }
 
@@ -611,6 +699,76 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("runtime/0.1.0.part")).unwrap();
         let _store = Store::open(dir.path().to_path_buf());
         assert!(parts(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn the_runtime_is_shared_and_goes_with_the_last_module_that_needs_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().to_path_buf());
+        let mut fetch = FakeFetch::default();
+        let list = files(&mut fetch, "v1", &["det.onnx"]);
+        let all = |store: &Store| {
+            for dest in [Dest::Runtime, FAST, Dest::Embed, Dest::Meaning] {
+                let s = store.install(dest, "v1", &list, &fetch, &mut no_progress(), &AtomicBool::new(false)).unwrap();
+                store.activate(&s).unwrap();
+            }
+        };
+        // OCR goes first: meaning search still needs ONNX Runtime.
+        all(&store);
+        store.remove(ModelId::Fast).unwrap();
+        let i = store.installed();
+        assert_eq!((i.runtime.as_deref(), i.fast.as_deref(), i.embed.as_deref(), i.meaning.as_deref()), (Some("v1"), None, Some("v1"), Some("v1")));
+        assert!(dir.path().join("runtime/v1").is_dir());
+        store.remove_meaning().unwrap();
+        assert_eq!(store.installed(), Installed::default());
+        assert!(!dir.path().join("runtime").exists() && !dir.path().join("meaning").exists());
+        // Meaning search goes first: OCR still needs it.
+        all(&store);
+        store.remove_meaning().unwrap();
+        let i = store.installed();
+        assert_eq!((i.runtime.as_deref(), i.fast.as_deref(), i.embed.as_deref(), i.meaning.as_deref()), (Some("v1"), Some("v1"), None, None));
+        assert!(dir.path().join("runtime/v1").is_dir());
+        store.verify(Dest::Runtime).unwrap();
+        store.remove(ModelId::Fast).unwrap();
+        assert!(!dir.path().join("runtime").exists());
+    }
+
+    #[test]
+    fn meaning_folders_are_versioned_and_old_ones_go_on_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().to_path_buf());
+        let mut fetch = FakeFetch::default();
+        let v1 = files(&mut fetch, "v1", &["model.onnx"]);
+        let v2 = files(&mut fetch, "v2", &["model.onnx"]);
+        for v in ["m.v1", "m.v2"] {
+            let s = store.install(Dest::Meaning, v, if v == "m.v1" { &v1 } else { &v2 }, &fetch, &mut no_progress(), &AtomicBool::new(false)).unwrap();
+            store.activate(&s).unwrap();
+        }
+        // v2 is active; v1 is kept (a running thoth-embed may hold it) until the store next opens.
+        assert!(dir.path().join("meaning/models/m.v1").is_dir());
+        std::fs::create_dir_all(dir.path().join("meaning/models/m.v3.part")).unwrap();
+        std::fs::create_dir_all(dir.path().join("meaning/program/0.2.0.part")).unwrap();
+        let store = Store::open(dir.path().to_path_buf());
+        assert!(parts(dir.path()).is_empty());
+        assert!(!dir.path().join("meaning/models/m.v1").exists());
+        assert_eq!(store.active(Dest::Meaning), Some(dir.path().join("meaning/models/m.v2")));
+        store.verify(Dest::Meaning).unwrap();
+    }
+
+    #[test]
+    fn active_folders_are_read_without_opening_the_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().to_path_buf());
+        let mut fetch = FakeFetch::default();
+        let list = files(&mut fetch, "v1", &["thoth-embed"]);
+        let s = store.install(Dest::Embed, "v1", &list, &fetch, &mut no_progress(), &AtomicBool::new(false)).unwrap();
+        store.activate(&s).unwrap();
+        // A download going on (another process's view): reading the state must not clean it up.
+        std::fs::create_dir_all(dir.path().join("meaning/program/v2.part")).unwrap();
+        assert_eq!(active_in(dir.path(), Dest::Embed), Some(dir.path().join("meaning/program/v1")));
+        assert_eq!(active_in(dir.path(), Dest::Meaning), None);
+        assert!(dir.path().join("meaning/program/v2.part").is_dir());
+        assert!(verified(&dir.path().join("meaning/program/v1")));
     }
 
     #[test]
