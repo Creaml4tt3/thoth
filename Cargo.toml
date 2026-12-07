@@ -40,6 +40,10 @@ windows-sys = { version = "=0.61.2", features = [
   "Win32_System_WindowsProgramming",
 ] }
 unicode-normalization = "0.1"
+# Thai cut into words with ICU's dictionary, as the window's Intl.Segmenter does (recall with Thoth closed); same release as
+# the ICU4X crates url already brings.
+icu_provider = "=2.4.0"
+icu_segmenter = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 # Workspace-server client (Phase 2b part 3). Exact pins; each release is at least three weeks old.
 # ureq: blocking HTTP, rustls + webpki roots, no gzip (bodies are capped before decoding), no env proxy.
 ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }

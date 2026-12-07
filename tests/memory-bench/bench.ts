@@ -170,11 +170,33 @@ export async function runBench(opts: { questions: Question[]; recall: RecallFn; 
   return { ...summarize(rows), top3: Object.fromEntries(rows.map((r) => [r.q.id, r.a.paths.slice(0, 3)])), rows };
 }
 
-/** Today's recall on the set, timed on 2,000 memories: what the benchmark command runs. */
+/**
+ * The open path's top 3 for every question but the link type, with the hop along links left out: `closed.rs` has no
+ * index to follow links with (ADR-0061 decision 9), and checks it agrees with the rest.
+ */
+export const OPEN_TOP3_PATH = join(BENCH_DIR, "open-top3.json");
+
+async function writeOpenTop3(vault: Vault): Promise<void> {
+  const questions = [...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))].filter((q) => q.type !== "link");
+  const noLinks = new Proxy(vault, {
+    get: (target, key) => {
+      if (key === "backlinks" || key === "outgoingLinks") return async () => [];
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const recall = recallAdapter(noLinks);
+  const top3: Record<string, string[]> = {};
+  for (const q of questions) top3[q.id] = (await recall(argsOf(q, BENCH_NOW))).paths.slice(0, 3);
+  await writeFile(OPEN_TOP3_PATH, JSON.stringify(top3, null, 2) + "\n");
+}
+
+/** Today's recall on the set, timed on 2,000 memories: what the benchmark command runs (and, with it, open-top3.json). */
 export async function benchRecall(questions: Question[]): Promise<Run> {
   const set = await openBenchVault();
   const padded = await openBenchVault({ padTo: MAX_MEMORIES });
   try {
+    if (process.env.THOTH_BENCH === "1") await writeOpenTop3(set.vault);
     return await runBench({ questions, recall: recallAdapter(set.vault), speedRecall: recallAdapter(padded.vault), now: BENCH_NOW });
   } finally {
     await set.close();

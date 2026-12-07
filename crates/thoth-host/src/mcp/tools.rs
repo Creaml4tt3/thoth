@@ -113,7 +113,7 @@ const MAX_TAGS: usize = 20;
 const MAX_TAG: usize = 64;
 const MAX_SOURCE: usize = 64;
 /// `asks`: at most 5 phrases of at most 80 characters (ADR-0061).
-const MAX_ASKS: usize = 5;
+pub(super) const MAX_ASKS: usize = 5;
 const MAX_ASK: usize = 80;
 /// Where a Private Space keeps its skills: `Skills/<name>/SKILL.md` (ADR-0052 rule 7).
 pub const SKILLS_FOLDER: &str = "Skills";
