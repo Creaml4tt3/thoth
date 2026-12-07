@@ -4,7 +4,7 @@
  * results/<date>.md; THOTH_BENCH_WRITE_BASELINE=1 also writes baseline.json; THOTH_BENCH_HOLDOUT=1 adds holdout.json.
  * THOTH_BENCH_BLIND_ASKS=1 scores both files again with asks-blind.json added to the set (results/<date>-blind-asks.md).
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -66,6 +66,21 @@ describe("memory benchmark metrics", () => {
     expect(run.overall.emptyRate).toBeCloseTo(1 / 3, 10); // the none question has no answer to miss
     expect(run.overall.hit3).toBe(0.75); // q (rank 2), s and n hit; e is empty
     expect(run.top3.s).toEqual(["Memory/old.md", "Memory/new.md"]);
+  });
+});
+
+describe("meaning search held-out set", () => {
+  // Written blind on 2026-12-07 (Phase 2 plan, Task 1) from topics alone, then frozen: never edit it to fit a model.
+  it("has 20 paraphrase questions whose answers are in the set and whose ids are new", async () => {
+    const meaning = await loadQuestions("meaning-holdout.json");
+    const known = new Set([...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))].map((q) => q.id));
+    expect(meaning).toHaveLength(20);
+    expect(new Set(meaning.map((q) => q.id)).size).toBe(20);
+    for (const q of meaning) {
+      expect(q.type, q.id).toBe("paraphrase");
+      expect(known.has(q.id), q.id).toBe(false);
+      for (const path of Object.keys(q.relevant)) expect(existsSync(join(BENCH_DIR, "set", path.replace(/^Memory\//, ""))), path).toBe(true);
+    }
   });
 });
 

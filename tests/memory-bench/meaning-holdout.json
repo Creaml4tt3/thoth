@@ -1,0 +1,22 @@
+[
+  { "id": "meaning-1", "type": "paraphrase", "query": "How big can a file be when I drop it into a note?", "relevant": { "Memory/attachment-limit.md": 2 } },
+  { "id": "meaning-2", "type": "paraphrase", "query": "Which tool do I use to count visitors on my personal site?", "relevant": { "Memory/analytics-plausible.md": 2 } },
+  { "id": "meaning-3", "type": "paraphrase", "query": "At what stock level do I buy more of the sticker sheets?", "relevant": { "Memory/reorder-below-20.md": 2 } },
+  { "id": "meaning-4", "type": "paraphrase", "query": "How should I word the notes I write when saving code history?", "relevant": { "Memory/commit-message-style.md": 2 } },
+  { "id": "meaning-5", "type": "paraphrase", "query": "What's the plan for turning a note into a printable document file?", "relevant": { "Memory/pdf-export.md": 2 } },
+  { "id": "meaning-6", "type": "paraphrase", "query": "What do I do when a buyer wants their money back?", "relevant": { "Memory/shop-returns.md": 2 } },
+  { "id": "meaning-7", "type": "paraphrase", "query": "Which JavaScript runtime release should I be on?", "relevant": { "Memory/node-version.md": 2 } },
+  { "id": "meaning-8", "type": "paraphrase", "query": "Should I put little smiley faces in the messages you write for me?", "relevant": { "Memory/no-emoji.md": 2 } },
+  { "id": "meaning-9", "type": "paraphrase", "query": "Did I make my personal site work with a night theme?", "relevant": { "Memory/portfolio-dark-mode.md": 2 } },
+  { "id": "meaning-10", "type": "paraphrase", "query": "Does the app send usage data back to me?", "relevant": { "Memory/quill-telemetry.md": 2 } },
+  { "id": "meaning-11", "type": "paraphrase", "query": "How do I send parcels to customers abroad and what does it cost?", "relevant": { "Memory/shipping-international.md": 2 } },
+  { "id": "meaning-12", "type": "paraphrase", "query": "Where do I keep my logins safely?", "relevant": { "Memory/password-manager.md": 2 } },
+  { "id": "meaning-13", "type": "paraphrase", "query": "เวลาจะเจอโน้ตเก่าด้วยคำภาษาไทย แอปใช้เทคนิคอะไร", "relevant": { "Memory/search-thai-trigram.md": 2 } },
+  { "id": "meaning-14", "type": "paraphrase", "query": "ถ้าร้านอื่นอยากซื้อสติกเกอร์ยกเยอะๆ ไปขายต่อ ราคาเท่าไหร่", "relevant": { "Memory/wholesale-thai.md": 2 } },
+  { "id": "meaning-15", "type": "paraphrase", "query": "ไฟล์งานของฉันถูกเก็บซ้ำไว้ที่ไหน เผื่อเครื่องพัง", "relevant": { "Memory/backups.md": 2 } },
+  { "id": "meaning-16", "type": "paraphrase", "query": "เวลาเขียนวันที่เป็นภาษาไทยต้องใช้ปีแบบไหน", "relevant": { "Memory/thai-dates.md": 2 } },
+  { "id": "meaning-17", "type": "paraphrase", "query": "What do I usually do on the weekend with my relatives?", "relevant": { "Memory/family-sundays.md": 2 } },
+  { "id": "meaning-18", "type": "paraphrase", "query": "Are we still making the app for Microsoft's desktop OS?", "relevant": { "Memory/windows-builds-paused.md": 2 } },
+  { "id": "meaning-19", "type": "paraphrase", "query": "When does my site's web address need paying for again?", "relevant": { "Memory/domain-renewal.md": 2 } },
+  { "id": "meaning-20", "type": "paraphrase", "query": "How far should nested lines be pushed in when you write code for me?", "relevant": { "Memory/indent-two-spaces.md": 2 } }
+]
