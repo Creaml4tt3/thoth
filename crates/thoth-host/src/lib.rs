@@ -2052,6 +2052,93 @@ mod history_tests {
         h.modules.embedder().stop();
     }
 
+    /// thoth-embed made up: a 2,048-number vector for every text (a sine by the text's length), so the scan costs what
+    /// the real model's does. Only the query's embedding is made up; the scan, the ranking and the page reads are real.
+    #[cfg(unix)]
+    const BY_LENGTH_2048: &str = r#"#!/bin/sh
+echo $$ >> "$1/pids"
+exec awk '{
+  s = $0; sub(/^.*"texts":\["/, "", s); sub(/"\]\}[ \t\r]*$/, "", s)
+  n = split(s, t, "\",\""); out = "{\"vectors\":["
+  for (i = 1; i <= n; i++) {
+    seed = length(t[i]); v = "["
+    for (k = 1; k <= 2048; k++) v = v (k > 1 ? "," : "") sprintf("%.4f", sin(seed * k + i))
+    out = out (i > 1 ? "," : "") v "]"
+  }
+  print out "]}"; fflush()
+}'
+"#;
+
+    /// The Cmd+K palette's cost with scope `all` and 5,000 page pieces of 2,048 numbers in `meaning.sqlite`: the host's
+    /// `meaning.pages` end to end (the program warm), and the scan alone. Run by hand, once warm:
+    /// `cargo test -p thoth-host --release palette_speed -- --ignored --nocapture`. The numbers go in
+    /// tests/memory-bench/results/2026-12-07-meaning.md.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "a measurement, not a check: run by hand"]
+    fn palette_speed_with_5000_pieces() {
+        const PIECES: usize = 5_000;
+        let s = space();
+        let data = s._dirs.1.path().to_owned();
+        let model = crate::recall_meaning::fake::install(&data, BY_LENGTH_2048);
+        // Random vectors are never near a query: a floor under every similarity makes the 20 best pieces come back, so
+        // the host also reads their text, as it does for a real question.
+        std::fs::write(model.join(crate::recall_meaning::THRESHOLDS_FILE), r#"{"floor":-1.0,"sure":0.56,"k":60}"#).unwrap();
+        let (h, vault) = meaning_host(&s, Arc::default());
+        let space = h.state().vaults[&vault].clone();
+        page_meaning::save_scope(&space.index_db, page_meaning::Scope::All).unwrap();
+        let key = meaning::ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() };
+        let index = meaning::MeaningIndex::open_beside(&space.index_db, &key).unwrap();
+        // Pseudo-random unit-ish vectors; every page has a file, as the host reads the best pieces' text back.
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 40) as f32 / (1u64 << 24) as f32 - 0.5
+        };
+        let rows: Vec<(String, String, Vec<f32>)> =
+            (0..PIECES).map(|n| (format!("page:Pages/p{n}.md#0"), "h".to_owned(), (0..2048).map(|_| next()).collect())).collect();
+        for chunk in rows.chunks(500) {
+            index.put(chunk).unwrap();
+        }
+        std::fs::create_dir_all(s.root.join("Pages")).unwrap();
+        for n in 0..PIECES {
+            std::fs::write(s.root.join(format!("Pages/p{n}.md")), format!("# Page {n}\n\nA short page about topic {n}.\n")).unwrap();
+        }
+        let p95 = |mut t: Vec<f64>| {
+            t.sort_by(f64::total_cmp);
+            (t[t.len() / 2], t[(t.len() * 95).div_ceil(100) - 1])
+        };
+        let ask = |query: String| json!({ "vault": vault, "query": query, "limit": 20 });
+        // Warm: the program starts, the files and the index are read once.
+        for n in 0..5 {
+            assert!(!h.call("meaning.pages", &ask(format!("warm up {n}")), None).unwrap().0.is_null(), "the module answers");
+        }
+        let mut end_to_end = Vec::new();
+        for round in 0..4 {
+            for n in 0..30 {
+                let query = format!("question {n} {}", "x".repeat(round + n % 7));
+                let started = std::time::Instant::now();
+                let got = h.call("meaning.pages", &ask(query), None).unwrap().0;
+                end_to_end.push(started.elapsed().as_secs_f64() * 1000.0);
+                assert_eq!(got["hits"].as_array().map(Vec::len), Some(20));
+            }
+        }
+        let q: Vec<f32> = (0..2048).map(|_| next()).collect();
+        let mut scan = Vec::new();
+        for _ in 0..60 {
+            let started = std::time::Instant::now();
+            let found = page_meaning::nearest(&index, &q, -1.0, 20).unwrap();
+            scan.push(started.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(found.len(), 20);
+        }
+        let (e50, e95) = p95(end_to_end);
+        let (s50, s95) = p95(scan);
+        eprintln!("PALETTE {PIECES} pieces x 2048: meaning.pages p50 {e50:.1} ms, p95 {e95:.1} ms; scan alone p50 {s50:.1} ms, p95 {s95:.1} ms");
+        h.modules.embedder().stop();
+    }
+
     /// A window that opens mid-build starts from `meaning.scope.get`'s `building`: the running build's latest numbers, and
     /// null when none runs.
     #[cfg(unix)]
