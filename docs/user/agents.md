@@ -58,10 +58,20 @@ is empty until something is saved.
 ## 5. Use the memory
 
 - **At the start of a task** that may depend on the person's preferences, people or past decisions, call `recall`.
-  With a `query`, it finds the memories that match.
+  Pass `project` (the repo or project you work in): work and reference memories from other projects are held back
+  and counted. With a `query`, the memories that match the most words come first. Each says how well it matched;
+  replaced and ended memories come last and say so. When nothing matches, recall says so and gives the start set.
+- **Keep one overview memory per project,** with `topic` equal to the project name. `recall` with `project` and no
+  query gives it first.
 - **Save with `remember`** when the person states a preference, corrects you, or makes a decision another agent
   would need. One fact or decision per memory, with its reason, at most 4 KB. Give a `topic` to update that memory
   later instead of adding another.
+  - Add 2–5 `asks`: other ways the person might ask for it, in their words and language.
+  - Use `replaces` (the old memory's id or path) when this changes an earlier decision. Only the new memory is
+    written; the old one stays as it was and recall marks it replaced.
+  - Use `until` (a date) for "for now". After that date the memory is marked ended.
+  - Saving the same text again saves nothing. A new memory lists up to 3 similar ones: if one says the same thing,
+    update it instead.
 - **Kinds:** `profile`, `preference`, `work`, `people`, `reference` or `note`. Anything more specific goes in
   `tags`.
 - **Certainty:** `stated` when the person said it, `inferred` when you concluded it. Never change a stated memory
