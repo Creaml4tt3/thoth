@@ -20,6 +20,10 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 - The first time you open Thoth after updating, it rebuilds the search index once. In a big Private Space this can take a moment.
 
+### Fixed
+
+- On Windows, updating no longer stops on "Error opening file for writing: thoth-mcp.exe" while Claude Desktop, Cursor or another app is using Thoth's memory and notes.
+
 ## [0.14.2] - 2026-12-07
 
 ### Fixed

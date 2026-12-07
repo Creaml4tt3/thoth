@@ -124,6 +124,30 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm --filter @thoth/desktop tauri build --config src-tauri/tauri.sidecar.conf.json ${{ matrix.args }}
 
+      # An update while another app (Claude Desktop, Cursor) runs thoth-mcp.exe used to stop on "Error opening file for
+      # writing" (windows/hooks.nsh). Install, keep thoth-mcp.exe running as those apps do, then update over it.
+      - name: Update while thoth-mcp runs (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem "${{ matrix.out }}/nsis/*-setup.exe")[0].FullName
+          $dir = Join-Path $env:LOCALAPPDATA "Thoth"
+          $p = Start-Process $setup -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "first install failed: $($p.ExitCode)" }
+          $info = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $dir "thoth-mcp.exe")
+          $info.RedirectStandardInput = $true; $info.UseShellExecute = $false
+          $mcp = [System.Diagnostics.Process]::Start($info)
+          Start-Sleep -Seconds 2
+          if ($mcp.HasExited) { throw "thoth-mcp.exe did not keep running" }
+          # Without the fix a silent update could wait on the error forever: give it 5 minutes.
+          $p = Start-Process $setup -ArgumentList "/S", "/UPDATE" -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "the update hung over a running thoth-mcp.exe" }
+          $mcp.StandardInput.Close(); $mcp.WaitForExit(10000) | Out-Null
+          if ($p.ExitCode -ne 0) { throw "update over a running thoth-mcp.exe failed: $($p.ExitCode)" }
+          if (-not (Test-Path (Join-Path $dir "thoth-mcp.exe"))) { throw "thoth-mcp.exe is missing after the update" }
+          if (-not (Get-ChildItem (Join-Path $dir "thoth-mcp.*.old"))) { throw "the running copy was not set aside" }
+          Write-Output "Updated over a running thoth-mcp.exe"
+
       - name: Collect installers
         shell: bash
         run: |
