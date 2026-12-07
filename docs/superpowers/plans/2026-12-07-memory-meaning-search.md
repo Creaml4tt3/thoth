@@ -148,6 +148,11 @@ vitest), Python via `uv` for the spike only.
 
 ## Part B: the module (only after the owner's go)
 
+**Owner, 2026-12-07: go, with voyage-4-nano.** Its settings for `config.json` and `meaning.json`: `onnx/model_q4.onnx`
++ `onnx/model_q4.onnx_data` (243 MB) from `onnx-community/voyage-4-nano-ONNX`; inputs `input_ids`, `attention_mask`;
+output `last_hidden_state`, mean-pooled over the mask, L2-normalised; 2048 dims; `maxTokens` 1024; prefixes as the spec;
+`floor` 0.30, `sure` 0.56, `k` 60. `MeaningOptions` gained `sure` in round 4; closed mode must apply it the same way.
+
 ### Task 4: `thoth-embed`, the program
 
 **Files:**

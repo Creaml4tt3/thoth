@@ -84,6 +84,10 @@ Three candidates that read Thai and English, measured on the benchmark before an
 | EmbeddingGemma-300m (Google) | 200 MB | Gemma terms: we must pass on its use rules. **The owner decides** if it wins |
 
 - The rule: **the smallest candidate that passes the gate** (part 7) wins. A tie goes to the plainer licence.
+- **Chosen (owner, 2026-12-07): voyage-4-nano** (MongoDB, Apache-2.0, `onnx-community/voyage-4-nano-ONNX`
+  `onnx/model_q4.onnx`, about 250 MB, 2048 dims, mean pooling, query prefix
+  `Represent the query for retrieving supporting documents: `, passage prefix `Represent the document for retrieval: `,
+  1,024 tokens). Seven models were measured; see `tests/memory-bench/results/2026-12-07-meaning-spike.md`.
 - Sizes and licences are checked again at the time of the spike; the table is from memory of the published cards.
 - Each model's own "question" and "passage" prefixes are used as its card says. That is a model setting in the
   model list, not code.
@@ -111,9 +115,11 @@ Three candidates that read Thai and English, measured on the benchmark before an
 
 - Recall runs the Phase 1 word ranking as today, and the meaning ranking over the same memories, then merges the two
   lists by rank (reciprocal rank fusion). A memory high in either list rises.
-- **A floor for "nothing matched".** A meaning-only result must be closer than a set similarity to count. Below it,
-  recall says "nothing matched" exactly as Phase 1. The floor is measured on the benchmark's `none` questions, per
-  model, and stored in the model list.
+- **Two thresholds (spike round 4).** Below the `floor` (0.30 for voyage-4-nano), meaning finds nothing. Between the
+  floor and `sure` (0.56), a memory found by meaning alone is shown as a `weak match`, exactly as a memory sharing only
+  one word is; a weak word match that meaning also finds is upgraded only at or above `sure`. A recall of only weak
+  matches says there was no good match, as Phase 1 does. Both values live in the model list. A single floor could not
+  keep off-topic questions honest without losing most paraphrase finds.
 - All Phase 1 rules apply after the merge, unchanged: replaced and ended labels, project scope and its held-back
   count, the brief order, the link hop, `since`/`until`, the limit.
 - The answer marks a memory found only by meaning as `meaning match`, as it marks `weak match`. One that both found
