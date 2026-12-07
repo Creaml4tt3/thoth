@@ -98,6 +98,24 @@ describe("The Overview's memories", () => {
     expect(card("Blockers first")).toBeNull();
   });
 
+  it("a replaced or an ended memory fades like a stale one, with the word in its name", async () => {
+    await put("Memory/old-rule.md", memory("preference", "Old rule", "Blockers last."));
+    await put("Memory/new-rule.md", memory("preference", "New rule", "Blockers first.", "replaces: Memory/old-rule.md\n"));
+    await put("Memory/trip.md", memory("work", "The trip", "Away in March.", "until: 2025-03-01\n"));
+    await vault.reconcile({});
+    setup();
+    await waitFor(() => expect(card("Old rule")).toBeTruthy());
+    const old = card("Old rule")!;
+    expect(old.getAttribute("aria-label")).toMatch(/, replaced$/);
+    expect(old.hasAttribute("data-stale")).toBe(true);
+    expect(old.querySelector(".board-memory-check")?.getAttribute("data-text")).toBe("Replaced");
+    const trip = card("The trip")!;
+    expect(trip.getAttribute("aria-label")).toMatch(/, ended$/);
+    expect(trip.hasAttribute("data-stale")).toBe(true);
+    expect(trip.querySelector(".board-memory-check")?.getAttribute("data-text")).toBe("Ended");
+    expect(card("New rule")!.hasAttribute("data-stale")).toBe(false);
+  });
+
   it("a revision that changed only memories patches them in without reading the whole graph or every memory again", async () => {
     const view = setup();
     await waitFor(() => expect(card("Blockers first")).toBeTruthy());

@@ -1208,10 +1208,12 @@ export const th: Strings = {
     alsoOnBoard: "สิ่งอื่นบนบอร์ดนี้", // REVIEW
     memory: {
       kind: { profile: "โปรไฟล์", preference: "ความชอบ", work: "งาน", people: "คน", reference: "อ้างอิง", note: "โน้ต" }, // REVIEW
-      cardLabel: (kind, title, agent, days, stale) =>
-        [`ความจำประเภท${kind}: ${title}`, `จาก ${agent}`, days < 1 ? "วันนี้" : `${count(days)} วันก่อน`, ...(stale ? ["เกินเวลาที่ควรตรวจแล้ว"] : [])].join(", "), // REVIEW
+      cardLabel: (kind, title, agent, days, stale, past) =>
+        [`ความจำประเภท${kind}: ${title}`, `จาก ${agent}`, days < 1 ? "วันนี้" : `${count(days)} วันก่อน`, ...(past === "replaced" ? ["ถูกแทนที่"] : past === "ended" ? ["สิ้นสุดแล้ว"] : stale ? ["เกินเวลาที่ควรตรวจแล้ว"] : [])].join(", "), // REVIEW
       stated: "บอกเอง", // REVIEW
       check: "ควรตรวจ", // REVIEW
+      replaced: "ถูกแทนที่", // REVIEW
+      ended: "สิ้นสุดแล้ว", // REVIEW
       mentions: (memory, page) => `${memory} พูดถึง ${page} แต่ยังไม่ได้ลิงก์`, // REVIEW
       link: "ลิงก์", // REVIEW
       linkMention: (page) => `ลิงก์ ${page}`, // REVIEW

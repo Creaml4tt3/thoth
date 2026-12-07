@@ -26,7 +26,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { basename, dirname, stripExtension } from "@thoth/domain";
-import { ageDays, canUndoMemory, ConflictError, inMemoryFolder, isStale, loadMemories, loadMemoriesAt, MEMORY_FOLDER, NotFoundError, readOrder, safePageName, undoMemory, type Memory } from "@thoth/local-store";
+import { ageDays, canUndoMemory, ConflictError, endedAt, inMemoryFolder, isStale, loadMemories, loadMemoriesAt, MEMORY_FOLDER, NotFoundError, readOrder, replacers, safePageName, undoMemory, type Memory } from "@thoth/local-store";
 import { LinkResolver } from "@thoth/content";
 import { linkMention } from "@thoth/app-ui/connections/mentions.ts";
 import { requestCaretUnder } from "@thoth/app-ui/editor/caret-request.ts";
@@ -487,6 +487,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   // Memories as the model wants them, and the pages they mention (matched off the UI thread in a big Space).
   const inputs = useMemo((): MemoryInput[] => {
     const now = new Date();
+    const replaced = replacers(memories);
     return memories.map((m) => ({
       path: m.path,
       title: m.title,
@@ -494,6 +495,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
       agent: agentOf(m),
       stated: m.certainty === "stated",
       stale: isStale(m, now),
+      past: replaced.has(m) ? "replaced" : endedAt(m, now) ? "ended" : undefined,
       ageDays: ageDays(m, now),
       area: areaOf(m.topic),
       text: m.text,

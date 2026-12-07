@@ -482,7 +482,7 @@ export function BoardView({
   const kindWord = (c: MemoryCard) => tm.kind[c.kind];
   const marks = useMemo(() => agentMarks([...new Set([...(memories?.badges ?? []).flatMap((b) => [b.name, ...b.agents]), ...(cards ?? []).map((c) => c.agent)])]), [memories?.badges, cards]);
   const mark = (name: string) => (name === OTHERS ? [...tm.others][0]!.toLocaleUpperCase() : (marks.get(name) ?? [...name][0]!.toLocaleUpperCase()));
-  const cardLabel = (c: MemoryCard) => tm.cardLabel(kindWord(c), c.title, c.agent, c.ageDays, c.stale);
+  const cardLabel = (c: MemoryCard) => tm.cardLabel(kindWord(c), c.title, c.agent, c.ageDays, c.stale, c.past);
   const agentButtons = memories && memories.badges.length > 0 && (
     <div className="board-agents" role="group" aria-label={tm.allAgents}>
       {memories.badges.map((b) => (
@@ -720,7 +720,7 @@ export function BoardView({
                     data-path={n.path}
                     data-kind={c.kind}
                     data-color={KIND_COLOR[c.kind]}
-                    data-stale={c.stale || undefined}
+                    data-stale={c.stale || !!c.past || undefined}
                     data-dimmed={dimmed(n.path) || undefined}
                     data-fresh={memories?.fresh?.has(n.path) ? (flying.has(n.path) ? "fly" : "still") : undefined}
                     data-fading={memories?.fading?.has(n.path) || undefined}
@@ -741,13 +741,13 @@ export function BoardView({
                       setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY } });
                     }}
                   >
-                    {/* The kind, the agent's initial and "check" are drawn by CSS from data-text: they are in the label already,
+                    {/* The kind, the agent's initial and "check" (or "replaced", "ended") are drawn by CSS from data-text: they are in the label already,
                         and as text they would make the visible words differ from the label (WCAG 2.5.3, Label in Name). */}
                     <span className="board-memory-kind" aria-hidden="true" data-text={kindWord(c)} />
                     <span className="board-title">{c.title}</span>
                     <span className="board-memory-agent" aria-hidden="true" data-text={mark(c.agent)} />
                     {c.stated && <span className="board-memory-stated" aria-hidden="true" {...tip(tm.stated)} />}
-                    {c.stale && <span className="board-memory-check" aria-hidden="true" data-text={tm.check} />}
+                    {(c.past || c.stale) && <span className="board-memory-check" aria-hidden="true" data-text={c.past ? tm[c.past] : tm.check} />}
                   </button>
                 );
               return (

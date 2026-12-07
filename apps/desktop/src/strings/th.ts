@@ -686,6 +686,8 @@ export const th: DesktopStrings = {
       inferred: "อนุมานเอง", // REVIEW
       inferredHint: "เอเจนต์สรุปเอง คุณไม่ได้บอกไว้", // REVIEW
       stale: (days) => `อัปเดตเมื่อ ${count(days)} วันก่อน ตรวจดูว่ายังถูกต้องอยู่`, // REVIEW
+      replaced: "ถูกแทนที่ด้วยความจำที่ใหม่กว่า", // REVIEW
+      ended: (date) => `สิ้นสุดเมื่อ ${date.toLocaleDateString("th-TH", { dateStyle: "medium" })}`, // REVIEW
       recent: "การเปลี่ยนแปลงล่าสุด", // REVIEW
       recentHint: "สิ่งที่แอปบันทึก แก้ไข หรือลืมโดยไม่ถามในช่วง 30 วันที่ผ่านมา ย้อนกลับจะนำข้อความเดิมกลับมา", // REVIEW
       actions: {

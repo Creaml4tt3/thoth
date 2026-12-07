@@ -1332,11 +1332,13 @@ export const en = {
     /** The Memory layer of the Overview (spec 2026-11-25 §3). */
     memory: {
       kind: { profile: "Profile", preference: "Preference", work: "Work", people: "People", reference: "Reference", note: "Note" },
-      /** A memory card's name: kind, title, agent, age, and when it is past its check age. */
-      cardLabel: (kind: string, title: string, agent: string, days: number, stale: boolean) =>
-        [`${kind} memory: ${title}`, `from ${agent}`, days < 1 ? "today" : days === 1 ? "1 day old" : `${days.toLocaleString()} days old`, ...(stale ? ["older than its check age"] : [])].join(", "),
+      /** A memory card's name: kind, title, agent, age, and when it is replaced, ended or past its check age. */
+      cardLabel: (kind: string, title: string, agent: string, days: number, stale: boolean, past?: "replaced" | "ended") =>
+        [`${kind} memory: ${title}`, `from ${agent}`, days < 1 ? "today" : days === 1 ? "1 day old" : `${days.toLocaleString()} days old`, ...(past ? [past] : stale ? ["older than its check age"] : [])].join(", "),
       stated: "Stated",
       check: "Check",
+      replaced: "Replaced",
+      ended: "Ended",
       /** A dotted string: a page a memory names without linking it. */
       mentions: (memory: string, page: string) => `${memory} mentions ${page}, not linked`,
       link: "Link",
