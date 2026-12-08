@@ -33,7 +33,7 @@ import { requestCaretUnder } from "@thoth/app-ui/editor/caret-request.ts";
 import { linkText } from "../editor/PrivateConnections.tsx";
 import { BoardView, NOTE_H, NOTE_W, type BoardActions } from "@thoth/app-ui/board/BoardView.tsx";
 import { applyChanges, CanvasError, newNodeId, pinnedPaths, type BoardChange, type CanvasFile, type CanvasNode } from "@thoth/app-ui/board/canvas.ts";
-import { createHistory } from "@thoth/app-ui/board/history.ts";
+import { createHistory, type HistoryEntry } from "@thoth/app-ui/board/history.ts";
 import { layoutOverviewAsync, placeNear } from "@thoth/app-ui/board/layout.ts";
 import { agentOf, areaOf, memoryLayer, mentionCandidates, type MemoryInput, type MentionString } from "@thoth/app-ui/board/memory-model.ts";
 import { mentionRunner } from "@thoth/app-ui/board/mention-runner.ts";
@@ -81,6 +81,8 @@ interface Slot {
   say(text: string): void;
 }
 const slots = new Map<string, Slot>();
+/** The undo step a held arrow key is growing: the note and where its repeats got to. */
+interface HeldMove { id: string; to: { x: number; y: number }; entry: HistoryEntry }
 const slotKey = (root: string, tab: string, path: string | undefined) => `${root}\n${tab}\n${path ?? ""}`;
 
 type Loaded = { kind: "loading" } | { kind: "ready"; canvas: CanvasFile } | { kind: "gone" } | { kind: "invalid" };
@@ -338,6 +340,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     return made;
   });
   const history = slot.history;
+  const heldMove = useRef<HeldMove | null>(null);
   const live = useRef(true);
   useEffect(() => () => void (live.current = false), []);
   /** The index changed while Thoth had something of its own to write: read the file once that is written. */
@@ -589,12 +592,17 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     redo: () => void history.redo().catch((e: unknown) => setMessage(e instanceof Error ? e.message : String(e))),
   };
   if (path !== undefined && loaded.kind === "ready") {
-    actions.move = (page, x, y) => {
+    actions.move = (page, x, y, join) => {
       const node = nodeOf(page);
       if (!node) return;
       const from = { x: node.x, y: node.y };
       change({ kind: "move", id: node.id, x, y });
-      history.push({ undo: () => slot.change({ kind: "move", id: node.id, ...from }), redo: () => slot.change({ kind: "move", id: node.id, x, y }) });
+      // A held arrow key: its repeats move the open step's end, while that step is still the newest.
+      const open = heldMove.current;
+      if (join && open?.id === node.id && history.top() === open.entry) return void (open.to = { x, y });
+      const step: HeldMove = { id: node.id, to: { x, y }, entry: { undo: () => slot.change({ kind: "move", id: node.id, ...from }), redo: () => slot.change({ kind: "move", id: node.id, ...step.to }) } };
+      history.push(step.entry);
+      heldMove.current = step;
     };
     actions.pin = (page) => {
       const at = shown?.notes.find((n) => n.path === page) ?? { x: 0, y: 0 };

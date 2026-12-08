@@ -10,7 +10,7 @@ export const HISTORY_LIMIT = 50;
  * while a step runs stays undoable, and the stepped entry still moves to the other stack.
  * The type parameter is unused (kept from the plan's signature): entries are plain closures.
  */
-export function createHistory<_T = unknown>(): { push(entry: HistoryEntry): void; undo(): Promise<void>; redo(): Promise<void>; canUndo(): boolean; canRedo(): boolean } {
+export function createHistory<_T = unknown>(): { push(entry: HistoryEntry): void; undo(): Promise<void>; redo(): Promise<void>; canUndo(): boolean; canRedo(): boolean; top(): HistoryEntry | undefined } {
   const done: HistoryEntry[] = [];
   const undone: HistoryEntry[] = [];
   let queue: Promise<void> = Promise.resolve();
@@ -40,5 +40,7 @@ export function createHistory<_T = unknown>(): { push(entry: HistoryEntry): void
     redo: () => step(undone, done, (e) => e.redo()),
     canUndo: () => done.length > 0,
     canRedo: () => undone.length > 0,
+    /** The newest undoable entry. */
+    top: () => done.at(-1),
   };
 }

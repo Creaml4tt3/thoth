@@ -106,10 +106,23 @@ describe("BoardView", () => {
     const { actions, user } = setup();
     await user.click(noteButton(/^B,/));
     await user.keyboard("{ArrowRight}");
-    expect(actions.move).toHaveBeenLastCalledWith("B.md", 308, 0);
+    expect(actions.move).toHaveBeenLastCalledWith("B.md", 308, 0, false);
     await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
-    expect(actions.move).toHaveBeenLastCalledWith("B.md", 308, 40);
+    expect(actions.move).toHaveBeenLastCalledWith("B.md", 308, 40, false);
     expect(noteButton(/^B,/).style.left).toBe("308px");
+  });
+
+  it("a held arrow key's repeats join the first press's move; a keyup ends the hold", async () => {
+    const { actions, user } = setup();
+    await user.click(noteButton(/^B,/));
+    const b = noteButton(/^B,/);
+    fireEvent.keyDown(b, { key: "ArrowRight" });
+    for (let i = 0; i < 10; i++) fireEvent.keyDown(b, { key: "ArrowRight", repeat: true });
+    fireEvent.keyUp(b, { key: "ArrowRight" });
+    fireEvent.keyDown(b, { key: "ArrowRight", repeat: true }); // a repeat after the keyup starts a new step
+    const joins = vi.mocked(actions.move!).mock.calls.map((c) => c[3]);
+    expect(joins).toEqual([false, ...Array(10).fill(true), false]);
+    expect(actions.move).toHaveBeenLastCalledWith("B.md", 396, 0, false);
   });
 
   it("an unselected note does not move with the arrow keys", async () => {
@@ -129,7 +142,7 @@ describe("BoardView", () => {
     fireEvent.pointerMove(window, { clientX: 40, clientY: 30 });
     expect(b.hasAttribute("data-lifted")).toBe(true);
     fireEvent.pointerUp(window, { clientX: 40, clientY: 30 });
-    expect(actions.move).toHaveBeenCalledWith("B.md", 330, 20);
+    expect(actions.move).toHaveBeenCalledWith("B.md", 330, 20, false);
     expect(b.hasAttribute("data-lifted")).toBe(false);
     expect(b.hasAttribute("data-wobble")).toBe(true);
     act(() => void vi.advanceTimersByTime(300));
@@ -181,7 +194,7 @@ describe("BoardView", () => {
     fireEvent.pointerDown(b, { button: 0, clientX: 10, clientY: 10 });
     fireEvent.pointerMove(window, { clientX: 40, clientY: 10 });
     fireEvent.pointerUp(window, { clientX: 40, clientY: 10 });
-    expect(actions.move).toHaveBeenCalledWith("B.md", 330, 0);
+    expect(actions.move).toHaveBeenCalledWith("B.md", 330, 0, false);
     expect(b.hasAttribute("data-wobble")).toBe(false);
   });
 

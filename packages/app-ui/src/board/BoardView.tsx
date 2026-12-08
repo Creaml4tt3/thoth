@@ -57,8 +57,8 @@ const KIND_COLOR = { profile: "purple", preference: "blue", work: "orange", peop
 
 export interface BoardActions {
   open(path: string, options?: OpenOptions): void;
-  /** Absent in the Overview: its positions are not saved. */
-  move?(path: string, x: number, y: number): void;
+  /** Absent in the Overview: its positions are not saved. `join`: a held arrow key's repeat, part of the last move's undo step. */
+  move?(path: string, x: number, y: number, join?: boolean): void;
   pin?(path: string): void;
   unpin?(path: string): void;
   /** Drawing string from one note to another adds a link line to the first page (absent: the pin only decorates). */
@@ -282,6 +282,8 @@ export function BoardView({
   useEffect(() => () => [wobbleTimer, snapTimer, statusTimer].forEach((timer) => clearTimeout(timer.current)), []);
   /** Ends the press in progress as cancelled: a board that goes away mid-drag (another tab, another board) moves nothing. */
   const endPress = useRef<() => void>(undefined);
+  /** The note an arrow key is held on: its repeats join one undo step, which a keyup closes. */
+  const held = useRef<string | null>(null);
   useEffect(() => () => endPress.current?.(), []);
 
   // A session move is dropped for good once the note's own position has changed (the board took the move): a later
@@ -328,13 +330,13 @@ export function BoardView({
   const zoomBy = (factor: number | null) => setView((v) => zoomAt(v, factor === null ? 1 : v.z * factor, size.w / 2, size.h / 2));
   const zoomFit = () => setView(fit(notes.map(at), size.w, size.h));
 
-  const place = (path: string, p: Point) => {
+  const place = (path: string, p: Point, join = false) => {
     const n = byPath.get(path);
     if (!n) return;
     const x = Math.round(p.x);
     const y = Math.round(p.y);
     setMoved((m) => new Map(m).set(path, { x, y, from: { x: n.x, y: n.y } }));
-    actions.move?.(path, x, y);
+    actions.move?.(path, x, y, join);
   };
 
   const focusNote = (path: string) => {
@@ -481,7 +483,9 @@ export function BoardView({
     const step = e.shiftKey ? 40 : 8;
     const p = at(n);
     refocus.current = n.path;
-    place(n.path, { x: p.x + arrow[0]! * step, y: p.y + arrow[1]! * step });
+    const join = e.repeat && held.current === n.path;
+    held.current = n.path;
+    place(n.path, { x: p.x + arrow[0]! * step, y: p.y + arrow[1]! * step }, join);
   };
 
   const menuItems = (n: BoardNote): MenuItem[] => {
@@ -678,6 +682,7 @@ export function BoardView({
         tabIndex={0}
         style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${24 * view.z}px ${24 * view.z}px` }}
         onKeyDown={onRegionKeyDown}
+        onKeyUp={(e) => void (e.key.startsWith("Arrow") && (held.current = null))}
         onPointerDown={onPaperDown}
       >
         <p id={help} className="sr-only">{t.instructions}</p>
