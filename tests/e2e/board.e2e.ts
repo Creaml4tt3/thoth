@@ -2,8 +2,8 @@
  * ADR-0056 on the real desktop UI (Chromium, real Rust host, the e2e bridge): the Board opens from the sidebar on the
  * Overview, which shows every page of the Private Space as a sticky note and its links as string; New board makes a
  * `.canvas` file; Add note pins pages; string drawn from one note's pin onto another adds one link line at the end of the
- * source page (never a canvas edge); a moved note keeps its place on disk and after a reload. It passes the
- * accessibility check.
+ * source page (never a canvas edge); a moved note keeps its place on disk and after a reload; a drag cancelled by Esc
+ * or a tab switch moves nothing. It passes the accessibility check.
  */
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -183,4 +183,47 @@ test("the Overview's tag filter takes typing: a search narrows the list, no matc
   await expect(page.locator(".select-list .select-empty")).toHaveText("No matches");
   await search.press("Enter");
   await expect(tag).toHaveText(/#idea/);
+});
+
+test("a note drag cancelled by Esc or by switching tabs mid-drag leaves the note where it was", async ({ page }) => {
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Board", exact: true }).click();
+  await page.getByRole("button", { name: "New board" }).click();
+  const named = page.getByRole("dialog", { name: "New board" });
+  await named.getByRole("textbox", { name: "Board name" }).fill("Case");
+  await named.getByRole("button", { name: "Create" }).click();
+  const board = page.getByRole("application", { name: "Case" });
+  await page.getByRole("button", { name: "Add note" }).click();
+  await page.getByRole("dialog", { name: "Add note" }).getByRole("list", { name: "Pages not on this board" }).getByRole("button", { name: /^Notes/ }).click();
+  const notes = board.getByRole("button", { name: /^Notes,/ });
+  await expect(notes).toBeVisible();
+  await expect.poll(async () => nodeOf(await canvas(), "Notes.md")).toBeTruthy();
+  const saved = await canvas();
+  const before = await placeOf(notes);
+
+  /** Presses on Notes and drags it away, then `interrupt`s before the button is let go. */
+  const interrupted = async (interrupt: () => Promise<void>) => {
+    const start = await centre(notes);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 120, start.y + 160, { steps: 12 });
+    expect(await placeOf(notes)).not.toEqual(before);
+    await interrupt();
+    await page.mouse.up();
+  };
+
+  await interrupted(() => page.keyboard.press("Escape"));
+  expect(await placeOf(notes)).toEqual(before);
+
+  // Plan in a second tab, then back to the board; Ctrl+Tab mid-drag shows Plan.
+  await page.getByRole("tree", { name: "Pages in this Private Space" }).getByRole("treeitem", { name: "Plan" }).click({ modifiers: ["ControlOrMeta"] });
+  await page.getByRole("tab", { name: "Case" }).click();
+  await expect(notes).toBeVisible();
+  await interrupted(() => page.keyboard.press("Control+Tab"));
+  await expect(page.getByRole("tab", { selected: true })).not.toHaveText("Case");
+  await page.getByRole("tab", { name: "Case" }).click();
+  await expect.poll(() => placeOf(page.getByRole("application", { name: "Case" }).getByRole("button", { name: /^Notes,/ }))).toEqual(before);
+
+  // Past the save pause, the board file has not changed.
+  await page.waitForTimeout(1000);
+  expect(await canvas()).toEqual(saved);
 });

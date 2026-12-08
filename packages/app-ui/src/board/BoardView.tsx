@@ -132,27 +132,50 @@ function stringPath(a: Point, b: Point): string {
 const isMenuKey = (e: KeyboardEvent) => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey);
 
 /** Follows a pointer from a pointerdown (captured by the element) until it is released, cancelled or loses capture. */
-function track(start: ReactPointerEvent, onMove: (dx: number, dy: number) => void, onUp: (moved: boolean, released: boolean) => void) {
+/**
+ * Follows one press until it ends. `released` is true only for a real pointerup: pointercancel, a lost capture, Esc,
+ * the window hidden or left, and the returned cancel (the board going away mid-drag) end it with `released` false.
+ */
+function track(start: ReactPointerEvent, onMove: (dx: number, dy: number) => void, onUp: (moved: boolean, released: boolean) => void): () => void {
   const el = start.currentTarget as Element;
   el.setPointerCapture?.(start.pointerId);
   let moved = false;
+  let ended = false;
   const move = (e: PointerEvent) => {
     const [dx, dy] = [e.clientX - start.clientX, e.clientY - start.clientY];
     if (!moved && Math.hypot(dx, dy) < DRAG_PX) return;
     moved = true;
     onMove(dx, dy);
   };
-  const up = (e: Event) => {
+  const end = (released: boolean) => {
+    if (ended) return;
+    ended = true;
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", up);
     el.removeEventListener("lostpointercapture", up);
-    onUp(moved, e.type === "pointerup");
+    window.removeEventListener("keydown", esc, true);
+    window.removeEventListener("blur", cancel);
+    document.removeEventListener("visibilitychange", hidden);
+    onUp(moved, released);
+  };
+  const up = (e: Event) => end(e.type === "pointerup");
+  const cancel = () => end(false);
+  const hidden = () => document.hidden && cancel();
+  const esc = (e: globalThis.KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation(); // Esc here ends the drag only; it does not also clear the selection
+    cancel();
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
   window.addEventListener("pointercancel", up);
   el.addEventListener("lostpointercapture", up);
+  window.addEventListener("keydown", esc, true);
+  window.addEventListener("blur", cancel);
+  document.addEventListener("visibilitychange", hidden);
+  return cancel;
 }
 
 export function BoardView({
@@ -257,6 +280,9 @@ export function BoardView({
   }, [moved]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => [wobbleTimer, snapTimer, statusTimer].forEach((timer) => clearTimeout(timer.current)), []);
+  /** Ends the press in progress as cancelled: a board that goes away mid-drag (another tab, another board) moves nothing. */
+  const endPress = useRef<() => void>(undefined);
+  useEffect(() => () => endPress.current?.(), []);
 
   // A session move is dropped for good once the note's own position has changed (the board took the move): a later
   // return to the old place (undo, a failed save read again) must show there, not revive the old move.
@@ -334,7 +360,7 @@ export function BoardView({
   const onPaperDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const start = view;
-    track(e, (dx, dy) => setView({ ...start, x: start.x + dx, y: start.y + dy }), (moved) => moved || setSelected(null));
+    endPress.current = track(e, (dx, dy) => setView({ ...start, x: start.x + dx, y: start.y + dy }), (moved) => moved || setSelected(null));
   };
 
   const announce = (text: string) => {
@@ -366,7 +392,7 @@ export function BoardView({
     const from = { x: p.x + NOTE_W / 2, y: p.y };
     const z = view.z;
     let to = from;
-    track(
+    endPress.current = track(
       e,
       (dx, dy) => {
         to = { x: from.x + dx / z, y: from.y + dy / z };
@@ -392,16 +418,17 @@ export function BoardView({
     const from = at(n);
     const z = view.z;
     let last = from;
-    track(
+    endPress.current = track(
       e,
       (dx, dy) => {
         last = { x: from.x + dx / z, y: from.y + dy / z };
         setDrag({ path: n.path, ...last });
       },
-      (wasMoved) => {
+      (wasMoved, released) => {
         if (!wasMoved) return;
         dragged.current = true;
         setDrag(null);
+        if (!released) return; // a cancelled drag puts the note back
         place(n.path, last);
         if (motionOff()) return;
         clearTimeout(wobbleTimer.current);

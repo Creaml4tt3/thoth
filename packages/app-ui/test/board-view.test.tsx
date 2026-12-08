@@ -136,6 +136,44 @@ describe("BoardView", () => {
     expect(noteButton(/^B,/).hasAttribute("data-wobble")).toBe(false);
   });
 
+  it("a drag that ends without a real pointerup puts the note back: pointercancel, lost capture, Esc, the window hidden or left", () => {
+    const ends: [string, (b: HTMLElement) => void][] = [
+      ["pointercancel", () => fireEvent.pointerCancel(window, { clientX: 40, clientY: 30 })],
+      ["lost capture", (b) => fireEvent(b, new Event("lostpointercapture"))],
+      ["Esc", (b) => fireEvent.keyDown(b, { key: "Escape" })],
+      ["hidden", () => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        fireEvent(document, new Event("visibilitychange"));
+        delete (document as { hidden?: boolean }).hidden;
+      }],
+      ["blur", () => fireEvent(window, new Event("blur"))],
+    ];
+    for (const [why, end] of ends) {
+      const { actions } = setup();
+      const b = noteButton(/^B,/);
+      fireEvent.click(b); // selected, so a stray Esc would clear the selection
+      fireEvent.pointerDown(b, { button: 0, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(window, { clientX: 40, clientY: 30 });
+      expect(b.style.left, why).toBe("330px");
+      end(b);
+      fireEvent.pointerUp(window, { clientX: 40, clientY: 30 }); // the button let go after: too late
+      expect(actions.move, why).not.toHaveBeenCalled();
+      expect(b.style.left, why).toBe("300px");
+      expect(b.hasAttribute("data-lifted"), why).toBe(false);
+      if (why === "Esc") expect(b.getAttribute("aria-pressed"), "Esc ends the drag only").toBe("true");
+      cleanup();
+    }
+  });
+
+  it("a board that goes away mid-drag (another tab) moves nothing when the button is let go", () => {
+    const { actions } = setup();
+    fireEvent.pointerDown(noteButton(/^B,/), { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(window, { clientX: 40, clientY: 30 });
+    cleanup();
+    fireEvent.pointerUp(window, { clientX: 40, clientY: 30 });
+    expect(actions.move).not.toHaveBeenCalled();
+  });
+
   it("under prefers-reduced-motion a dropped note does not wobble", () => {
     reduced = true;
     const { actions } = setup();
