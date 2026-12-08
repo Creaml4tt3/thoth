@@ -1,0 +1,5 @@
+# SHA-256 of each voyage-4-nano file meaning search ships (the files the spike and the 57/60 real-agent run used).
+# huggingface.co/onnx-community/voyage-4-nano-ONNX @ fb6f32cceb63b6eac92e1fdc08e00d03c41cdf5a (Apache-2.0)
+2a2f390055b2ab4f17e9e57ee8a8f948f905ea33e9111af0b297c9d8d372b99a  onnx/model_q4.onnx
+38e29a9146c9f94bacee268002d453d146fb21805826b0dd26074e2f0e886abf  onnx/model_q4.onnx_data
+c40c3736449ad0f4084a187dfe16f6850b2a2933dfe041394f850608b2890140  tokenizer.json

@@ -1,6 +1,11 @@
 /**
- * `node scripts/publish-modules.ts <dir> [--publish]`: prepares, and with --publish signs and uploads, the OCR module
- * (ADR-0055, plan §5a) for .github/workflows/release-ocr.yml.
+ * `node scripts/publish-modules.ts <dir> [--meaning] [--publish]`: prepares, and with --publish signs and uploads, the OCR
+ * module (ADR-0055, plan §5a) for .github/workflows/release-ocr.yml, or with --meaning the meaning search module
+ * (ADR-0062) for release-meaning.yml:
+ *   modules/meaning/program/<version>/<target>/{thoth-embed[.exe], NOTICE.txt}   the program, listed per target
+ *   modules/meaning/models/<id>/<version>/...   the model files, as modules/meaning.json (its unsigned source) names them
+ * written to <dir> as meaning.json + meaning.json.sig. It never writes models.json: shipped apps reject unknown ids there.
+ * ONNX Runtime is not in it: the app takes the one in runtime.json, shared with OCR.
  *
  * <dir> holds the plain files at their published keys, `<dir>/modules/...`:
  *   modules/ocr/<version>/<target>/{thoth-ocr[.exe], ONNX Runtime library, NOTICE.txt}   program code: changes with the app
@@ -52,6 +57,26 @@ export interface ModelList {
   test: { file: ModuleFile; expect: string[] };
 }
 
+export interface MeaningEntry {
+  id: string;
+  version: string;
+  minApp: string;
+  protocol: number;
+  files: ModuleFile[];
+  testQuery: string;
+  testPassage: string;
+  testMin: number;
+  floor: number;
+  sure: number;
+  k: number;
+}
+
+export interface MeaningList {
+  serial: number;
+  program: { version: string; protocol: number; targets: Record<string, ModuleFile[]> };
+  models: MeaningEntry[];
+}
+
 export interface Runtime {
   version: string;
   protocol: number;
@@ -94,9 +119,9 @@ export function fillList(list: ModelList, root: string, published: number): Mode
   };
 }
 
-/** runtime.json from the `.gz` files under <root>/modules/ocr/<version>/<target>/. */
-export function runtimeFor(root: string, version: string, onnxruntime: string, protocol: number): Runtime {
-  const dir = join(root, "modules", "ocr", version);
+/** The `.gz` files under <root>/modules/<path>/<target>/, per target; `program` (and `program.exe`) is marked executable. */
+function targetsIn(root: string, path: string, program: string): Record<string, ModuleFile[]> {
+  const dir = join(root, "modules", ...path.split("/"));
   const targets: Record<string, ModuleFile[]> = {};
   for (const target of readdirSync(dir).sort()) {
     targets[target] = readdirSync(join(dir, target))
@@ -104,11 +129,41 @@ export function runtimeFor(root: string, version: string, onnxruntime: string, p
       .sort()
       .map((gz) => {
         const name = gz.slice(0, -3);
-        const file = filled(root, { name, url: `${MODULES_BASE}ocr/${version}/${target}/${gz}`, size: 0, sha256: "" });
-        return /^thoth-ocr(\.exe)?$/.test(name) ? { ...file, executable: true } : file;
+        const file = filled(root, { name, url: `${MODULES_BASE}${path}/${target}/${gz}`, size: 0, sha256: "" });
+        return name === program || name === `${program}.exe` ? { ...file, executable: true } : file;
       });
   }
-  return { version, protocol, onnxruntime, targets };
+  return targets;
+}
+
+/** runtime.json from the `.gz` files under <root>/modules/ocr/<version>/<target>/. */
+export function runtimeFor(root: string, version: string, onnxruntime: string, protocol: number): Runtime {
+  return { version, protocol, onnxruntime, targets: targetsIn(root, `ocr/${version}`, "thoth-ocr") };
+}
+
+/**
+ * The meaning list with the program's files per target (from <root>/modules/meaning/program/<version>/) and each
+ * model file's `.gz` size and SHA-256. Refuses what the app would refuse or never offer: a serial not above
+ * `published`, a program version other than thoth-embed's, a target without the program, a model whose protocol is
+ * not the program's, thresholds that make no sense.
+ */
+export function fillMeaning(list: MeaningList, root: string, published: number, version: string): MeaningList {
+  if (!Number.isInteger(list.serial) || list.serial <= published) throw new Error(`serial ${list.serial} must be above the published ${published}`);
+  if (list.program.version !== version) throw new Error(`modules/meaning.json names program ${list.program.version}, but thoth-embed is ${version}`);
+  const targets = targetsIn(root, `meaning/program/${version}`, "thoth-embed");
+  for (const [target, files] of Object.entries(targets)) {
+    if (!files.some((f) => f.executable)) throw new Error(`${target}: thoth-embed is missing`);
+  }
+  if (Object.keys(targets).length === 0) throw new Error("no thoth-embed was built");
+  for (const m of list.models) {
+    const sensible = m.floor >= -1 && m.floor <= m.sure && m.sure <= 1 && m.testMin >= -1 && m.testMin <= 1 && Number.isInteger(m.k) && m.k >= 1;
+    if (m.protocol !== list.program.protocol || !sensible || !m.testQuery || !m.testPassage) throw new Error(`the meaning model ${m.id} ${m.version} is not valid`);
+  }
+  return {
+    ...list,
+    program: { ...list.program, targets },
+    models: list.models.map((m) => ({ ...m, files: m.files.map((f) => filled(root, f)) })),
+  };
 }
 
 /**
@@ -143,30 +198,52 @@ function walk(dir: string, base = dir): string[] {
 }
 
 /** The published list's serial, 0 when there is none yet. */
-async function publishedSerial(): Promise<number> {
-  const res = await fetch(`${MODULES_BASE}models.json`, { redirect: "error" });
+async function publishedSerial(name: "models.json" | "meaning.json"): Promise<number> {
+  const res = await fetch(`${MODULES_BASE}${name}`, { redirect: "error" });
   if (res.status === 404) return 0;
-  if (!res.ok) throw new Error(`reading the published models.json: HTTP ${res.status}`);
-  return ((await res.json()) as ModelList).serial;
+  if (!res.ok) throw new Error(`reading the published ${name}: HTTP ${res.status}`);
+  return ((await res.json()) as { serial: number }).serial;
+}
+
+/** A crate's version from its Cargo.toml. */
+function crateVersion(repo: string, crate: string): string {
+  const version = /^version = "([^"]+)"/m.exec(readFileSync(join(repo, "crates", crate, "Cargo.toml"), "utf8"))?.[1];
+  if (!version) throw new Error(`no version in crates/${crate}/Cargo.toml`);
+  return version;
 }
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const publish = args.includes("--publish");
+  const meaning = args.includes("--meaning");
   const dir = args.find((a) => !a.startsWith("--"));
-  if (!dir) throw new Error("usage: node scripts/publish-modules.ts <dir> [--publish]");
+  if (!dir) throw new Error("usage: node scripts/publish-modules.ts <dir> [--meaning] [--publish]");
   // Stops before anything is uploaded (and before the long steps) when the key is missing.
   if (publish && !process.env.THOTH_MODULES_SIGNING_KEY) throw new Error("THOTH_MODULES_SIGNING_KEY is missing: the model list would be unsigned");
   const repo = join(import.meta.dirname, "..");
   const plain = walk(join(dir, "modules")).filter((k) => !k.endsWith(".gz"));
   for (const key of plain) gzipTo(join(dir, "modules", key), join(dir, "modules", `${key}.gz`));
 
+  const listName = meaning ? "meaning.json" : "models.json";
+  if (meaning) {
+    const source = JSON.parse(readFileSync(join(repo, "modules", "meaning.json"), "utf8")) as MeaningList;
+    // A build-only run (pull requests) checks the files, not the serial: the published list may be this very one.
+    const list = fillMeaning(source, dir, publish ? await publishedSerial(listName) : 0, crateVersion(repo, "thoth-embed"));
+    for (const f of [...Object.values(list.program.targets).flat(), ...list.models.flatMap((m) => m.files)]) checkUrl(f.url);
+    writeFileSync(join(dir, listName), `${JSON.stringify(list, null, 2)}\n`);
+    console.log(JSON.stringify(list, null, 2));
+  } else {
+    prepareOcr(repo, dir, publish ? await publishedSerial(listName) : 0);
+  }
+  if (!publish) return;
+  await upload(dir, listName, plain);
+}
+
+function prepareOcr(repo: string, dir: string, published: number): void {
   const source = JSON.parse(readFileSync(join(repo, "modules", "models.json"), "utf8")) as ModelList;
   // A build-only run (pull requests) checks the files, not the serial: the published list may be this very one.
-  const list = fillList(source, dir, publish ? await publishedSerial() : 0);
-  const crate = readFileSync(join(repo, "crates", "thoth-ocr", "Cargo.toml"), "utf8");
-  const version = /^version = "([^"]+)"/m.exec(crate)?.[1];
-  if (!version) throw new Error("no version in crates/thoth-ocr/Cargo.toml");
+  const list = fillList(source, dir, published);
+  const version = crateVersion(repo, "thoth-ocr");
   const protocols = new Set(list.models.map((m) => m.protocol));
   if (protocols.size !== 1) throw new Error("every model in the list must name the same protocol for this release");
   const runtime = runtimeFor(dir, version, "1.28.0", [...protocols][0]!);
@@ -175,9 +252,11 @@ async function main(): Promise<void> {
   writeFileSync(join(dir, "models.json"), `${JSON.stringify(list, null, 2)}\n`);
   writeFileSync(join(dir, "runtime.json"), `${JSON.stringify(runtime, null, 2)}\n`);
   console.log(JSON.stringify({ runtime, list }, null, 2));
-  if (!publish) return;
+}
 
-  signList(join(dir, "models.json"), process.env);
+/** Signs <dir>/<listName>, uploads every `.gz` not yet published, then the signature and the list. */
+async function upload(dir: string, listName: "models.json" | "meaning.json", plain: string[]): Promise<void> {
+  signList(join(dir, listName), process.env);
   const account = process.env.R2_ACCOUNT_ID;
   if (!account || !/^[0-9a-f]{32}$/.test(account)) throw new Error("R2_ACCOUNT_ID must be the 32-character Cloudflare account ID");
   if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) throw new Error("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (the R2 token) are required");
@@ -196,8 +275,8 @@ async function main(): Promise<void> {
     published[key] = res.status === 404 ? null : createHash("sha256").update(new Uint8Array(await res.arrayBuffer())).digest("hex");
   }
   for (const key of uploadsFor(local, published)) put(join(dir, key), key, "application/gzip", "public, max-age=31536000, immutable");
-  put(join(dir, "models.json.sig"), "modules/models.json.sig", "text/plain; charset=utf-8", "public, max-age=300");
-  put(join(dir, "models.json"), "modules/models.json", "application/json", "public, max-age=300");
+  put(join(dir, `${listName}.sig`), `modules/${listName}.sig`, "text/plain; charset=utf-8", "public, max-age=300");
+  put(join(dir, listName), `modules/${listName}`, "application/json", "public, max-age=300");
 }
 
 if (import.meta.main) {
