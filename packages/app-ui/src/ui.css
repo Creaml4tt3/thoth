@@ -70,7 +70,7 @@ h1, h2, h3, p { margin: 0; }
 .modal-scrim-palette { place-items: start center; padding-top: 12vh; }
 .modal-scrim-palette::before { background: rgb(var(--thoth-ink) / 0.18); }
 [data-theme="night"] .modal-scrim-palette::before { background: rgb(0 0 0 / 0.45); }
-@media (prefers-color-scheme: dark) { [data-theme="system"] .modal-scrim-palette::before { background: rgb(0 0 0 / 0.4); } }
+@media (prefers-color-scheme: dark) { [data-theme="system"] .modal-scrim-palette::before { background: rgb(0 0 0 / 0.45); } }
 .modal-palette { width: min(640px, 100%); padding: 0 0 8px; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg); border: 1px solid var(--thoth-border); gap: 0; }
 .palette-input { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--thoth-border); color: var(--thoth-ink-tertiary); }
 .palette-input .input { flex: 1; height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: 16px; color: var(--thoth-ink-primary); outline: none; }
