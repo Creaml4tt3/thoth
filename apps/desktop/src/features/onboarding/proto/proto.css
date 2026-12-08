@@ -143,3 +143,29 @@
   .pfr-choice { border: 1px solid ButtonText; }
   .pfr-choice:focus-visible, .pfr-row:focus-visible { outline-color: Highlight; }
 }
+
+/* Coming back (0.15.0 space picker): the same groups as the space switcher, as a page. On this computer first, the
+   space just left on top; then each server with its state and its workspaces; then the three ways to add a place. */
+.pfr-title-back { font-size: clamp(30px, 3.4vw, 38px); }
+.pfr-places { width: 100%; display: grid; gap: var(--thoth-space-4); margin-top: var(--thoth-space-2); }
+.pfr-places .pfr-recent { margin-top: 0; }
+.pfr-places .pfr-recent ul { max-height: 200px; }
+.pfr-server { display: flex; align-items: center; gap: var(--thoth-space-2); }
+.pfr-state { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 12px; color: var(--thoth-ink-tertiary); }
+.pfr-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--thoth-success, #3c9a5f); }
+.pfr-badge { margin-inline-start: auto; flex: none; padding: 1px 8px; border-radius: 999px; background: var(--thoth-bg-hover); font: 500 11px / 18px var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
+.pfr-row:hover .pfr-badge { background: var(--thoth-bg); }
+.pfr-actions { display: flex; flex-wrap: wrap; gap: var(--thoth-space-2); padding-top: var(--thoth-space-3); border-top: 1px solid rgb(var(--thoth-ink) / 0.07); }
+.pfr-actions .btn svg { flex: none; }
+.pfr-choice-quiet { background: transparent; box-shadow: inset 0 0 0 1px rgb(var(--thoth-ink) / 0.08); }
+.pfr-choice-quiet .pfr-choice-icon { background: var(--thoth-bg-hover); }
+/* Walking ibis, mirrored so it walks toward the list (a figure faces into the page); a little smaller so the page in
+   its hands stays in the sheet. */
+.pfr-ibis-walk { height: 80%; bottom: 0; translate: -54% 0; scale: -1 1; }
+.pfr-connect { display: grid; gap: var(--thoth-space-4); }
+.pfr-connect p { margin: 0; color: var(--thoth-ink-secondary); }
+.pfr-connect .field { display: grid; gap: var(--thoth-space-1); }
+.pfr-connect-actions { justify-content: space-between; }
+@media (max-width: 860px) {
+  .pfr-ibis-walk { height: 92%; }
+}

@@ -4,7 +4,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, openApp, screen, waitFor, within } from "./support/render.tsx";
 import { tempDirs } from "./support/node-platform.ts";
+import { render } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Platform } from "@thoth/platform";
 import { litPath, moonPhase } from "../src/features/onboarding/proto/moon.tsx";
+import { ProtoOnboarding } from "../src/features/onboarding/proto/ProtoOnboarding.tsx";
 
 const dirs = tempDirs();
 let root: string;
@@ -71,6 +75,24 @@ describe("in the prototype", () => {
 });
 
 describe("tonight's moon", () => {
+  it("coming back lists the space just left first, the team's workspaces, and asks for an address to connect", async () => {
+    const platform = { recentVaults: async () => ["/notes/Work", "/notes/Home"] } as unknown as Platform;
+    const onOpen = vi.fn();
+    const user = userEvent.setup();
+    render(<ProtoOnboarding platform={platform} busy={false} error={null} left="/notes/Home" onOpen={onOpen} />);
+    expect(await screen.findByRole("heading", { name: "Where to next?" })).toBeTruthy();
+    const rows = screen.getByRole("heading", { name: "On this computer" }).parentElement!.querySelectorAll(".pfr-row");
+    expect([...rows].map((row) => row.querySelector("b")!.textContent)).toEqual(["Home", "Work"]);
+    expect(rows[0]!.textContent).toContain("Just left");
+    expect(screen.getByRole("region", { name: "Studio team, Connected" })).toBeTruthy();
+    await user.click(rows[0] as HTMLElement);
+    expect(onOpen).toHaveBeenCalledWith("/notes/Home");
+    await user.click(screen.getByRole("button", { name: "Connect to a server" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect to a server" });
+    await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+    expect(within(dialog).getByRole("alert").textContent).toMatch(/Enter the server's address/);
+  });
+
   it("knows a new and a full moon, and draws nothing at new moon", () => {
     // New moon 2024-01-11 11:57 UTC, full moon 2024-01-25 17:54 UTC.
     const atNew = moonPhase(new Date(Date.UTC(2024, 0, 11, 11, 57)));
