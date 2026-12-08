@@ -709,8 +709,7 @@ The plan does not decide these. Each has a default the plan follows until the ow
 - **O6. Fixes that could ship early as 0.14.x.** Some rules fix bugs in today's app: a note drag placing the note on
   pointercancel, held arrows making many undo steps, no undo cap, link Undo only while the line is last, Remove server
   focusing Close, Sign out not asking, hidden `.md` files imported, plain folders tagged as Obsidian. DECISIONS.md says
-  fixes outside the new design ship as 0.14.x. Default: ship the importer fixes and the Board drag and undo fixes as
-  0.14.x; keep the rest in the redesign.
+  fixes outside the new design ship as 0.14.x. Done: all eight shipped in 0.14.3 (PR #105).
 - **O7. The Browse Private Spaces shortcut**: ⌘⇧H (DECISIONS.md) or Alt+Shift+H (today). Default: keep Alt+Shift+H.
 
 ## 11. How it is tested

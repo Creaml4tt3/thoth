@@ -89,5 +89,5 @@ header's `system` value), and the UI sections that ADR-0016, ADR-0018 and ADR-00
   switch). Blocks nothing; default not built.
 - O4: Undo under the bell. Default not built.
 - O5: per-workspace tabs. Blocks plan Task 7.
-- O6: which fixes ship early as 0.14.x. Blocks plan Task 19 and parts of Tasks 15 and 17.
+- O6: which fixes ship early as 0.14.x. Settled: all of them shipped in 0.14.3 (PR #105).
 - O7: Browse Private Spaces shortcut, ⌘⇧H or Alt+Shift+H. Blocks plan Task 6.
