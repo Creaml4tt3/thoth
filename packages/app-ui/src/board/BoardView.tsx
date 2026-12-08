@@ -57,8 +57,8 @@ const KIND_COLOR = { profile: "purple", preference: "blue", work: "orange", peop
 
 export interface BoardActions {
   open(path: string, options?: OpenOptions): void;
-  /** Absent in the Overview: its positions are not saved. */
-  move?(path: string, x: number, y: number): void;
+  /** Absent in the Overview: its positions are not saved. `join`: a held arrow key's repeat, part of the last move's undo step. */
+  move?(path: string, x: number, y: number, join?: boolean): void;
   pin?(path: string): void;
   unpin?(path: string): void;
   /** Drawing string from one note to another adds a link line to the first page (absent: the pin only decorates). */
@@ -132,27 +132,50 @@ function stringPath(a: Point, b: Point): string {
 const isMenuKey = (e: KeyboardEvent) => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey);
 
 /** Follows a pointer from a pointerdown (captured by the element) until it is released, cancelled or loses capture. */
-function track(start: ReactPointerEvent, onMove: (dx: number, dy: number) => void, onUp: (moved: boolean, released: boolean) => void) {
+/**
+ * Follows one press until it ends. `released` is true only for a real pointerup: pointercancel, a lost capture, Esc,
+ * the window hidden or left, and the returned cancel (the board going away mid-drag) end it with `released` false.
+ */
+function track(start: ReactPointerEvent, onMove: (dx: number, dy: number) => void, onUp: (moved: boolean, released: boolean) => void): () => void {
   const el = start.currentTarget as Element;
   el.setPointerCapture?.(start.pointerId);
   let moved = false;
+  let ended = false;
   const move = (e: PointerEvent) => {
     const [dx, dy] = [e.clientX - start.clientX, e.clientY - start.clientY];
     if (!moved && Math.hypot(dx, dy) < DRAG_PX) return;
     moved = true;
     onMove(dx, dy);
   };
-  const up = (e: Event) => {
+  const end = (released: boolean) => {
+    if (ended) return;
+    ended = true;
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", up);
     el.removeEventListener("lostpointercapture", up);
-    onUp(moved, e.type === "pointerup");
+    window.removeEventListener("keydown", esc, true);
+    window.removeEventListener("blur", cancel);
+    document.removeEventListener("visibilitychange", hidden);
+    onUp(moved, released);
+  };
+  const up = (e: Event) => end(e.type === "pointerup");
+  const cancel = () => end(false);
+  const hidden = () => document.hidden && cancel();
+  const esc = (e: globalThis.KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation(); // Esc here ends the drag only; it does not also clear the selection
+    cancel();
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
   window.addEventListener("pointercancel", up);
   el.addEventListener("lostpointercapture", up);
+  window.addEventListener("keydown", esc, true);
+  window.addEventListener("blur", cancel);
+  document.addEventListener("visibilitychange", hidden);
+  return cancel;
 }
 
 export function BoardView({
@@ -257,6 +280,11 @@ export function BoardView({
   }, [moved]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => [wobbleTimer, snapTimer, statusTimer].forEach((timer) => clearTimeout(timer.current)), []);
+  /** Ends the press in progress as cancelled: a board that goes away mid-drag (another tab, another board) moves nothing. */
+  const endPress = useRef<() => void>(undefined);
+  /** The note an arrow key is held on: its repeats join one undo step, which a keyup closes. */
+  const held = useRef<string | null>(null);
+  useEffect(() => () => endPress.current?.(), []);
 
   // A session move is dropped for good once the note's own position has changed (the board took the move): a later
   // return to the old place (undo, a failed save read again) must show there, not revive the old move.
@@ -302,13 +330,13 @@ export function BoardView({
   const zoomBy = (factor: number | null) => setView((v) => zoomAt(v, factor === null ? 1 : v.z * factor, size.w / 2, size.h / 2));
   const zoomFit = () => setView(fit(notes.map(at), size.w, size.h));
 
-  const place = (path: string, p: Point) => {
+  const place = (path: string, p: Point, join = false) => {
     const n = byPath.get(path);
     if (!n) return;
     const x = Math.round(p.x);
     const y = Math.round(p.y);
     setMoved((m) => new Map(m).set(path, { x, y, from: { x: n.x, y: n.y } }));
-    actions.move?.(path, x, y);
+    actions.move?.(path, x, y, join);
   };
 
   const focusNote = (path: string) => {
@@ -334,7 +362,7 @@ export function BoardView({
   const onPaperDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const start = view;
-    track(e, (dx, dy) => setView({ ...start, x: start.x + dx, y: start.y + dy }), (moved) => moved || setSelected(null));
+    endPress.current = track(e, (dx, dy) => setView({ ...start, x: start.x + dx, y: start.y + dy }), (moved) => moved || setSelected(null));
   };
 
   const announce = (text: string) => {
@@ -366,7 +394,7 @@ export function BoardView({
     const from = { x: p.x + NOTE_W / 2, y: p.y };
     const z = view.z;
     let to = from;
-    track(
+    endPress.current = track(
       e,
       (dx, dy) => {
         to = { x: from.x + dx / z, y: from.y + dy / z };
@@ -392,16 +420,17 @@ export function BoardView({
     const from = at(n);
     const z = view.z;
     let last = from;
-    track(
+    endPress.current = track(
       e,
       (dx, dy) => {
         last = { x: from.x + dx / z, y: from.y + dy / z };
         setDrag({ path: n.path, ...last });
       },
-      (wasMoved) => {
+      (wasMoved, released) => {
         if (!wasMoved) return;
         dragged.current = true;
         setDrag(null);
+        if (!released) return; // a cancelled drag puts the note back
         place(n.path, last);
         if (motionOff()) return;
         clearTimeout(wobbleTimer.current);
@@ -454,7 +483,9 @@ export function BoardView({
     const step = e.shiftKey ? 40 : 8;
     const p = at(n);
     refocus.current = n.path;
-    place(n.path, { x: p.x + arrow[0]! * step, y: p.y + arrow[1]! * step });
+    const join = e.repeat && held.current === n.path;
+    held.current = n.path;
+    place(n.path, { x: p.x + arrow[0]! * step, y: p.y + arrow[1]! * step }, join);
   };
 
   const menuItems = (n: BoardNote): MenuItem[] => {
@@ -651,6 +682,7 @@ export function BoardView({
         tabIndex={0}
         style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${24 * view.z}px ${24 * view.z}px` }}
         onKeyDown={onRegionKeyDown}
+        onKeyUp={(e) => void (e.key.startsWith("Arrow") && (held.current = null))}
         onPointerDown={onPaperDown}
       >
         <p id={help} className="sr-only">{t.instructions}</p>

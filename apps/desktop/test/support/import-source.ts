@@ -5,7 +5,7 @@ import type { ImportSource } from "@thoth/importer-core";
 import type { OpenImportSource, OpenedSource } from "../../src/features/import/open-source.ts";
 
 export const nodeOpenImportSource: OpenImportSource = (_platform, kind, location) => {
-  const importer = { "notion-zip": NotionZipImporter, "notion-folder": NotionMarkdownCsvImporter, "obsidian-vault": ObsidianVaultImporter, "obsidian-zip": ObsidianZipImporter }[kind];
+  const importer = { "notion-zip": NotionZipImporter, "notion-folder": NotionMarkdownCsvImporter, "obsidian-vault": ObsidianVaultImporter, "obsidian-zip": ObsidianZipImporter, folder: ObsidianVaultImporter }[kind];
   return importer.open(location);
 };
 

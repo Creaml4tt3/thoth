@@ -86,6 +86,11 @@ export function isNoiseEntry(path: string): boolean {
   return segments[0] === "__MACOSX" || base === ".DS_Store" || base === "Thumbs.db" || base === "desktop.ini" || base.startsWith("._");
 }
 
+/** A file or folder whose name starts with a dot, at any depth: hidden by the OS, never imported. */
+export function isHiddenEntry(path: string): boolean {
+  return path.split("/").some((segment) => segment.startsWith("."));
+}
+
 /**
  * When every entry shares a single top-level folder (a zipped vault folder),
  * returns that folder so it can be stripped from destination paths.

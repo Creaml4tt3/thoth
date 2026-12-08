@@ -138,9 +138,9 @@ describe("NotionZipImporter", () => {
       await source.close();
       roots.push(manifest.options.destinationRoot);
     }
-    expect(roots).toEqual(["Imports/Notion import 2026-10-22", "Imports/Notion import 2026-10-22 2"]);
-    expect(await vault.pageByPath(`Imports/Notion import 2026-10-22 2/Private & Shared/Thoth Handbook.md`)).toBeUndefined();
-    expect(await vault.pageByPath(`Imports/Notion import 2026-10-22 2/Thoth Handbook.md`)).toBeDefined();
+    expect(roots).toEqual(["Imports/Notion import 2026-10-22", "Imports/Notion import 2026-10-22 (2)"]);
+    expect(await vault.pageByPath(`Imports/Notion import 2026-10-22 (2)/Private & Shared/Thoth Handbook.md`)).toBeUndefined();
+    expect(await vault.pageByPath(`Imports/Notion import 2026-10-22 (2)/Thoth Handbook.md`)).toBeDefined();
   });
 
   it("strips an Export-<uuid>/ wrapper folder", async () => {

@@ -43,6 +43,7 @@ export function ServerCard({ info, error, directory, signInOnly = false }: { inf
   const [failure, setFailure] = useState<string | null>(null);
   const [tokenOpen, setTokenOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const tokenField = useRef<HTMLInputElement>(null);
   /** Set by Cancel: the host then rejects the waiting sign-in, which is not a failure to report. */
   const cancelled = useRef(false);
@@ -153,7 +154,7 @@ export function ServerCard({ info, error, directory, signInOnly = false }: { inf
             </Button>
           )}
           {signedIn && !signInOnly && (
-            <Button variant="ghost" small disabled={busy !== null} onClick={() => void run({ kind: "signout" }, () => directory.signOut(info.id))}>
+            <Button variant="ghost" small disabled={busy !== null} onClick={() => setConfirmSignOut(true)}>
               {busy?.kind === "signout" ? t.signingOut : t.signOut}
             </Button>
           )}
@@ -195,11 +196,31 @@ export function ServerCard({ info, error, directory, signInOnly = false }: { inf
         </p>
       )}
 
+      {confirmSignOut && (
+        <Modal title={t.signOutTitle(info.label)} onClose={() => setConfirmSignOut(false)}>
+          <p>{t.signOutBody}</p>
+          <div className="modal-actions">
+            <Button variant="quiet" data-autofocus="" onClick={() => setConfirmSignOut(false)}>
+              {t.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setConfirmSignOut(false);
+                void run({ kind: "signout" }, () => directory.signOut(info.id));
+              }}
+            >
+              {t.signOut}
+            </Button>
+          </div>
+        </Modal>
+      )}
+
       {confirmRemove && (
         <Modal title={t.removeTitle(info.label)} onClose={() => setConfirmRemove(false)}>
           <p>{t.removeBody}</p>
           <div className="modal-actions">
-            <Button variant="quiet" onClick={() => setConfirmRemove(false)}>
+            <Button variant="quiet" data-autofocus="" onClick={() => setConfirmRemove(false)}>
               {t.keepIt}
             </Button>
             <Button

@@ -1,6 +1,6 @@
 // Drawing string on the Board (ADR-0056) writes one link line at the end of the source page, on a real vault: spelled
-// by linkText, after the editor's pending edits, compare-and-swap with one retry, and an undo that removes only that
-// line while it is still the last one and unchanged.
+// by linkText, after the editor's pending edits, compare-and-swap with one retry, and an undo that finds that line by
+// its text anywhere in the page and removes only it, unless the user edited it.
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -194,14 +194,39 @@ describe("drawLink", () => {
     expect(await read("Atlas.md")).toBe("# Atlas\n\nSome text.\n");
   });
 
-  it("undo leaves the page alone when the link line was edited or another line follows it", async () => {
+  it("undo leaves the page alone when the link line was edited", async () => {
     const { undo } = await drawLink(vault, flushed, "Atlas.md", "Roadmap.md");
     await writeFile(join(root, "Atlas.md"), "# Atlas\n\nSome text.\n[[Roadmap]] is next\n");
     expect(await undo!()).toBe("changed");
     expect(await read("Atlas.md")).toBe("# Atlas\n\nSome text.\n[[Roadmap]] is next\n");
+  });
+
+  it("undo finds the link line by its text when text was added after it, and only it goes", async () => {
+    const { undo } = await drawLink(vault, flushed, "Atlas.md", "Roadmap.md");
     await writeFile(join(root, "Atlas.md"), "# Atlas\n\nSome text.\n[[Roadmap]]\nMore.\n");
-    expect(await undo!()).toBe("changed");
-    expect(await read("Atlas.md")).toBe("# Atlas\n\nSome text.\n[[Roadmap]]\nMore.\n");
+    expect(await undo!()).toBe("undone");
+    expect(await read("Atlas.md")).toBe("# Atlas\n\nSome text.\nMore.\n");
+    // The line break added before the line of a page without one stays when the line is no longer last.
+    await put("NoEnd.md", "# No end\ntext");
+    await vault.reconcile();
+    const second = await drawLink(vault, flushed, "NoEnd.md", "Roadmap.md");
+    await writeFile(join(root, "NoEnd.md"), "# No end\ntext\n[[Roadmap]]\nafter");
+    expect(await second.undo!()).toBe("undone");
+    expect(await read("NoEnd.md")).toBe("# No end\ntext\nafter");
+  });
+
+  it("redo after undo writes one line, never two", async () => {
+    const first = await drawLink(vault, flushed, "Atlas.md", "Roadmap.md");
+    await writeFile(join(root, "Atlas.md"), "# Atlas\n\nSome text.\n[[Roadmap]]\nMore.\n");
+    expect(await first.undo!()).toBe("undone");
+    await vault.reconcile();
+    const redo = await drawLink(vault, flushed, "Atlas.md", "Roadmap.md");
+    expect(redo.outcome).toBe("linked");
+    expect(await read("Atlas.md")).toBe("# Atlas\n\nSome text.\nMore.\n[[Roadmap]]\n");
+    // A second redo (or one after an undo that left an edited line) finds the link and adds nothing.
+    await vault.reconcile();
+    expect(await drawLink(vault, flushed, "Atlas.md", "Roadmap.md")).toEqual({ outcome: "linked" });
+    expect((await read("Atlas.md")).match(/\[\[Roadmap\]\]/g)).toHaveLength(1);
   });
 
   it("undo flushes the editor first and writes nothing when that fails", async () => {
