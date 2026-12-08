@@ -234,6 +234,28 @@ pub const UPDATE_PROGRESS_EVENT: &str = "thoth:update-progress";
 /// The OCR module (ADR-0055): the host's `module.progress` (downloads) and `ocr.progress` (pages read), to every window.
 pub const MODULE_PROGRESS_EVENT: &str = "thoth:module-progress";
 pub const OCR_PROGRESS_EVENT: &str = "thoth:ocr-progress";
+/// Meaning search over all notes: the host's `meaning.build.progress` (`{ vault, done, total }`), to every window.
+pub const MEANING_BUILD_EVENT: &str = "thoth:meaning-build-progress";
+/// The memory fill's progress (`{ vault, done, total }`) and the meaning search card's status (`module.meaning.progress`).
+pub const MEANING_FILL_EVENT: &str = "thoth:meaning-fill-progress";
+pub const MEANING_MODULE_EVENT: &str = "thoth:meaning-module-progress";
+
+/// The window event a host event is sent as, for every event that goes to all windows unchanged. Anything not listed
+/// is a vault change (Tauri event names cannot contain `.`).
+fn broadcast_event(event: &str) -> &'static str {
+    match event {
+        thoth_host::mcp::PENDING_EVENT => MCP_PENDING_EVENT,
+        thoth_host::mcp::PROPOSALS_EVENT => MCP_PROPOSALS_EVENT,
+        thoth_host::mcp::MEMORIES_EVENT => MCP_MEMORIES_EVENT,
+        thoth_host::install::PROGRESS_EVENT => UPDATE_PROGRESS_EVENT,
+        thoth_host::modules::PROGRESS_EVENT => MODULE_PROGRESS_EVENT,
+        thoth_host::modules::OCR_PROGRESS_EVENT => OCR_PROGRESS_EVENT,
+        thoth_host::modules::MEANING_PROGRESS_EVENT => MEANING_MODULE_EVENT,
+        thoth_host::MEANING_BUILD_EVENT => MEANING_BUILD_EVENT,
+        thoth_host::MEANING_FILL_EVENT => MEANING_FILL_EVENT,
+        _ => VAULT_CHANGED_EVENT,
+    }
+}
 
 /// Native dialogs, shown by the host so that only paths the user chose enter the allow-list.
 struct DialogPicker {
@@ -1392,13 +1414,7 @@ pub fn run(files: Vec<PathBuf>) {
                             Some(owner) => emitter.emit_to(owner.as_str(), MCP_REQUEST_EVENT, payload),
                             None => Ok(()),
                         },
-                        thoth_host::mcp::PENDING_EVENT => emitter.emit(MCP_PENDING_EVENT, payload),
-                        thoth_host::mcp::PROPOSALS_EVENT => emitter.emit(MCP_PROPOSALS_EVENT, payload),
-                        thoth_host::mcp::MEMORIES_EVENT => emitter.emit(MCP_MEMORIES_EVENT, payload),
-                        thoth_host::install::PROGRESS_EVENT => emitter.emit(UPDATE_PROGRESS_EVENT, payload),
-                        thoth_host::modules::PROGRESS_EVENT => emitter.emit(MODULE_PROGRESS_EVENT, payload),
-                        thoth_host::modules::OCR_PROGRESS_EVENT => emitter.emit(OCR_PROGRESS_EVENT, payload),
-                        _ => emitter.emit(VAULT_CHANGED_EVENT, payload),
+                        other => emitter.emit(broadcast_event(other), payload),
                     };
                 }),
                 disable_hardlink: false,
@@ -1518,6 +1534,29 @@ mod tests {
     #[test]
     fn the_page_and_the_shell_name_the_open_page_event_alike() {
         assert!(include_str!("../../../../packages/platform/src/tauri.ts").contains(&format!("OPEN_PAGE_EVENT = \"{OPEN_PAGE_EVENT}\"")));
+    }
+
+    #[test]
+    fn module_and_meaning_events_each_have_their_own_route() {
+        // `module.meaning.progress` used to fall into the default arm and reach the windows as `vault:changed`.
+        assert_eq!(broadcast_event(thoth_host::modules::PROGRESS_EVENT), MODULE_PROGRESS_EVENT);
+        assert_eq!(broadcast_event(thoth_host::modules::OCR_PROGRESS_EVENT), OCR_PROGRESS_EVENT);
+        assert_eq!(broadcast_event(thoth_host::modules::MEANING_PROGRESS_EVENT), MEANING_MODULE_EVENT);
+        assert_eq!(broadcast_event(thoth_host::MEANING_BUILD_EVENT), MEANING_BUILD_EVENT);
+        assert_eq!(broadcast_event(thoth_host::MEANING_FILL_EVENT), MEANING_FILL_EVENT);
+        assert_eq!(broadcast_event("vault.changed"), VAULT_CHANGED_EVENT);
+        let routed = [MODULE_PROGRESS_EVENT, OCR_PROGRESS_EVENT, MEANING_MODULE_EVENT, MEANING_BUILD_EVENT, MEANING_FILL_EVENT];
+        assert!(routed.iter().all(|e| *e != VAULT_CHANGED_EVENT));
+    }
+
+    #[test]
+    fn the_page_and_the_shell_name_the_meaning_events_alike() {
+        let page = include_str!("../../../../packages/platform/src/tauri.ts");
+        for (name, event) in
+            [("MEANING_BUILD_EVENT", MEANING_BUILD_EVENT), ("MEANING_FILL_EVENT", MEANING_FILL_EVENT), ("MEANING_MODULE_EVENT", MEANING_MODULE_EVENT)]
+        {
+            assert!(page.contains(&format!("{name} = \"{event}\"")), "{name}");
+        }
     }
 
     #[test]

@@ -186,6 +186,38 @@ update carries a new public key, and until then apps keep the models they have.
 as `crates/thoth-host/src/modules/runtime.json` in a pull request: until then the app says "OCR isn't available in this
 build". A published file never changes; a new model is a new version folder and a higher `serial`.
 
+## Meaning search module
+
+Meaning search (ADR-0062) is a second module under `https://download.thothnotes.com/modules/`. It shares ONNX Runtime
+1.28.0 with OCR (one download for both) and the same signing key, with its own list:
+
+- **The program:** `thoth-embed`, from `crates/thoth-embed` (its own Cargo workspace), with its `NOTICE.txt`.
+  - It is code, so it changes only with an app update.
+  - Its file URLs and SHA-256 are compiled into the app.
+  - Targets: aarch64-apple-darwin, x86_64-pc-windows-msvc and x86_64-unknown-linux-gnu. Intel Macs get none: ONNX
+    Runtime 1.28.0 has no x86_64 macOS build.
+- **`NOTICE.txt`** is written by `python3 -I scripts/ocr/notice.py --crate thoth-embed <target> <out> ort/LICENSE
+  ort/ThirdPartyNotices.txt modules/meaning/NOTICE-voyage-4-nano.txt`. It carries:
+  - the licence of every crate built in, among them `ort` (MIT OR Apache-2.0) and `tokenizers` (Apache-2.0);
+  - ONNX Runtime's LICENSE and ThirdPartyNotices.txt;
+  - the model's Apache-2.0 notice.
+- **The model:** `voyage-4-nano`, version `q4-<date>`.
+  - Files:
+    - `model.onnx`, `model_q4.onnx_data` and `tokenizer.json`, from `onnx-community/voyage-4-nano-ONNX` (Apache-2.0)
+      at a pinned revision;
+    - `config.json` (prefixes, 2,048 dims, `maxTokens` 1024, mean pooling).
+  - About 243 MB in all.
+- **The list:** `modules/meaning.json` + `meaning.json.sig`, signed with `THOTH_MODULES_SIGNING_KEY`.
+  - `serial` must rise with every publish.
+  - Each model entry carries `minApp` (0.15.0 for the first), `protocol`, its files, `testQuery`, `testPassage` and
+    `testMin` (0.45).
+  - It also carries the thresholds `floor` (0.30), `sure` (0.56) and `k` (60). Tuning these needs only a new list,
+    not a new model: the app rewrites the copy that closed mode reads.
+  - `models.json` is never touched for meaning. Shipped apps reject unknown ids there.
+
+Before anything is published, each built `thoth-embed` must score the list's test pair above `testMin` on its own
+platform. A published file never changes: a new model is a new version folder and a higher `serial`.
+
 ## Package managers
 
 Both take the installers straight from `download.thothnotes.com` over HTTPS, at the versioned path, with no redirect.

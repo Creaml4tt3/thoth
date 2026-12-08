@@ -1,12 +1,16 @@
-//! Modules (ADR-0055, plan §5): large local features downloaded on demand. OCR is the first and only one.
+//! Modules (ADR-0055, plan §5): large local features downloaded on demand. OCR, and meaning search (spec 2026-12-07).
 //!
-//! - `catalog`: what can be installed. The program files come from `runtime.json`, compiled into the app (code changes
-//!   only with an app update); the models from the signed model list, with a compiled-in copy as the fallback.
-//! - `store`: downloads, checks and switches the files under `<app-data>/modules/ocr/`.
-//! - `runner`: runs `thoth-ocr` per job as a supervised child.
+//! - `catalog`: what can be installed. OCR's program files come from `runtime.json`, compiled into the app (code changes
+//!   only with an app update); its models from the signed model list, with a compiled-in copy as the fallback. Meaning
+//!   search's program and model come from its own signed list, `meaning.json`.
+//! - `store`: downloads, checks and switches the files under `<app-data>/modules/ocr/`. ONNX Runtime (in `runtime.json`)
+//!   is one download for both modules, kept while either is installed.
+//! - `runner`: runs `thoth-ocr` per job as a supervised child. Meaning search's warm `thoth-embed` is
+//!   `crate::meaning::Embedder`, which the app keeps here and stops on Remove, update and quit.
 //!
 //! `Modules` is what the `module.*` and `ocr.*` commands call. Nothing is downloaded unless the person clicks Download
-//! (or turned on automatic model updates and a model is installed). Images and PDFs never leave the computer.
+//! (or turned on automatic updates and the module is installed). One download runs at a time, for either module.
+//! Images, PDFs and text never leave the computer.
 pub mod catalog;
 pub mod runner;
 pub mod store;
@@ -14,8 +18,9 @@ pub mod store;
 use crate::error::{HostError, HostResult};
 use crate::install::Failure;
 use crate::links::fetch::{Fetcher, Lookup, SystemLookup, Want};
+use crate::meaning::{EmbedKind, EmbedProgram, Embedder, ModelKey, cosine};
 use crate::updates::Version;
-use catalog::{Catalog, ModelId, ModuleFile, for_target};
+use catalog::{Catalog, MeaningEntry, MeaningList, ModelId, ModuleFile, for_target};
 use runner::{Kind, Program, Runner};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -39,6 +44,10 @@ pub const TARGET: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64
 
 pub const PROGRESS_EVENT: &str = "module.progress";
 pub const OCR_PROGRESS_EVENT: &str = "ocr.progress";
+/// Meaning search's download and check, with `meaning_status()` (the OCR card's stays `module.progress`).
+pub const MEANING_PROGRESS_EVENT: &str = "module.meaning.progress";
+/// The longest a new meaning model may take to answer each test sentence (it loads first).
+const CHECK_TIME: Duration = Duration::from_secs(120);
 /// The longest a module download may take, all files together.
 const DOWNLOAD_TIME: Duration = Duration::from_secs(30 * 60);
 /// The signed list and its signature are small.
@@ -47,7 +56,11 @@ const TEST_FILE: &str = "ocr-test.png";
 
 /// The program files under the runtime folder.
 const EXE: &str = if cfg!(windows) { "thoth-ocr.exe" } else { "thoth-ocr" };
-const ORT: &str = if cfg!(windows) {
+/// Meaning search's program, under its own folder.
+pub(crate) const EMBED_EXE: &str = if cfg!(windows) { "thoth-embed.exe" } else { "thoth-embed" };
+/// ONNX Runtime, in the runtime folder; a target whose runtime has none (an Intel Mac: OCR runs on tract there) is not
+/// offered meaning search.
+pub(crate) const ORT: &str = if cfg!(windows) {
     "onnxruntime.dll"
 } else if cfg!(target_os = "macos") {
     "libonnxruntime.dylib"
@@ -56,6 +69,8 @@ const ORT: &str = if cfg!(windows) {
 };
 
 type Sink = Arc<dyn Fn(&str, Value) + Send + Sync>;
+/// What runs when meaning search has just been installed.
+pub type InstalledHook = Arc<dyn Fn(&Arc<Modules>) + Send + Sync>;
 
 /// The real downloads: `links::fetch`'s fetcher, https only, public addresses, capped at the listed size.
 pub struct HttpFetch {
@@ -94,16 +109,28 @@ fn download_failure(code: &str, message: &str) -> Failure {
     }
 }
 
-/// What a fetcher of the signed list gives: `models.json` and its `.sig`.
+/// What a fetcher of the signed lists gives: `models.json` or `meaning.json`, and its `.sig`.
 pub trait ListSource: Send + Sync {
     fn list(&self) -> Option<(Vec<u8>, String)>;
+    fn meaning(&self) -> Option<(Vec<u8>, String)> {
+        None
+    }
+}
+
+impl HttpFetch {
+    fn signed(&self, url: &str) -> Option<(Vec<u8>, String)> {
+        let json = self.small(url)?;
+        let sig = String::from_utf8(self.small(&format!("{url}.sig"))?).ok()?;
+        Some((json, sig))
+    }
 }
 
 impl ListSource for HttpFetch {
     fn list(&self) -> Option<(Vec<u8>, String)> {
-        let json = self.small(catalog::LIST_URL)?;
-        let sig = String::from_utf8(self.small(&format!("{}.sig", catalog::LIST_URL))?).ok()?;
-        Some((json, sig))
+        self.signed(catalog::LIST_URL)
+    }
+    fn meaning(&self) -> Option<(Vec<u8>, String)> {
+        self.signed(catalog::MEANING_URL)
     }
 }
 
@@ -118,6 +145,10 @@ pub struct ModuleOptions {
     pub fetch: Arc<dyn Fetch>,
     pub source: Arc<dyn ListSource>,
     pub catalog: Catalog,
+    /// Meaning search's list (the compiled-in copy until the signed one is read).
+    pub meaning: MeaningList,
+    /// The key both signed lists are checked with (tests use their own).
+    pub key: &'static str,
     pub events: Option<Sink>,
     pub idle: Duration,
     /// How a new model is checked before it is switched in; the default runs the program.
@@ -127,16 +158,47 @@ pub struct ModuleOptions {
 impl ModuleOptions {
     pub fn new(root: Option<PathBuf>, app: &str) -> Self {
         let http = Arc::new(HttpFetch::new(app, Arc::new(SystemLookup), false));
-        Self { root, app: app.to_owned(), fetch: http.clone(), source: http, catalog: Catalog::compiled(), events: None, idle: runner::IDLE, tester: None }
+        Self {
+            root,
+            app: app.to_owned(),
+            fetch: http.clone(),
+            source: http,
+            catalog: Catalog::compiled(),
+            meaning: MeaningList::compiled(),
+            key: catalog::PUBLIC_KEY,
+            events: None,
+            idle: runner::IDLE,
+            tester: None,
+        }
     }
+}
+
+/// What a download is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Ocr(ModelId),
+    Meaning,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Job {
     Idle,
-    Downloading { model: ModelId, received: u64, total: Option<u64> },
-    Checking { model: ModelId },
-    Failed { model: ModelId, reason: &'static str },
+    Downloading { part: Part, received: u64, total: Option<u64> },
+    Checking { part: Part },
+    Failed { part: Part, reason: &'static str },
+}
+
+impl Job {
+    fn part(&self) -> Option<Part> {
+        match self {
+            Job::Idle => None,
+            Job::Downloading { part, .. } | Job::Checking { part } | Job::Failed { part, .. } => Some(*part),
+        }
+    }
+
+    fn going(&self) -> bool {
+        matches!(self, Job::Downloading { .. } | Job::Checking { .. })
+    }
 }
 
 pub struct Modules {
@@ -145,11 +207,17 @@ pub struct Modules {
     fetch: Arc<dyn Fetch>,
     source: Arc<dyn ListSource>,
     catalog: Mutex<Catalog>,
+    meaning_list: Mutex<MeaningList>,
+    key: &'static str,
     events: Sink,
     runner: Runner,
+    /// The app's one warm thoth-embed; every start reads the active folders from `state.json` (rule 3).
+    embedder: Embedder,
     tester: Tester,
     job: Mutex<Job>,
     cancel: AtomicBool,
+    /// Called when meaning search has just been installed and checked (the host starts its fill and build).
+    after_meaning: Mutex<Option<InstalledHook>>,
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -169,18 +237,31 @@ fn run_test(runner: &Runner, program: &Program, image: &[u8], expect: &[String])
 
 impl Modules {
     pub fn new(options: ModuleOptions) -> Arc<Self> {
+        let program = match &options.root {
+            Some(root) => EmbedProgram::installed(root.clone()),
+            None => EmbedProgram::new(|| Err(HostError::new("MEANING_NOT_INSTALLED", "Meaning search isn't downloaded yet"))),
+        };
         Arc::new(Self {
             store: options.root.map(Store::open),
             app: Version::parse(&options.app),
             fetch: options.fetch,
             source: options.source,
             catalog: Mutex::new(options.catalog),
+            meaning_list: Mutex::new(options.meaning),
+            key: options.key,
             events: options.events.unwrap_or_else(|| Arc::new(|_, _| {})),
             runner: Runner::new(options.idle),
+            embedder: Embedder::new(program, crate::meaning::APP_IDLE),
             tester: options.tester.unwrap_or_else(|| Arc::new(run_test)),
             job: Mutex::new(Job::Idle),
             cancel: AtomicBool::new(false),
+            after_meaning: Mutex::new(None),
         })
+    }
+
+    /// Sets what runs when meaning search has just been installed.
+    pub fn on_meaning_installed(&self, hook: InstalledHook) {
+        *locked(&self.after_meaning) = Some(hook);
     }
 
     fn available(&self) -> bool {
@@ -197,11 +278,14 @@ impl Modules {
 
     /// `module.status`.
     pub fn status(&self) -> Value {
+        // Only OCR's own job: a meaning search download is its card's.
         let job = match &*locked(&self.job) {
-            Job::Idle => json!({ "state": "idle" }),
-            Job::Downloading { model, received, total } => json!({ "state": "downloading", "model": model.as_str(), "received": received, "total": total }),
-            Job::Checking { model } => json!({ "state": "checking", "model": model.as_str() }),
-            Job::Failed { model, reason } => json!({ "state": "failed", "model": model.as_str(), "reason": reason }),
+            Job::Downloading { part: Part::Ocr(model), received, total } => {
+                json!({ "state": "downloading", "model": model.as_str(), "received": received, "total": total })
+            }
+            Job::Checking { part: Part::Ocr(model) } => json!({ "state": "checking", "model": model.as_str() }),
+            Job::Failed { part: Part::Ocr(model), reason } => json!({ "state": "failed", "model": model.as_str(), "reason": reason }),
+            _ => json!({ "state": "idle" }),
         };
         let (Some(store), Some(app), true) = (&self.store, &self.app, self.available()) else {
             return json!({ "available": false, "runtime": null, "models": [], "autoUpdate": false, "job": job });
@@ -231,37 +315,59 @@ impl Modules {
     }
 
     fn set_job(&self, job: Job) {
+        let meaning = job.part() == Some(Part::Meaning);
         *locked(&self.job) = job;
-        (self.events)(PROGRESS_EVENT, self.status());
+        self.emit(meaning);
     }
 
-    /// Reads the signed list now (`module.status { refresh }`, and with the update check when a model is installed).
-    /// A list that fails any check is ignored: the app keeps what it has.
+    fn emit(&self, meaning: bool) {
+        if meaning {
+            (self.events)(MEANING_PROGRESS_EVENT, self.meaning_status());
+        } else {
+            (self.events)(PROGRESS_EVENT, self.status());
+        }
+    }
+
+    /// Reads the signed lists now (`module.status { refresh }`, and with the update check when a module is installed).
+    /// Each list is checked on its own: one that fails any check is ignored, and the app keeps what it had of it.
     pub fn refresh(self: &Arc<Self>) {
         let Ok(store) = self.store() else { return };
-        let Some((json, sig)) = self.source.list() else { return };
-        let Ok(next) = Catalog::from_signed(&json, &sig, store.serial()) else { return };
-        let _ = store.set_serial(next.list.serial);
-        *locked(&self.catalog) = next;
-        if store.auto_update() && matches!(*locked(&self.job), Job::Idle | Job::Failed { .. }) {
-            let status = self.status();
-            for m in status["models"].as_array().into_iter().flatten() {
-                if !m["update"].is_null()
-                    && let Some(id) = m["id"].as_str().and_then(ModelId::parse)
-                {
-                    let _ = self.install(id);
-                    break;
+        if let Some((json, sig)) = self.source.list()
+            && let Ok(next) = Catalog::from_signed_with(&json, &sig, store.serial(), self.key)
+        {
+            let _ = store.set_serial(next.list.serial);
+            *locked(&self.catalog) = next;
+            if store.auto_update() && !locked(&self.job).going() {
+                let status = self.status();
+                for m in status["models"].as_array().into_iter().flatten() {
+                    if !m["update"].is_null()
+                        && let Some(id) = m["id"].as_str().and_then(ModelId::parse)
+                    {
+                        let _ = self.install(id);
+                        break;
+                    }
                 }
             }
         }
-        (self.events)(PROGRESS_EVENT, self.status());
+        if let Some((json, sig)) = self.source.meaning()
+            && let Ok(next) = MeaningList::from_signed_with(&json, &sig, store.meaning_serial(), self.key)
+        {
+            let _ = store.set_meaning_serial(next.serial);
+            *locked(&self.meaning_list) = next;
+            // Busy with an OCR download: the next check tries again.
+            if store.meaning_auto_update() && !locked(&self.job).going() && !self.meaning_status()["update"].is_null() {
+                let _ = self.install_meaning();
+            }
+        }
+        self.emit(false);
+        self.emit(true);
     }
 
-    /// Whether the update check should read the signed list too: only when some model is installed.
+    /// Whether the update check should read the signed lists too: only when some module is installed.
     pub fn wants_list(&self) -> bool {
         self.store.as_ref().is_some_and(|s| {
             let i = s.installed();
-            i.fast.is_some() || i.second.is_some()
+            i.fast.is_some() || i.second.is_some() || i.meaning.is_some()
         })
     }
 
@@ -276,10 +382,13 @@ impl Modules {
         };
         {
             let mut job = locked(&self.job);
-            // One download at a time: a second click joins the one going.
-            let going = matches!(*job, Job::Downloading { .. } | Job::Checking { .. });
+            // One download at a time: a second click joins the one going; meaning search's must finish first.
+            let going = job.going();
+            if going && job.part() == Some(Part::Meaning) {
+                return Err(busy());
+            }
             if !going {
-                *job = Job::Downloading { model: id, received: 0, total: None };
+                *job = Job::Downloading { part: Part::Ocr(id), received: 0, total: None };
             }
             drop(job);
             if going {
@@ -293,7 +402,7 @@ impl Modules {
             let outcome = me.install_now(id, &runtime, &entry, &test);
             me.set_job(match outcome {
                 Ok(()) => Job::Idle,
-                Err(reason) => Job::Failed { model: id, reason },
+                Err(reason) => Job::Failed { part: Part::Ocr(id), reason },
             });
         });
         Ok(self.status())
@@ -311,7 +420,7 @@ impl Modules {
             move |received: u64, _: Option<u64>| {
                 let mut job = locked(&self.job);
                 if matches!(*job, Job::Downloading { .. }) {
-                    *job = Job::Downloading { model: id, received: offset + received, total: Some(total) };
+                    *job = Job::Downloading { part: Part::Ocr(id), received: offset + received, total: Some(total) };
                     drop(job);
                     (self.events)(PROGRESS_EVENT, self.status());
                 }
@@ -333,7 +442,7 @@ impl Modules {
                 return Err(reason(f));
             }
         };
-        self.set_job(Job::Checking { model: id });
+        self.set_job(Job::Checking { part: Part::Ocr(id) });
         if let Some(r) = &staged_runtime {
             store.activate(r).map_err(|_| "disk")?;
         }
@@ -367,12 +476,12 @@ impl Modules {
         Ok(Program { exe: runtime.join(EXE), ort: ort.exists().then_some(ort), models, preset: preset.to_owned() })
     }
 
-    /// `module.cancel`: stops a download, or the test of a new model (which then keeps what was there).
+    /// `module.cancel`: stops an OCR download, or the test of a new model (which then keeps what was there).
     pub fn cancel(&self) -> Value {
         let job = locked(&self.job).clone();
         match job {
-            Job::Downloading { .. } => self.cancel.store(true, Ordering::SeqCst),
-            Job::Checking { .. } => {
+            Job::Downloading { part: Part::Ocr(_), .. } => self.cancel.store(true, Ordering::SeqCst),
+            Job::Checking { part: Part::Ocr(_) } => {
                 self.cancel.store(true, Ordering::SeqCst);
                 self.runner.cancel();
             }
@@ -460,17 +569,225 @@ impl Modules {
         self.runner.cancel_for(owner);
     }
 
-    /// The app quits: a running read is killed and a download stops.
+    /// The app quits: a running read and the warm thoth-embed are killed, and a download stops.
     pub fn shutdown(&self) {
         self.cancel.store(true, Ordering::SeqCst);
         self.runner.cancel();
+        self.embedder.stop();
     }
+
+    // ------------------------------------------------------------------------------------------- meaning search
+
+    /// The app's warm thoth-embed (5 minutes idle), for recall and search.
+    pub fn embedder(&self) -> &Embedder {
+        &self.embedder
+    }
+
+    /// The installed meaning model and its thresholds (`meaning.status`); `None`: not installed.
+    pub fn meaning_thresholds(&self) -> Option<(ModelKey, crate::recall_meaning::Thresholds)> {
+        crate::recall_meaning::installed_for_app(self.store.as_ref()?.root(), &locked(&self.meaning_list))
+    }
+
+    /// Meaning search's card: `available` false with `reason` `computer` where ONNX Runtime has no build (an Intel
+    /// Mac) or `build` without a data folder; `offered` false when the list has nothing this app can run.
+    pub fn meaning_status(&self) -> Value {
+        let job = match &*locked(&self.job) {
+            Job::Downloading { part: Part::Meaning, received, total } => json!({ "state": "downloading", "received": received, "total": total }),
+            Job::Checking { part: Part::Meaning } => json!({ "state": "checking" }),
+            Job::Failed { part: Part::Meaning, reason } => json!({ "state": "failed", "reason": reason }),
+            _ => json!({ "state": "idle" }),
+        };
+        let off = |reason: &str| {
+            json!({ "available": false, "reason": reason, "model": null, "installed": null, "program": null, "update": null,
+                    "downloadSize": 0, "size": 0, "offered": false, "autoUpdate": false, "job": job })
+        };
+        let (Some(store), Some(app)) = (&self.store, &self.app) else { return off("build") };
+        let catalog = locked(&self.catalog);
+        if !catalog.runtime_files().unwrap_or_default().iter().any(|f| f.name == ORT) {
+            return off("computer");
+        }
+        let list = locked(&self.meaning_list);
+        let installed = store.installed();
+        let key = ModelKey::installed(store.root());
+        let entry = list.model(app).filter(|_| list.program_files().is_some());
+        let need_runtime = installed.runtime.as_deref() != Some(catalog.runtime.version.as_str());
+        let need_program = installed.embed.as_deref() != Some(list.program.version.as_str());
+        let download = entry.map_or(0, |e| {
+            Self::sizes(&for_target(&e.files))
+                + if need_program { Self::sizes(&for_target(list.program_files().unwrap_or_default())) } else { 0 }
+                + if need_runtime { Self::sizes(&for_target(catalog.runtime_files().unwrap_or_default())) } else { 0 }
+        });
+        let update = entry.filter(|e| installed.meaning.as_ref().is_some_and(|have| *have != e.folder() || need_program)).map(|e| e.version.clone());
+        json!({
+            "available": true, "reason": null,
+            "model": key.as_ref().map(|k| k.id.clone()), "installed": key.map(|k| k.version), "program": installed.embed,
+            "update": update, "downloadSize": download, "size": store.meaning_bytes(), "offered": entry.is_some(),
+            "autoUpdate": store.meaning_auto_update(), "job": job,
+        })
+    }
+
+    /// Downloads meaning search on a thread of its own: the model, thoth-embed if it is missing or another version, and
+    /// ONNX Runtime only if it is missing or older (a computer with OCR has it).
+    pub fn install_meaning(self: &Arc<Self>) -> HostResult<Value> {
+        if self.meaning_status()["available"] != true {
+            return Err(HostError::not_allowed("Meaning search isn't available on this computer"));
+        }
+        let app = self.app.clone().ok_or_else(|| HostError::not_allowed("Meaning search isn't available in this build"))?;
+        let (runtime, program, entry) = {
+            let catalog = locked(&self.catalog);
+            let list = locked(&self.meaning_list);
+            let entry = list
+                .model(&app)
+                .filter(|_| list.program_files().is_some())
+                .cloned()
+                .ok_or_else(|| HostError::not_allowed("Meaning search isn't available for this version of Thoth"))?;
+            (catalog.runtime.clone(), list.program.clone(), entry)
+        };
+        {
+            let mut job = locked(&self.job);
+            if job.going() {
+                let ours = job.part() == Some(Part::Meaning);
+                drop(job);
+                return if ours { Ok(self.meaning_status()) } else { Err(busy()) };
+            }
+            *job = Job::Downloading { part: Part::Meaning, received: 0, total: None };
+        }
+        self.cancel.store(false, Ordering::SeqCst);
+        self.emit(true);
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let outcome = me.install_meaning_now(&runtime, &program, &entry);
+            let installed = outcome.is_ok();
+            me.set_job(match outcome {
+                Ok(()) => Job::Idle,
+                Err(reason) => Job::Failed { part: Part::Meaning, reason },
+            });
+            // Installed and the job done: the memories get their vectors at once, not at the next window open.
+            let hook = locked(&me.after_meaning).clone();
+            if let (true, Some(hook)) = (installed, hook) {
+                hook(&me);
+            }
+        });
+        Ok(self.meaning_status())
+    }
+
+    fn install_meaning_now(&self, runtime: &catalog::Runtime, program: &catalog::MeaningProgram, entry: &MeaningEntry) -> Result<(), &'static str> {
+        let Some(store) = &self.store else { return Err("failed") };
+        let installed = store.installed();
+        let folder = entry.folder();
+        let mut parts: Vec<(Dest, &str, Vec<ModuleFile>)> = Vec::new();
+        if installed.runtime.as_deref() != Some(runtime.version.as_str()) {
+            parts.push((Dest::Runtime, &runtime.version, for_target(runtime.targets.get(TARGET).map(Vec::as_slice).unwrap_or_default())));
+        }
+        if installed.embed.as_deref() != Some(program.version.as_str()) {
+            parts.push((Dest::Embed, &program.version, for_target(program.targets.get(TARGET).map(Vec::as_slice).unwrap_or_default())));
+        }
+        if installed.meaning.as_deref() != Some(folder.as_str()) {
+            parts.push((Dest::Meaning, &folder, for_target(&entry.files)));
+        }
+        let total: u64 = parts.iter().map(|(_, _, f)| Self::sizes(f)).sum();
+        let progress = |offset: u64| {
+            move |received: u64, _: Option<u64>| {
+                let mut job = locked(&self.job);
+                if matches!(*job, Job::Downloading { .. }) {
+                    *job = Job::Downloading { part: Part::Meaning, received: offset + received, total: Some(total) };
+                    drop(job);
+                    self.emit(true);
+                }
+            }
+        };
+        let mut staged = Vec::new();
+        let mut done = 0;
+        for (dest, version, files) in &parts {
+            match store.install(*dest, version, files, self.fetch.as_ref(), &mut progress(done), &self.cancel) {
+                Ok(s) => staged.push(s),
+                Err(f) => {
+                    for s in &staged {
+                        let _ = std::fs::remove_dir_all(&s.path);
+                    }
+                    return Err(f.reason());
+                }
+            }
+            done += Self::sizes(files);
+        }
+        self.set_job(Job::Checking { part: Part::Meaning });
+        // Rule 4: the warm program runs the files being replaced; it goes before the switch.
+        self.embedder.stop();
+        for s in &staged {
+            store.activate(s).map_err(|_| "disk")?;
+        }
+        let passed = self.meaning_check(entry);
+        self.embedder.stop();
+        if !passed {
+            for s in staged.iter().rev() {
+                let _ = store.roll_back(s);
+            }
+            return Err(if self.cancel.load(Ordering::SeqCst) { "cancelled" } else { "test" });
+        }
+        for s in &staged {
+            let _ = store.forget_previous(s.dest);
+        }
+        // Its thresholds go with it, for a closed-mode thoth-mcp, which never reads the signed list (Task 6).
+        if let Some(dir) = store.active(Dest::Meaning) {
+            let _ = crate::recall_meaning::write_thresholds(&dir, entry);
+        }
+        Ok(())
+    }
+
+    /// A new model is used only if it places the list's test question near its test passage.
+    fn meaning_check(&self, entry: &MeaningEntry) -> bool {
+        let one = |kind, text: &str| self.embedder.embed(kind, &[text.to_owned()], CHECK_TIME).ok().and_then(|mut v| v.pop());
+        let Some(query) = one(EmbedKind::Query, &entry.test_query) else { return false };
+        if self.cancel.load(Ordering::SeqCst) {
+            return false;
+        }
+        one(EmbedKind::Passage, &entry.test_passage).is_some_and(|passage| cosine(&query, &passage) >= entry.test_min)
+    }
+
+    /// Stops meaning search's download, or the check of a new model (which then keeps what was there).
+    pub fn cancel_meaning(&self) -> Value {
+        let job = locked(&self.job).clone();
+        match job {
+            Job::Downloading { part: Part::Meaning, .. } => self.cancel.store(true, Ordering::SeqCst),
+            Job::Checking { part: Part::Meaning } => {
+                self.cancel.store(true, Ordering::SeqCst);
+                self.embedder.stop();
+            }
+            _ => {}
+        }
+        self.meaning_status()
+    }
+
+    /// Stops the warm thoth-embed first (rule 4), then deletes meaning search, and ONNX Runtime too unless OCR needs it.
+    /// Refused while any download or check runs.
+    pub fn remove_meaning(&self) -> HostResult<Value> {
+        let store = self.store()?;
+        if locked(&self.job).going() {
+            return Err(HostError::new("MEANING_BUSY", "Wait for the download to finish or cancel it first"));
+        }
+        self.embedder.stop();
+        store.remove_meaning()?;
+        self.emit(true);
+        self.emit(false);
+        Ok(self.meaning_status())
+    }
+
+    /// Meaning search's automatic updates, its own switch.
+    pub fn meaning_settings(&self, args: &Value) -> HostResult<Value> {
+        let on = args.get("autoUpdate").and_then(Value::as_bool).ok_or_else(|| HostError::bad_argument("autoUpdate must be a boolean"))?;
+        self.store()?.set_meaning_auto_update(on)?;
+        Ok(self.meaning_status())
+    }
+}
+
+fn busy() -> HostError {
+    HostError::new("MODULE_BUSY", "Wait for the other download to finish or cancel it first")
 }
 
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use catalog::{List, ModelEntry, Runtime, TestImage};
+    use catalog::{List, MeaningEntry, MeaningList, MeaningProgram, ModelEntry, Runtime, TestImage};
     use flate2::Compression;
     use flate2::write::GzEncoder;
     use sha2::{Digest, Sha256};
@@ -483,8 +800,9 @@ mod tests {
         e.finish().unwrap()
     }
 
+    /// Bodies by URL, the stall switch, and every URL opened.
     #[derive(Default)]
-    struct Served(Mutex<HashMap<String, Vec<u8>>>, Arc<AtomicBool>);
+    struct Served(Mutex<HashMap<String, Vec<u8>>>, Arc<AtomicBool>, Mutex<Vec<String>>);
 
     impl Served {
         /// While set, every body waits before its first byte (a server that stalls).
@@ -506,6 +824,7 @@ mod tests {
 
     impl Fetch for Served {
         fn open(&self, url: &str, _max: u64) -> Result<Box<dyn std::io::Read + Send>, Failure> {
+            locked(&self.2).push(url.to_owned());
             let body = locked(&self.0).get(url).cloned().ok_or(Failure::Offline)?;
             Ok(Box::new(Stalling(self.1.clone(), std::io::Cursor::new(body))))
         }
@@ -537,8 +856,16 @@ echo '{"done":true}'
 "#;
 
     fn setup(dir: &std::path::Path, tester: Option<Tester>) -> (Arc<Modules>, Arc<Served>) {
+        build(dir, tester, true)
+    }
+
+    /// `ort`: this target's runtime has ONNX Runtime (false: an Intel Mac, where OCR runs on tract).
+    fn build(dir: &std::path::Path, tester: Option<Tester>, ort: bool) -> (Arc<Modules>, Arc<Served>) {
         let served = Arc::new(Served::default());
-        let runtime_files = vec![serve(&served, "ocr/0.1.0/t", EXE, PROGRAM.as_bytes(), true)];
+        let mut runtime_files = vec![serve(&served, "ocr/0.1.0/t", EXE, PROGRAM.as_bytes(), true)];
+        if ort {
+            runtime_files.push(serve(&served, "ocr/0.1.0/t", ORT, b"onnxruntime", false));
+        }
         let runtime =
             Runtime { version: "0.1.0".into(), protocol: 1, onnxruntime: "1.28.0".into(), targets: BTreeMap::from([(TARGET.to_owned(), runtime_files)]) };
         let model = |id: ModelId, preset: &str| ModelEntry {
@@ -557,6 +884,16 @@ echo '{"done":true}'
             fetch: served.clone(),
             source: Arc::new(NoList),
             catalog: Catalog { runtime, list },
+            meaning: MeaningList {
+                serial: 1,
+                program: MeaningProgram {
+                    version: "0.1.0".into(),
+                    protocol: 1,
+                    targets: BTreeMap::from([(TARGET.to_owned(), vec![serve(&served, "meaning/program/0.1.0/t", EMBED_EXE, FAKE_EMBED.as_bytes(), true)])]),
+                },
+                models: vec![meaning_entry(&served, "q4-1", ONE, ONE)],
+            },
+            key: catalog::PUBLIC_KEY,
             events: None,
             idle: Duration::from_secs(10),
             tester,
@@ -731,5 +1068,323 @@ echo '{"done":true}'
         assert_eq!(m.read(&json!({ "kind": "image", "model": "big" }), b"x").unwrap_err().code, "BAD_ARGUMENT");
         assert_eq!(m.settings(&json!({ "autoUpdate": "yes" })).unwrap_err().code, "BAD_ARGUMENT");
         assert_eq!(m.settings(&json!({ "autoUpdate": true })).unwrap()["autoUpdate"], true);
+    }
+
+    // ----------------------------------------------------------------------------------------------- meaning search
+
+    const FAKE_EMBED: &str = include_str!("testdata/fake-embed.sh");
+    const ONE: &str = "{\"vectors\":[[0.6,0.8]]}\n";
+    const OTHER: &str = "{\"vectors\":[[0.8,0.6]]}\n";
+    const ACROSS: &str = "{\"vectors\":[[-0.8,0.6]]}\n";
+
+    /// A meaning model whose fake program answers `query` and `passage` (the files `fake-embed.sh` reads).
+    fn meaning_entry(served: &Served, version: &str, query: &str, passage: &str) -> MeaningEntry {
+        let path = format!("meaning/models/voyage-4-nano/{version}");
+        MeaningEntry {
+            id: "voyage-4-nano".into(),
+            version: version.into(),
+            min_app: "0.12.0".into(),
+            protocol: 1,
+            files: vec![
+                serve(served, &path, "model.onnx", b"weights", false),
+                serve(served, &path, "query", query.as_bytes(), false),
+                serve(served, &path, "passage", passage.as_bytes(), false),
+            ],
+            test_query: "Which typeface do titles use?".into(),
+            test_passage: "Headings are set in Inter Bold.".into(),
+            test_min: 0.5,
+            floor: 0.3,
+            sure: 0.56,
+            k: 60,
+        }
+    }
+
+    fn wait_meaning(m: &Modules) -> Value {
+        for _ in 0..500 {
+            let s = m.meaning_status();
+            if !matches!(s["job"]["state"].as_str(), Some("downloading" | "checking")) {
+                return s;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the meaning download did not finish");
+    }
+
+    fn pids(folder: &std::path::Path) -> Vec<String> {
+        std::fs::read_to_string(folder.join("pids")).unwrap_or_default().lines().map(str::to_owned).collect()
+    }
+
+    fn alive(pid: &str) -> bool {
+        std::process::Command::new("kill").args(["-0", pid]).stderr(std::process::Stdio::null()).status().unwrap().success()
+    }
+
+    const WAIT: Duration = Duration::from_secs(10);
+
+    fn warm(m: &Modules) -> String {
+        assert_eq!(m.embedder().embed(EmbedKind::Query, &["fonts".into()], WAIT).unwrap(), vec![vec![0.6, 0.8]]);
+        let folder = m.store.as_ref().unwrap().active(Dest::Meaning).unwrap();
+        let pid = pids(&folder).last().cloned().unwrap();
+        assert!(alive(&pid));
+        pid
+    }
+
+    #[test]
+    fn meaning_installs_with_the_shared_runtime_and_passes_its_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, _) = setup(dir.path(), None);
+        let before = m.meaning_status();
+        assert_eq!((before["available"].as_bool(), before["offered"].as_bool(), before["installed"].as_str()), (Some(true), Some(true), None));
+        assert!(before["downloadSize"].as_u64().unwrap() > 0);
+        m.install_meaning().unwrap();
+        let after = wait_meaning(&m);
+        assert_eq!(after["job"]["state"], "idle", "{after}");
+        assert_eq!((after["model"].as_str(), after["installed"].as_str(), after["program"].as_str()), (Some("voyage-4-nano"), Some("q4-1"), Some("0.1.0")));
+        assert_eq!(after["update"], Value::Null);
+        assert!(after["size"].as_u64().unwrap() > 0);
+        // The check ran the program on the two test sentences and stopped it again.
+        assert_eq!(pids(&m.store.as_ref().unwrap().active(Dest::Meaning).unwrap()).len(), 1);
+        assert!(!m.embedder().running());
+        // OCR's status: the runtime is there, no model is.
+        let ocr = m.status();
+        assert_eq!(ocr["runtime"], "0.1.0");
+        assert_eq!(ocr["models"][0]["installed"], Value::Null);
+        assert_eq!(ocr["job"]["state"], "idle");
+        warm(&m);
+        assert_eq!(ModelKey::installed(dir.path()), Some(ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() }));
+        // Its thresholds are beside it for closed mode, which reads no signed list (Task 6).
+        let closed = crate::recall_meaning::installed(dir.path(), &MeaningList::compiled()).unwrap();
+        assert_eq!(closed.1, crate::recall_meaning::Thresholds { floor: 0.3, sure: 0.56, k: 60.0 });
+        assert_eq!(m.meaning_thresholds(), Some(closed));
+    }
+
+    #[test]
+    fn the_host_is_told_when_meaning_is_installed_and_not_when_it_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, served) = setup(dir.path(), None);
+        let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = told.clone();
+        m.on_meaning_installed(Arc::new(move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+        }));
+        let good = locked(&m.meaning_list).models.clone();
+        locked(&m.meaning_list).models = vec![meaning_entry(&served, "q4-2", ONE, ACROSS)];
+        m.install_meaning().unwrap();
+        assert_eq!(wait_meaning(&m)["job"]["state"], "failed");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(told.load(Ordering::SeqCst), 0, "a failed install tells nobody");
+        locked(&m.meaning_list).models = good;
+        m.install_meaning().unwrap();
+        assert_eq!(wait_meaning(&m)["installed"], "q4-1");
+        for _ in 0..500 {
+            if told.load(Ordering::SeqCst) > 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(told.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_newer_list_with_the_same_model_changes_the_thresholds_the_app_uses_and_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, served) = setup(dir.path(), None);
+        m.install_meaning().unwrap();
+        wait_meaning(&m);
+        assert_eq!(m.meaning_thresholds().unwrap().1.sure, 0.56);
+        let mut entry = meaning_entry(&served, "q4-1", ONE, ONE);
+        entry.sure = 0.6;
+        locked(&m.meaning_list).models = vec![entry];
+        assert_eq!(m.meaning_thresholds().unwrap().1.sure, 0.6, "the signed list wins");
+        let written = crate::recall_meaning::installed(dir.path(), &MeaningList::compiled()).unwrap();
+        assert_eq!(written.1.sure, 0.6, "thresholds.json now holds it, for closed mode");
+        // Deleted: written again.
+        std::fs::remove_file(m.store.as_ref().unwrap().active(Dest::Meaning).unwrap().join(crate::recall_meaning::THRESHOLDS_FILE)).unwrap();
+        assert_eq!(m.meaning_thresholds().unwrap().1.sure, 0.6);
+        assert!(crate::recall_meaning::installed(dir.path(), &MeaningList::compiled()).is_some());
+    }
+
+    #[test]
+    fn a_computer_with_ocr_downloads_onnx_runtime_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, served) = setup(dir.path(), None);
+        m.install(ModelId::Fast).unwrap();
+        wait_idle(&m);
+        let ort_url = format!("{}ocr/0.1.0/t/{ORT}.gz", catalog::BASE);
+        let with_runtime = m.meaning_status()["downloadSize"].as_u64().unwrap();
+        m.install_meaning().unwrap();
+        assert_eq!(wait_meaning(&m)["installed"], "q4-1");
+        assert_eq!(locked(&served.2).iter().filter(|u| **u == ort_url).count(), 1);
+        // With the runtime there, meaning search costs only its own files.
+        let fresh = tempfile::tempdir().unwrap();
+        let (m2, _) = setup(fresh.path(), None);
+        assert!(with_runtime < m2.meaning_status()["downloadSize"].as_u64().unwrap());
+    }
+
+    #[test]
+    fn a_model_whose_test_sentences_are_far_apart_keeps_nothing_new() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, served) = setup(dir.path(), None);
+        locked(&m.meaning_list).models = vec![meaning_entry(&served, "q4-1", ONE, ACROSS)];
+        m.install_meaning().unwrap();
+        let s = wait_meaning(&m);
+        assert_eq!(s["job"], json!({ "state": "failed", "reason": "test" }));
+        assert_eq!((s["installed"].as_str(), s["program"].as_str()), (None, None));
+        assert_eq!(m.status()["runtime"], Value::Null, "the runtime downloaded for it goes too");
+        assert!(!m.embedder().running());
+        assert_eq!(m.embedder().embed(EmbedKind::Query, &["x".into()], WAIT).unwrap_err().code, "MEANING_NOT_INSTALLED");
+    }
+
+    #[test]
+    fn remove_meaning_while_the_program_is_warm_stops_it_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, _) = setup(dir.path(), None);
+        m.install_meaning().unwrap();
+        wait_meaning(&m);
+        let pid = warm(&m);
+        let status = m.remove_meaning().unwrap();
+        assert!(!alive(&pid), "the warm thoth-embed was killed before its files were deleted");
+        assert!(!m.embedder().running());
+        assert_eq!(status["installed"], Value::Null);
+        assert!(!dir.path().join("meaning").exists());
+        assert!(!dir.path().join("runtime").exists(), "no OCR: ONNX Runtime goes with it");
+    }
+
+    #[test]
+    fn a_meaning_update_stops_the_warm_program_first_and_the_next_start_uses_the_new_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, served) = setup(dir.path(), None);
+        m.install_meaning().unwrap();
+        wait_meaning(&m);
+        let old = m.store.as_ref().unwrap().active(Dest::Meaning).unwrap();
+        let pid = warm(&m);
+        locked(&m.meaning_list).models = vec![meaning_entry(&served, "q4-2", OTHER, OTHER)];
+        assert_eq!(m.meaning_status()["update"], "q4-2");
+        m.install_meaning().unwrap();
+        let s = wait_meaning(&m);
+        assert_eq!(s["installed"], "q4-2", "{s}");
+        assert!(!alive(&pid));
+        assert!(!old.exists(), "the old version goes once the new one passed");
+        let new = m.store.as_ref().unwrap().active(Dest::Meaning).unwrap();
+        assert_eq!(pids(&new).len(), 1, "the check ran the new program, not the warm old one");
+        assert_eq!(m.embedder().embed(EmbedKind::Query, &["fonts".into()], WAIT).unwrap(), vec![vec![0.8, 0.6]]);
+        assert_eq!(ModelKey::installed(dir.path()).unwrap().version, "q4-2");
+    }
+
+    #[test]
+    fn removing_ocr_keeps_meaning_search_working() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, _) = setup(dir.path(), None);
+        m.install(ModelId::Fast).unwrap();
+        wait_idle(&m);
+        m.install_meaning().unwrap();
+        wait_meaning(&m);
+        m.remove(ModelId::Fast).unwrap();
+        assert_eq!(m.status()["runtime"], "0.1.0");
+        warm(&m);
+        m.remove_meaning().unwrap();
+        assert!(!dir.path().join("runtime").exists());
+    }
+
+    #[test]
+    fn meaning_search_is_not_offered_where_onnx_runtime_has_no_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, _) = build(dir.path(), None, false);
+        let s = m.meaning_status();
+        assert_eq!((s["available"].as_bool(), s["reason"].as_str()), (Some(false), Some("computer")));
+        assert_eq!(m.install_meaning().unwrap_err().code, "NOT_ALLOWED");
+        // OCR there is unchanged.
+        assert_eq!(m.status()["available"], true);
+    }
+
+    #[test]
+    fn one_download_at_a_time_across_modules() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, served) = setup(dir.path(), None);
+        served.slow().store(true, Ordering::SeqCst);
+        m.install_meaning().unwrap();
+        assert_eq!(m.status()["job"]["state"], "idle", "OCR's card shows no meaning download");
+        assert_eq!(m.install(ModelId::Fast).unwrap_err().code, "MODULE_BUSY");
+        assert_eq!(m.remove_meaning().unwrap_err().code, "MEANING_BUSY");
+        // OCR's cancel leaves meaning's download alone; meaning's own stops it.
+        m.cancel();
+        assert_eq!(m.meaning_status()["job"]["state"], "downloading");
+        m.cancel_meaning();
+        let s = wait_meaning(&m);
+        assert_eq!(s["job"], json!({ "state": "failed", "reason": "cancelled" }));
+        served.slow().store(false, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn quitting_stops_the_warm_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, _) = setup(dir.path(), None);
+        m.install_meaning().unwrap();
+        wait_meaning(&m);
+        let pid = warm(&m);
+        m.shutdown();
+        assert!(!alive(&pid));
+    }
+
+    #[test]
+    fn meaning_auto_update_is_its_own_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, _) = setup(dir.path(), None);
+        assert_eq!(m.meaning_settings(&json!({ "autoUpdate": true })).unwrap()["autoUpdate"], true);
+        assert_eq!(m.status()["autoUpdate"], false);
+        assert_eq!(m.meaning_settings(&json!({})).unwrap_err().code, "BAD_ARGUMENT");
+    }
+
+    const LIST: &[u8] = include_bytes!("testdata/list.json");
+    const LIST_SIG: &str = include_str!("testdata/list.json.test2.sig");
+    const MEANING: &[u8] = include_bytes!("testdata/meaning.json");
+    const MEANING_SIG: &str = include_str!("testdata/meaning.json.sig");
+    const TEST2_KEY: &str = include_str!("testdata/test2.pub");
+
+    struct Lists(Vec<u8>, Vec<u8>);
+    impl ListSource for Lists {
+        fn list(&self) -> Option<(Vec<u8>, String)> {
+            Some((self.0.clone(), LIST_SIG.into()))
+        }
+        fn meaning(&self) -> Option<(Vec<u8>, String)> {
+            Some((self.1.clone(), MEANING_SIG.into()))
+        }
+    }
+
+    fn with_lists(dir: &std::path::Path, models: &[u8], meaning: &[u8]) -> Arc<Modules> {
+        let (m, served) = setup(dir, None);
+        let options = ModuleOptions {
+            root: Some(dir.to_path_buf()),
+            app: "0.12.0".into(),
+            fetch: served,
+            source: Arc::new(Lists(models.to_vec(), meaning.to_vec())),
+            catalog: locked(&m.catalog).clone(),
+            meaning: locked(&m.meaning_list).clone(),
+            key: TEST2_KEY,
+            events: None,
+            idle: Duration::from_secs(10),
+            tester: None,
+        };
+        Modules::new(options)
+    }
+
+    #[test]
+    fn a_bad_meaning_list_is_refused_and_the_ocr_list_still_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let tampered = String::from_utf8(MEANING.to_vec()).unwrap().replace("0.30", "0.10");
+        let m = with_lists(dir.path(), LIST, tampered.as_bytes());
+        m.refresh();
+        assert_eq!(locked(&m.catalog).list.serial, 5);
+        assert_eq!(locked(&m.meaning_list).serial, 1, "the meaning list it had");
+        // And the other way round.
+        let dir = tempfile::tempdir().unwrap();
+        let tampered = String::from_utf8(LIST.to_vec()).unwrap().replace("\"Q4\"", "\"Q5\"");
+        let m = with_lists(dir.path(), tampered.as_bytes(), MEANING);
+        m.refresh();
+        assert_eq!(locked(&m.catalog).list.serial, 1);
+        assert_eq!(locked(&m.meaning_list).serial, 3);
+        // The serial is remembered per list: the same meaning list is read again after a restart.
+        let m = with_lists(dir.path(), tampered.as_bytes(), MEANING);
+        m.refresh();
+        assert_eq!(locked(&m.meaning_list).serial, 3);
     }
 }

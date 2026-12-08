@@ -27,3 +27,5 @@ tests/.tmp/
 # The server settings for compose.external.yaml: they hold secrets
 server.env
 __pycache__/
+tests/memory-bench/meaning/cache/
+tests/memory-bench/results/*.run.md

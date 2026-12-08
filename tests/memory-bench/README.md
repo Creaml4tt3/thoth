@@ -23,9 +23,17 @@ real memory text into it: the repo is public.
 - `questions.json` (108) and `holdout.json` (12): questions of eight types (paraphrase, keyword, stale, project, time,
   link, thai, none). Each lists the memories that should come back, graded 2 (the answer) or 1 (useful). Stale
   questions list the replaced or ended memories in `mustNotOutrank`.
+- `meaning-holdout.json` (20): paraphrase questions for Phase 2 (meaning search). A subagent wrote them on 2026-12-07
+  from the memories' paths, topics and kinds only, never their text, and avoiding the words of the topic and file
+  name; 4 are in Thai. This thread checked only that each memory answers its question. Frozen: never reword a
+  question to fit a model.
 - `metrics.ts`: the scores. `bench.ts`: loads the set into a temporary Private Space, asks the questions and scores
   them. `bench.test.ts`: the metric test, the gate, and the run behind `pnpm bench:memory`.
 - `baseline.json`: today's recall (before Phase 1), frozen. `results/`: one Markdown report per run.
+- `open-top3.json` and `open-top3-meaning.json`: the app's top 3 per question (not link), written by
+  `pnpm bench:memory`, which `closed.rs` checks the closed path against, without and with meaning. Meaning comes from
+  `meaning-sims.json`: voyage-4-nano's similarities from the spike's vectors (`meaning/cache/voyage-nano.json`) of each
+  of those questions to each memory, at or above its floor 0.30, rounded to 4 places, so CI needs no model.
 
 ## Running it
 

@@ -11,6 +11,9 @@ import { collisionKey } from "@thoth/domain";
 import { tokenize } from "./search-query.ts";
 import { RECENT_WORK_DAYS, ageDays, loadMemories, matches, newestFirst, readAtStart, untilTime, type Memory, type MemoryFilter } from "./memory.ts";
 import type { Vault } from "./vault.ts";
+import { closest, fuse, type MeaningOptions } from "./memory-meaning.ts";
+
+export * from "./memory-meaning.ts";
 
 export interface Recalled extends Memory {
   /**
@@ -29,6 +32,8 @@ export interface Recalled extends Memory {
   ended: string | null;
   /** The title of the result this one was reached from along a `[[link]]`. */
   linkedFrom: string | null;
+  /** Found by meaning only: no word of the query is in it. */
+  meaningOnly?: true;
 }
 
 export interface RecallResult {
@@ -51,6 +56,8 @@ export interface RecallArgs extends MemoryFilter {
   folder?: string;
   /** Only the replaced memories. */
   replaced?: boolean;
+  /** Meaning search (Phase 2): merged with the word ranking when given. */
+  meaning?: MeaningOptions;
 }
 
 /** Words that carry no meaning in a question, so "how do I" does not dilute coverage: NLTK's English list, and a few more. */
@@ -183,7 +190,9 @@ export async function recallMemories(
   let ranked: Recalled[] = [];
   let nothingMatched = false;
   if (terms.length > 0) {
-    const hits = filtered(rank(all, terms, recalled, (m) => (known && inProject(m, project!) ? PROJECT_WEIGHT : 1))).filter(keep);
+    const byWords = rank(all, terms, recalled, (m) => (known && inProject(m, project!) ? PROJECT_WEIGHT : 1));
+    const merged = args.meaning ? await withMeaning(args.meaning, args.query!, all, byWords, (m, weak) => recalled(m, { of: terms.length, meaningOnly: true, weak })) : byWords;
+    const hits = filtered(merged).filter(keep);
     nothingMatched = hits.length === 0;
     ranked = nothingMatched ? [] : await hop(vault, hits, all, (m) => recalled(m, { of: terms.length }), (r) => !old(r) && matches(r, args) && !args.replaced && inScope(r));
   }
@@ -239,6 +248,28 @@ function recaller(all: readonly Memory[], now: Date): Recaller {
 }
 
 const old = (r: Recalled) => r.replacedBy !== null || r.ended !== null;
+
+/** The word ranking and the memories close in meaning, fused; replaced and ended memories still last (spec part 5). */
+async function withMeaning(options: MeaningOptions, query: string, all: readonly Memory[], byWords: Recalled[], meaningOnly: (m: Memory, weak: boolean) => Recalled): Promise<Recalled[]> {
+  const found = await closest(options, query, all.map((m) => m.path));
+  if (found.length === 0) return byWords;
+  const near = found.map(([p]) => p);
+  const sim = new Map(found);
+  const word = new Map(byWords.map((r) => [r.path, r]));
+  const byPath = new Map(all.map((m) => [m.path, m]));
+  // A weak word match is weak evidence: it joins the fusion only when meaning finds it too, and otherwise comes after.
+  const strong = byWords.filter((r) => !r.weak).map((r) => r.path);
+  const fused = fuse(strong, near, options.k);
+  const weakOnly = byWords.filter((r) => r.weak && !fused.includes(r.path)).map((r) => r.path);
+  const close = new Set(near);
+  const merged = [...fused, ...weakOnly].flatMap((p) => {
+    const w = word.get(p);
+    // Meaning backs a weak word match: it is a match, not a `weak match`.
+    const r = w ? (w.weak && close.has(p) && sim.get(p)! >= (options.sure ?? 0) ? { ...w, weak: false } : w) : byPath.has(p) ? meaningOnly(byPath.get(p)!, sim.get(p)! < (options.sure ?? 0)) : undefined;
+    return r ? [r] : [];
+  });
+  return merged.sort((a, b) => Number(old(a)) - Number(old(b)));
+}
 
 /**
  * The ranking (spec part 1): every memory of `all` holding any of `terms`, by the share of the query found, times

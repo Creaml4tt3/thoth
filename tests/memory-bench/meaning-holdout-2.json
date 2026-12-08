@@ -1,0 +1,664 @@
+[
+ {
+  "id": "meaning-b-1",
+  "type": "paraphrase",
+  "query": "Are we still not allowed to add new things to Quill before the release?",
+  "relevant": {
+   "Memory/feature-freeze.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-2",
+  "type": "paraphrase",
+  "query": "Which database do we use to keep my notes matching across all my devices?",
+  "relevant": {
+   "Memory/sync-couchdb.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-3",
+  "type": "paraphrase",
+  "query": "How many people have grabbed the app so far?",
+  "relevant": {
+   "Memory/quill-downloads.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-4",
+  "type": "paraphrase",
+  "query": "What handles the message form on my personal site?",
+  "relevant": {
+   "Memory/contact-worker.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-5",
+  "type": "paraphrase",
+  "query": "What coupon do people get for joining the mailing list?",
+  "relevant": {
+   "Memory/newsletter-code-15.md": 2
+  },
+  "mustNotOutrank": [
+   "Memory/newsletter-code-10.md"
+  ]
+ },
+ {
+  "id": "meaning-b-6",
+  "type": "paraphrase",
+  "query": "What dimensions should I export pictures at?",
+  "relevant": {
+   "Memory/image-tool-sizes.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-7",
+  "type": "paraphrase",
+  "query": "How do I like feedback on my code changes to be written?",
+  "relevant": {
+   "Memory/review-style.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-8",
+  "type": "paraphrase",
+  "query": "What happens when I edit the same note on two devices without internet?",
+  "relevant": {
+   "Memory/offline-conflicts.md": 2,
+   "Memory/sync-couchdb.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-9",
+  "type": "paraphrase",
+  "query": "Should I avoid fancy vocabulary when I write for people?",
+  "relevant": {
+   "Memory/plain-words.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-10",
+  "type": "paraphrase",
+  "query": "Can people bring their pages over from the other note app?",
+  "relevant": {
+   "Memory/quill-notion-import.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-11",
+  "type": "paraphrase",
+  "query": "Which angles do I need to capture of each sticker for a listing?",
+  "relevant": {
+   "Memory/product-photo-shotlist.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-12",
+  "type": "paraphrase",
+  "query": "How do I name my sticker artworks?",
+  "relevant": {
+   "Memory/shop-design-names.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-13",
+  "type": "paraphrase",
+  "query": "What multi-packs do I sell together at a discount?",
+  "relevant": {
+   "Memory/shop-bundles.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-14",
+  "type": "paraphrase",
+  "query": "Which dialect of the formatting syntax does the app understand?",
+  "relevant": {
+   "Memory/quill-markdown-flavor.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-15",
+  "type": "paraphrase",
+  "query": "Where is my CV kept?",
+  "relevant": {
+   "Memory/portfolio-resume.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-16",
+  "type": "paraphrase",
+  "query": "When I report progress to someone, what should lead the message?",
+  "relevant": {
+   "Memory/status-updates-blockers-first.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-17",
+  "type": "paraphrase",
+  "query": "อยากให้คนค้นเจอเว็บส่วนตัวของฉันใน Google ต้องตั้งค่าอะไรบ้าง",
+  "relevant": {
+   "Memory/portfolio-seo-thai.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-18",
+  "type": "paraphrase",
+  "query": "What should I do to the data store before changing how it is structured?",
+  "relevant": {
+   "Memory/db-backup-before-migration.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-19",
+  "type": "paraphrase",
+  "query": "ฉันใช้บริการขนส่งเจ้าไหนส่งพัสดุให้ลูกค้า",
+  "relevant": {
+   "Memory/shipping-parcelgo.md": 2
+  },
+  "mustNotOutrank": [
+   "Memory/shipping-speedypost.md"
+  ]
+ },
+ {
+  "id": "meaning-b-20",
+  "type": "paraphrase",
+  "query": "What preview picture shows when my site link is shared on social media?",
+  "relevant": {
+   "Memory/portfolio-og-images.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-21",
+  "type": "paraphrase",
+  "query": "สติกเกอร์เหลือเท่าไหร่ถึงต้องสั่งมาเพิ่ม",
+  "relevant": {
+   "Memory/restock-rule.md": 2,
+   "Memory/reorder-below-20.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-22",
+  "type": "paraphrase",
+  "query": "เว็บส่วนตัวของฉันขึ้นอยู่ที่ไหนบนอินเทอร์เน็ต",
+  "relevant": {
+   "Memory/hosting-cloudflare.md": 2
+  },
+  "mustNotOutrank": [
+   "Memory/hosting-netlify.md"
+  ]
+ },
+ {
+  "id": "meaning-b-23",
+  "type": "paraphrase",
+  "query": "Who do I need to thank for the pictures on my site?",
+  "relevant": {
+   "Memory/photo-credits.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-24",
+  "type": "paraphrase",
+  "query": "How should each project write-up be structured on my site?",
+  "relevant": {
+   "Memory/case-study-layout.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-25",
+  "type": "paraphrase",
+  "query": "How does the app get newer versions by itself?",
+  "relevant": {
+   "Memory/quill-auto-update.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-26",
+  "type": "paraphrase",
+  "query": "สติกเกอร์ของฉันมีกี่แบบ กว้างยาวเท่าไหร่",
+  "relevant": {
+   "Memory/sticker-sizes-thai.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-27",
+  "type": "paraphrase",
+  "query": "How do I let outside people try the iPhone preview build before launch?",
+  "relevant": {
+   "Memory/beta-website.md": 2
+  },
+  "mustNotOutrank": [
+   "Memory/beta-testflight.md"
+  ]
+ },
+ {
+  "id": "meaning-b-28",
+  "type": "paraphrase",
+  "query": "What do I do step by step to ship a new version of Quill?",
+  "relevant": {
+   "Memory/quill-release-steps.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-29",
+  "type": "paraphrase",
+  "query": "Why does macOS warn when opening the app, and what Apple approval do we need?",
+  "relevant": {
+   "Memory/quill-notarization.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-30",
+  "type": "paraphrase",
+  "query": "ขายของบนแพลตฟอร์มต่างประเทศ โดนหักค่าอะไรบ้าง",
+  "relevant": {
+   "Memory/etsy-fees.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-31",
+  "type": "paraphrase",
+  "query": "Where do users tell us what they think of the app?",
+  "relevant": {
+   "Memory/quill-feedback-discord.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-32",
+  "type": "paraphrase",
+  "query": "What do I do for a living?",
+  "relevant": {
+   "Memory/profile-role.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-33",
+  "type": "paraphrase",
+  "query": "What app do I want you to use for capturing my screen?",
+  "relevant": {
+   "Memory/screenshot-tool.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-34",
+  "type": "paraphrase",
+  "query": "What runs our automated builds and checks on every push?",
+  "relevant": {
+   "Memory/github-actions.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-35",
+  "type": "paraphrase",
+  "query": "Which app should you open pages in when you check my sites?",
+  "relevant": {
+   "Memory/browser-for-testing.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-36",
+  "type": "paraphrase",
+  "query": "ฉันเรียกเก็บเงินลูกค้างานออกแบบยังไง",
+  "relevant": {
+   "Memory/client-invoices.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-37",
+  "type": "paraphrase",
+  "query": "ลูกค้าต้องจ่ายเท่าไหร่เพื่อใช้แอปควิลล์",
+  "relevant": {
+   "Memory/quill-pricing.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-38",
+  "type": "paraphrase",
+  "query": "What went wrong a few versions back with how notes got their labels?",
+  "relevant": {
+   "Memory/incident-1-3-tags.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-39",
+  "type": "paraphrase",
+  "query": "What palette does my personal website use?",
+  "relevant": {
+   "Memory/portfolio-colors.md": 2
+  }
+ },
+ {
+  "id": "meaning-b-40",
+  "type": "paraphrase",
+  "query": "What library powers the typing area where notes are written?",
+  "relevant": {
+   "Memory/editor-codemirror.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-1",
+  "type": "paraphrase",
+  "query": "What program do I write code in, and how do my files get tidied automatically?",
+  "relevant": {
+   "Memory/editor-vscode.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-2",
+  "type": "paraphrase",
+  "query": "What do I type my shell commands into, and do I use any add-on frameworks?",
+  "relevant": {
+   "Memory/terminal.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-3",
+  "type": "paraphrase",
+  "query": "When do we sort through fresh defect reports and choose what to tackle?",
+  "relevant": {
+   "Memory/bug-triage-monday.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-4",
+  "type": "paraphrase",
+  "query": "ตอนส่งของให้คนซื้อ ต้องใส่อะไรลงไปในซองบ้าง",
+  "relevant": {
+   "Memory/packaging.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-5",
+  "type": "paraphrase",
+  "query": "What startup speed target do we have for large libraries on the lightweight Apple laptop?",
+  "relevant": {
+   "Memory/quill-perf-budget.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-6",
+  "type": "paraphrase",
+  "query": "What days and times should I put up fresh artwork on social media?",
+  "relevant": {
+   "Memory/shop-instagram.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-7",
+  "type": "paraphrase",
+  "query": "My Mac app release is refused because the special credential used by my scripts is out of date; how do I fix it?",
+  "relevant": {
+   "Memory/apple-id-app-password.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-8",
+  "type": "paraphrase",
+  "query": "Where do the app's failure logs from users' computers go, and what private stuff must stay out of them?",
+  "relevant": {
+   "Memory/quill-crash-reports.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-9",
+  "type": "paraphrase",
+  "query": "คนซื้อบอกว่าของที่ได้มาชำรุด ควรทำยังไง",
+  "relevant": {
+   "Memory/customer-damaged-thai.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-10",
+  "type": "paraphrase",
+  "query": "What perk do people get for joining my store's email list?",
+  "relevant": {
+   "Memory/newsletter-code-15.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-11",
+  "type": "paraphrase",
+  "query": "Am I accepting clients at the moment, and what does the top of my site tell visitors?",
+  "relevant": {
+   "Memory/booked-badge.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-12",
+  "type": "paraphrase",
+  "query": "ถ้างานเก็บไฟล์อัตโนมัติพังตอนดึก ควรบอกฉันเมื่อไหร่",
+  "relevant": {
+   "Memory/backup-alert-thai.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-13",
+  "type": "paraphrase",
+  "query": "For which operating system are we temporarily not producing installers?",
+  "relevant": {
+   "Memory/quill-overview.md": 2,
+   "Memory/windows-builds-paused.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-14",
+  "type": "paraphrase",
+  "query": "What caused the old bug where text for languages with stacked marks got garbled while I was still typing a syllable?",
+  "relevant": {
+   "Memory/thai-ime-autosave.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-15",
+  "type": "paraphrase",
+  "query": "Which service receives what visitors submit when they want to reach me through my site?",
+  "relevant": {
+   "Memory/contact-worker.md": 2
+  },
+  "mustNotOutrank": [
+   "Memory/contact-formspree.md"
+  ]
+ },
+ {
+  "id": "meaning-c-16",
+  "type": "paraphrase",
+  "query": "When will the hardware key for trusting my Windows installer show up, and where is it being sent?",
+  "relevant": {
+   "Memory/code-signing-cert.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-17",
+  "type": "paraphrase",
+  "query": "ของที่ลบทิ้งโดยไม่ตั้งใจ จะกู้คืนได้อีกกี่วัน",
+  "relevant": {
+   "Memory/quill-trash.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-18",
+  "type": "paraphrase",
+  "query": "How much do I pay the artist per piece, and who holds the rights?",
+  "relevant": {
+   "Memory/ton-illustration-contract.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-19",
+  "type": "paraphrase",
+  "query": "What comes first before I repair a defect in the code?",
+  "relevant": {
+   "Memory/tests-first-bugs.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-20",
+  "type": "paraphrase",
+  "query": "What's the size, surface finish and outline treatment of what I sell?",
+  "relevant": {
+   "Memory/sticker-material.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-21",
+  "type": "paraphrase",
+  "query": "Who proofreads the update notes in my native language before a new version goes out?",
+  "relevant": {
+   "Memory/quill-changelog-two-languages.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-22",
+  "type": "paraphrase",
+  "query": "What happens on conflict when two devices change the same entry?",
+  "relevant": {
+   "Memory/sync-couchdb.md": 2,
+   "Memory/offline-conflicts.md": 2
+  },
+  "mustNotOutrank": [
+   "Memory/sync-firebase.md"
+  ]
+ },
+ {
+  "id": "meaning-c-23",
+  "type": "paraphrase",
+  "query": "ตอนแชตกับคนซื้อ ควรพูดจายังไง ให้ฟังดูเป็นทางการและไม่ตลกเกินไป",
+  "relevant": {
+   "Memory/thai-polite.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-24",
+  "type": "paraphrase",
+  "query": "Where should AI artwork requests go now, and where is the access token stored?",
+  "relevant": {
+   "Memory/image-router-imgflow.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-25",
+  "type": "paraphrase",
+  "query": "What slogan greets people arriving at the app's website?",
+  "relevant": {
+   "Memory/quill-landing-copy.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-26",
+  "type": "paraphrase",
+  "query": "Which courier takes my domestic packages, and when do they come get them?",
+  "relevant": {
+   "Memory/shipping-parcelgo.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-27",
+  "type": "paraphrase",
+  "query": "How do I get onto the friend's remote machine and where do I read its diagnostic output?",
+  "relevant": {
+   "Memory/sync-server-access.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-28",
+  "type": "paraphrase",
+  "query": "Is it safe to grab a lone database snapshot by hand while the program is up?",
+  "relevant": {
+   "Memory/quill-sqlite-wal.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-29",
+  "type": "paraphrase",
+  "query": "How do I prove a code change is really mine when I record it?",
+  "relevant": {
+   "Memory/ssh-signing.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-30",
+  "type": "paraphrase",
+  "query": "What made me leave my former provider for serving my personal site?",
+  "relevant": {
+   "Memory/hosting-cloudflare.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-31",
+  "type": "paraphrase",
+  "query": "What format and weight limit apply to pictures on my personal site?",
+  "relevant": {
+   "Memory/portfolio-images.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-32",
+  "type": "paraphrase",
+  "query": "Which typefaces do I use on my personal site?",
+  "relevant": {
+   "Memory/portfolio-fonts.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-33",
+  "type": "paraphrase",
+  "query": "ปีหน้ามีแผนจะเพิ่มความสามารถใหญ่ๆ อะไรบ้าง",
+  "relevant": {
+   "Memory/quill-roadmap-2027.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-34",
+  "type": "paraphrase",
+  "query": "Why did I abandon that rich-text framework I tested in spring?",
+  "relevant": {
+   "Memory/prosemirror-trial.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-35",
+  "type": "paraphrase",
+  "query": "Will text pulled from embedded pictures get pasted into my content or just be findable?",
+  "relevant": {
+   "Memory/ocr-plan-b.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-36",
+  "type": "paraphrase",
+  "query": "How do I sync my side work with the primary line of development?",
+  "relevant": {
+   "Memory/git-rebase.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-37",
+  "type": "paraphrase",
+  "query": "ให้ตอบยาวแค่ไหนเป็นค่าเริ่มต้น",
+  "relevant": {
+   "Memory/short-answers.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-38",
+  "type": "paraphrase",
+  "query": "How do I get all my software back on a brand-new laptop?",
+  "relevant": {
+   "Memory/tools-homebrew.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-39",
+  "type": "paraphrase",
+  "query": "What time of night should automated alerts never go out?",
+  "relevant": {
+   "Memory/quiet-hours.md": 2
+  }
+ },
+ {
+  "id": "meaning-c-40",
+  "type": "paraphrase",
+  "query": "ช่วงไหนของวันที่ห้ามใครมาแทรกเพราะต้องจดจ่อ",
+  "relevant": {
+   "Memory/tools-calendar.md": 2
+  }
+ }
+]

@@ -21,12 +21,13 @@ import {
   recallMemories,
   listSkills,
   readSkill,
+  type MeaningOptions,
   type Memory,
   type Recalled,
   type Vault,
   type Writer,
 } from "@thoth/local-store";
-import type { McpAnswer, McpAnswerCode, McpRequest } from "@thoth/platform";
+import type { McpAnswer, McpAnswerCode, McpRequest, MeaningSearch } from "@thoth/platform";
 import type { PageSummary } from "@thoth/domain";
 import { ProblemError } from "@thoth/workspace-client";
 import { planToday } from "../shell/today.ts";
@@ -39,6 +40,8 @@ export interface AnswerOptions {
   trash?: (path: string, options?: { by?: Writer }) => Promise<void>;
   /** The workspace client of a server the user is signed in to, for Team memory (ADR-0052 rule 8). */
   team?: (server: string) => TeamClient;
+  /** The host's meaning search (Phase 2), merged into recall when the module is installed. */
+  meaning?: MeaningSearch;
   now?: () => Date;
 }
 
@@ -61,8 +64,10 @@ export async function answerRequest(vault: Vault, request: McpRequest, options: 
 async function run(vault: Vault, request: McpRequest, now: Date, options: AnswerOptions): Promise<unknown> {
   switch (request.tool) {
     case "search": {
-      const hits = await vault.search(request.args.query, request.args.limit);
-      return { hits: hits.map((h) => ({ id: h.id, path: h.path, title: h.title, snippet: h.snippet })) };
+      // With the Space set to search all its notes by meaning, the host's pages close in meaning are merged in; for a
+      // Space on memories only, the host has none and this is the words' search as before.
+      const hits = await vault.search(request.args.query, request.args.limit, options.meaning);
+      return { hits: hits.map((h) => ({ id: h.id, path: h.path, title: h.title, snippet: h.snippet, ...(h.meaningOnly ? { meaningOnly: true } : {}), ...(h.weak ? { weak: true } : {}) })) };
     }
     case "list_pages": {
       const prefix = request.args.folder === "" ? "" : `${request.args.folder}/`;
@@ -95,7 +100,9 @@ async function run(vault: Vault, request: McpRequest, now: Date, options: Answer
       };
     }
     case "recall": {
-      const found = await recallMemories(vault, { ...request.args, folder: checkMemoryFolder(request.args.folder) }, now);
+      const meaning = await meaningFor(options.meaning);
+      const found = await recallMemories(vault, { ...request.args, folder: checkMemoryFolder(request.args.folder), ...(meaning ? { meaning: meaning.options } : {}) }, now);
+      const notYet = meaning?.notYet() ?? 0;
       return {
         about: found.about && memoryOut(found.about, now, true),
         memories: found.memories.map((m) => memoryOut(m, now, true)),
@@ -103,6 +110,7 @@ async function run(vault: Vault, request: McpRequest, now: Date, options: Answer
         heldBack: found.heldBack,
         nothingMatched: found.nothingMatched,
         unknownProject: found.unknownProject,
+        ...(notYet > 0 ? { notSearchable: notYet } : {}),
       };
     }
     case "list_memories": {
@@ -145,6 +153,25 @@ async function run(vault: Vault, request: McpRequest, now: Date, options: Answer
   }
 }
 
+/**
+ * Recall's meaning options from the host's meaning search, when its module is installed: the host places the query and
+ * the memories (embedding up to 20 without a vector) and says how many it left to words. Null: words only.
+ */
+async function meaningFor(search: MeaningSearch | undefined): Promise<{ options: MeaningOptions; notYet: () => number } | null> {
+  const settings = search ? await search.status().catch(() => null) : null;
+  if (!search || !settings) return null;
+  let notYet = 0;
+  const source = {
+    similar: async (query: string, paths: readonly string[]) => {
+      const got = await search.similar(query, paths);
+      if (!got) return null;
+      notYet = got.notYet;
+      return new Map(got.similar);
+    },
+  };
+  return { options: { source, floor: settings.floor, sure: settings.sure, k: settings.k }, notYet: () => notYet };
+}
+
 /** A memory as the host builds answers from it; `text` only for recall, and how it was found for a recalled one. */
 function memoryOut(m: Memory | Recalled, now: Date, withText: boolean) {
   const out = {
@@ -165,7 +192,10 @@ function memoryOut(m: Memory | Recalled, now: Date, withText: boolean) {
     replaces: m.replaces,
     until: m.until,
   };
-  const found = "score" in m ? { score: m.score, matched: m.matched, of: m.of, weak: m.weak, replacedBy: m.replacedBy, ended: m.ended, linkedFrom: m.linkedFrom } : {};
+  const found =
+    "score" in m
+      ? { score: m.score, matched: m.matched, of: m.of, weak: m.weak, replacedBy: m.replacedBy, ended: m.ended, linkedFrom: m.linkedFrom, ...(m.meaningOnly ? { meaningOnly: true } : {}) }
+      : {};
   return withText ? { ...out, ...found, text: m.text } : { ...out, ...found };
 }
 

@@ -156,6 +156,16 @@ export const en = {
     rebuild: "Rebuild index",
     rebuilding: "Rebuilding…",
     rebuilt: (pages: number) => `Index rebuilt (${pages} pages read).`,
+    /** Search by meaning, per Private Space (Phase 2): memories only, or memories and notes. */
+    meaningScope: {
+      title: "Search by meaning",
+      memories: "Memories",
+      all: "Memories and notes",
+      note: "With Memories and notes, search and your agents also find pages by what they mean. The first time, Thoth reads every page on this computer, which can take a while in a big Private Space. You can keep working meanwhile.",
+      building: (done: number, total: number) => `Getting pages ready for meaning search… ${done.toLocaleString("en")} of ${total.toLocaleString("en")}`,
+      offHint: "Switching back to Memories deletes what Thoth made for your notes; your notes stay as they are. Switching notes on again reads every page again.",
+      needsModule: "Download meaning search in Settings → Modules to use this.",
+    },
     importExport: "Import notes",
     importNote: "Bring pages in from Notion or Obsidian. Your originals are only ever read.",
     importFrom: "Import from Notion or Obsidian",
@@ -450,6 +460,23 @@ export const en = {
     } as Record<"offline" | "verify" | "disk" | "cancelled" | "failed" | "test", string>,
     autoUpdate: "Update OCR models automatically",
     autoUpdateHint: "When Thoth checks for updates, it also gets newer OCR models for the choices you downloaded. Off: you choose when to update.",
+    meaningTitle: "Meaning search",
+    meaningNote: "Lets your agents find a memory by what it means, not only by its words: asking about \"my coffee order\" finds a memory about a latte. Runs on this computer; your memories and notes never leave it. A separate download.",
+    meaningUnavailable: "Meaning search isn't available on this computer. It needs a Mac with Apple silicon, or Windows or Linux on 64-bit Intel or AMD.",
+    meaningUnavailableBuild: "Meaning search isn't available in this build.",
+    meaningChecking: "Checking that it understands a test question…",
+    meaningFailedTest: "The new model did not pass its test, so Thoth kept what you had.",
+    meaningFilling: (done: number, total: number) => `Getting memories ready for meaning search… ${done.toLocaleString("en")} of ${total.toLocaleString("en")}`,
+    meaningAutoUpdate: "Update the meaning model automatically",
+    meaningAutoUpdateHint: "When Thoth checks for updates, it also gets a newer meaning model. Off: you choose when to update.",
+    /** What the person reads when a download or removal is refused (the host's error code). */
+    errors: {
+      MODULE_BUSY: "Another download is running. Wait for it to finish or cancel it first.",
+      MEANING_BUSY: "Meaning search is downloading. Wait for it to finish or cancel it first.",
+      MEANING_NOT_INSTALLED: "Meaning search isn't downloaded yet. Download it in Settings → Modules.",
+      MEANING_FAILED: "Meaning search stopped working. Remove it in Settings → Modules and download it again.",
+      MEANING_CHANGED: "The meaning search files changed on disk. Remove meaning search and download it again.",
+    } as Record<"MODULE_BUSY" | "MEANING_BUSY" | "MEANING_NOT_INSTALLED" | "MEANING_FAILED" | "MEANING_CHANGED", string>,
   },
 
   connectedApps: {

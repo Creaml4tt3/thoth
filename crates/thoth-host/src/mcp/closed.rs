@@ -12,10 +12,16 @@
 //!   new file when it opens the Private Space.
 //! - `recall` ranks as the window does (`memory-recall.ts`, ADR-0061), but for the hop along links, which needs the
 //!   index. A `remember` with `replaces` writes one new file, so it works here too.
+//! - With meaning search installed (spec 2026-12-07 part 1), `recall` merges the meaning ranking as the window does
+//!   (`withMeaning`). This process starts its own `thoth-embed` on its first recall and stops it after 60 s idle; every
+//!   start reads the installed folders from the modules' `state.json`. Meaning failing in any way is words only.
 use super::memory::{self, History};
 use super::tools::{self, Answer, Call, Found, MemoryExtras, MemoryFilter};
 use super::{App, SETTINGS_FILE, Settings, UNNAMED, app_name, log};
 use crate::error::{HostError, HostResult};
+use crate::meaning::{CLOSED_IDLE, EmbedProgram, Embedder, MeaningIndex, ModelKey};
+use crate::modules::catalog::MeaningList;
+use crate::recall_meaning::{self, Searcher, Similar, Thresholds};
 use crate::vault_fs::VaultFs;
 use icu_provider::prelude::*;
 use icu_segmenter::options::{WordBreakInvariantOptions, WordBreakOptions};
@@ -25,8 +31,8 @@ use icu_segmenter::provider::{
 use icu_segmenter::{WordSegmenter, WordSegmenterBorrowed};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use unicode_normalization::UnicodeNormalization;
 
 /// The tools answered while Thoth is closed.
@@ -57,6 +63,12 @@ const FORGOTTEN_RECORD: &str = ".thoth/memory.json";
 /// Answers one tool call while Thoth is closed, from `dir` (`<data>/mcp`): `{ text, structured }`, or why not. `None`
 /// when the user has not switched this on (or Connected apps off), so the caller says Thoth is not running.
 pub fn serve(dir: &Path, app: Option<&str>, tool: &str, arguments: &Value) -> Option<HostResult<Value>> {
+    let meaning = dir.parent().map(Installed::of);
+    serve_with(dir, app, tool, arguments, meaning.as_ref().map_or(&NoMeaning as &dyn Lookup, |m| m as &dyn Lookup))
+}
+
+/// `serve`, with meaning from `meaning`.
+fn serve_with(dir: &Path, app: Option<&str>, tool: &str, arguments: &Value, meaning: &dyn Lookup) -> Option<HostResult<Value>> {
     if !mine(dir, true) || !mine(&dir.join(SETTINGS_FILE), false) {
         return None;
     }
@@ -66,7 +78,7 @@ pub fn serve(dir: &Path, app: Option<&str>, tool: &str, arguments: &Value) -> Op
     }
     let app = app.and_then(app_name).unwrap_or_else(|| UNNAMED.to_owned());
     let (mut spaces, mut paths) = (Vec::new(), Vec::new());
-    let outcome = answer(dir, &settings, &app, tool, arguments, &mut spaces, &mut paths).and_then(|a| {
+    let outcome = answer(dir, &settings, &app, tool, arguments, meaning, &mut spaces, &mut paths).and_then(|a| {
         let size = a.text.len() + serde_json::to_vec(&a.structured).map_or(usize::MAX, |b| b.len());
         if size > super::MAX_RESPONSE { Err(super::too_large()) } else { Ok(a) }
     });
@@ -104,12 +116,14 @@ pub(super) struct Space {
     folder: Option<String>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn answer(
     dir: &Path,
     settings: &Settings,
     app: &str,
     tool: &str,
     arguments: &Value,
+    meaning: &dyn Lookup,
     spaces_out: &mut Vec<String>,
     paths: &mut Vec<String>,
 ) -> HostResult<Answer> {
@@ -131,7 +145,7 @@ fn answer(
         remember(dir, settings, app, &call, &spaces[0])?
     } else {
         let now = log::now_secs() as i64;
-        let values = spaces.iter().map(|space| read(space, &call, now)).collect::<HostResult<Vec<Value>>>()?;
+        let values = spaces.iter().map(|space| read(space, &call, now, meaning)).collect::<HostResult<Vec<Value>>>()?;
         let found: Vec<Found<'_>> = spaces.iter().zip(&values).map(|(s, value)| Found { space: &s.label, value }).collect();
         tools::answer(&call, &found)?
     };
@@ -193,13 +207,13 @@ pub(super) fn open(space: &Space) -> HostResult<VaultFs> {
 }
 
 /// What a window would answer for a read (`answer.ts`), from the files themselves.
-fn read(space: &Space, call: &Call, now: i64) -> HostResult<Value> {
+fn read(space: &Space, call: &Call, now: i64, meaning: &dyn Lookup) -> HostResult<Value> {
     let fs = open(space)?;
     let folder = || space.folder.as_deref().ok_or_else(|| HostError::internal("No memory folder"));
     match call {
         Call::Recall { .. } => {
             let (about, memories) = load(&fs, folder()?);
-            recall(call, about, &memories, now)
+            recall(call, about, &memories, now, &|query, texts| meaning.similar(&space.root, query, texts))
         }
         Call::ListMemories { filter, source, limit, offset, .. } => {
             let (_, memories) = load(&fs, folder()?);
@@ -211,6 +225,93 @@ fn read(space: &Space, call: &Call, now: i64) -> HostResult<Value> {
         Call::ListSkills { .. } => Ok(json!({ "skills": list_skills(&fs) })),
         Call::GetSkill { name, file, .. } => Ok(json!({ "skill": get_skill(&fs, name, file.as_deref()) })),
         _ => Err(HostError::internal("Not a read")),
+    }
+}
+
+// ------------------------------------------------------------------ meaning
+
+/// Where closed recall gets meaning from: the installed module (`Installed`), or a test's stand-in.
+pub(crate) trait Lookup {
+    /// For the Private Space at `root`: the thresholds and the query's similarity to each of `memories` (path, text).
+    /// `None`: words only.
+    fn similar(&self, root: &str, query: &str, memories: &[(&str, &str)]) -> Option<(Thresholds, Similar)>;
+}
+
+struct NoMeaning;
+
+impl Lookup for NoMeaning {
+    fn similar(&self, _: &str, _: &str, _: &[(&str, &str)]) -> Option<(Thresholds, Similar)> {
+        None
+    }
+}
+
+/// This process's own `thoth-embed` for one app data folder: started on the first recall, stopped after 60 s idle.
+struct Warm {
+    modules: PathBuf,
+    embedder: Embedder,
+    searcher: Searcher,
+    /// The model the program was started for: another one installed since means the program runs old files.
+    model: Mutex<Option<ModelKey>>,
+}
+
+fn warm() -> &'static Mutex<HashMap<PathBuf, Arc<Warm>>> {
+    static WARM: OnceLock<Mutex<HashMap<PathBuf, Arc<Warm>>>> = OnceLock::new();
+    WARM.get_or_init(Mutex::default)
+}
+
+fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Stops every `thoth-embed` this process started (`thoth-mcp` is ending).
+pub fn stop_meaning() {
+    for w in locked(warm()).values() {
+        w.embedder.stop();
+    }
+}
+
+/// The meaning module installed in the app data folder `data` (`<data>/modules/ocr`, ADR-0055; the vectors in
+/// `<data>/indexes/<digest>/meaning.sqlite`, ADR-0046), with the thresholds of its own folder.
+struct Installed {
+    data: PathBuf,
+    warm: Arc<Warm>,
+}
+
+impl Installed {
+    fn of(data: &Path) -> Installed {
+        let modules = data.join("modules").join("ocr");
+        let warm = locked(warm())
+            .entry(data.to_owned())
+            .or_insert_with(|| {
+                Arc::new(Warm {
+                    embedder: Embedder::new(EmbedProgram::installed(modules.clone()), CLOSED_IDLE),
+                    modules,
+                    searcher: Searcher::default(),
+                    model: Mutex::new(None),
+                })
+            })
+            .clone();
+        Installed { data: data.to_owned(), warm }
+    }
+}
+
+impl Lookup for Installed {
+    fn similar(&self, root: &str, query: &str, memories: &[(&str, &str)]) -> Option<(Thresholds, Similar)> {
+        static LIST: OnceLock<MeaningList> = OnceLock::new();
+        let w = &self.warm;
+        let (key, thresholds) = recall_meaning::installed(&w.modules, LIST.get_or_init(MeaningList::compiled))?;
+        {
+            let mut model = locked(&w.model);
+            if model.as_ref() != Some(&key) {
+                w.embedder.stop();
+                *model = Some(key.clone());
+            }
+        }
+        let root = crate::paths::canonicalize_path(Path::new(root)).ok()?;
+        let base = crate::index_home::canonical_base(&self.data).ok()?;
+        let db = crate::index_home::database(&base, &root).ok()?;
+        let index = MeaningIndex::open_beside(&db, &key)?;
+        Some((thresholds, w.searcher.similar(&w.embedder, &index, query, memories)?))
     }
 }
 
@@ -236,6 +337,8 @@ struct Mem {
     text: String,
     /// `updated` in seconds since 1970, when it is a date.
     at: Option<i64>,
+    /// What meaning search embeds for it (`recall_meaning::memory_text`).
+    meaning_text: String,
 }
 
 impl Mem {
@@ -313,21 +416,36 @@ fn read_text(fs: &VaultFs, path: &str, strict: bool) -> Option<(String, f64)> {
     Some((text, stat["mtimeMs"].as_f64().unwrap_or(0.0)))
 }
 
-/// About me and every memory in `folder` (not the README).
-fn load(fs: &VaultFs, folder: &str) -> (Option<Mem>, Vec<Mem>) {
+/// Every memory file in `folder` but the README, with its text, its modified time and whether it is About me.
+fn memory_files(fs: &VaultFs, folder: &str) -> Vec<(String, String, f64, bool)> {
     let mut files = Vec::new();
     walk(fs, folder, 1, &mut files);
     let (about_key, readme_key) = (key(&format!("{folder}/{ABOUT_ME}")), key(&format!("{folder}/{README}")));
+    files
+        .into_iter()
+        .filter_map(|path| {
+            let k = key(&path);
+            if !k.ends_with(".md") || k == readme_key {
+                return None;
+            }
+            let (source, mtime) = read_text(fs, &path, false)?;
+            Some((path, source, mtime, k == about_key))
+        })
+        .collect()
+}
+
+/// Each memory of `folder` (not About me) with what meaning search embeds for it: the app's background fill.
+pub(crate) fn meaning_texts(fs: &VaultFs, folder: &str) -> Vec<(String, String)> {
+    memory_files(fs, folder).into_iter().filter(|f| !f.3).map(|(path, source, ..)| (path, recall_meaning::memory_text(&source))).collect()
+}
+
+/// About me and every memory in `folder` (not the README).
+fn load(fs: &VaultFs, folder: &str) -> (Option<Mem>, Vec<Mem>) {
     let mut about = None;
     let mut memories = Vec::new();
-    for path in files {
-        let k = key(&path);
-        if !k.ends_with(".md") || k == readme_key {
-            continue;
-        }
-        let Some((source, mtime)) = read_text(fs, &path, false) else { continue };
-        let memory = parse(&path, &source, &log::iso((mtime / 1000.0).max(0.0) as u64), k == about_key);
-        if k == about_key { about = Some(memory) } else { memories.push(memory) }
+    for (path, source, mtime, is_about) in memory_files(fs, folder) {
+        let memory = parse(&path, &source, &log::iso((mtime / 1000.0).max(0.0) as u64), is_about);
+        if is_about { about = Some(memory) } else { memories.push(memory) }
     }
     (about, memories)
 }
@@ -376,6 +494,7 @@ fn parse(path: &str, source: &str, file_time: &str, about: bool) -> Mem {
         replaces: text("replaces"),
         until: text("until").and_then(|u| iso_date(&u)),
         text: body.trim().to_owned(),
+        meaning_text: recall_meaning::memory_text(source),
     }
 }
 
@@ -685,6 +804,7 @@ fn replacers(all: &[Mem]) -> Vec<Option<usize>> {
 }
 
 /// A memory as recall gives it (`Recalled` in memory-recall.ts).
+#[derive(Clone)]
 struct Recalled<'a> {
     m: &'a Mem,
     score: f64,
@@ -693,6 +813,8 @@ struct Recalled<'a> {
     weak: bool,
     replaced_by: Option<&'a Mem>,
     ended: Option<&'a str>,
+    /// Found by meaning only: no word of the query is in it.
+    meaning_only: bool,
 }
 
 impl Recalled<'_> {
@@ -714,6 +836,9 @@ impl Recalled<'_> {
         ] {
             out[k] = v;
         }
+        if self.meaning_only {
+            out["meaningOnly"] = json!(true);
+        }
         out
     }
 }
@@ -721,11 +846,22 @@ impl Recalled<'_> {
 /// `recallMemories` (memory-recall.ts) on the files: with a query, the memories holding any of its words, the most
 /// first, weak matches after strong ones, replaced and ended memories last; without one, or when it matched nothing, the
 /// start-of-session set, or with `project` the brief. Answers as a window does (`answer.ts`).
-fn recall(call: &Call, about: Option<Mem>, all: &[Mem], now: i64) -> HostResult<Value> {
+/// The similarity source `recall` asks: thresholds and the query's similarity to each memory (path, text), or `None`.
+type Similarity<'a> = dyn Fn(&str, &[(&str, &str)]) -> Option<(Thresholds, Similar)> + 'a;
+
+fn recall(call: &Call, about: Option<Mem>, all: &[Mem], now: i64, similar: &Similarity<'_>) -> HostResult<Value> {
     let Call::Recall { query, filter, project, replaced, limit, .. } = call else { return Err(HostError::internal("Not recall")) };
     let by = replacers(all);
-    let recalled =
-        |i: usize| Recalled { m: &all[i], score: 0.0, matched: 0, of: 0, weak: false, replaced_by: by[i].map(|j| &all[j]), ended: all[i].ended(now) };
+    let recalled = |i: usize| Recalled {
+        m: &all[i],
+        score: 0.0,
+        matched: 0,
+        of: 0,
+        weak: false,
+        replaced_by: by[i].map(|j| &all[j]),
+        ended: all[i].ended(now),
+        meaning_only: false,
+    };
 
     // Project scope: an unknown project scopes nothing and lists the areas instead.
     let project = project.as_deref().filter(|p| !p.trim().is_empty());
@@ -753,6 +889,7 @@ fn recall(call: &Call, about: Option<Mem>, all: &[Mem], now: i64) -> HostResult<
     let terms = query.as_deref().map(recall_terms).unwrap_or_default();
     let mut ranked: Vec<Recalled<'_>> = Vec::new();
     let mut nothing = false;
+    let mut not_yet = 0;
     if !terms.is_empty() {
         let index: Vec<Index> = all.iter().map(Index::of).collect();
         // A word few memories hold says more than one most hold.
@@ -765,6 +902,7 @@ fn recall(call: &Call, about: Option<Mem>, all: &[Mem], now: i64) -> HostResult<
         let weight: Vec<f64> =
             (0..terms.len()).map(|i| (1.0 + (all.len() as f64 + 1.0) / (1.0 + found.iter().filter(|(_, w)| w[i] > 0).count() as f64)).ln()).collect();
         let most: f64 = weight.iter().map(|w| w * FIELD_WEIGHT).sum();
+        let mut by_words = Vec::new();
         for (i, where_) in &found {
             let mut r = recalled(*i);
             r.matched = where_.iter().filter(|w| **w > 0).count();
@@ -772,14 +910,24 @@ fn recall(call: &Call, about: Option<Mem>, all: &[Mem], now: i64) -> HostResult<
             r.score = where_.iter().zip(&weight).map(|(w, x)| f64::from(*w) * x).sum::<f64>() / most * boost;
             r.of = terms.len();
             r.weak = r.matched * 2 <= terms.len();
-            if filtered(&r) && keep(&r, &mut held) {
-                ranked.push(r);
-            }
+            by_words.push(r);
         }
         let tier = |r: &Recalled<'_>| if r.old() { 2 } else { u8::from(r.weak) };
-        ranked.sort_by(|a, b| {
+        by_words.sort_by(|a, b| {
             tier(a).cmp(&tier(b)).then_with(|| (b.score * SCORE_STEP).round().total_cmp(&(a.score * SCORE_STEP).round())).then_with(|| newest(a.m, b.m))
         });
+        let texts: Vec<(&str, &str)> = all.iter().map(|m| (m.path.as_str(), m.meaning_text.as_str())).collect();
+        let merged = match query.as_deref().and_then(|q| similar(q, &texts)) {
+            Some((thresholds, found)) => {
+                not_yet = found.not_yet;
+                let index: HashMap<&str, usize> = all.iter().enumerate().map(|(i, m)| (m.path.as_str(), i)).collect();
+                let meaning_only = |path: &str, weak: bool| index.get(path).map(|&i| Recalled { of: terms.len(), weak, meaning_only: true, ..recalled(i) });
+                with_meaning(&thresholds, &found.sims, by_words, meaning_only)
+            }
+            None => by_words,
+        };
+        // Project scope and the filters apply after the merge, exactly as to the words' list.
+        ranked = merged.into_iter().filter(|r| filtered(r) && keep(r, &mut held)).collect();
         nothing = ranked.is_empty();
     }
     if terms.is_empty() || nothing {
@@ -811,10 +959,48 @@ fn recall(call: &Call, about: Option<Mem>, all: &[Mem], now: i64) -> HostResult<
 
     let about = about.filter(|a| !a.text.is_empty() && (terms.is_empty() || nothing || terms.iter().any(|t| Index::of(a).holds(t) > 0)));
     let listed: Vec<Value> = ranked.iter().take(*limit as usize).map(|r| r.out(now)).collect();
-    Ok(json!({
+    let mut out = json!({
         "about": about.map(|a| a.out(now, true)), "memories": listed, "total": ranked.len(), "heldBack": held,
         "nothingMatched": nothing, "unknownProject": unknown,
-    }))
+    });
+    if not_yet > 0 {
+        out["notSearchable"] = json!(not_yet);
+    }
+    Ok(out)
+}
+
+/// `withMeaning` in memory-recall.ts: the word ranking and the memories close in meaning, fused. A weak word match joins
+/// the fusion only when meaning finds it too, and is a match (not weak) only at or above `sure`; one found by meaning
+/// alone below `sure` is weak; replaced and ended memories stay last.
+fn with_meaning<'a>(
+    t: &Thresholds,
+    sims: &[(String, f64)],
+    by_words: Vec<Recalled<'a>>,
+    meaning_only: impl Fn(&str, bool) -> Option<Recalled<'a>>,
+) -> Vec<Recalled<'a>> {
+    let found = recall_meaning::closest(sims, t.floor);
+    if found.is_empty() {
+        return by_words;
+    }
+    let sim: HashMap<&str, f64> = found.iter().map(|(p, s)| (p.as_str(), *s)).collect();
+    let near: Vec<String> = found.iter().map(|(p, _)| p.clone()).collect();
+    let strong: Vec<String> = by_words.iter().filter(|r| !r.weak).map(|r| r.m.path.clone()).collect();
+    let fused = recall_meaning::fuse(&strong, &near, t.k);
+    let in_fused: HashSet<&str> = fused.iter().map(String::as_str).collect();
+    let weak_only: Vec<String> = by_words.iter().filter(|r| r.weak && !in_fused.contains(r.m.path.as_str())).map(|r| r.m.path.clone()).collect();
+    let word: HashMap<&str, &Recalled<'a>> = by_words.iter().map(|r| (r.m.path.as_str(), r)).collect();
+    let mut merged: Vec<Recalled<'a>> = fused
+        .iter()
+        .chain(&weak_only)
+        .filter_map(|p| match (word.get(p.as_str()), sim.get(p.as_str())) {
+            (Some(w), Some(&s)) if w.weak && s >= t.sure => Some(Recalled { weak: false, ..(*w).clone() }),
+            (Some(w), _) => Some((*w).clone()),
+            (None, Some(&s)) => meaning_only(p, s < t.sure),
+            (None, None) => None,
+        })
+        .collect();
+    merged.sort_by_key(Recalled::old);
+    merged
 }
 
 // ------------------------------------------------------------------ frontmatter
@@ -1691,15 +1877,13 @@ Rules:
         assert_eq!(std::fs::read_to_string(root.join("Memory/README.md")).unwrap(), edited);
     }
 
-    /// The benchmark's parity check (spec, "Parity"): closed recall on the made-up set gives the app's top 3, written by
-    /// `pnpm bench:memory` to open-top3.json, for at least 95% of the questions (the link type needs the index).
-    #[test]
-    fn closed_recall_matches_the_apps_top_3_on_the_benchmark() {
+    /// The benchmark's set in a temporary Private Space, as bench.ts copies it (hand-written memories take their dates
+    /// from the file), and its questions but the link type (the hop needs the index).
+    fn bench_space() -> (tempfile::TempDir, Space, Vec<Value>) {
         let bench = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/memory-bench");
         let tmp = tempfile::tempdir().unwrap();
         let root = crate::paths::canonicalize_path(tmp.path()).unwrap().join("Notes");
         std::fs::create_dir_all(root.join("Memory")).unwrap();
-        // As bench.ts copies it: hand-written memories take their dates from the file.
         let file_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(parse_time("2026-06-01T03:00:00Z").unwrap() as u64);
         for entry in std::fs::read_dir(bench.join("set")).unwrap() {
             let entry = entry.unwrap();
@@ -1708,27 +1892,41 @@ Rules:
             std::fs::File::options().write(true).open(&to).unwrap().set_modified(file_time).unwrap();
         }
         let space = Space { label: "Notes".into(), root: root.to_string_lossy().into_owned(), folder: Some("Memory".into()) };
-        let open: Value = serde_json::from_str(&std::fs::read_to_string(bench.join("open-top3.json")).unwrap()).unwrap();
-        let now = parse_time("2026-12-07T00:00:00Z").unwrap();
         let mut questions = Vec::new();
         for file in ["questions.json", "holdout.json"] {
             let list: Value = serde_json::from_str(&std::fs::read_to_string(bench.join(file)).unwrap()).unwrap();
             questions.extend(list.as_array().unwrap().iter().filter(|q| q["type"] != "link").cloned());
         }
+        (tmp, space, questions)
+    }
+
+    fn bench_args(q: &Value) -> Value {
+        let mut args = json!({ "limit": 10 });
+        for k in ["query", "project", "since", "until"] {
+            if let Some(v) = q.get(k) {
+                args[k] = v.clone();
+            }
+        }
+        args
+    }
+
+    const BENCH_NOW: &str = "2026-12-07T00:00:00Z";
+
+    /// Closed recall on the benchmark gives the app's top 3 (`open`, written by `pnpm bench:memory`) for at least 95%
+    /// of the questions.
+    fn parity(open: &str, meaning: &dyn Lookup) {
+        let bench = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/memory-bench");
+        let (_tmp, space, questions) = bench_space();
+        let open: Value = serde_json::from_str(&std::fs::read_to_string(bench.join(open)).unwrap()).unwrap();
+        let now = parse_time(BENCH_NOW).unwrap();
         let mut differ = Vec::new();
         for q in &questions {
-            let mut args = json!({ "limit": 10 });
-            for k in ["query", "project", "since", "until"] {
-                if let Some(v) = q.get(k) {
-                    args[k] = v.clone();
-                }
-            }
-            let got = read(&space, &Call::parse("recall", &args).unwrap(), now).unwrap();
+            let got = read(&space, &Call::parse("recall", &bench_args(q)).unwrap(), now, meaning).unwrap();
             let top3: Vec<&str> = got["memories"].as_array().unwrap().iter().take(3).filter_map(|m| m["path"].as_str()).collect();
             let id = q["id"].as_str().unwrap();
             let want: Vec<&str> = open[id]
                 .as_array()
-                .unwrap_or_else(|| panic!("{id} is not in open-top3.json: run pnpm bench:memory"))
+                .unwrap_or_else(|| panic!("{id} is not in the open path's file: run pnpm bench:memory"))
                 .iter()
                 .filter_map(Value::as_str)
                 .collect();
@@ -1738,8 +1936,487 @@ Rules:
         }
         let agree = questions.len() - differ.len();
         println!("closed recall agrees on {agree} of {} questions; differ:\n{}", questions.len(), differ.join("\n"));
-        assert_eq!(open.as_object().unwrap().len(), questions.len(), "open-top3.json is out of date: run pnpm bench:memory");
+        assert_eq!(open.as_object().unwrap().len(), questions.len(), "the open path's file is out of date: run pnpm bench:memory");
         assert!(agree * 100 >= questions.len() * 95, "only {agree} of {} agree:\n{}", questions.len(), differ.join("\n"));
+    }
+
+    /// The benchmark's parity check (spec, "Parity"): closed recall on the made-up set gives the app's top 3, written by
+    /// `pnpm bench:memory` to open-top3.json, for at least 95% of the questions (the link type needs the index).
+    #[test]
+    fn closed_recall_matches_the_apps_top_3_on_the_benchmark() {
+        parity("open-top3.json", &NoMeaning);
+    }
+
+    /// Fixed similarities by question (meaning-sims.json), only for the memories asked, as bench.ts's `simsSource`.
+    struct Sims {
+        t: Thresholds,
+        sims: HashMap<String, HashMap<String, f64>>,
+    }
+
+    impl Sims {
+        fn bench() -> Sims {
+            let file: Value = serde_json::from_str(include_str!("../../../../tests/memory-bench/meaning-sims.json")).unwrap();
+            let t = Thresholds { floor: file["floor"].as_f64().unwrap(), sure: file["sure"].as_f64().unwrap(), k: file["k"].as_f64().unwrap() };
+            let sims = file["sims"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(q, row)| (q.clone(), row.as_object().unwrap().iter().map(|(p, s)| (p.clone(), s.as_f64().unwrap())).collect()))
+                .collect();
+            Sims { t, sims }
+        }
+    }
+
+    impl Lookup for Sims {
+        fn similar(&self, _: &str, query: &str, memories: &[(&str, &str)]) -> Option<(Thresholds, Similar)> {
+            let row = self.sims.get(query)?;
+            Some((self.t, Similar { sims: memories.iter().filter_map(|(p, _)| row.get(*p).map(|s| ((*p).to_owned(), *s))).collect(), not_yet: 0 }))
+        }
+    }
+
+    /// Phase 2 (plan Task 6): the same with meaning on in both paths, from the same fixed similarities.
+    #[test]
+    fn closed_recall_matches_the_apps_top_3_on_the_benchmark_with_meaning() {
+        parity("open-top3-meaning.json", &Sims::bench());
+    }
+
+    /// Without the module, closed recall is Phase 1 recall on every benchmark question, answer for answer.
+    #[test]
+    fn without_the_module_closed_recall_is_phase_1_recall() {
+        let (tmp, space, questions) = bench_space();
+        let installed = Installed::of(&tmp.path().join("data"));
+        let now = parse_time(BENCH_NOW).unwrap();
+        for q in &questions {
+            let call = Call::parse("recall", &bench_args(q)).unwrap();
+            assert_eq!(read(&space, &call, now, &installed).unwrap(), read(&space, &call, now, &NoMeaning).unwrap(), "{}", q["id"]);
+        }
+        assert!(!installed.warm.embedder.running(), "nothing was started");
+    }
+
+    // --------------------------------------------------- the merge, as memory-meaning.test.ts
+
+    /// Fixed similarities by file name (memory-meaning.test.ts's `source`); a memory it does not list has no vector.
+    struct Fixed(Vec<(&'static str, f64)>, Thresholds);
+
+    impl Lookup for Fixed {
+        fn similar(&self, _: &str, _: &str, memories: &[(&str, &str)]) -> Option<(Thresholds, Similar)> {
+            let sims = memories
+                .iter()
+                .filter_map(|(p, _)| self.0.iter().find(|(n, _)| p.strip_prefix("Memory/") == Some(n)).map(|(_, s)| ((*p).to_owned(), *s)))
+                .collect();
+            Some((self.1, Similar { sims, not_yet: 0 }))
+        }
+    }
+
+    const FLOOR: Thresholds = Thresholds { floor: 0.5, sure: 0.0, k: 60.0 };
+    const SURE: Thresholds = Thresholds { floor: 0.5, sure: 0.6, k: 60.0 };
+
+    fn mem_file(body: &str, kind: &str, title: &str, updated: &str, topic: Option<&str>, replaces: Option<&str>) -> String {
+        let mut lines = vec!["---".to_owned(), format!("kind: {kind}"), format!("title: \"{title}\""), format!("updated: {updated}")];
+        lines.extend(topic.map(|t| format!("topic: {t}")));
+        lines.push("certainty: stated".into());
+        lines.extend(replaces.map(|r| format!("replaces: {r}")));
+        lines.extend(["---".to_owned(), body.to_owned(), String::new()]);
+        lines.join("\n")
+    }
+
+    fn merge_space(extra: &[(&str, String)]) -> (tempfile::TempDir, Space) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = crate::paths::canonicalize_path(tmp.path()).unwrap().join("Notes");
+        std::fs::create_dir_all(root.join("Memory")).unwrap();
+        let mut files = vec![
+            (
+                "fonts.md",
+                mem_file("Headings use Inter, body text uses Source Serif.", "reference", "Fonts", "2026-12-06T00:00:00Z", Some("notes-app/fonts"), None),
+            ),
+            (
+                "release.md",
+                mem_file("Run pnpm release, then upload the dmg.", "reference", "Release steps", "2026-12-06T00:00:00Z", Some("notes-app/release"), None),
+            ),
+            ("stickers.md", mem_file("Stickers are printed by Printy.", "work", "Sticker printer", "2026-12-06T00:00:00Z", Some("sticker-shop/printer"), None)),
+        ];
+        files.extend(extra.iter().map(|(n, t)| (*n, t.clone())));
+        for (name, text) in files {
+            std::fs::write(root.join("Memory").join(name), text).unwrap();
+        }
+        (tmp, Space { label: "Notes".into(), root: root.to_string_lossy().into_owned(), folder: Some("Memory".into()) })
+    }
+
+    fn recall_in(space: &Space, args: Value, meaning: &dyn Lookup) -> Value {
+        let mut args = args;
+        args["limit"] = json!(10);
+        read(space, &Call::parse("recall", &args).unwrap(), parse_time(BENCH_NOW).unwrap(), meaning).unwrap()
+    }
+
+    fn names(found: &Value) -> Vec<&str> {
+        found["memories"].as_array().unwrap().iter().map(|m| m["path"].as_str().unwrap().trim_start_matches("Memory/")).collect()
+    }
+
+    #[test]
+    fn meaning_finds_a_memory_that_shares_no_word_with_the_question() {
+        let (_tmp, space) = merge_space(&[]);
+        let found = recall_in(&space, json!({ "query": "which typeface for headers" }), &Fixed(vec![("fonts.md", 0.8), ("release.md", 0.2)], FLOOR));
+        assert_eq!(found["nothingMatched"], false);
+        assert_eq!(names(&found), ["fonts.md"]);
+        assert_eq!(found["memories"][0]["meaningOnly"], true);
+    }
+
+    #[test]
+    fn a_meaning_only_match_below_sure_is_weak() {
+        let (_tmp, space) = merge_space(&[]);
+        let found = recall_in(&space, json!({ "query": "which typeface for headers" }), &Fixed(vec![("fonts.md", 0.55)], SURE));
+        assert_eq!(names(&found), ["fonts.md"]);
+        assert_eq!(found["memories"][0]["weak"], true);
+        let sure = recall_in(&space, json!({ "query": "which typeface for headers" }), &Fixed(vec![("fonts.md", 0.65)], SURE));
+        assert_eq!(sure["memories"][0]["weak"], false);
+    }
+
+    #[test]
+    fn below_the_floor_nothing_matched_still() {
+        let (_tmp, space) = merge_space(&[]);
+        let found = recall_in(&space, json!({ "query": "which typeface for headers" }), &Fixed(vec![("fonts.md", 0.45), ("release.md", 0.2)], FLOOR));
+        assert_eq!(found["nothingMatched"], true);
+        assert_eq!(names(&found), names(&recall_in(&space, json!({ "query": "which typeface for headers" }), &NoMeaning)));
+    }
+
+    #[test]
+    fn a_word_match_meaning_also_finds_keeps_its_word_line() {
+        let (_tmp, space) = merge_space(&[]);
+        let found = recall_in(&space, json!({ "query": "release steps" }), &Fixed(vec![("release.md", 0.7), ("fonts.md", 0.55)], FLOOR));
+        assert_eq!(names(&found), ["release.md", "fonts.md"]);
+        assert!(found["memories"][0].get("meaningOnly").is_none());
+        assert_eq!(found["memories"][0]["matched"], 2);
+    }
+
+    #[test]
+    fn a_clear_meaning_match_comes_before_a_weak_word_match_and_backs_one() {
+        let (_tmp, space) = merge_space(&[]);
+        let weak = |v: &Value| v["memories"].as_array().unwrap().iter().map(|m| m["weak"].as_bool().unwrap()).collect::<Vec<_>>();
+        // "release" alone is 1 of 3 words in release.md: a weak match, which meaning does not back.
+        let found = recall_in(&space, json!({ "query": "release font typeface" }), &Fixed(vec![("fonts.md", 0.8)], FLOOR));
+        assert_eq!(names(&found), ["fonts.md", "release.md"]);
+        assert!(weak(&found)[1]);
+        // Meaning backs the weak word match of release.md; fonts.md's ("font") stays weak.
+        let found = recall_in(&space, json!({ "query": "release font typeface" }), &Fixed(vec![("release.md", 0.7)], FLOOR));
+        assert_eq!(names(&found), ["release.md", "fonts.md"]);
+        assert_eq!(weak(&found), [false, true]);
+        // Only at or above `sure`.
+        let found = recall_in(&space, json!({ "query": "release font typeface" }), &Fixed(vec![("release.md", 0.55)], SURE));
+        assert_eq!(found["memories"].as_array().unwrap().iter().find(|m| m["path"] == "Memory/release.md").unwrap()["weak"], true);
+    }
+
+    #[test]
+    fn a_replaced_memory_never_outranks_its_replacement_however_close() {
+        let (_tmp, space) = merge_space(&[
+            ("old-host.md", mem_file("The site is hosted on Netlify.", "reference", "Netlify hosting", "2026-11-07T00:00:00Z", None, None)),
+            (
+                "new-host.md",
+                mem_file("The site moved to Cloudflare Pages.", "reference", "Cloudflare", "2026-12-05T00:00:00Z", None, Some("Memory/old-host.md")),
+            ),
+        ]);
+        let found = recall_in(&space, json!({ "query": "where does the website live" }), &Fixed(vec![("old-host.md", 0.9), ("new-host.md", 0.6)], FLOOR));
+        assert_eq!(names(&found), ["new-host.md", "old-host.md"]);
+        assert_eq!(found["memories"][1]["replacedBy"]["path"], "Memory/new-host.md");
+    }
+
+    #[test]
+    fn another_projects_work_found_only_by_meaning_is_held_back_and_counted() {
+        let (_tmp, space) = merge_space(&[]);
+        let found =
+            recall_in(&space, json!({ "query": "who makes the decals", "project": "notes-app" }), &Fixed(vec![("stickers.md", 0.8), ("fonts.md", 0.6)], FLOOR));
+        assert_eq!(names(&found), ["fonts.md"]);
+        assert_eq!(found["heldBack"], json!({ "sticker-shop": 1 }));
+    }
+
+    #[test]
+    fn a_failing_meaning_source_is_words_alone() {
+        let (_tmp, space) = merge_space(&[]);
+        let words = recall_in(&space, json!({ "query": "release steps" }), &NoMeaning);
+        assert_eq!(recall_in(&space, json!({ "query": "release steps" }), &Fixed(vec![], FLOOR)), words);
+    }
+
+    // --------------------------------------------------- the installed module, with a fake thoth-embed
+
+    /// Stops this test's own thoth-embed (`stop_meaning` would stop the other tests' too).
+    #[cfg(unix)]
+    fn stop(data: &Path) {
+        Installed::of(data).warm.embedder.stop();
+    }
+
+    /// Review Focus 3: a memory saved while Thoth is closed has no vector yet; the next recall, in other words, embeds it
+    /// on the spot and finds it by meaning.
+    #[cfg(unix)]
+    #[test]
+    fn a_memory_saved_closed_is_found_by_meaning_on_the_next_recall() {
+        let (tmp, data, root) = setup(on(), &[("Memory/release.md", "---\nkind: reference\ntitle: Release steps\n---\nRun pnpm release.\n")]);
+        crate::recall_meaning::fake::install(tmp.path(), crate::recall_meaning::fake::BY_WORD);
+        call(&data, "remember", json!({ "text": "Headings are set in Inter Bold; those fonts stay.", "kind": "reference", "title": "Heading set" })).unwrap();
+        let out = call(&data, "recall", json!({ "query": "which typeface for titles" })).unwrap();
+        let m = &out["structured"]["memories"];
+        assert_eq!(m[0]["path"], "Memory/heading-set.md", "{out}");
+        assert_eq!(m[0]["match"], "meaning match");
+        assert_eq!(m.as_array().unwrap().len(), 1, "release.md is not close");
+        assert!(out["text"].as_str().unwrap().contains("   meaning match.\n"), "{}", out["text"]);
+        // Its vector was stored, beside the search index (ADR-0046).
+        let dir = crate::index_home::database(&crate::index_home::canonical_base(tmp.path()).unwrap(), &root).unwrap();
+        let index = MeaningIndex::open(dir.parent().unwrap(), &ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() }).unwrap();
+        let text = recall_meaning::memory_text(&std::fs::read_to_string(root.join("Memory/heading-set.md")).unwrap());
+        assert_eq!(index.get(&[(recall_meaning::row_key("Memory/heading-set.md"), recall_meaning::text_hash(&text))]).unwrap().len(), 1);
+        stop(tmp.path());
+    }
+
+    /// More than 20 memories without a vector: 20 are placed now, the rest ranked by words, and the answer says so.
+    #[cfg(unix)]
+    #[test]
+    fn past_20_missing_vectors_the_rest_are_words_only_and_counted() {
+        let files: Vec<(String, String)> = (0..21).map(|i| (format!("Memory/m{i:02}.md"), format!("Memory {i}: the release fonts.\n"))).collect();
+        let refs: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let (tmp, data, _) = setup(on(), &refs);
+        crate::recall_meaning::fake::install(tmp.path(), crate::recall_meaning::fake::BY_WORD);
+        let out = call(&data, "recall", json!({ "query": "release fonts", "limit": 30 })).unwrap();
+        assert_eq!(out["structured"]["total"], 21, "the one not embedded is still found by words");
+        assert!(out["text"].as_str().unwrap().contains("1 memory not yet searchable by meaning: ranked by words only."), "{}", out["text"]);
+        assert!(out["structured"]["message"].as_str().unwrap().contains("1 memory not yet searchable by meaning"));
+        // The next recall places the last one.
+        let again = call(&data, "recall", json!({ "query": "release fonts", "limit": 30 })).unwrap();
+        assert!(!again["text"].as_str().unwrap().contains("searchable by meaning"), "{}", again["text"]);
+        stop(tmp.path());
+    }
+
+    /// Head of Development, Task 6: closed recall never fails because of meaning. Whatever goes wrong (no module, a
+    /// changed file, a program that exits at once or never answers), it answers by words, as without meaning, and in
+    /// normal time (a hang costs the query's 5 s timeout, then meaning is off for a minute).
+    #[cfg(unix)]
+    #[test]
+    fn closed_recall_never_fails_because_of_meaning() {
+        let files = [
+            ("Memory/release.md", "---\nkind: reference\ntitle: Release steps\n---\nRun pnpm release, then upload the dmg.\n"),
+            ("Memory/fonts.md", "---\nkind: reference\ntitle: Fonts\n---\nHeadings use Inter.\n"),
+        ];
+        let cases: [(&str, Option<&str>, bool); 4] = [
+            ("module missing", None, false),
+            ("a file changed on disk", Some(crate::recall_meaning::fake::BY_WORD), true),
+            ("the program exits at once", Some("#!/bin/sh\nexit 3\n"), false),
+            ("the program never answers", Some("#!/bin/sh\nexec sleep 30\n"), false),
+        ];
+        for (case, program, corrupt) in cases {
+            let (tmp, data, _) = setup(on(), &files);
+            if let Some(program) = program {
+                let model = crate::recall_meaning::fake::install(tmp.path(), program);
+                if corrupt {
+                    std::fs::write(model.join("model.onnx"), "changed").unwrap();
+                }
+            }
+            for query in ["release typeface", "which typeface"] {
+                let args = json!({ "query": query });
+                let started = std::time::Instant::now();
+                let got = call(&data, "recall", args.clone()).unwrap_or_else(|e| panic!("{case}: {e:?}"));
+                let took = started.elapsed();
+                let words = serve_with(&data, Some("Claude Code"), "recall", &args, &NoMeaning).unwrap().unwrap();
+                assert_eq!(got, words, "{case}: {query}");
+                assert!(took < std::time::Duration::from_secs(7), "{case}: {took:?}");
+            }
+            stop(tmp.path());
+        }
+    }
+
+    /// The meaning gate by hand (plan Task 6 Step 5, benchmark part), closed mode with the real model: run with
+    /// `THOTH_EMBED_MODEL_DIR` (voyage-4-nano with its config.json), `THOTH_EMBED_EXE` (a release thoth-embed) and
+    /// `ORT_DYLIB_PATH` (ONNX Runtime 1.28), `--ignored --nocapture`. Prints the cold start (hashing and model load
+    /// apart), Hit@3 by type, the round 4 counts, the stale rate and p95 per recall on the set and on 2,000 memories.
+    #[test]
+    #[ignore = "needs the real model; run by hand"]
+    fn real_meaning_gate_in_closed_mode() {
+        use crate::meaning::{EmbedKind, Program};
+        use std::time::{Duration, Instant};
+        let (Some(model_dir), Some(exe), Some(ort)) =
+            (std::env::var_os("THOTH_EMBED_MODEL_DIR"), std::env::var_os("THOTH_EMBED_EXE"), std::env::var_os("ORT_DYLIB_PATH"))
+        else {
+            println!("skipped: THOTH_EMBED_MODEL_DIR, THOTH_EMBED_EXE and ORT_DYLIB_PATH are needed");
+            return;
+        };
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        // The module as the app installs it, the files linked (or copied) in, hashed into files.json.
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().canonicalize().unwrap();
+        let modules = data.join("modules").join("ocr");
+        let put = |dir: PathBuf, files: Vec<(String, PathBuf)>| {
+            use sha2::{Digest, Sha256};
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut hashes = serde_json::Map::new();
+            for (name, from) in files {
+                let to = dir.join(&name);
+                if std::fs::hard_link(&from, &to).is_err() {
+                    std::fs::copy(&from, &to).unwrap();
+                }
+                let mut hash = Sha256::new();
+                std::io::copy(&mut std::fs::File::open(&to).unwrap(), &mut hash).unwrap();
+                hashes.insert(name, json!(hash.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>()));
+            }
+            std::fs::write(dir.join("files.json"), Value::Object(hashes).to_string()).unwrap();
+            dir
+        };
+        let runtime = put(modules.join("runtime/1.28.0"), vec![(crate::modules::ORT.to_owned(), PathBuf::from(&ort))]);
+        let program = put(modules.join("meaning/program/0.1.0"), vec![(crate::modules::EMBED_EXE.to_owned(), PathBuf::from(&exe))]);
+        let model_files = std::fs::read_dir(&model_dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_file())
+            .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), p))
+            .collect();
+        let model = put(modules.join("meaning/models/voyage-4-nano.q4-1"), model_files);
+        std::fs::write(model.join(recall_meaning::THRESHOLDS_FILE), r#"{"floor":0.3,"sure":0.56,"k":60}"#).unwrap();
+        std::fs::write(modules.join("state.json"), r#"{"active":{"runtime":"1.28.0","embed":"0.1.0","meaning":"voyage-4-nano.q4-1"}}"#).unwrap();
+
+        // 1. The cold start's two parts, apart: hashing every file, then the program's start and model load.
+        let mut hashing = Vec::new();
+        for (name, dir) in [("runtime", &runtime), ("program", &program), ("model", &model)] {
+            let t = Instant::now();
+            assert!(crate::modules::store::verified(dir));
+            hashing.push((name, ms(t.elapsed())));
+        }
+        let fixed = Program { exe: program.join(crate::modules::EMBED_EXE), ort: Some(runtime.join(crate::modules::ORT)), model: model.clone() };
+        let direct = Embedder::new(EmbedProgram::new(move || Ok(fixed.clone())), CLOSED_IDLE);
+        let t = Instant::now();
+        direct.embed(EmbedKind::Query, &["which typeface do titles use".into()], Duration::from_secs(60)).unwrap();
+        let first = ms(t.elapsed());
+        let t = Instant::now();
+        direct.embed(EmbedKind::Query, &["which font for body text".into()], Duration::from_secs(60)).unwrap();
+        let warm_query = ms(t.elapsed());
+        println!("## Cold start (closed mode)\n");
+        for (name, took) in &hashing {
+            println!("- hashing {name}: {took:.0} ms");
+        }
+        println!("- hashing, all: {:.0} ms", hashing.iter().map(|h| h.1).sum::<f64>());
+        println!("- program start + model load + first query: {first:.0} ms (a warm query: {warm_query:.1} ms; load ≈ {:.0} ms)", first - warm_query);
+
+        // 2. The benchmark set, its vectors filled first (as the app's background fill would), timed.
+        let (_set, space, _) = bench_space();
+        let fs = open(&space).unwrap();
+        let texts = meaning_texts(&fs, "Memory");
+        let pairs: Vec<(&str, &str)> = texts.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let index_dir = crate::index_home::database(&crate::index_home::canonical_base(&data).unwrap(), Path::new(&space.root)).unwrap();
+        let index = MeaningIndex::open(index_dir.parent().unwrap(), &ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() }).unwrap();
+        let t = Instant::now();
+        let filled = Searcher::default().fill(&direct, &index, &pairs);
+        println!("- fill of the set: {filled} memories in {:.1} s", t.elapsed().as_secs_f64());
+        direct.stop();
+
+        // 3. The first closed recall after a cold start: hashing, start, load, query and the recall itself.
+        let installed = Installed::of(&data);
+        let now = parse_time(BENCH_NOW).unwrap();
+        let ask = |q: &Value, meaning: &dyn Lookup| {
+            let t = Instant::now();
+            let got = read(&space, &Call::parse("recall", &bench_args(q)).unwrap(), now, meaning).unwrap();
+            (got, ms(t.elapsed()))
+        };
+        let (_, cold) = ask(&json!({ "query": "which typeface do the titles use" }), &installed);
+        println!("- first closed recall after a cold start: {cold:.0} ms\n");
+
+        // 4. Every question file, closed, with meaning.
+        let bench = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/memory-bench");
+        let load_q = |f: &str| serde_json::from_str::<Value>(&std::fs::read_to_string(bench.join(f)).unwrap()).unwrap().as_array().unwrap().clone();
+        struct Row {
+            q: Value,
+            paths: Vec<String>,
+            honest_none: bool,
+            all_weak: bool,
+            ms: f64,
+        }
+        let run = |qs: &[Value], meaning: &dyn Lookup| -> Vec<Row> {
+            qs.iter()
+                .map(|q| {
+                    let (got, took) = ask(q, meaning);
+                    let memories = got["memories"].as_array().unwrap();
+                    let paths: Vec<String> = memories.iter().map(|m| m["path"].as_str().unwrap().to_owned()).collect();
+                    let all_weak = memories.iter().all(|m| m["weak"] == true);
+                    let honest_none = paths.is_empty() || got["nothingMatched"] == true || all_weak;
+                    Row { q: q.clone(), paths, honest_none, all_weak, ms: took }
+                })
+                .collect()
+        };
+        let hit = |r: &Row| {
+            let rel = r.q["relevant"].as_object().unwrap();
+            if rel.is_empty() { r.honest_none } else { r.paths.iter().take(3).any(|p| rel.get(p).and_then(Value::as_u64) == Some(2)) }
+        };
+        let stale_win = |r: &Row| {
+            let rank = |p: &str| r.paths.iter().position(|x| x == p).unwrap_or(usize::MAX);
+            let best = r.q["relevant"].as_object().unwrap().iter().filter(|(_, g)| g.as_u64() == Some(2)).map(|(p, _)| rank(p)).min().unwrap_or(usize::MAX);
+            r.q.get("mustNotOutrank").and_then(Value::as_array).is_some_and(|m| m.iter().any(|p| rank(p.as_str().unwrap()) < best))
+        };
+        let p95 = |mut v: Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v[((0.95 * v.len() as f64).ceil() as usize).max(1) - 1]
+        };
+        let main: Vec<Value> = [load_q("questions.json"), load_q("holdout.json")].concat();
+        for (label, meaning) in [("words only", &NoMeaning as &dyn Lookup), ("with meaning", &installed as &dyn Lookup)] {
+            let rows = run(&main, meaning);
+            println!("### questions.json + holdout.json, closed, {label}\n\n| type | Hit@3 | stale |\n|---|---|---|");
+            for t in ["paraphrase", "keyword", "stale", "project", "time", "link", "thai", "none"] {
+                let of: Vec<&Row> = rows.iter().filter(|r| r.q["type"] == t).collect();
+                let stale: Vec<&&Row> = of.iter().filter(|r| r.q.get("mustNotOutrank").is_some()).collect();
+                let rate = if stale.is_empty() { 0.0 } else { stale.iter().filter(|r| stale_win(r)).count() as f64 / stale.len() as f64 };
+                println!("| {t} ({}) | {:.2} | {rate:.2} |", of.len(), of.iter().filter(|r| hit(r)).count() as f64 / of.len() as f64);
+            }
+            let stale: Vec<&Row> = rows.iter().filter(|r| r.q.get("mustNotOutrank").is_some()).collect();
+            println!(
+                "| overall ({}) | {:.2} | {:.2} |\n\np95 per recall: {:.1} ms\n",
+                rows.len(),
+                rows.iter().filter(|r| hit(r)).count() as f64 / rows.len() as f64,
+                stale.iter().filter(|r| stale_win(r)).count() as f64 / stale.len().max(1) as f64,
+                p95(rows.iter().map(|r| r.ms).collect())
+            );
+        }
+        // Round 4's counts (the spike's table), with meaning.
+        let none: Vec<Value> = main.iter().filter(|q| q["type"] == "none").cloned().collect();
+        let offtopic = load_q("meaning-offtopic.json");
+        let blind = [load_q("meaning-holdout.json"), load_q("meaning-holdout-2.json")].concat();
+        let thai = load_q("meaning-thai.json");
+        let honesty = run(&[none, offtopic].concat(), &installed);
+        let blind_rows = run(&blind, &installed);
+        let thai_rows = run(&thai, &installed);
+        let para: Vec<&Value> = main.iter().filter(|q| q["type"] == "paraphrase").collect();
+        let para_rows = run(&para.into_iter().cloned().collect::<Vec<_>>(), &installed);
+        println!("### Round 4's counts, closed, with meaning\n");
+        println!("- off-topic wrongly answered: {} of {}", honesty.iter().filter(|r| !hit(r)).count(), honesty.len());
+        println!(
+            "- blind Hit@3: {} of {}, shown as good: {}",
+            blind_rows.iter().filter(|r| hit(r)).count(),
+            blind_rows.len(),
+            blind_rows.iter().filter(|r| hit(r) && !r.all_weak).count()
+        );
+        println!("- Thai: {} of {}", thai_rows.iter().filter(|r| hit(r)).count(), thai_rows.len());
+        println!("- paraphrase (15): {:.2}\n", para_rows.iter().filter(|r| hit(r)).count() as f64 / para_rows.len() as f64);
+
+        // 5. p95 on 2,000 memories (the folder's limit): filler memories, filled first, then 3 rounds of the questions.
+        let mut seed: u64 = 7;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed >> 33
+        };
+        let root = Path::new(&space.root);
+        let have = texts.len();
+        for i in 0..(2000 - have) {
+            let words: Vec<String> =
+                (0..(30 + next() % 40)).map(|_| (0..(3 + next() % 6)).map(|_| b"jkqvxz"[(next() % 6) as usize] as char).collect()).collect();
+            std::fs::write(
+                root.join(format!("Memory/filler-{i:04}.md")),
+                format!("---\nkind: note\ntitle: Filler {i}\nupdated: 2026-0{}-1{}T10:00:00Z\n---\n{}.\n", 1 + next() % 9, next() % 9, words.join(" ")),
+            )
+            .unwrap();
+        }
+        let texts = meaning_texts(&fs, "Memory");
+        let pairs: Vec<(&str, &str)> = texts.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let t = Instant::now();
+        let filled = Searcher::default().fill(&installed.warm.embedder, &index, &pairs);
+        println!("### 2,000 memories\n\n- fill: {filled} memories in {:.1} s", t.elapsed().as_secs_f64());
+        let mut times = Vec::new();
+        for _ in 0..3 {
+            times.extend(run(&main, &installed).into_iter().map(|r| r.ms));
+        }
+        let words_times: Vec<f64> = run(&main, &NoMeaning).into_iter().map(|r| r.ms).collect();
+        println!("- p95 per recall, with meaning (warm): {:.1} ms; words only: {:.1} ms", p95(times), p95(words_times));
+        installed.warm.embedder.stop();
     }
 
     #[test]

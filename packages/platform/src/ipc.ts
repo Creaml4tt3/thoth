@@ -63,6 +63,12 @@ export type HostErrorCode =
   | "OCR_TIMEOUT"
   | "OCR_CANCELLED"
   | "OCR_FAILED"
+  /** Meaning search (Phase 2): another download runs, meaning search itself is downloading, it is not downloaded yet, it could not start or answered wrongly, or its files changed on disk. */
+  | "MODULE_BUSY"
+  | "MEANING_BUSY"
+  | "MEANING_NOT_INSTALLED"
+  | "MEANING_FAILED"
+  | "MEANING_CHANGED"
   | "INTERNAL";
 
 export interface HostError {
@@ -332,15 +338,17 @@ export interface Commands {
    */
   "update.restart": { args: { evenIfRunning?: boolean; reopen?: string }; result: RestartAnswer };
   // ---- The OCR module (ADR-0055). Desktop only: the host downloads, checks and runs it; nothing leaves the computer.
+  // `module` picks the card: `"ocr"` (the default; `model` names the model) or `"meaning"` (meaning search, one model; the
+  // answer is then a `MeaningModuleStatus`, which `remoteModules` narrows).
   /** The module and its two models. `refresh`: read the signed model list now (Settings → Modules opened). */
-  "module.status": { args: { refresh?: boolean }; result: ModuleStatus };
-  /** Download was clicked: the model, and the program too if it is missing or older. Progress comes as `module.progress`. */
-  "module.install": { args: { model: OcrModel }; result: ModuleStatus };
-  "module.cancel": { args: Record<string, never>; result: ModuleStatus };
+  "module.status": { args: { refresh?: boolean; module?: ModuleName }; result: ModuleStatus };
+  /** Download was clicked: the model, and the program too if it is missing or older. Progress comes as `module.progress` (meaning: `module.meaning.progress`). */
+  "module.install": { args: { model?: OcrModel; module?: ModuleName }; result: ModuleStatus };
+  "module.cancel": { args: { module?: ModuleName }; result: ModuleStatus };
   /** Removes a model (a read going is stopped first); the program goes with the last one. */
-  "module.remove": { args: { model: OcrModel }; result: ModuleStatus };
-  /** "Update OCR models automatically" (off by default). */
-  "module.settings": { args: { autoUpdate: boolean }; result: ModuleStatus };
+  "module.remove": { args: { model?: OcrModel; module?: ModuleName }; result: ModuleStatus };
+  /** "Update OCR models automatically" (off by default); meaning search has its own switch. */
+  "module.settings": { args: { autoUpdate: boolean; module?: ModuleName }; result: ModuleStatus };
   /**
    * Request bytes: the image (PNG or JPEG, up to 20 MB) or the PDF (up to 50 MB; the first 50 pages). `model` omitted:
    * Fast if it is downloaded, else Second opinion. Pages read come as `ocr.progress`.
@@ -348,6 +356,26 @@ export interface Commands {
   "ocr.read": { args: { kind: "image" | "pdf"; model?: OcrModel }; result: { model: OcrModel; pages: { text: string; source: "ocr" | "text" }[]; total?: number } };
   /** Stops the read going (it answers `OCR_CANCELLED`). */
   "ocr.cancel": { args: Record<string, never>; result: null };
+  // ---- Meaning search in recall (Phase 2, spec 2026-12-07 part 5). Desktop only; null whenever it cannot help.
+  /** The installed meaning model's thresholds; null: not installed. */
+  "meaning.status": { args: Record<string, never>; result: MeaningSettings | null };
+  /**
+   * The query's similarity to each memory asked (vault-relative paths). A memory without a vector is embedded now, at
+   * most 20 per call; `notYet` counts the rest. Null: no meaning this time (recall uses words).
+   */
+  "meaning.similar": { args: { vault: string; query: string; paths: string[] }; result: MeaningSimilar | null };
+  /** Embeds every memory of `folder` that has no vector yet, in the background; returns at once. */
+  "meaning.fill": { args: { vault: string; folder: string }; result: null };
+  // ---- Meaning search over all notes (Phase 2, spec part 6): a switch per Private Space, kept by the host.
+  /** Whether this Private Space's notes are searched by meaning too (default `memories`: memories only). */
+  "meaning.scope.get": { args: { vault: string }; result: MeaningScopeState };
+  /**
+   * Sets it. `all` starts the first build in the background (progress as `meaning.build.progress`) if the module is
+   * installed, else when it is; `memories` deletes every page vector. Returns the scope now kept.
+   */
+  "meaning.scope.set": { args: { vault: string; scope: MeaningScope }; result: MeaningScope };
+  /** The pages closest in meaning to `query`, best piece each; null when the scope is `memories` or meaning cannot help. */
+  "meaning.pages": { args: { vault: string; query: string; limit: number }; result: MeaningPages | null };
   // ---- Connected apps (ADR-0021). Desktop only: other apps read shared Private Spaces through `thoth-mcp`.
   "mcp.settings": { args: Record<string, never>; result: ConnectedAppsSettings };
   /**
@@ -826,6 +854,79 @@ export interface ApiCallResult {
   body: string;
   /** With `responseBytes`, a successful response's body, base64. */
   bodyBase64?: string;
+}
+
+/** `MeaningOptions` of `@thoth/local-store`, from the installed model's list entry. */
+export interface MeaningSettings {
+  floor: number;
+  sure: number;
+  k: number;
+}
+
+export interface MeaningSimilar {
+  /** [path, cosine similarity], for the memories that have a vector, in the order asked. */
+  similar: [string, number][];
+  /** Memories left to words this time. */
+  notYet: number;
+}
+
+export type MeaningScope = "memories" | "all";
+
+/** `meaning.scope.get`: the switch, and the page build running now for this Private Space (null: none), so a window that opens mid-build shows it. */
+export interface MeaningScopeState {
+  scope: MeaningScope;
+  building: { done: number; total: number } | null;
+}
+
+export type ModuleName = "ocr" | "meaning";
+
+export type MeaningJob =
+  | { state: "idle" }
+  | { state: "downloading"; received: number; total: number | null }
+  | { state: "checking" }
+  | { state: "failed"; reason: "offline" | "verify" | "disk" | "cancelled" | "failed" | "test" };
+
+/** Meaning search's card (`module.status` with `module: "meaning"`). `reason` says why it is not available. */
+export interface MeaningModuleStatus {
+  available: boolean;
+  reason: "computer" | "build" | null;
+  model: string | null;
+  installed: string | null;
+  program: string | null;
+  /** The newer model version the signed list offers, if any. */
+  update: string | null;
+  downloadSize: number;
+  /** Bytes the downloaded model uses. */
+  size: number;
+  offered: boolean;
+  autoUpdate: boolean;
+  job: MeaningJob;
+}
+
+/** The host's `meaning.fill.progress` event: memories embedded so far, of those to do. */
+export interface MeaningFillProgress {
+  vault: string;
+  done: number;
+  total: number;
+  /** Only on the last event of a fill that stopped on an error: the host's code for it (`MEANING_FAILED`, …). */
+  failed?: string;
+}
+
+/** The pages of a `meaning.pages` answer, closest first, with the model's numbers `search` merges them by. */
+export interface MeaningPages {
+  hits: { path: string; similarity: number; snippet: string }[];
+  floor: number;
+  sure: number;
+  k: number;
+}
+
+/** The host's `meaning.build.progress` event: the pieces of a Private Space's pages embedded so far, of those to do. */
+export interface MeaningBuildProgress {
+  vault: string;
+  done: number;
+  total: number;
+  /** Only on the last event of a build that stopped on an error: the host's code for it. */
+  failed?: string;
 }
 
 export type CommandName = keyof Commands;

@@ -7,7 +7,7 @@ import type { FakeHistory } from "./history.ts";
 import type { FakeBackups } from "./backups.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ConnectedApps, FolderContents, Links, Modules, Platform, Updates, VaultChangedEvent, VaultConnection, Windows } from "@thoth/platform";
+import type { ConnectedApps, FolderContents, Links, MeaningSearch, Modules, Platform, Updates, VaultChangedEvent, VaultConnection, Windows } from "@thoth/platform";
 import { sha256Hex } from "@thoth/domain";
 import { NodeSqlDriver, NodeVaultFs } from "@thoth/local-store/node";
 import { openNodeSourceHost } from "@thoth/importer-core/node";
@@ -141,7 +141,7 @@ export function createFakeWindows(): FakeWindows {
 }
 
 export function createNodePlatform(
-  options: { vault?: string | null; servers?: FakeServers; agents?: { dataDir: string; searchDirs: string[] }; windows?: FakeWindows; recent?: string[]; links?: Links; updates?: Updates; connectedApps?: ConnectedApps; modules?: Modules; history?: FakeHistory; backups?: FakeBackups } = {},
+  options: { vault?: string | null; servers?: FakeServers; agents?: { dataDir: string; searchDirs: string[] }; windows?: FakeWindows; recent?: string[]; links?: Links; updates?: Updates; connectedApps?: ConnectedApps; modules?: Modules; history?: FakeHistory; backups?: FakeBackups; meaning?: MeaningSearch } = {},
 ): NodePlatform {
   const listeners = new Set<Listener>();
   const connections: VaultConnection[] = [];
@@ -190,6 +190,7 @@ export function createNodePlatform(
         sql,
         ...(options.history ? { history: options.history } : {}),
         ...(options.backups ? { backups: options.backups } : {}),
+        ...(options.meaning ? { meaning: options.meaning } : {}),
         async trash(path, options) {
           if (options?.expectedHash !== undefined && sha256Hex(await fs.readFile(path).catch(() => new Uint8Array())) !== options.expectedHash)
             throw Object.assign(new Error(`"${path}" changed since`), { code: "CONFLICT" });

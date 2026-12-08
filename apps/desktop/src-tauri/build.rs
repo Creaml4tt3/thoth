@@ -29,6 +29,11 @@ pub const TAURI_COMMANDS: &[&str] = &[
     // The OCR module (ADR-0055): the host downloads, checks and runs it; the webview gets these commands and progress
     // events. `ocr_read` carries the image or PDF bytes to the host, which gives them to the program on stdin only.
     "module_status", "module_install", "module_cancel", "module_remove", "module_settings", "ocr_read", "ocr_cancel",
+    // Meaning search in recall (Phase 2): the host embeds memory text with its own thoth-embed; the webview gets
+    // similarities, never the program or the vectors.
+    "meaning_status", "meaning_similar", "meaning_fill",
+    // Meaning search over all notes: the per-Space switch and the pages closest in meaning.
+    "meaning_scope_get", "meaning_scope_set", "meaning_pages",
     // Connected apps (ADR-0021): the settings, the Allow or Deny, a window's answer and the log; thoth-mcp's socket is
     // the host's own.
     "mcp_settings", "mcp_configure", "mcp_decide", "mcp_forget", "mcp_answer", "mcp_log",

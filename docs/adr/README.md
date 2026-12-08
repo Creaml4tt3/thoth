@@ -70,6 +70,8 @@ trade-off.
 | [0058](0058-second-brain.md) | Second brain: agents use Thoth, import, and memories on the Board (amends 0052, 0056) | Accepted 2026-11-30 |
 | [0059](0059-page-history-and-backups.md) | Page history and backups on this computer, and history for workspace pages (refines 0035, 0046) | Proposed 2026-12-01 |
 | [0060](0060-page-templates.md) | Page templates: template or blank at "New page", starters written on first use (refines 0050, 0051) | Accepted 2026-12-03 |
+| [0061](0061-memory-recall-phase-1.md) | Agent memory recall, Phase 1: coverage ranking, `asks`, replaced and ended memories, project scope (amends 0052) | Accepted 2026-12-07 |
+| [0062](0062-memory-meaning-search.md) | Agent memory Phase 2: meaning search as a download, memories first, all notes per Private Space (amends 0055, 0061) | Accepted 2026-12-07 |
 
 Template: [0000-template.md](0000-template.md).
 

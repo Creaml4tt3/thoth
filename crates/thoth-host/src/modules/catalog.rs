@@ -1,6 +1,8 @@
-//! What the OCR module can install: the program for this target (`runtime.json`, compiled in) and the models (the
-//! signed model list, or its compiled-in copy). Every URL is under `https://download.thothnotes.com/modules/`, every
-//! file name is a plain name and every version a plain folder name, whatever list they come from.
+//! What the modules can install. OCR: the program for this target (`runtime.json`, compiled in) and the models (the
+//! signed model list, or its compiled-in copy). Meaning search: its own signed list, `meaning.json` (`MeaningList`),
+//! with the program and the model; ONNX Runtime is the one in `runtime.json`, shared with OCR. Every URL is under
+//! `https://download.thothnotes.com/modules/`, every file name is a plain name and every version a plain folder name,
+//! whatever list they come from.
 use super::TARGET;
 use crate::error::{HostError, HostResult};
 use crate::updates::Version;
@@ -11,8 +13,11 @@ pub const BASE: &str = "https://download.thothnotes.com/modules/";
 pub const LIST_URL: &str = "https://download.thothnotes.com/modules/models.json";
 const RUNTIME_JSON: &str = include_str!("runtime.json");
 const MODELS_JSON: &str = include_str!("models.json");
-/// The model list's minisign public key (Tauri's format: base64 of the `.pub` file's text).
-const PUBLIC_KEY: &str = include_str!("modules.pub");
+/// Where the meaning search list is read (`meaning.json.sig` next to it).
+pub const MEANING_URL: &str = "https://download.thothnotes.com/modules/meaning.json";
+const MEANING_JSON: &str = include_str!("meaning.json");
+/// The minisign public key of both signed lists (Tauri's format: base64 of the `.pub` file's text).
+pub(crate) const PUBLIC_KEY: &str = include_str!("modules.pub");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -99,7 +104,7 @@ impl Catalog {
         Self::from_signed_with(json, sig, last_serial, PUBLIC_KEY)
     }
 
-    fn from_signed_with(json: &[u8], sig: &str, last_serial: u64, key: &str) -> HostResult<Catalog> {
+    pub(crate) fn from_signed_with(json: &[u8], sig: &str, last_serial: u64, key: &str) -> HostResult<Catalog> {
         verify(json, sig, key)?;
         let list = parse_list(json)?;
         if list.serial < last_serial {
@@ -119,6 +124,140 @@ impl Catalog {
         // The list names a model once (its newest), but a list with several is read the same way: the last one wins.
         self.list.models.iter().rfind(runnable)
     }
+}
+
+/// The meaning search list, `meaning.json`, signed as `models.json` (`meaning.json.sig`, the same key and scheme). Its own
+/// list because apps already shipped accept only `fast` and `second` in `models.json` and would refuse the whole list,
+/// OCR updates included, for an unknown id. The layout (every field required unless marked):
+///
+/// ```json
+/// {
+///   "serial": 1,                         // never lower than the last one this app read (a rollback otherwise)
+///   "program": {                         // thoth-embed, the same version on every target
+///     "version": "0.1.0",                // a plain folder name: <app-data>/modules/ocr/meaning/program/<version>/
+///     "protocol": 1,                     // thoth-embed --version; this app speaks meaning::PROTOCOL
+///     "targets": {                       // a target missing here is not offered meaning search
+///       "aarch64-apple-darwin": [
+///         { "name": "thoth-embed", "url": "https://download.thothnotes.com/modules/meaning/program/0.1.0/aarch64-apple-darwin/thoth-embed.gz",
+///           "size": 1234567, "sha256": "<sha256 of the .gz>", "executable": true },
+///         { "name": "NOTICE.txt", "url": "…/NOTICE.txt.gz", "size": 1234, "sha256": "…" }
+///       ],
+///       "x86_64-pc-windows-msvc": [ { "name": "thoth-embed.exe", …, "executable": true }, … ],
+///       "x86_64-unknown-linux-gnu": [ … ]
+///     }
+///   },
+///   "models": [                          // the newest runnable entry wins (minApp, protocol)
+///     {
+///       "id": "voyage-4-nano",           // [a-z0-9-]; with the version, the key of every stored vector
+///       "version": "q4-20261207",        // folder <app-data>/modules/ocr/meaning/models/<id>.<version>/
+///       "minApp": "0.13.0",
+///       "protocol": 1,                   // must equal the program's
+///       "files": [                       // model.onnx, its weights, tokenizer.json, config.json, NOTICE; `targets` optional
+///         { "name": "model.onnx", "url": "https://download.thothnotes.com/modules/meaning/models/voyage-4-nano/q4-20261207/model.onnx.gz",
+///           "size": 123, "sha256": "…" },
+///         { "name": "model_q4.onnx_data", … }, { "name": "tokenizer.json", … }, { "name": "config.json", … }
+///       ],
+///       "testQuery": "Which typeface do the headings use?",                          // embedded as a query and a
+///       "testPassage": "Titles are set in Inter Bold; body text uses Source Serif.", // passage before a new model
+///       "testMin": 0.45,                 // is switched in: their cosine must be at least this, else the old one stays
+///                                        // (voyage-4-nano: 0.589; an off-topic passage 0.135; tests/meaning.rs)
+///       "floor": 0.30, "sure": 0.56,     // below floor: no meaning match; floor..sure: a weak match (spec part 5)
+///       "k": 60                          // the reciprocal rank fusion constant
+///     }
+///   ]
+/// }
+/// ```
+///
+/// ONNX Runtime is not in this list: it is `runtime.json`'s, the one OCR uses, downloaded once for both.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MeaningList {
+    pub serial: u64,
+    pub program: MeaningProgram,
+    pub models: Vec<MeaningEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MeaningProgram {
+    pub version: String,
+    pub protocol: u32,
+    pub targets: std::collections::BTreeMap<String, Vec<ModuleFile>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeaningEntry {
+    pub id: String,
+    pub version: String,
+    pub min_app: String,
+    pub protocol: u32,
+    pub files: Vec<ModuleFile>,
+    pub test_query: String,
+    pub test_passage: String,
+    pub test_min: f32,
+    pub floor: f32,
+    pub sure: f32,
+    pub k: u32,
+}
+
+impl MeaningEntry {
+    /// Its folder in the store: `<id>.<version>`, so the folder alone names the model (`ModelKey::installed`).
+    pub fn folder(&self) -> String {
+        format!("{}.{}", self.id, self.version)
+    }
+}
+
+impl MeaningList {
+    /// The app's own copy. Empty until the module is published: nothing is offered before the signed list is read.
+    pub fn compiled() -> MeaningList {
+        // Checked by `the_compiled_meaning_list_is_good`: a broken copy is a build that can't ship.
+        parse_meaning(MEANING_JSON.as_bytes()).expect("meaning.json")
+    }
+
+    /// The signed list, checked as `Catalog::from_signed`: the compiled-in key, a serial not below `last_serial`.
+    pub fn from_signed(json: &[u8], sig: &str, last_serial: u64) -> HostResult<MeaningList> {
+        Self::from_signed_with(json, sig, last_serial, PUBLIC_KEY)
+    }
+
+    pub(crate) fn from_signed_with(json: &[u8], sig: &str, last_serial: u64, key: &str) -> HostResult<MeaningList> {
+        verify(json, sig, key)?;
+        let list = parse_meaning(json)?;
+        if list.serial < last_serial {
+            return Err(HostError::not_allowed(format!("the meaning list's serial {} is below {last_serial}", list.serial)));
+        }
+        Ok(list)
+    }
+
+    /// thoth-embed's files for this target; `None`: not offered here.
+    pub fn program_files(&self) -> Option<&[ModuleFile]> {
+        self.program.targets.get(TARGET).map(Vec::as_slice).filter(|f| !f.is_empty())
+    }
+
+    /// The newest model this app can run: `minApp` <= `app`, and the program and the model speak this app's protocol.
+    pub fn model(&self, app: &Version) -> Option<&MeaningEntry> {
+        if self.program.protocol != crate::meaning::PROTOCOL {
+            return None;
+        }
+        self.models.iter().rfind(|m| m.protocol == self.program.protocol && Version::parse(&m.min_app).is_some_and(|min| min <= *app))
+    }
+}
+
+/// Reads a meaning list strictly: as `parse_list`, and thresholds that make sense.
+pub fn parse_meaning(json: &[u8]) -> HostResult<MeaningList> {
+    let list: MeaningList = serde_json::from_slice(json).map_err(|e| HostError::bad_argument(format!("the meaning list is not valid: {e}")))?;
+    plain_name(&list.program.version)?;
+    for f in list.program.targets.values().flatten().chain(list.models.iter().flat_map(|m| &m.files)) {
+        check_file(f)?;
+    }
+    for m in &list.models {
+        let id_ok = !m.id.is_empty() && m.id.len() <= 40 && m.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        let sensible = (-1.0..=1.0).contains(&m.floor) && m.floor <= m.sure && m.sure <= 1.0 && (-1.0..=1.0).contains(&m.test_min) && m.k >= 1;
+        if !id_ok || !sensible {
+            return Err(HostError::bad_argument(format!("the meaning model {:?} {:?} is not valid", m.id, m.version)));
+        }
+        plain_name(&m.version)?;
+        plain_name(&m.folder())?;
+    }
+    Ok(list)
 }
 
 /// Reads a list strictly: every URL under `BASE`, every name and version a plain file name.
@@ -244,6 +383,76 @@ mod tests {
             }
         }
         assert!(c.runtime_files().is_some());
+    }
+
+    const MEANING: &[u8] = include_bytes!("testdata/meaning.json");
+    const MEANING_SIG: &str = include_str!("testdata/meaning.json.sig");
+    const LIST_TEST2_SIG: &str = include_str!("testdata/list.json.test2.sig");
+    const TEST2_KEY: &str = include_str!("testdata/test2.pub");
+
+    #[test]
+    fn reads_a_good_signed_meaning_list() {
+        let m = MeaningList::from_signed_with(MEANING, MEANING_SIG, 2, TEST2_KEY).unwrap();
+        assert_eq!(m.serial, 3);
+        assert_eq!(m.program.version, "0.1.0");
+        let entry = m.model(&v("0.12.0")).unwrap();
+        assert_eq!((entry.id.as_str(), entry.version.as_str(), entry.folder()), ("voyage-4-nano", "q4-1", "voyage-4-nano.q4-1".to_owned()));
+        assert_eq!((entry.floor, entry.sure, entry.k, entry.test_min), (0.30, 0.56, 60, 0.5));
+        assert_eq!(m.model(&v("99.0.0")).unwrap().version, "q4-2");
+        assert!(m.model(&v("0.11.0")).is_none());
+        assert!(MeaningList::from_signed_with(MEANING, MEANING_SIG, 4, TEST2_KEY).is_err(), "a rollback");
+    }
+
+    #[test]
+    fn a_bad_meaning_signature_is_refused_and_the_ocr_list_still_loads() {
+        let tampered = String::from_utf8(MEANING.to_vec()).unwrap().replace("0.30", "0.10");
+        assert!(MeaningList::from_signed_with(tampered.as_bytes(), MEANING_SIG, 0, TEST2_KEY).is_err());
+        assert!(MeaningList::from_signed_with(MEANING, MEANING_SIG, 0, TEST_KEY).is_err(), "another key");
+        assert!(MeaningList::from_signed(MEANING, MEANING_SIG, 0).is_err(), "the app's key did not sign it");
+        // The two lists are checked apart: one failing says nothing about the other.
+        assert_eq!(Catalog::from_signed_with(LIST, LIST_TEST2_SIG, 0, TEST2_KEY).unwrap().list.serial, 5);
+        // And models.json, read as a meaning list, is not one.
+        assert!(MeaningList::from_signed_with(LIST, LIST_TEST2_SIG, 0, TEST2_KEY).is_err());
+    }
+
+    #[test]
+    fn refuses_unsafe_or_senseless_meaning_entries() {
+        let base = String::from_utf8(MEANING.to_vec()).unwrap();
+        for (from, to) in [
+            ("https://download.thothnotes.com/modules/meaning/models", "https://download.example.com/modules/meaning/models"),
+            ("\"model.onnx\"", "\"../model.onnx\""),
+            ("\"thoth-embed\"", "\"a/thoth-embed\""),
+            ("\"q4-1\"", "\"..\""),
+            ("\"0.1.0\"", "\"../0.1.0\""),
+            ("\"voyage-4-nano\"", "\"voyage.4\""),
+            ("\"floor\": 0.30", "\"floor\": 0.60"),
+            ("\"k\": 60", "\"k\": 0"),
+            ("\"testMin\": 0.5", "\"testMin\": 1.5"),
+        ] {
+            let bad = base.replacen(from, to, 1);
+            assert_ne!(bad, base, "{from}");
+            assert!(parse_meaning(bad.as_bytes()).is_err(), "{to}");
+        }
+        assert!(parse_meaning(MEANING).is_ok());
+    }
+
+    #[test]
+    fn a_meaning_model_for_another_protocol_is_not_offered() {
+        let other = String::from_utf8(MEANING.to_vec()).unwrap().replace("\"protocol\": 1,\n      \"files\"", "\"protocol\": 2,\n      \"files\"");
+        let m = parse_meaning(other.as_bytes()).unwrap();
+        assert!(m.model(&v("99.0.0")).is_none());
+        // A program of another protocol offers nothing either.
+        let m = parse_meaning(String::from_utf8(MEANING.to_vec()).unwrap().replacen("\"protocol\": 1", "\"protocol\": 2", 1).as_bytes()).unwrap();
+        assert!(m.model(&v("0.12.0")).is_none());
+    }
+
+    #[test]
+    fn the_compiled_meaning_list_is_good() {
+        let m = MeaningList::compiled();
+        assert_eq!(m.program.protocol, crate::meaning::PROTOCOL);
+        for f in m.program.targets.values().flatten().chain(m.models.iter().flat_map(|e| &e.files)) {
+            check_file(f).unwrap();
+        }
     }
 
     #[test]

@@ -11,6 +11,9 @@ import { TEAM_MEMORY_CHANGED } from "./TeamMemory.tsx";
 import { folderName } from "./names.ts";
 import { offerSkills } from "./skills-offered.ts";
 
+/** How long after the last memory change the background fill of meaning search starts. */
+const FILL_DELAY_MS = 2000;
+
 /**
  * Connected apps in one window (ADR-0021): answers the requests the host sends this window, from its open Vault, and
  * asks Allow or Deny when an app connects for the first time, and "May propose changes" when an allowed app first
@@ -19,7 +22,7 @@ import { offerSkills } from "./skills-offered.ts";
  * answer closes it everywhere (the host tells them). The bell says what agents saved without review.
  */
 export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedApps }) {
-  const { vault, connection, windowId, notifications, notificationPrefs, revision, servers, refresh } = useSession();
+  const { vault, connection, windowId, notifications, notificationPrefs, revision, changedPaths, servers, refresh } = useSession();
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
   const trash = connection.trash?.bind(connection);
@@ -28,6 +31,9 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
   const [shared, setShared] = useState<string[]>([]);
   const [folders, setFolders] = useState<string[]>([]);
   const [linksOn, setLinksOn] = useState(false);
+  /** This Private Space's memory folder, once one is recorded (ADR-0052 rule 1). */
+  const [memoryFolder, setMemoryFolder] = useState<string | null>(null);
+  const fillTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** The skills the links were last brought up to date with (ADR-0052 rule 7). */
   const linkedSkills = useRef<string | null>(null);
   /** Thoth's skills were offered to this window's Space, opened while it was already shared (plan Task 9). */
@@ -42,7 +48,7 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
         // workspace's Team memory (its root names the workspace), which this window reaches through its servers.
         const team = request.tool.startsWith("team_");
         if (request.owner !== windowId || (!team && request.root !== connection.root)) return;
-        void answerRequest(vault, request, { ...(trash ? { trash } : {}), team: (server) => servers.client(server) })
+        void answerRequest(vault, request, { ...(trash ? { trash } : {}), ...(connection.meaning ? { meaning: connection.meaning } : {}), team: (server) => servers.client(server) })
           .then((answer) => {
             // The bell counts team memories waiting for review: one more may wait now.
             if (request.tool === "team_remember") window.dispatchEvent(new Event(TEAM_MEMORY_CHANGED));
@@ -88,9 +94,10 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
   useEffect(() => {
     let live = true;
     let stop: (() => void) | undefined;
-    const shown = (s: { pending: string[]; proposers?: string[]; spaces: string[]; folders?: string[]; skillLinks?: string[] }) => {
+    const shown = (s: { pending: string[]; proposers?: string[]; spaces: string[]; folders?: string[]; skillLinks?: string[]; memoryFolders?: Record<string, string> }) => {
       if (!live) return;
       setPending(s.pending);
+      setMemoryFolder(s.memoryFolders?.[connection.root] ?? null);
       setProposers(s.proposers ?? []);
       setShared(s.spaces);
       setFolders(s.folders ?? []);
@@ -114,6 +121,17 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
       stop?.();
     };
   }, [connectedApps, connection.root, vault]);
+
+  // Meaning search (Phase 2): the memories without a vector get one in the background, when the window opens and a
+  // little after a memory changes, so a recall seldom has to embed any itself. Other changes leave a waiting fill alone.
+  useEffect(() => {
+    const meaning = connection.meaning;
+    if (!meaning || memoryFolder === null) return;
+    if (changedPaths && !changedPaths.some((p) => p.startsWith(`${memoryFolder}/`))) return;
+    clearTimeout(fillTimer.current);
+    fillTimer.current = setTimeout(() => void meaning.status().then((on) => (on ? meaning.fill(memoryFolder) : undefined)).catch(() => undefined), FILL_DELAY_MS);
+  }, [connection.meaning, memoryFolder, revision, changedPaths]);
+  useEffect(() => () => clearTimeout(fillTimer.current), []);
 
   // With the skills linked, a skill added, renamed or removed here is linked or unlinked too.
   useEffect(() => {

@@ -11,7 +11,7 @@
  * call. The app may pass those functions instead via `createTauriPlatform(api)`.
  */
 import type { ConnectedApps, Platform, Windows } from "./index.ts";
-import type { CommandName, Commands, InstallState, McpRequest, MemoryWritten, ModuleStatus, Transport, VaultChangedEvent } from "./ipc.ts";
+import type { CommandName, Commands, InstallState, McpRequest, MeaningBuildProgress, MeaningFillProgress, MeaningModuleStatus, MemoryWritten, ModuleStatus, Transport, VaultChangedEvent } from "./ipc.ts";
 import { HostCallError, createRemotePlatform, isHostErrorShape, remoteConnectedApps, remoteModules, remoteUpdates } from "./remote.ts";
 
 /** Header carrying the JSON arguments when the body is raw bytes. */
@@ -34,6 +34,11 @@ export const UPDATE_PROGRESS_EVENT = "thoth:update-progress";
 /** The OCR module (ADR-0055): the host's `module.progress` and `ocr.progress`. */
 export const MODULE_PROGRESS_EVENT = "thoth:module-progress";
 export const OCR_PROGRESS_EVENT = "thoth:ocr-progress";
+/** Meaning search over all notes: the host's `meaning.build.progress` (`MeaningBuildProgress`). */
+export const MEANING_BUILD_EVENT = "thoth:meaning-build-progress";
+/** The host's `meaning.fill.progress` (memories made ready) and `module.meaning.progress` (the card's status). */
+export const MEANING_FILL_EVENT = "thoth:meaning-fill-progress";
+export const MEANING_MODULE_EVENT = "thoth:meaning-module-progress";
 
 export type TauriInvoke = (command: string, args?: Record<string, unknown> | Uint8Array, options?: { headers: Record<string, string> }) => Promise<unknown>;
 export type TauriListen = <T>(event: string, handler: (event: { payload: T }) => void) => Promise<() => void>;
@@ -219,9 +224,13 @@ export function createTauriPlatform(api?: TauriApi): Platform {
     const unlisten = await bound.listen<T>(event, (e) => listener(e.payload));
     return () => void unlisten();
   };
-  const modules = remoteModules(transport, {
-    onProgress: listen<ModuleStatus>(MODULE_PROGRESS_EVENT),
-    onReadProgress: listen<{ page: number; pages: number }>(OCR_PROGRESS_EVENT),
-  });
-  return { ...createRemotePlatform(transport, "tauri"), updates, modules, windows: tauriWindows(api), connectedApps: tauriConnectedApps(transport, api) };
+  const modules = remoteModules(
+    transport,
+    {
+      onProgress: listen<ModuleStatus>(MODULE_PROGRESS_EVENT),
+      onReadProgress: listen<{ page: number; pages: number }>(OCR_PROGRESS_EVENT),
+    },
+    { onProgress: listen<MeaningModuleStatus>(MEANING_MODULE_EVENT), onFillProgress: listen<MeaningFillProgress>(MEANING_FILL_EVENT) },
+  );
+  return { ...createRemotePlatform(transport, "tauri", { onBuild: listen<MeaningBuildProgress>(MEANING_BUILD_EVENT) }), updates, modules, windows: tauriWindows(api), connectedApps: tauriConnectedApps(transport, api) };
 }

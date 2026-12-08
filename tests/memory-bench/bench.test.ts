@@ -3,12 +3,14 @@
  * turns it on in baseline.json) and writes nothing. `pnpm bench:memory` (THOTH_BENCH=1) runs the benchmark and writes
  * results/<date>.md; THOTH_BENCH_WRITE_BASELINE=1 also writes baseline.json; THOTH_BENCH_HOLDOUT=1 adds holdout.json.
  * THOTH_BENCH_BLIND_ASKS=1 scores both files again with asks-blind.json added to the set (results/<date>-blind-asks.md).
+ * THOTH_BENCH_MEANING=1 scores every model in meaning/cache/ (Phase 2 spike, plan Task 3) on all three question files
+ * (results/<date>-meaning-spike.run.md; the committed summary is results/<date>-meaning-spike.md, by hand).
  */
-import { readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BENCH_DIR, BENCH_NOW, BLIND_ASKS_PATH, LIMIT, benchRecall, countByType, loadQuestions, runBench, summarize, table, type QType, type Question, type RecallFn, type Run, type Scores } from "./bench.ts";
+import { BENCH_DIR, BENCH_NOW, BLIND_ASKS_PATH, LIMIT, benchMeaning, benchRecall, openBenchVault, recallAdapter, vectorSource, type VectorFile, countByType, loadQuestions, runBench, summarize, table, type QType, type Question, type RecallFn, type Run, type Scores } from "./bench.ts";
 import { Q_TYPES, hitAt3, ndcgAt10, reciprocalRank, staleWins } from "./metrics.ts";
 
 interface Section {
@@ -66,6 +68,27 @@ describe("memory benchmark metrics", () => {
     expect(run.overall.emptyRate).toBeCloseTo(1 / 3, 10); // the none question has no answer to miss
     expect(run.overall.hit3).toBe(0.75); // q (rank 2), s and n hit; e is empty
     expect(run.top3.s).toEqual(["Memory/old.md", "Memory/new.md"]);
+  });
+});
+
+describe("meaning search held-out set", () => {
+  // Written blind on 2026-12-07 (Phase 2 plan, Task 1) from topics alone, then frozen: never edit it to fit a model.
+  it("has 20 paraphrase questions whose answers are in the set and whose ids are new", async () => {
+    const meaning = await loadQuestions("meaning-holdout.json");
+    const known = new Set([...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))].map((q) => q.id));
+    // The second held-out set (owner, 2026-12-07: "try those two with more questions"): 40 written from topics, 40 from
+    // the text with no shared word; replaced answers point at their replacements. Frozen like the first.
+    const second = await loadQuestions("meaning-holdout-2.json");
+    expect(second).toHaveLength(80);
+    for (const q of second) for (const path of [...Object.keys(q.relevant), ...(q.mustNotOutrank ?? [])]) expect(existsSync(join(BENCH_DIR, "set", path.replace(/^Memory\//, ""))), path).toBe(true);
+    expect(new Set([...meaning, ...second, ...[...known].map((id) => ({ id }))].map((q) => q.id)).size).toBe(100 + known.size);
+    expect(meaning).toHaveLength(20);
+    expect(new Set(meaning.map((q) => q.id)).size).toBe(20);
+    for (const q of meaning) {
+      expect(q.type, q.id).toBe("paraphrase");
+      expect(known.has(q.id), q.id).toBe(false);
+      for (const path of Object.keys(q.relevant)) expect(existsSync(join(BENCH_DIR, "set", path.replace(/^Memory\//, ""))), path).toBe(true);
+    }
   });
 });
 
@@ -189,5 +212,118 @@ describe.runIf(env("THOTH_BENCH_BLIND_ASKS"))("memory benchmark with blind asks 
       expect(Object.keys(asks).length).toBeGreaterThan(0);
     },
     300_000,
+  );
+});
+
+describe.runIf(env("THOTH_BENCH_MEANING"))("meaning search spike (THOTH_BENCH_MEANING=1)", () => {
+  it(
+    "scores each embedded model against the Phase 2 gate",
+    async () => {
+      const cache = join(BENCH_DIR, "meaning", "cache");
+      const files = (await readdir(cache)).filter((f) => f.endsWith(".json")).sort();
+      const main = [...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))];
+      const blind = await loadQuestions("meaning-holdout.json");
+      const blind2 = await loadQuestions("meaning-holdout-2.json");
+      const all = [...main, ...blind, ...blind2];
+      const words = summarize((await benchRecall(main)).rows);
+      const blindWords = summarize((await benchRecall(blind)).rows);
+      const blind2Words = (await benchRecall(blind2)).rows;
+      const set = await openBenchVault();
+      const lines: string[] = [];
+      try {
+        for (const f of files) {
+          const vectors = JSON.parse(await readFile(join(cache, f), "utf8")) as VectorFile;
+          // The floor: the lowest that keeps every `none` question honest, in steps of 0.01 (measured on questions.json
+          // and holdout.json only, never on the blind set).
+          let floor = 1;
+          for (let x = 0.2; x <= 0.95; x += 0.01) {
+            const run = await runBench({ questions: main.filter((q) => q.type === "none"), recall: recallAdapter(set.vault, { source: vectorSource(vectors), floor: x }), now: BENCH_NOW });
+            if (run.overall.hit3 === 1) {
+              floor = Math.round(x * 100) / 100;
+              break;
+            }
+          }
+          const run = await benchMeaning(all, vectors, floor);
+          const ids = (qs: Question[]) => new Set(qs.map((q) => q.id));
+          const now = summarize(run.rows.filter((r) => ids(main).has(r.q.id)));
+          const held = summarize(run.rows.filter((r) => ids(blind).has(r.q.id)));
+          const part = (rows: Run["rows"], prefix: string) => summarize(rows.filter((r) => r.q.id.startsWith(prefix)));
+          const held2 = (prefix: string) => `${part(blind2Words, prefix).overall.hit3.toFixed(2)} → ${part(run.rows, prefix).overall.hit3.toFixed(2)}`;
+          const failures = [
+            now.byType.paraphrase.hit3 < 0.7 && `paraphrase ${now.byType.paraphrase.hit3.toFixed(2)} < 0.70`,
+            held.overall.hit3 < 0.7 && `blind set ${held.overall.hit3.toFixed(2)} < 0.70`,
+            ...Q_TYPES.filter((t) => t !== "paraphrase" && now.byType[t].hit3 < words.byType[t].hit3 - 0.02).map((t) => `${t} ${now.byType[t].hit3.toFixed(2)} < ${(words.byType[t].hit3 - 0.02).toFixed(2)}`),
+            now.byType.stale.staleRate > 0 && "stale rate above 0",
+            now.overall.emptyRate > 0 && "empty rate above 0",
+            run.overall.p95ms >= 100 && `p95 ${run.overall.p95ms.toFixed(1)} ms`,
+          ].filter(Boolean);
+          lines.push(
+            `## ${vectors.model} (\`${vectors.repo}\`, \`${vectors.file}\`, ${vectors.dims} dims)`,
+            "",
+            `Floor ${floor.toFixed(2)}. p95 for recall and merge on 2,000 memories (query embedding not included): ${run.overall.p95ms.toFixed(1)} ms.`,
+            `Gate: ${failures.length === 0 ? "**passes**" : `fails: ${failures.join("; ")}`}.`,
+            "",
+            "questions.json and holdout.json, words only → with meaning:",
+            "",
+            table(now, words, countByType(main)),
+            "",
+            `meaning-holdout.json (20, blind): Hit@3 ${blindWords.overall.hit3.toFixed(2)} → ${held.overall.hit3.toFixed(2)}, MRR ${blindWords.overall.mrr.toFixed(2)} → ${held.overall.mrr.toFixed(2)}.`,
+            `meaning-holdout-2.json Hit@3, words → with meaning: from topics (40) ${held2("meaning-b-")}; from the text, no shared words (40) ${held2("meaning-c-")}; stale ${part(run.rows, "meaning-").overall.staleRate.toFixed(2)}.`,
+            "",
+          );
+        }
+      } finally {
+        await set.close();
+      }
+      const day = new Date().toISOString().slice(0, 10);
+      // Writes the per-model sections; the summary at the top of a committed results file is written by hand.
+      const report = [`# Meaning search spike: ${day}`, "", ...lines].join("\n");
+      await mkdir(join(BENCH_DIR, "results"), { recursive: true });
+      await writeFile(join(BENCH_DIR, "results", `${day}-meaning-spike.run.md`), report);
+      console.log(report);
+      expect(files.length).toBeGreaterThan(0);
+    },
+    1_800_000,
+  );
+});
+
+describe.runIf(env("THOTH_BENCH_MEANING_SWEEP"))("meaning search, round 4: right answers against honesty (THOTH_BENCH_MEANING_SWEEP=1)", () => {
+  it(
+    "scores every cached model at every floor, on the same questions",
+    async () => {
+      const cache = join(BENCH_DIR, "meaning", "cache");
+      const models = (process.env.THOTH_BENCH_MODELS ?? "gemma-300m,gemma-300m-titled,voyage-nano").split(",");
+      const none = [...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))].filter((q) => q.type === "none");
+      const offtopic = await loadQuestions("meaning-offtopic.json");
+      const blind = [...(await loadQuestions("meaning-holdout.json")), ...(await loadQuestions("meaning-holdout-2.json"))];
+      const thai = await loadQuestions("meaning-thai.json");
+      const set = await openBenchVault();
+      const lines: string[] = [];
+      try {
+        for (const name of models) {
+          const vectors = JSON.parse(await readFile(join(cache, `${name}.json`), "utf8")) as VectorFile;
+          // floor: below it meaning finds nothing; sure: a meaning-only match below it is shown as a `weak match`, and a
+          // recall of only weak matches says there was no good one (the Phase 1 rule for weak word matches).
+          const rows: { floor: number; sure: number; wrong: number; blind: number; thai: number }[] = [];
+          for (const floor of [0.3, 0.33, 0.36, 0.39, 0.42]) {
+            for (let s = Math.round(floor * 100); s <= 66; s += 2) {
+              const sure = s / 100;
+              const run = await runBench({ questions: [...none, ...offtopic, ...blind, ...thai], recall: recallAdapter(set.vault, { source: vectorSource(vectors), floor, sure }), now: BENCH_NOW });
+              const hits = (qs: Question[]) => run.rows.filter((r) => qs.some((q) => q.id === r.q.id) && hitAt3(r.q, r.a) === 1).length;
+              rows.push({ floor, sure, wrong: none.length + offtopic.length - hits([...none, ...offtopic]), blind: hits(blind), thai: hits(thai) });
+            }
+          }
+          lines.push(`## ${name}`, "", "| floor | sure | off-topic wrongly answered (of 58) | blind right (of 100) | Thai right (of 30) |", "|---|---|---|---|---|");
+          for (const r of rows) lines.push(`| ${r.floor.toFixed(2)} | ${r.sure.toFixed(2)} | ${r.wrong} | ${r.blind} | ${r.thai} |`);
+          lines.push("");
+        }
+      } finally {
+        await set.close();
+      }
+      const day = new Date().toISOString().slice(0, 10);
+      await writeFile(join(BENCH_DIR, "results", `${day}-meaning-sweep.run.md`), [`# Meaning search round 4 sweep: ${day}`, "", ...lines].join("\n"));
+      expect(lines.length).toBeGreaterThan(0);
+    },
+    1_800_000,
   );
 });

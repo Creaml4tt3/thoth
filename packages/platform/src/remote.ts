@@ -6,8 +6,8 @@
 import type { AgentFiles, AgentHost } from "@thoth/agent-core";
 import type { RandomAccessFile, SourceDirEntry, SourceHost, TempFile } from "@thoth/importer-core";
 import type { DirEntry, FileStat, ScanEntry, SqlDriver, SqlRow, SqlValue, VaultFs, Writer } from "@thoth/local-store";
-import type { ConnectedApps, Diagnostics, Links, Modules, Platform, Servers, Updates, VaultConnection } from "./index.ts";
-import type { HostErrorCode, MemoryHistoryChange, MemoryHistoryText, Transport, WireRow, WireValue } from "./ipc.ts";
+import type { ConnectedApps, Diagnostics, Links, MeaningModule, Modules, Platform, Servers, Updates, VaultConnection } from "./index.ts";
+import type { HostErrorCode, MeaningBuildProgress, MeaningFillProgress, MeaningModuleStatus, MemoryHistoryChange, MemoryHistoryText, Transport, WireRow, WireValue } from "./ipc.ts";
 
 /** An error returned by the host, re-thrown with its `code` (e.g. "EEXIST") like a Node errno error. */
 export class HostCallError extends Error {
@@ -246,7 +246,12 @@ export class RemoteSourceHost implements SourceHost {
 
 // -------------------------------------------------------------------- platform
 
-export async function openRemoteVault(transport: Transport, root: string): Promise<VaultConnection> {
+/** The host's meaning-build event, from the platform's own event channel (the shell's, or the bridge's stream). */
+export interface MeaningEvents {
+  onBuild(listener: (progress: MeaningBuildProgress) => void): Promise<() => void>;
+}
+
+export async function openRemoteVault(transport: Transport, root: string, events?: MeaningEvents): Promise<VaultConnection> {
   const opened = await transport.call("vault.open", { root });
   const vault = opened.vault;
   let closed: Promise<void> | undefined;
@@ -297,6 +302,15 @@ export async function openRemoteVault(transport: Transport, root: string): Promi
       run: (auto) => transport.call("backup.run", { vault, auto }),
       reveal: async () => void (await transport.call("backup.reveal", { vault })),
       restore: () => transport.call("backup.restore", { vault }),
+    },
+    meaning: {
+      status: () => transport.call("meaning.status", {}),
+      similar: (query, paths) => transport.call("meaning.similar", { vault, query, paths: [...paths] }),
+      fill: async (folder) => void (await transport.call("meaning.fill", { vault, folder })),
+      scope: () => transport.call("meaning.scope.get", { vault }),
+      setScope: (scope) => transport.call("meaning.scope.set", { vault, scope }),
+      pages: (query, limit) => transport.call("meaning.pages", { vault, query, limit }),
+      ...(events ? { onBuildProgress: (listener: (progress: { done: number; total: number; failed?: string }) => void) => events.onBuild((p) => p.vault === vault && listener({ done: p.done, total: p.total, ...(p.failed ? { failed: p.failed } : {}) })) } : {}),
     },
     isShared: () => transport.call("vault.shared", { vault }),
     close() {
@@ -381,8 +395,28 @@ export function remoteUpdates(transport: Transport, events: Pick<Updates, "onPro
 }
 
 /** The OCR module (ADR-0055) over `module.*` and `ocr.*`; the events come from the platform's own event channel. */
-export function remoteModules(transport: Transport, events: Pick<Modules, "onProgress" | "onReadProgress">): Modules {
+export function remoteModules(
+  transport: Transport,
+  events: Pick<Modules, "onProgress" | "onReadProgress">,
+  meaningEvents?: Pick<MeaningModule, "onProgress" | "onFillProgress">,
+): Modules {
+  // The same commands with `module: "meaning"`; the host answers meaning search's own status shape.
+  const card = (command: "module.status" | "module.install" | "module.cancel" | "module.remove" | "module.settings", args: object) =>
+    transport.call(command, { ...args, module: "meaning" } as never) as unknown as Promise<MeaningModuleStatus>;
   return {
+    ...(meaningEvents
+      ? {
+          meaning: {
+            status: (options?: { refresh?: boolean }) => card("module.status", options?.refresh ? { refresh: true } : {}),
+            install: () => card("module.install", {}),
+            cancel: () => card("module.cancel", {}),
+            remove: () => card("module.remove", {}),
+            setAutoUpdate: (on: boolean) => card("module.settings", { autoUpdate: on }),
+            onProgress: (listener: (status: MeaningModuleStatus) => void) => meaningEvents.onProgress(listener),
+            onFillProgress: (listener: (progress: MeaningFillProgress) => void) => meaningEvents.onFillProgress(listener),
+          } satisfies MeaningModule,
+        }
+      : {}),
     status: (options) => transport.call("module.status", options?.refresh ? { refresh: true } : {}),
     install: (model) => transport.call("module.install", { model }),
     cancel: () => transport.call("module.cancel", {}),
@@ -424,7 +458,7 @@ export function remoteConnectedApps(transport: Transport, events: Pick<Connected
   };
 }
 
-export function createRemotePlatform(transport: Transport, kind: Platform["kind"]): Platform {
+export function createRemotePlatform(transport: Transport, kind: Platform["kind"], events?: MeaningEvents): Platform {
   return {
     servers: remoteServers(transport),
     agents: remoteAgents(transport),
@@ -435,7 +469,7 @@ export function createRemotePlatform(transport: Transport, kind: Platform["kind"
     pickVaultFolder: () => transport.call("vault.pick", {}),
     recentVaults: () => transport.call("vault.recent", {}),
     inspectFolder: (root) => transport.call("vault.inspect", { root }),
-    openVault: (root) => openRemoteVault(transport, root),
+    openVault: (root) => openRemoteVault(transport, root, events),
     pickImportSource: (sourceKind) => transport.call("source.pick", { kind: sourceKind }),
     openImportSource: (location) => RemoteSourceHost.open(transport, location),
     async pickImage() {

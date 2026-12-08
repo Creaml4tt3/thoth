@@ -9,7 +9,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAX_MEMORIES, recallMemories, type Vault } from "@thoth/local-store";
+import { MAX_MEMORIES, recallMemories, type MeaningOptions, type MeaningSource, type Vault } from "@thoth/local-store";
 import { openNodeVault } from "@thoth/local-store/node";
 import { Q_TYPES, p95, score, type Answer, type QType, type Question, type Scores } from "./metrics.ts";
 
@@ -41,7 +41,7 @@ export interface Run {
   rows: Row[];
 }
 
-export async function loadQuestions(file: "questions.json" | "holdout.json"): Promise<Question[]> {
+export async function loadQuestions(file: "questions.json" | "holdout.json" | "meaning-holdout.json" | "meaning-holdout-2.json" | "meaning-offtopic.json" | "meaning-thai.json"): Promise<Question[]> {
   return JSON.parse(await readFile(join(BENCH_DIR, file), "utf8")) as Question[];
 }
 
@@ -130,12 +130,13 @@ export async function openBenchVault(opts: { padTo?: number; asks?: Record<strin
 }
 
 /** `recall` as the app runs it, through `recallMemories`, with Phase 1's `project` and `until` passed through. */
-export function recallAdapter(vault: Vault): RecallFn {
+export function recallAdapter(vault: Vault, meaning?: MeaningOptions): RecallFn {
   return async (args) => {
     const found = await recallMemories(
       vault,
       {
         limit: args.limit,
+        ...(meaning ? { meaning } : {}),
         ...(args.query !== undefined ? { query: args.query } : {}),
         ...(args.project !== undefined ? { project: args.project } : {}),
         ...(args.since !== undefined ? { since: args.since } : {}),
@@ -192,6 +193,27 @@ export async function runBench(opts: { questions: Question[]; recall: RecallFn; 
  * index to follow links with (ADR-0061 decision 9), and checks it agrees with the rest.
  */
 export const OPEN_TOP3_PATH = join(BENCH_DIR, "open-top3.json");
+/** The same with meaning on, from the fixed similarities in meaning-sims.json (Phase 2 parity, plan Task 6). */
+export const OPEN_TOP3_MEANING_PATH = join(BENCH_DIR, "open-top3-meaning.json");
+export const MEANING_SIMS_PATH = join(BENCH_DIR, "meaning-sims.json");
+
+/** meaning-sims.json: each question's similarity to each memory at or above `floor`, with the model's thresholds. */
+export interface SimsFile {
+  floor: number;
+  sure: number;
+  k: number;
+  sims: Record<string, Record<string, number>>;
+}
+
+/** Meaning from fixed similarities: only the paths asked, in the order asked; a question it has none for gets none. */
+export function simsSource(file: SimsFile): MeaningSource {
+  return {
+    similar: async (query, paths) => {
+      const row = file.sims[query];
+      return row ? new Map(paths.flatMap((p) => (row[p] === undefined ? [] : [[p, row[p]] as const]))) : null;
+    },
+  };
+}
 
 async function writeOpenTop3(vault: Vault): Promise<void> {
   const questions = [...(await loadQuestions("questions.json")), ...(await loadQuestions("holdout.json"))].filter((q) => q.type !== "link");
@@ -202,10 +224,76 @@ async function writeOpenTop3(vault: Vault): Promise<void> {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const recall = recallAdapter(noLinks);
-  const top3: Record<string, string[]> = {};
-  for (const q of questions) top3[q.id] = (await recall(argsOf(q, BENCH_NOW))).paths.slice(0, 3);
-  await writeFile(OPEN_TOP3_PATH, JSON.stringify(top3, null, 2) + "\n");
+  const sims = JSON.parse(await readFile(MEANING_SIMS_PATH, "utf8")) as SimsFile;
+  for (const [path, meaning] of [
+    [OPEN_TOP3_PATH, undefined],
+    [OPEN_TOP3_MEANING_PATH, { source: simsSource(sims), floor: sims.floor, sure: sims.sure, k: sims.k }],
+  ] as const) {
+    const recall = recallAdapter(noLinks, meaning);
+    const top3: Record<string, string[]> = {};
+    for (const q of questions) top3[q.id] = (await recall(argsOf(q, BENCH_NOW))).paths.slice(0, 3);
+    await writeFile(path, JSON.stringify(top3, null, 2) + "\n");
+  }
+}
+
+/** A spike's vectors (`meaning/embed.py`): the model's vector for each set memory and each question. */
+export interface VectorFile {
+  model: string;
+  repo: string;
+  file: string;
+  dims: number;
+  memories: Record<string, number[]>;
+  queries: Record<string, number[]>;
+}
+
+const dot = (a: readonly number[], b: readonly number[]) => a.reduce((s, x, i) => s + x * b[i]!, 0);
+
+/**
+ * Meaning from a vectors file. With `padded`, a path it has no vector for (the filler) gets a fixed made-up one, so the
+ * 2,000-memory timing does the full work; without it, such a path has no vector, as a memory not yet embedded.
+ */
+export function vectorSource(file: VectorFile, opts: { padded?: boolean } = {}): MeaningSource {
+  const made = new Map<string, number[]>();
+  const vectorOf = (path: string): number[] | undefined => {
+    const v = file.memories[path];
+    if (v || !opts.padded) return v;
+    let m = made.get(path);
+    if (!m) {
+      const r = random(made.size + 1);
+      m = Array.from({ length: file.dims }, () => r() - 0.5);
+      const norm = Math.hypot(...m);
+      m = m.map((x) => x / norm);
+      made.set(path, m);
+    }
+    return m;
+  };
+  return {
+    similar: async (query, paths) => {
+      const q = file.queries[query];
+      if (!q) return null;
+      return new Map(paths.flatMap((p) => {
+        const v = vectorOf(p);
+        return v ? [[p, dot(q, v)] as const] : [];
+      }));
+    },
+  };
+}
+
+/** Recall with meaning from `file` at `floor`, timed on 2,000 memories (no open-top3.json: that is the word path). */
+export async function benchMeaning(questions: Question[], file: VectorFile, floor: number): Promise<Run> {
+  const set = await openBenchVault();
+  const padded = await openBenchVault({ padTo: MAX_MEMORIES });
+  try {
+    return await runBench({
+      questions,
+      recall: recallAdapter(set.vault, { source: vectorSource(file), floor }),
+      speedRecall: recallAdapter(padded.vault, { source: vectorSource(file, { padded: true }), floor }),
+      now: BENCH_NOW,
+    });
+  } finally {
+    await set.close();
+    await padded.close();
+  }
 }
 
 /** Today's recall on the set, timed on 2,000 memories: what the benchmark command runs (and, with it, open-top3.json). */

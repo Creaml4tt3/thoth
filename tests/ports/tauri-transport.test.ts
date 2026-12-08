@@ -146,6 +146,33 @@ describe("TauriTransport", () => {
     expect(host).toContain(`"module.status", "module.install", "module.cancel", "module.remove", "module.settings", "ocr.read", "ocr.cancel",`);
   });
 
+  it("sends meaning search's card as the same module commands with module: meaning, and hears its three events", async () => {
+    const status = { available: true, reason: null, installed: null, job: { state: "idle" } };
+    const { api, calls } = fakeApi(() => status);
+    const meaning = createTauriPlatform(api).modules!.meaning!;
+    expect(await meaning.status()).toEqual(status);
+    await meaning.status({ refresh: true });
+    await meaning.install();
+    await meaning.cancel();
+    await meaning.remove();
+    await meaning.setAutoUpdate(true);
+    await meaning.onProgress(() => undefined);
+    await meaning.onFillProgress(() => undefined);
+    expect(calls.map((c) => [c[0], c[1]])).toEqual([
+      ["module_status", { args: { module: "meaning" } }],
+      ["module_status", { args: { refresh: true, module: "meaning" } }],
+      ["module_install", { args: { module: "meaning" } }],
+      ["module_cancel", { args: { module: "meaning" } }],
+      ["module_remove", { args: { module: "meaning" } }],
+      ["module_settings", { args: { autoUpdate: true, module: "meaning" } }],
+      ["listen", "thoth:meaning-module-progress"],
+      ["listen", "thoth:meaning-fill-progress"],
+    ]);
+    const shell = readFileSync(join(import.meta.dirname, "../../apps/desktop/src-tauri/src/lib.rs"), "utf8");
+    expect(shell).toContain(`MEANING_MODULE_EVENT: &str = "thoth:meaning-module-progress"`);
+    expect(shell).toContain(`MEANING_FILL_EVENT: &str = "thoth:meaning-fill-progress"`);
+  });
+
   it("binds to window.__TAURI_INTERNALS__ like @tauri-apps/api", async () => {
     const invoked: unknown[][] = [];
     const api = internalsApi({

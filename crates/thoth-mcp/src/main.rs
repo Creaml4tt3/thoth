@@ -6,7 +6,8 @@
 //!
 //! With Thoth closed, it answers nothing unless the user ticked "Let agents use my memory folder while Thoth is
 //! closed" (ADR-0052 rule 9): then it serves recall, list_memories, list_skills, get_skill and new memories itself,
-//! from the memory folder and skills the app recorded (`thoth_host::mcp::closed`), and never opens the index.
+//! from the memory folder and skills the app recorded (`thoth_host::mcp::closed`), and never opens the index. With
+//! meaning search installed, its recall starts its own `thoth-embed` on the first recall and stops it after 60 s idle.
 //!
 //! The MCP side is hand-written newline-delimited JSON-RPC 2.0 (the stdio transport). It is "dual-era":
 //! - 2026-07-28 (current): every request carries its protocol version and client in `_meta`; `server/discover`.
@@ -181,7 +182,9 @@ fn main() {
             }
         }
     }
-    // The client closed our input: that is the end (in-flight calls are not answered).
+    // The client closed our input: that is the end (in-flight calls are not answered). The thoth-embed a closed-mode
+    // recall started (meaning search, stopped after 60 s idle otherwise) goes with it.
+    thoth_host::mcp::closed::stop_meaning();
 }
 
 fn usage(message: &str) -> ! {

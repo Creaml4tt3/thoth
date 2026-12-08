@@ -32,10 +32,17 @@ pub mod index_home;
 pub mod install;
 pub mod links;
 pub mod mcp;
+pub mod meaning;
 pub mod modules;
 pub mod network;
 pub mod opened;
+mod page_meaning;
+/// The event of a meaning build's progress (`{ vault, done, total }`), for the shell to send to the windows.
+pub use page_meaning::BUILD_EVENT as MEANING_BUILD_EVENT;
+/// The event of the memory fill's progress (`{ vault, done, total }`), the same shape as a build's.
+pub const MEANING_FILL_EVENT: &str = "meaning.fill.progress";
 pub mod paths;
+pub mod recall_meaning;
 pub mod remote;
 #[cfg_attr(windows, path = "source_windows.rs")]
 pub mod source;
@@ -63,7 +70,7 @@ use source::{OpenFile, Source};
 use sql::Sql;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use updates::{UpdateOptions, Updates};
 use vault_fs::VaultFs;
@@ -89,6 +96,7 @@ pub const COMMANDS: &[&str] = &[
     "link.preview", "link.preview.clear", "link.open",
     "update.check", "update.settings", "update.install", "update.cancel", "update.status", "update.restart",
     "module.status", "module.install", "module.cancel", "module.remove", "module.settings", "ocr.read", "ocr.cancel",
+    "meaning.status", "meaning.similar", "meaning.fill", "meaning.scope.get", "meaning.scope.set", "meaning.pages",
     "mcp.settings", "mcp.configure", "mcp.decide", "mcp.forget", "mcp.answer", "mcp.log",
     "mcp.mayPropose", "mcp.proposals", "mcp.proposal", "mcp.settle",
     "mcp.mayRemember", "mcp.memoryFolder", "mcp.memoryHistory", "mcp.skillLinks", "mcp.install", "mcp.setupStatus",
@@ -108,6 +116,11 @@ const REOPEN_FILE: &str = "update-reopen.json";
 pub const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico"];
 const MAX_PICKED_IMAGES: usize = 16;
+/// `meaning.similar`'s limits: the memory folder's 2,000 (with room), and the largest memory file read.
+const MAX_MEANING_PATHS: usize = 5000;
+const MAX_MEANING_FILE: u64 = 1024 * 1024;
+/// The most pages `meaning.pages` returns.
+const MAX_MEANING_PAGES: u64 = 50;
 /// The most webview error reports one Host logs (`diag.report`); later ones are accepted and dropped.
 const MAX_REPORTS: usize = 50;
 /// A reported message or stack is cut to this many characters before it is formatted, so a huge one costs little.
@@ -187,6 +200,8 @@ struct VaultEntry {
     watcher: Mutex<Option<Watcher>>,
     /// The Space's page history (ADR-0059), opened at its first use; None when it is off.
     history: std::sync::OnceLock<Option<Arc<History>>>,
+    /// Where its search index database is (ADR-0046); `meaning.sqlite` and the meaning switch are in the same folder.
+    index_db: PathBuf,
 }
 
 struct FileEntry {
@@ -235,6 +250,23 @@ pub struct Host {
     histories: history::Histories,
     /// Backups of the Private Spaces (ADR-0059): one run at a time per Space.
     backups: backup::Backups,
+    /// Meaning search in recall (spec 2026-12-07 part 5), on the modules' warm thoth-embed.
+    meaning: Arc<MeaningSearch>,
+}
+
+/// (root, path) → (size, modified time, the text embedded).
+type MeaningTexts = HashMap<(PathBuf, String), (u64, f64, String)>;
+
+/// Meaning search's state in the app: its failures, the memory texts read for it, and the background fills running.
+#[derive(Default)]
+struct MeaningSearch {
+    searcher: Arc<recall_meaning::Searcher>,
+    /// Per Private Space root and memory path: the file's size and modified time, and what is embedded for it.
+    texts: Mutex<MeaningTexts>,
+    /// The Private Spaces a fill runs for now (at most one each).
+    filling: Arc<Mutex<HashSet<PathBuf>>>,
+    /// The Private Spaces whose pages are being embedded now (at most one build each).
+    building: Mutex<HashMap<PathBuf, Arc<page_meaning::Slot>>>,
 }
 
 type Reply = (Value, Option<Vec<u8>>);
@@ -272,6 +304,7 @@ impl Host {
             scratch_indexes: std::sync::OnceLock::new(),
             histories: history::Histories::default(),
             backups: backup::Backups::default(),
+            meaning: Arc::default(),
         }
     }
 
@@ -288,6 +321,7 @@ impl Host {
             events: Some(self.config.events.clone()),
             ..ModuleOptions::new(self.config.data_dir.as_ref().map(|d| d.join("modules").join("ocr")), &options.current)
         });
+        self.hook_modules();
         self.updates = Updates::new(self.config.data_dir.clone(), options);
         self
     }
@@ -296,7 +330,16 @@ impl Host {
     #[must_use]
     pub fn with_modules(mut self, options: ModuleOptions) -> Self {
         self.modules = Modules::new(ModuleOptions { events: Some(self.config.events.clone()), ..options });
+        self.hook_modules();
         self
+    }
+
+    /// Makes the modules tell this host when meaning search has just been installed (`meaning_installed`).
+    fn hook_modules(&self) {
+        let (state, meaning, events, folders) = (self.state.clone(), self.meaning.clone(), self.config.events.clone(), self.mcp.folder_lookup());
+        self.modules.on_meaning_installed(Arc::new(move |modules: &Arc<Modules>| {
+            after_install(&page_meaning::Env { modules: modules.clone(), meaning: meaning.clone(), events: events.clone() }, &state, &*folders);
+        }));
     }
 
     /// Where `diag.collect` reads the app's log from (0.3.0); `None` (the default) means there is no log.
@@ -687,16 +730,17 @@ impl Host {
             "update.status" => json(self.update_status(bool_arg(args, "reopen")?)),
             "update.restart" => json(self.update_restart(args)?),
             // The OCR module (ADR-0055): downloads only after Download; progress comes as `module.progress`.
+            // `module` picks the card: OCR (the default) or meaning search; each has its own status and job.
             "module.status" => {
                 if bool_arg(args, "refresh")? {
                     self.modules.refresh();
                 }
-                json(self.modules.status())
+                json(if modules_meaning(args)? { self.modules.meaning_status() } else { self.modules.status() })
             }
-            "module.install" => json(self.modules.install(modules_model(args)?)?),
-            "module.cancel" => json(self.modules.cancel()),
-            "module.remove" => json(self.modules.remove(modules_model(args)?)?),
-            "module.settings" => json(self.modules.settings(args)?),
+            "module.install" => json(if modules_meaning(args)? { self.modules.install_meaning()? } else { self.modules.install(modules_model(args)?)? }),
+            "module.cancel" => json(if modules_meaning(args)? { self.modules.cancel_meaning() } else { self.modules.cancel() }),
+            "module.remove" => json(if modules_meaning(args)? { self.modules.remove_meaning()? } else { self.modules.remove(modules_model(args)?)? }),
+            "module.settings" => json(if modules_meaning(args)? { self.modules.meaning_settings(args)? } else { self.modules.settings(args)? }),
             // The bytes are the image or PDF; they go to the program on stdin and nowhere else. Pages: `ocr.progress`.
             "ocr.read" => {
                 let data = bytes.ok_or_else(|| HostError::bad_argument("ocr.read needs request bytes"))?;
@@ -705,6 +749,35 @@ impl Host {
             "ocr.cancel" => {
                 self.modules.cancel_read(owner);
                 null()
+            }
+            // Meaning search in recall (spec 2026-12-07 part 5): null whenever it cannot help, never an error but for
+            // bad arguments, so recall falls back to words. Memory text goes to the program on stdin and nowhere else.
+            "meaning.status" => json(self.modules.meaning_thresholds().map_or(Value::Null, |(_, t)| json!(t))),
+            "meaning.similar" => json(self.meaning_similar(args)?),
+            "meaning.fill" => {
+                self.meaning_fill(args)?;
+                null()
+            }
+            // Meaning search over all notes (spec part 6): a switch per Private Space, and the pages closest in meaning.
+            "meaning.scope.get" => {
+                let entry = self.vault(args)?;
+                let building = page_meaning::building_progress(&self.meaning_env(), &entry.root).map(|(done, total)| json!({ "done": done, "total": total }));
+                json(json!({ "scope": page_meaning::load_scope(&entry.index_db).as_str(), "building": building }))
+            }
+            "meaning.scope.set" => {
+                let entry = self.vault(args)?;
+                let scope =
+                    page_meaning::Scope::parse(str_arg(args, "scope")?).ok_or_else(|| HostError::bad_argument("scope must be \"memories\" or \"all\""))?;
+                page_meaning::set_scope(&self.meaning_env(), &entry, str_arg(args, "vault")?, scope)?;
+                json(json!(scope.as_str()))
+            }
+            "meaning.pages" => {
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .filter(|n| (1..=MAX_MEANING_PAGES).contains(n))
+                    .ok_or_else(|| HostError::bad_argument("limit must be 1 to 50"))?;
+                json(page_meaning::pages(&self.meaning_env(), &*self.vault(args)?, str_arg(args, "query")?, limit as usize)?)
             }
             // Connected apps (ADR-0021): the switch, the shared Private Spaces and each app's Allow or Deny, set by the
             // user in a window; `mcp.answer` is a window's answer to an app's request (`mcp.request` event).
@@ -931,9 +1004,11 @@ impl Host {
         // The index lives in the app's data folder (ADR-0046). The folders on the way are checked by `index_home`;
         // SQLITE_OPEN_NOFOLLOW refuses a link anywhere in the path (on Windows, where SQLite ignores that flag,
         // `index_home` checks the database files too).
-        let db = self.index_database(&root)?;
+        let index_db = self.index_database(&root)?;
         #[cfg(windows)]
-        let db = win::paths::for_win32(&db);
+        let db = win::paths::for_win32(&index_db);
+        #[cfg(not(windows))]
+        let db = index_db.clone();
         // The first handle on this folder in this app deletes the index an older Thoth left in `.thoth/`. A later one
         // finds it gone (or one an older Thoth made since, which the next first open deletes).
         if !self.state().vaults.values().any(|v| v.root == root) {
@@ -951,6 +1026,7 @@ impl Host {
             sql: Mutex::new(sql),
             watcher: Mutex::new(None),
             history: std::sync::OnceLock::new(),
+            index_db,
         });
         // Another window has this folder open: it ran recovery, and what is in `.thoth/tmp` may be its work in flight.
         // A handle this owner opened before (its page reloaded) is not another window.
@@ -1002,6 +1078,78 @@ impl Host {
         self.state().vaults.get(handle).cloned().ok_or_else(|| HostError::bad_handle("vault"))
     }
 
+    /// `meaning.similar { vault, query, paths }`: the query's similarity to each memory asked that has (or now gets)
+    /// a vector, as `[[path, similarity], …]`, and how many were left to words; null when meaning cannot help.
+    fn meaning_similar(&self, args: &Value) -> HostResult<Value> {
+        let entry = self.vault(args)?;
+        let query = str_arg(args, "query")?;
+        let paths: Vec<&str> = args
+            .get("paths")
+            .and_then(Value::as_array)
+            .ok_or_else(|| HostError::bad_argument("paths must be a list"))?
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<_>>()
+            .ok_or_else(|| HostError::bad_argument("paths must be strings"))?;
+        if paths.len() > MAX_MEANING_PATHS {
+            return Err(HostError::bad_argument("Too many paths"));
+        }
+        let Some((key, _)) = self.modules.meaning_thresholds() else { return Ok(Value::Null) };
+        let texts = self.meaning_texts(&entry, &paths);
+        let pairs: Vec<(&str, &str)> = texts.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let Some(index) = meaning::MeaningIndex::open_beside(&entry.index_db, &key) else { return Ok(Value::Null) };
+        Ok(match self.meaning.searcher.similar(self.modules.embedder(), &index, query, &pairs) {
+            Some(found) => json!({ "similar": found.sims.iter().map(|(p, s)| json!([p, s])).collect::<Vec<_>>(), "notYet": found.not_yet }),
+            None => Value::Null,
+        })
+    }
+
+    /// The memories of `paths` that can be read (at most 1 MB each), with what is embedded for each; files read before
+    /// and unchanged since come from memory.
+    fn meaning_texts(&self, entry: &VaultEntry, paths: &[&str]) -> Vec<(String, String)> {
+        let mut cache = lock(&self.meaning.texts);
+        paths
+            .iter()
+            .filter_map(|path| {
+                let stat = entry.fs.stat(path).ok()?;
+                let (size, mtime) = (stat["size"].as_u64()?, stat["mtimeMs"].as_f64().unwrap_or(0.0));
+                if stat["kind"] != "file" || size > MAX_MEANING_FILE {
+                    return None;
+                }
+                let key = (entry.root.clone(), (*path).to_owned());
+                if let Some((s, m, text)) = cache.get(&key)
+                    && (*s, *m) == (size, mtime)
+                {
+                    return Some(((*path).to_owned(), text.clone()));
+                }
+                let text = recall_meaning::memory_text(&String::from_utf8_lossy(&entry.fs.read(path).ok()?));
+                cache.insert(key, (size, mtime, text.clone()));
+                Some(((*path).to_owned(), text))
+            })
+            .collect()
+    }
+
+    /// `meaning.fill { vault, folder }`: embeds every memory of `folder` without a vector, on a thread of its own (the
+    /// app calls it when the module is installed and when a memory changes). One fill per Private Space at a time.
+    fn meaning_fill(&self, args: &Value) -> HostResult<()> {
+        let entry = self.vault(args)?;
+        let folder = mcp::tools::memory_folder(str_arg(args, "folder")?)?;
+        start_fill(&self.meaning_env(), &entry, str_arg(args, "vault")?, &folder);
+        Ok(())
+    }
+
+    /// What a background fill or build needs, cheap to clone.
+    fn meaning_env(&self) -> page_meaning::Env {
+        page_meaning::Env { modules: self.modules.clone(), meaning: self.meaning.clone(), events: self.config.events.clone() }
+    }
+
+    /// What the install hook does (`hook_modules`): the memories of every open Private Space are embedded at once, and
+    /// the pages of those that search all their notes. Tests call it without a download.
+    #[cfg(test)]
+    fn meaning_installed(&self) {
+        after_install(&self.meaning_env(), &self.state, &*self.mcp.folder_lookup());
+    }
+
     /// Canonical roots of the open vaults: an agent's environment never names one.
     fn open_roots(&self) -> Vec<PathBuf> {
         self.state().vaults.values().map(|v| v.root.clone()).collect()
@@ -1020,10 +1168,15 @@ impl Host {
             history.start(&entry.root);
         }
         let history = history.as_ref().map(Arc::downgrade);
+        let (env, space) = (self.meaning_env(), entry.clone());
         let sink: watch::ChangeSink = Arc::new(move |paths: Vec<String>, rescan| {
             if let Some(history) = history.as_ref().and_then(std::sync::Weak::upgrade) {
                 history.changed(paths.clone(), rescan);
             }
+            // A Space that searches all its notes by meaning embeds the pieces of the pages that changed (a build
+            // does nothing when the switch is off or the module is not installed).
+            let work = if rescan { page_meaning::Work::All } else { page_meaning::Work::Pages(paths.iter().cloned().collect()) };
+            page_meaning::request(&env, &space, &vault, work, page_meaning::EDIT_DELAY);
             events(VAULT_CHANGED, json!({ "vault": vault, "paths": paths, "rescan": rescan }))
         });
         *slot = Some(Watcher::start(&entry.root, sink)?);
@@ -1491,6 +1644,48 @@ fn hex_digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Embeds the memories of `folder` in `entry`'s Space that have no vector, on a thread of its own, one at a time per Space.
+fn start_fill(env: &page_meaning::Env, entry: &Arc<VaultEntry>, handle: &str, folder: &str) {
+    let Some((key, _)) = env.modules.meaning_thresholds() else { return };
+    let Some(index) = meaning::MeaningIndex::open_beside(&entry.index_db, &key) else { return };
+    if !lock(&env.meaning.filling).insert(entry.root.clone()) {
+        return;
+    }
+    let (env, entry, handle, folder) = (env.clone(), entry.clone(), handle.to_owned(), folder.to_owned());
+    std::thread::spawn(move || {
+        let texts = mcp::closed::meaning_texts(&entry.fs, &folder);
+        let rows: Vec<(String, String)> = texts.iter().map(|(p, t)| (recall_meaning::row_key(p), t.clone())).collect();
+        let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        let mut report = |done: usize, total: usize| {
+            if done == total || last.elapsed() >= std::time::Duration::from_millis(250) {
+                last = std::time::Instant::now();
+                (env.events)(MEANING_FILL_EVENT, json!({ "vault": handle, "done": done, "total": total }));
+            }
+        };
+        let done = env.meaning.searcher.fill_rows(env.modules.embedder(), &index, &rows, &AtomicBool::new(false), &mut report);
+        if let Some(code) = done.failed {
+            (env.events)(MEANING_FILL_EVENT, json!({ "vault": handle, "done": done.stored, "total": done.total, "failed": code }));
+        }
+        lock(&env.meaning.filling).remove(&entry.root);
+    });
+}
+
+/// The module has just been installed: for each open Private Space (once per folder), the memory fill starts at once,
+/// and the page build too when the Space searches all its notes.
+fn after_install(env: &page_meaning::Env, state: &Mutex<State>, folders: &dyn Fn(&str) -> Option<String>) {
+    let spaces: Vec<(String, Arc<VaultEntry>)> = lock(state).vaults.iter().map(|(h, e)| (h.clone(), e.clone())).collect();
+    let mut seen = HashSet::new();
+    for (handle, entry) in spaces {
+        if !seen.insert(entry.root.clone()) {
+            continue;
+        }
+        if let Some(folder) = folders(&entry.root.to_string_lossy()) {
+            start_fill(env, &entry, &handle, &folder);
+        }
+        page_meaning::request(env, &entry, &handle, page_meaning::Work::All, std::time::Duration::ZERO);
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -1566,6 +1761,15 @@ fn writer_arg(args: &Value) -> HostResult<Writer> {
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> HostResult<&'a str> {
     args.get(key).and_then(Value::as_str).ok_or_else(|| HostError::bad_argument(format!("{key} must be a string")))
+}
+
+/// Whether a `module.*` call is for meaning search (`module: "meaning"`) rather than OCR (absent or `"ocr"`).
+fn modules_meaning(args: &Value) -> HostResult<bool> {
+    match args.get("module").and_then(Value::as_str) {
+        None | Some("ocr") => Ok(false),
+        Some("meaning") => Ok(true),
+        _ => Err(HostError::bad_argument("module must be \"ocr\" or \"meaning\"")),
+    }
 }
 
 fn modules_model(args: &Value) -> HostResult<modules::catalog::ModelId> {
@@ -1670,6 +1874,427 @@ mod history_tests {
 
     fn space() -> Space {
         space_with(true)
+    }
+
+    /// `meaning.*` (Phase 2, plan Task 6): null without the module; with it, the similarities of the memories asked
+    /// (embedded on the spot), and a fill in the background that leaves nothing to embed.
+    #[cfg(unix)]
+    #[test]
+    fn meaning_similar_places_the_memories_asked_and_fill_embeds_the_rest() {
+        let s = space();
+        let data = s._dirs.1.path().to_owned();
+        let host = |modules: bool| {
+            let h = Host::new(HostConfig {
+                data_dir: Some(data.clone()),
+                allow_roots: vec![s.root.clone()],
+                picker: Arc::new(None_),
+                events: Arc::new(|_, _| {}),
+                disable_hardlink: false,
+                secrets: Arc::new(MemorySecretStore::default()),
+                browser: Arc::new(None_),
+                file_manager: Arc::new(None_),
+                agent_search_dirs: Some(Vec::new()),
+                link_preview_loopback: false,
+            });
+            let h = if modules { h.with_modules(ModuleOptions::new(Some(data.join("modules").join("ocr")), "0.13.0")) } else { h };
+            let vault = h.call("vault.open", &json!({ "root": s.root.to_string_lossy() }), None).unwrap().0["vault"].as_str().unwrap().to_owned();
+            (h, vault)
+        };
+        std::fs::create_dir_all(s.root.join("Memory")).unwrap();
+        std::fs::write(s.root.join("Memory/fonts.md"), "---\ntitle: Fonts\n---\nHeadings use Inter.\n").unwrap();
+        std::fs::write(s.root.join("Memory/release.md"), "Run pnpm release.\n").unwrap();
+        let ask = json!({ "query": "which typeface", "paths": ["Memory/fonts.md", "Memory/release.md", "Memory/gone.md"] });
+
+        let (h, vault) = host(true);
+        let with = |v: &Value| {
+            let mut v = v.clone();
+            v["vault"] = json!(vault);
+            v
+        };
+        assert_eq!(h.call("meaning.status", &json!({}), None).unwrap().0, Value::Null, "not installed");
+        assert_eq!(h.call("meaning.similar", &with(&ask), None).unwrap().0, Value::Null);
+        assert_eq!(h.call("meaning.similar", &with(&json!({ "query": "x", "paths": [1] })), None).unwrap_err().code, "BAD_ARGUMENT");
+
+        crate::recall_meaning::fake::install(&data, crate::recall_meaning::fake::BY_WORD);
+        assert_eq!(h.call("meaning.status", &json!({}), None).unwrap().0, json!({ "floor": 0.3, "sure": 0.56, "k": 60.0 }));
+        let got = h.call("meaning.similar", &with(&ask), None).unwrap().0;
+        assert_eq!(got, json!({ "similar": [["Memory/fonts.md", 1.0], ["Memory/release.md", 0.0]], "notYet": 0 }));
+
+        // A new memory is placed by the fill, off the caller's thread.
+        std::fs::write(s.root.join("Memory/type.md"), "Body type is Source Serif, a typeface.\n").unwrap();
+        assert_eq!(h.call("meaning.fill", &with(&json!({ "folder": "Memory" })), None).unwrap().0, Value::Null);
+        let key = meaning::ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() };
+        let index = meaning::MeaningIndex::open_beside(&h.state().vaults[&vault].index_db, &key).unwrap();
+        let row = || (recall_meaning::row_key("Memory/type.md"), recall_meaning::text_hash("Body type is Source Serif, a typeface."));
+        let started = std::time::Instant::now();
+        while index.get(&[row()]).unwrap().is_empty() && started.elapsed() < std::time::Duration::from_secs(10) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(index.get(&[row()]).unwrap().len(), 1);
+        assert_eq!(h.call("meaning.fill", &with(&json!({ "folder": "../x" })), None).unwrap_err().code, "BAD_ARGUMENT");
+        h.modules.embedder().stop();
+    }
+
+    /// A host on `s`'s data folder with the modules (OCR's folder) and `events` collected, and the Space open.
+    #[cfg(unix)]
+    fn meaning_host(s: &Space, events: Arc<Mutex<Vec<(String, Value)>>>) -> (Host, String) {
+        let data = s._dirs.1.path().to_owned();
+        let h = Host::new(HostConfig {
+            data_dir: Some(data.clone()),
+            allow_roots: vec![s.root.clone()],
+            picker: Arc::new(None_),
+            events: Arc::new(move |name, payload| lock(&events).push((name.to_owned(), payload))),
+            disable_hardlink: false,
+            secrets: Arc::new(MemorySecretStore::default()),
+            browser: Arc::new(None_),
+            file_manager: Arc::new(None_),
+            agent_search_dirs: Some(Vec::new()),
+            link_preview_loopback: false,
+        })
+        .with_modules(ModuleOptions::new(Some(data.join("modules").join("ocr")), "0.13.0"));
+        let vault = h.call("vault.open", &json!({ "root": s.root.to_string_lossy() }), None).unwrap().0["vault"].as_str().unwrap().to_owned();
+        (h, vault)
+    }
+
+    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+        let started = std::time::Instant::now();
+        while !done() {
+            assert!(started.elapsed() < std::time::Duration::from_secs(15), "timed out waiting for {what}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// Every page row of the Space's `meaning.sqlite`, sorted.
+    #[cfg(unix)]
+    fn page_rows(h: &Host, vault: &str) -> Vec<String> {
+        let key = meaning::ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() };
+        let index = meaning::MeaningIndex::open_beside(&h.state().vaults[vault].index_db, &key).unwrap();
+        let mut keys = index.keys("page:").unwrap();
+        keys.sort();
+        keys
+    }
+
+    fn building(h: &Host) -> bool {
+        !lock(&h.meaning.building).is_empty()
+    }
+
+    /// Plan Task 7: with the switch on `all`, a page about fonts is found by "typeface", once, with its best piece as the
+    /// snippet; a page edit embeds only its changed pieces; a shorter or deleted page loses its rows; switching back to
+    /// `memories` deletes every page row; progress is reported.
+    #[cfg(unix)]
+    #[test]
+    fn all_notes_are_searched_by_meaning_when_the_space_says_so() {
+        let s = space();
+        let data = s._dirs.1.path().to_owned();
+        let model = crate::recall_meaning::fake::install(&data, crate::recall_meaning::fake::BY_WORD_LOGGED);
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let (h, vault) = meaning_host(&s, events.clone());
+        let on = |extra: Value| {
+            let mut v = extra;
+            v["vault"] = json!(vault);
+            v
+        };
+        let design = |intro: &str| format!("# Design\n\n{intro}\n\n## Type\n\nBody type is Source Serif, a typeface.\n");
+        std::fs::write(s.root.join("Design.md"), design("Intro words only.")).unwrap();
+        std::fs::write(s.root.join("Colors.md"), "# Colors\n\nWarm orange.\n").unwrap();
+        let passages = || std::fs::read_to_string(model.join("passages")).unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
+        let ask = on(json!({ "query": "which typeface", "limit": 10 }));
+
+        // The default is memories only: nothing is built and `meaning.pages` has nothing.
+        assert_eq!(h.call("meaning.scope.get", &on(json!({})), None).unwrap().0, json!({ "scope": "memories", "building": null }));
+        assert_eq!(h.call("meaning.pages", &ask, None).unwrap().0, Value::Null);
+        assert_eq!(h.call("meaning.scope.set", &on(json!({ "scope": "everything" })), None).unwrap_err().code, "BAD_ARGUMENT");
+        assert_eq!(h.call("meaning.pages", &on(json!({ "query": "x", "limit": 0 })), None).unwrap_err().code, "BAD_ARGUMENT");
+        assert!(page_rows(&h, &vault).is_empty());
+
+        // `all`: the first build runs in the background; Design has 2 pieces, Colors 1.
+        assert_eq!(h.call("meaning.scope.set", &on(json!({ "scope": "all" })), None).unwrap().0, json!("all"));
+        assert_eq!(h.call("meaning.scope.get", &on(json!({})), None).unwrap().0["scope"], json!("all"));
+        wait_until("the first build", || page_rows(&h, &vault).len() == 3 && !building(&h));
+        assert_eq!(page_rows(&h, &vault), ["page:Colors.md#0", "page:Design.md#0", "page:Design.md#1"]);
+        assert_eq!(passages().len(), 3);
+        // Each piece is embedded with its page's title.
+        assert!(passages().iter().any(|p| p.starts_with("Design\\n## Type\\n\\nBody type is Source Serif")), "{:?}", passages());
+        let progress: Vec<Value> = lock(&events).iter().filter(|(n, _)| n == page_meaning::BUILD_EVENT).map(|(_, p)| p.clone()).collect();
+        assert_eq!(progress.last().unwrap(), &json!({ "vault": vault, "done": 3, "total": 3 }));
+
+        // Found by meaning: once, with the best piece.
+        let got = h.call("meaning.pages", &ask, None).unwrap().0;
+        assert_eq!(got["hits"].as_array().unwrap().len(), 1, "{got}");
+        assert_eq!(got["hits"][0]["path"], "Design.md");
+        assert_eq!(got["hits"][0]["similarity"], 1.0);
+        assert_eq!(got["hits"][0]["snippet"], "## Type Body type is Source Serif, a typeface.");
+        assert_eq!((got["floor"].clone(), got["sure"].clone(), got["k"].clone()), (json!(0.3), json!(0.56), json!(60.0)));
+
+        // An edit to the first piece embeds that piece alone.
+        let space = h.state().vaults[&vault].clone();
+        let env = h.meaning_env();
+        let changed = |paths: &[&str]| page_meaning::Work::Pages(paths.iter().map(|p| (*p).to_owned()).collect());
+        std::fs::write(s.root.join("Design.md"), design("Intro changed.")).unwrap();
+        page_meaning::request(&env, &space, &vault, changed(&["Design.md"]), std::time::Duration::ZERO);
+        wait_until("the edit", || passages().len() == 4 && !building(&h));
+        assert_eq!(passages()[3], "Design\\n# Design\\n\\nIntro changed.");
+        // A page that is shorter loses its last piece; one that is gone loses all.
+        std::fs::write(s.root.join("Design.md"), "# Design\n\nIntro changed.\n").unwrap();
+        std::fs::remove_file(s.root.join("Colors.md")).unwrap();
+        page_meaning::request(&env, &space, &vault, changed(&["Design.md", "Colors.md"]), std::time::Duration::ZERO);
+        wait_until("the trim", || page_rows(&h, &vault) == ["page:Design.md#0"] && !building(&h));
+        assert_eq!(passages().len(), 4, "nothing was embedded again");
+
+        // Back to memories: every page row goes, memory rows stay.
+        let key = meaning::ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() };
+        let index = meaning::MeaningIndex::open_beside(&space.index_db, &key).unwrap();
+        index.put(&[("memory:Memory/a.md".into(), "h".into(), vec![1.0, 0.0])]).unwrap();
+        assert_eq!(h.call("meaning.scope.set", &on(json!({ "scope": "memories" })), None).unwrap().0, json!("memories"));
+        assert!(page_rows(&h, &vault).is_empty());
+        assert_eq!(index.keys("").unwrap(), ["memory:Memory/a.md"]);
+        assert_eq!(h.call("meaning.pages", &ask, None).unwrap().0, Value::Null);
+        // The switch is in the index folder, owner-only, not in the notes.
+        assert!(!s.root.join(".thoth").join(page_meaning::SCOPE_FILE).exists());
+        assert!(space.index_db.parent().unwrap().join(page_meaning::SCOPE_FILE).is_file());
+        h.modules.embedder().stop();
+    }
+
+    /// thoth-embed made up: a 2,048-number vector for every text (a sine by the text's length), so the scan costs what
+    /// the real model's does. Only the query's embedding is made up; the scan, the ranking and the page reads are real.
+    #[cfg(unix)]
+    const BY_LENGTH_2048: &str = r#"#!/bin/sh
+echo $$ >> "$1/pids"
+exec awk '{
+  s = $0; sub(/^.*"texts":\["/, "", s); sub(/"\]\}[ \t\r]*$/, "", s)
+  n = split(s, t, "\",\""); out = "{\"vectors\":["
+  for (i = 1; i <= n; i++) {
+    seed = length(t[i]); v = "["
+    for (k = 1; k <= 2048; k++) v = v (k > 1 ? "," : "") sprintf("%.4f", sin(seed * k + i))
+    out = out (i > 1 ? "," : "") v "]"
+  }
+  print out "]}"; fflush()
+}'
+"#;
+
+    /// The Cmd+K palette's cost with scope `all` and 5,000 page pieces of 2,048 numbers in `meaning.sqlite`: the host's
+    /// `meaning.pages` end to end (the program warm), and the scan alone. Run by hand, once warm:
+    /// `cargo test -p thoth-host --release palette_speed -- --ignored --nocapture`. The numbers go in
+    /// tests/memory-bench/results/2026-12-07-meaning.md.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "a measurement, not a check: run by hand"]
+    fn palette_speed_with_5000_pieces() {
+        const PIECES: usize = 5_000;
+        let s = space();
+        let data = s._dirs.1.path().to_owned();
+        let model = crate::recall_meaning::fake::install(&data, BY_LENGTH_2048);
+        // Random vectors are never near a query: a floor under every similarity makes the 20 best pieces come back, so
+        // the host also reads their text, as it does for a real question.
+        std::fs::write(model.join(crate::recall_meaning::THRESHOLDS_FILE), r#"{"floor":-1.0,"sure":0.56,"k":60}"#).unwrap();
+        let (h, vault) = meaning_host(&s, Arc::default());
+        let space = h.state().vaults[&vault].clone();
+        page_meaning::save_scope(&space.index_db, page_meaning::Scope::All).unwrap();
+        let key = meaning::ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() };
+        let index = meaning::MeaningIndex::open_beside(&space.index_db, &key).unwrap();
+        // Pseudo-random unit-ish vectors; every page has a file, as the host reads the best pieces' text back.
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 40) as f32 / (1u64 << 24) as f32 - 0.5
+        };
+        let rows: Vec<(String, String, Vec<f32>)> =
+            (0..PIECES).map(|n| (format!("page:Pages/p{n}.md#0"), "h".to_owned(), (0..2048).map(|_| next()).collect())).collect();
+        for chunk in rows.chunks(500) {
+            index.put(chunk).unwrap();
+        }
+        std::fs::create_dir_all(s.root.join("Pages")).unwrap();
+        for n in 0..PIECES {
+            std::fs::write(s.root.join(format!("Pages/p{n}.md")), format!("# Page {n}\n\nA short page about topic {n}.\n")).unwrap();
+        }
+        let p95 = |mut t: Vec<f64>| {
+            t.sort_by(f64::total_cmp);
+            (t[t.len() / 2], t[(t.len() * 95).div_ceil(100) - 1])
+        };
+        let ask = |query: String| json!({ "vault": vault, "query": query, "limit": 20 });
+        // Warm: the program starts, the files and the index are read once.
+        for n in 0..5 {
+            assert!(!h.call("meaning.pages", &ask(format!("warm up {n}")), None).unwrap().0.is_null(), "the module answers");
+        }
+        let mut end_to_end = Vec::new();
+        for round in 0..4 {
+            for n in 0..30 {
+                let query = format!("question {n} {}", "x".repeat(round + n % 7));
+                let started = std::time::Instant::now();
+                let got = h.call("meaning.pages", &ask(query), None).unwrap().0;
+                end_to_end.push(started.elapsed().as_secs_f64() * 1000.0);
+                assert_eq!(got["hits"].as_array().map(Vec::len), Some(20));
+            }
+        }
+        let q: Vec<f32> = (0..2048).map(|_| next()).collect();
+        let mut scan = Vec::new();
+        for _ in 0..60 {
+            let started = std::time::Instant::now();
+            let found = page_meaning::nearest(&index, &q, -1.0, 20).unwrap();
+            scan.push(started.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(found.len(), 20);
+        }
+        let (e50, e95) = p95(end_to_end);
+        let (s50, s95) = p95(scan);
+        eprintln!("PALETTE {PIECES} pieces x 2048: meaning.pages p50 {e50:.1} ms, p95 {e95:.1} ms; scan alone p50 {s50:.1} ms, p95 {s95:.1} ms");
+        h.modules.embedder().stop();
+    }
+
+    /// Head of Development: notes on, off and on again while the first build is still embedding. The second `all` must
+    /// not be dropped by the cancel the `memories` set: every page row comes back.
+    #[cfg(unix)]
+    #[test]
+    fn notes_on_off_and_on_again_mid_build_ends_with_every_page_row() {
+        // BY_WORD, but each request takes a second, so the build is still running when the switch flips back.
+        const SLOW: &str = r#"#!/bin/sh
+echo $$ >> "$1/pids"
+exec awk '{
+  system("sleep 1")
+  s = $0; sub(/^.*"texts":\["/, "", s); sub(/"\]\}[ \t\r]*$/, "", s)
+  n = split(s, t, "\",\""); out = "{\"vectors\":["
+  for (i = 1; i <= n; i++) out = out (i > 1 ? "," : "") (tolower(t[i]) ~ /font|typeface/ ? "[1,0]" : "[0,1]")
+  print out "]}"; fflush()
+}'
+"#;
+        let s = space();
+        crate::recall_meaning::fake::install(s._dirs.1.path(), SLOW);
+        let (h, vault) = meaning_host(&s, Arc::default());
+        std::fs::write(s.root.join("Design.md"), "# Design\n\nBody type is a typeface.\n").unwrap();
+        std::fs::write(s.root.join("Colors.md"), "# Colors\n\nWarm orange.\n").unwrap();
+        let set = |scope: &str| h.call("meaning.scope.set", &json!({ "vault": vault, "scope": scope }), None).unwrap();
+        set("all");
+        wait_until("the build to start", || building(&h));
+        set("memories");
+        set("all");
+        assert!(building(&h), "the first build is still running");
+        wait_until("every build to end", || !building(&h));
+        assert_eq!(page_rows(&h, &vault), ["page:Colors.md#0", "page:Design.md#0"]);
+        assert_eq!(h.call("meaning.scope.get", &json!({ "vault": vault }), None).unwrap().0["scope"], json!("all"));
+        h.modules.embedder().stop();
+    }
+
+    /// A window that opens mid-build starts from `meaning.scope.get`'s `building`: the running build's latest numbers, and
+    /// null when none runs.
+    #[cfg(unix)]
+    #[test]
+    fn scope_get_reports_the_build_running_now() {
+        let s = space();
+        let (h, vault) = meaning_host(&s, Arc::default());
+        let get = || h.call("meaning.scope.get", &json!({ "vault": vault }), None).unwrap().0;
+        assert_eq!(get()["building"], Value::Null);
+        let root = h.state().vaults[&vault].root.clone();
+        let slot = Arc::new(page_meaning::Slot::default());
+        lock(&h.meaning.building).insert(root.clone(), slot.clone());
+        assert_eq!(get()["building"], json!({ "done": 0, "total": 0 }), "asked for, not started reading");
+        *lock(&slot.progress) = Some((40, 120));
+        assert_eq!(get()["building"], json!({ "done": 40, "total": 120 }));
+        lock(&h.meaning.building).remove(&root);
+        assert_eq!(get()["building"], Value::Null);
+    }
+
+    /// `module.*` with `module: "meaning"` is meaning search's card; without it, OCR's. Anything else is refused.
+    #[cfg(unix)]
+    #[test]
+    fn module_commands_pick_ocr_or_meaning() {
+        let s = space();
+        let (h, _) = meaning_host(&s, Arc::default());
+        let ocr = h.call("module.status", &json!({}), None).unwrap().0;
+        assert!(ocr["models"].is_array(), "OCR is the default: {ocr}");
+        assert_eq!(h.call("module.status", &json!({ "module": "ocr" }), None).unwrap().0, ocr);
+        let meaning = h.call("module.status", &json!({ "module": "meaning" }), None).unwrap().0;
+        assert!(meaning.get("models").is_none() && meaning.get("offered").is_some(), "{meaning}");
+        assert_eq!(h.call("module.status", &json!({ "module": "audio" }), None).unwrap_err().code, "BAD_ARGUMENT");
+        assert_eq!(h.call("module.settings", &json!({ "module": "meaning", "autoUpdate": "yes" }), None).unwrap_err().code, "BAD_ARGUMENT");
+    }
+
+    /// Without the module, or with one that fails: the switch is kept, nothing is built, and `meaning.pages` is null,
+    /// never an error, so `search` answers by words.
+    #[cfg(unix)]
+    #[test]
+    fn page_meaning_without_the_module_or_with_a_broken_one_is_null_not_an_error() {
+        let s = space();
+        let data = s._dirs.1.path().to_owned();
+        let (h, vault) = meaning_host(&s, Arc::default());
+        std::fs::write(s.root.join("Design.md"), "# Design\n\nA typeface.\n").unwrap();
+        let ask = json!({ "vault": vault, "query": "typeface", "limit": 5 });
+        assert_eq!(h.call("meaning.scope.set", &json!({ "vault": vault, "scope": "all" }), None).unwrap().0, json!("all"));
+        assert_eq!(h.call("meaning.pages", &ask, None).unwrap().0, Value::Null, "not installed");
+        assert_eq!(h.call("meaning.scope.get", &json!({ "vault": vault }), None).unwrap().0["scope"], json!("all"));
+        // Installed, but the program exits at once.
+        crate::recall_meaning::fake::install(&data, "#!/bin/sh\nexit 1\n");
+        h.call("meaning.scope.set", &json!({ "vault": vault, "scope": "memories" }), None).unwrap();
+        h.call("meaning.scope.set", &json!({ "vault": vault, "scope": "all" }), None).unwrap();
+        wait_until("the build to give up", || !building(&h));
+        assert!(page_rows(&h, &vault).is_empty());
+        assert_eq!(h.call("meaning.pages", &ask, None).unwrap().0, Value::Null, "the program fails: words only");
+    }
+
+    /// Head of Development: a fill or a build that stops on an error sends one last event with its code, so the screen
+    /// can drop its progress line at once and say why.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_fill_and_a_failed_build_each_send_a_final_event_with_the_code() {
+        let s = space();
+        let data = s._dirs.1.path().to_owned();
+        crate::recall_meaning::fake::install(&data, "#!/bin/sh\nexit 1\n");
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let (h, vault) = meaning_host(&s, events.clone());
+        std::fs::create_dir_all(s.root.join("Memory")).unwrap();
+        std::fs::write(s.root.join("Memory/fonts.md"), "---\ntitle: Fonts\n---\nHeadings use Inter.\n").unwrap();
+        std::fs::write(s.root.join("Design.md"), "# Design\n\nA typeface.\n").unwrap();
+        h.mcp.memory_folder("", &s.root.to_string_lossy(), "Memory").unwrap();
+
+        h.meaning_installed();
+        wait_until("the fill to end", || lock(&h.meaning.filling).is_empty());
+        let named = |name: &str| -> Vec<Value> { lock(&events).iter().filter(|(n, _)| n == name).map(|(_, p)| p.clone()).collect() };
+        assert_eq!(named(MEANING_FILL_EVENT).last(), Some(&json!({ "vault": vault, "done": 0, "total": 1, "failed": "MEANING_FAILED" })));
+
+        // A failure puts meaning off for a minute in that Host, so the build is tried in a Host of its own.
+        let s = space();
+        crate::recall_meaning::fake::install(s._dirs.1.path(), "#!/bin/sh\nexit 1\n");
+        std::fs::write(s.root.join("Design.md"), "# Design\n\nA typeface.\n").unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let (h, vault) = meaning_host(&s, events.clone());
+        let named = |name: &str| -> Vec<Value> { lock(&events).iter().filter(|(n, _)| n == name).map(|(_, p)| p.clone()).collect() };
+        h.call("meaning.scope.set", &json!({ "vault": vault, "scope": "all" }), None).unwrap();
+        wait_until("the build to give up", || !building(&h));
+        let build = named(MEANING_BUILD_EVENT);
+        let last = build.last().expect("a build event");
+        assert_eq!(last["failed"], json!("MEANING_FAILED"), "{build:?}");
+        assert_eq!(last["vault"], json!(vault));
+        h.modules.embedder().stop();
+    }
+
+    /// Head of Development: the memory fill starts the moment the module is installed (not at the next window open), and
+    /// the page build too when the Space searches all its notes.
+    #[cfg(unix)]
+    #[test]
+    fn the_fill_starts_right_after_install_and_the_page_build_when_the_scope_is_all() {
+        let s = space();
+        let data = s._dirs.1.path().to_owned();
+        crate::recall_meaning::fake::install(&data, crate::recall_meaning::fake::BY_WORD);
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let (h, vault) = meaning_host(&s, events.clone());
+        std::fs::create_dir_all(s.root.join("Memory")).unwrap();
+        std::fs::write(s.root.join("Memory/fonts.md"), "---\ntitle: Fonts\n---\nHeadings use Inter.\n").unwrap();
+        std::fs::write(s.root.join("Design.md"), "# Design\n\nA typeface.\n").unwrap();
+        h.mcp.memory_folder("", &s.root.to_string_lossy(), "Memory").unwrap();
+        let key = meaning::ModelKey { id: "voyage-4-nano".into(), version: "q4-1".into() };
+        let index = meaning::MeaningIndex::open_beside(&h.state().vaults[&vault].index_db, &key).unwrap();
+
+        h.meaning_installed();
+        wait_until("the memory fill", || !index.keys("memory:").unwrap().is_empty());
+        wait_until("the fill to end", || lock(&h.meaning.filling).is_empty());
+        let fill: Vec<Value> = lock(&events).iter().filter(|(n, _)| n == MEANING_FILL_EVENT).map(|(_, p)| p.clone()).collect();
+        assert_eq!(fill.last(), Some(&json!({ "vault": vault, "done": 1, "total": 1 })), "the fill reports its progress");
+        assert!(index.keys("page:").unwrap().is_empty(), "the switch is on memories: no page is embedded");
+
+        page_meaning::save_scope(&h.state().vaults[&vault].index_db, page_meaning::Scope::All).unwrap();
+        h.meaning_installed();
+        wait_until("the page build", || index.keys("page:").unwrap() == ["page:Design.md#0", "page:Memory/fonts.md#0"]);
+        h.modules.embedder().stop();
     }
 
     impl Space {

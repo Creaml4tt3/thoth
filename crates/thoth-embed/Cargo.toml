@@ -1,0 +1,26 @@
+# The meaning-search program (spec 2026-12-07 part 1). Shipped in the Meaning search module download, not in the
+# installer, so it has its own workspace like thoth-ocr: ONNX Runtime and the tokenizer never enter the app's build.
+# No network crate may enter its tree (spec part 8); tests/deps.rs checks.
+[package]
+name = "thoth-embed"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+# ONNX Runtime 1.28.0 is loaded at run time from ORT_DYLIB_PATH (the library comes in the module download), as thoth-ocr.
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "load-dynamic"] }
+# No onig (C), no hf-hub (network), no progress bar; fancy-regex is the pure-Rust regex the byte-level BPE needs.
+tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+panic = "abort"
+strip = true
+codegen-units = 1
