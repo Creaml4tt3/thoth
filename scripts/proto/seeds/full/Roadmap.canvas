@@ -1,0 +1,13 @@
+{
+  "nodes": [
+    { "id": "garden", "type": "file", "file": "Projects/Garden app/Garden app.md", "x": 0, "y": 0, "width": 240, "height": 160 },
+    { "id": "beta", "type": "file", "file": "Projects/Garden app/Beta feedback.md", "x": 320, "y": 0, "width": 240, "height": 160 },
+    { "id": "kitchen", "type": "file", "file": "Projects/Kitchen renovation/Kitchen renovation.md", "x": 0, "y": 240, "width": 240, "height": 160 },
+    { "id": "budget", "type": "file", "file": "Projects/Kitchen renovation/Kitchen budget.md", "x": 320, "y": 240, "width": 240, "height": 160 },
+    { "id": "note", "type": "text", "text": "Spring: finish the beta before the builders start.", "x": 640, "y": 120, "width": 240, "height": 120 }
+  ],
+  "edges": [
+    { "id": "garden-beta", "fromNode": "garden", "toNode": "beta" },
+    { "id": "kitchen-budget", "fromNode": "kitchen", "toNode": "budget" }
+  ]
+}
