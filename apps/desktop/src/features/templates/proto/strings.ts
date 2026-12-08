@@ -11,6 +11,8 @@ const en = {
   unreadable: "Thoth could not read this template. You can still use it.",
   blank: "This template is empty.",
   starterNote: "Thoth adds it to your Templates folder the first time you use it.",
+  example: "Example",
+  exampleNote: "How it looks after a week of use. You start with the empty outline.",
 };
 
 const th: typeof en = {
@@ -23,6 +25,8 @@ const th: typeof en = {
   unreadable: "Thoth อ่านแม่แบบนี้ไม่ได้ แต่ยังใช้ได้", // REVIEW
   blank: "แม่แบบนี้ว่างเปล่า", // REVIEW
   starterNote: "Thoth จะเพิ่มแม่แบบนี้ในโฟลเดอร์ Templates เมื่อคุณใช้ครั้งแรก", // REVIEW
+  example: "ตัวอย่าง", // REVIEW
+  exampleNote: "หน้าตาหลังใช้ไปหนึ่งสัปดาห์ คุณจะเริ่มจากโครงที่ยังว่างอยู่", // REVIEW
 };
 
 export const protoStrings = (lang: Lang) => (lang === "th" ? th : en);

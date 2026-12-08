@@ -51,3 +51,10 @@
 :lang(th) .ptour { line-height: 22px; }
 :lang(th) .ptour-title { line-height: 22px; }
 @media (forced-colors: active) { .ptour { border: 1px solid CanvasText; } [data-ptour-anchor] { outline-color: Highlight; } }
+
+/* Mock-up: the ending card, centred in the window, so the tour closes with a clear "done" instead of vanishing. */
+.ptour-end { top: 50% !important; left: 50% !important; translate: -50% -50%; width: min(340px, calc(100vw - 32px)); padding: var(--thoth-space-6); text-align: center; --ptour-origin: center; }
+.ptour-end .ptour-step { justify-items: center; }
+.ptour-end .ptour-title { font-size: 17px; line-height: 24px; }
+.ptour-end .ptour-actions { justify-content: center; width: 100%; }
+.ptour-end-moon { margin-bottom: var(--thoth-space-1); }

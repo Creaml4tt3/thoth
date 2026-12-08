@@ -18,7 +18,7 @@ describe("previewOf", () => {
     expect(p.fields.map((f) => f.name)).toEqual(["date"]);
     expect(p.lines[0]).toEqual({ kind: "h1", text: "Kickoff" });
     expect(p.lines).toContainEqual({ kind: "h2", text: "Agenda" });
-    expect(p.lines).toContainEqual({ kind: "todo", text: "" });
+    expect(p.lines).toContainEqual({ kind: "todo", text: "", done: false });
     expect(p.lines.find((l) => l.kind === "label")).toMatchObject({ label: "When" });
   });
 
@@ -43,5 +43,27 @@ describe("the picker's mock-up slot", () => {
     expect(screen.getByRole("complementary", { name: "Preview of Meeting notes" })).toBeTruthy();
     screen.getByRole("button", { name: "Use Meeting notes" }).click();
     expect(onPick).toHaveBeenCalledWith("starter:meeting");
+  });
+});
+
+describe("the starters' examples", () => {
+  it("has a filled-in example and a good-for line for every starter, in both languages", async () => {
+    const { exampleOf } = await import("../src/features/templates/proto/examples.ts");
+    for (const s of STARTERS)
+      for (const lang of ["en", "th"] as const) {
+        const ex = exampleOf(s.id, lang);
+        expect(ex.goodFor.length).toBeGreaterThan(10);
+        const p = previewOf(ex.text, { now: new Date(), title: "T" });
+        expect(p.lines.filter((l) => l.kind === "h2").length).toBeGreaterThanOrEqual(2);
+      }
+  });
+
+  it("reads ticked to-dos and numbered lines", () => {
+    const p = previewOf("- [x] done\n- [ ] open\n1. first", { now: new Date(), title: "T" });
+    expect(p.lines).toEqual([
+      { kind: "todo", text: "done", done: true },
+      { kind: "todo", text: "open", done: false },
+      { kind: "bullet", text: "first", n: "1" },
+    ]);
   });
 });

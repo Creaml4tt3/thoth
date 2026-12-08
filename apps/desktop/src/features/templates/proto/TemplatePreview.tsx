@@ -6,11 +6,18 @@
 import { useEffect, useState } from "react";
 import type { Vault } from "@thoth/local-store";
 import type { PickerItem } from "@thoth/app-ui/templates/TemplatePicker.tsx";
-import { STARTERS, type Lang } from "../starters.ts";
+import { collisionKey } from "@thoth/domain";
+import { TEMPLATES_FOLDER } from "@thoth/app-ui/templates/folder.ts";
+import { isStarterFile, STARTERS, type Lang, type Starter } from "../starters.ts";
+import { exampleOf } from "./examples.ts";
 import { previewOf, type Preview } from "./preview.ts";
 import { protoStrings } from "./strings.ts";
 
 type State = { id: string; preview: Preview | null } | null;
+
+/** The starter behind a picker item: a bundled one, or a Templates file with a starter's name (written on first use). */
+const starterOf = (id: string): Starter | undefined =>
+  id.startsWith("page:") ? STARTERS.find((s) => isStarterFile(s, id.slice("page:".length), collisionKey(TEMPLATES_FOLDER))) : STARTERS.find((s) => `starter:${s.id}` === id);
 
 export function TemplatePreview({ vault, lang, item, title }: { vault: Vault; lang: Lang; item: PickerItem | undefined; title: string }) {
   const p = protoStrings(lang);
@@ -20,10 +27,11 @@ export function TemplatePreview({ vault, lang, item, title }: { vault: Vault; la
     if (!id) return;
     let live = true;
     const read = async (): Promise<string> => {
+      // A starter shows filled in, as real use would leave it: the benefit, not the empty outline.
+      const starter = starterOf(id);
+      if (starter) return exampleOf(starter.id, lang).text;
       if (id.startsWith("page:")) return (await vault.readPage(id.slice("page:".length))).source;
-      const starter = STARTERS.find((s) => `starter:${s.id}` === id);
-      if (!starter) throw new Error(id);
-      return starter.text[lang];
+      throw new Error(id);
     };
     const timer = setTimeout(() => {
       void read().then(
@@ -40,9 +48,13 @@ export function TemplatePreview({ vault, lang, item, title }: { vault: Vault; la
   if (!item) return <aside className="tplp-preview" aria-hidden="true" />;
   const ready = state?.id === item.id;
   const preview = ready ? state.preview : null;
+  const starter = starterOf(item.id);
+  const example = starter ? exampleOf(starter.id, lang) : null;
   return (
     <aside className="tplp-preview" aria-label={p.previewOf(item.name)}>
-      <div className="tplp-sheet" data-loading={ready ? undefined : ""} key={item.id}>
+      {example && <p className="tplp-goodfor">{example.goodFor}</p>}
+      <div className="tplp-sheet" data-loading={ready ? undefined : ""} data-example={example ? "" : undefined} key={item.id}>
+        {example && <span className="tplp-badge">{p.example}</span>}
         {!ready && <p className="tplp-muted">{p.loading}</p>}
         {ready && !preview && <p className="tplp-muted">{p.unreadable}</p>}
         {preview && (
@@ -71,13 +83,17 @@ export function TemplatePreview({ vault, lang, item, title }: { vault: Vault; la
                   return <h4 key={i} className={`tplp-${line.kind}`}>{line.text}</h4>;
                 case "todo":
                   return (
-                    <p key={i} className="tplp-todo">
+                    <p key={i} className="tplp-todo" data-done={line.done ? "" : undefined}>
                       <span className="tplp-box" aria-hidden="true" />
                       {line.text}
                     </p>
                   );
                 case "bullet":
-                  return <p key={i} className="tplp-bullet">{line.text}</p>;
+                  return (
+                    <p key={i} className="tplp-bullet" data-n={line.n}>
+                      {line.text}
+                    </p>
+                  );
                 case "quote":
                   return <p key={i} className="tplp-quote">{line.text}</p>;
                 case "label":
@@ -93,7 +109,7 @@ export function TemplatePreview({ vault, lang, item, title }: { vault: Vault; la
           </>
         )}
       </div>
-      {item.group === "starters" && <p className="tplp-note">{p.starterNote}</p>}
+      {(example || item.group === "starters") && <p className="tplp-note">{[example ? p.exampleNote : "", item.group === "starters" ? p.starterNote : ""].filter(Boolean).join(" ")}</p>}
     </aside>
   );
 }

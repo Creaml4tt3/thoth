@@ -6,7 +6,8 @@ import { fillPlaceholders, parseFrontmatter } from "@thoth/content";
 
 export type PreviewLine =
   | { kind: "h1" | "h2" | "h3" | "text" | "quote"; text: string }
-  | { kind: "bullet" | "todo"; text: string }
+  | { kind: "bullet"; text: string; n?: string }
+  | { kind: "todo"; text: string; done: boolean }
   | { kind: "label"; label: string; text: string };
 
 export interface Preview {
@@ -31,7 +32,8 @@ export function previewOf(source: string, values: { now: Date; title: string }):
     if (line.trim() === "") continue;
     let m: RegExpExecArray | null;
     if ((m = /^(#{1,3})\s+(.*)$/.exec(line))) lines.push({ kind: (["h1", "h2", "h3"] as const)[m[1]!.length - 1]!, text: m[2]! });
-    else if ((m = /^\s*[-*]\s+\[[ xX]?\]\s?(.*)$/.exec(line))) lines.push({ kind: "todo", text: m[1]! });
+    else if ((m = /^\s*[-*]\s+\[([ xX]?)\]\s?(.*)$/.exec(line))) lines.push({ kind: "todo", text: m[2]!, done: m[1]!.toLowerCase() === "x" });
+    else if ((m = /^\s*(\d+)\.\s?(.*)$/.exec(line))) lines.push({ kind: "bullet", text: m[2]!, n: m[1]! });
     else if ((m = /^\s*[-*]\s+\*\*(.+?):?\*\*:?\s*(.*)$/.exec(line))) lines.push({ kind: "label", label: m[1]!.replace(/:$/, ""), text: m[2]! });
     else if ((m = /^\*\*(.+?):?\*\*:?\s*(.*)$/.exec(line))) lines.push({ kind: "label", label: m[1]!.replace(/:$/, ""), text: m[2]! });
     else if ((m = /^\s*[-*](?:\s(.*)|$)/.exec(line))) lines.push({ kind: "bullet", text: m[1] ?? "" });

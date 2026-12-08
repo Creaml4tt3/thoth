@@ -17,6 +17,10 @@ import { placeBeside, type Placement } from "@thoth/app-ui/ui/place.ts";
 import { shellRoot } from "@thoth/app-ui/order/ContextMenu.tsx";
 import { currentPlatform, shortcutText } from "@thoth/app-ui/keyboard/shortcuts.ts";
 import { useDesktopStrings } from "../../../strings/index.ts";
+import { useStrings } from "@thoth/app-ui/strings/index.ts";
+import { toast } from "@thoth/app-ui/ui/toast.ts";
+import { useSession } from "../../../app/context.ts";
+import { tourProtoStrings } from "./strings.ts";
 import { MoonDisc } from "../../onboarding/proto/moon.tsx";
 import { TOUR_STEPS, anchorOf, availableSteps, type TourStep, type TourStepId } from "../steps.ts";
 import { clearTour, markTourSeen, useTourRequest } from "../store.ts";
@@ -52,6 +56,10 @@ const SETTLE_MS = 500;
 export function ProtoTour() {
   const request = useTourRequest();
   const t = useDesktopStrings().tour;
+  const p = tourProtoStrings(useStrings().lang);
+  const { vault, openPage } = useSession();
+  /** The ending card is on screen (after the last step's Next). */
+  const [ending, setEnding] = useState(false);
   const [steps, setSteps] = useState<TourStep[] | null>(null);
   const [index, setIndex] = useState(0);
   const [place, setPlace] = useState<Placement | null>(null);
@@ -67,8 +75,13 @@ export function ProtoTour() {
   useEffect(() => {
     if (!request) return;
     let live = true;
+    // Mock-up: the editor step needs an open page. From Settings or Home there is none, so the tour used to drop the
+    // step and say "6 of 6". Open the first page first (Home, if there is one), then count the steps.
+    const editor = TOUR_STEPS.find((s) => s.id === "editor")!;
+    let opened = false;
     const begin = () => {
       if (!live) return;
+      setEnding(false);
       const found = availableSteps(TOUR_STEPS);
       if (found.length === 0) return clearTour();
       before.current = document.activeElement;
@@ -77,11 +90,15 @@ export function ProtoTour() {
       setIndex(0);
       setSaid("");
     };
-    if (request.waitFor === null) {
-      begin();
-      return () => void (live = false);
+    const waitFor = request.waitFor === null ? editor : TOUR_STEPS.find((s) => s.id === request.waitFor)!;
+    if (request.waitFor === null && !anchorOf(editor) && !opened) {
+      opened = true;
+      void vault.listPages().then((pages) => {
+        const md = pages.filter((pg) => /\.md$/i.test(pg.path) && !pg.path.includes("/"));
+        const first = md.find((pg) => /^home\.md$/i.test(pg.path)) ?? md[0] ?? pages.find((pg) => /\.md$/i.test(pg.path));
+        if (live && first) openPage(first.path);
+      });
     }
-    const waitFor = TOUR_STEPS.find((s) => s.id === request.waitFor)!;
     const until = Date.now() + WAIT_MS;
     const timer = setInterval(() => {
       if (!anchorOf(waitFor) && Date.now() < until) return;
@@ -96,10 +113,13 @@ export function ProtoTour() {
   useEffect(() => () => clearTour(), []);
 
   const step = steps?.[index] ?? null;
-  const anchor = step ? anchorOf(step) : null;
+  // No ring while the ending card shows.
+  const anchor = step && !ending ? anchorOf(step) : null;
 
   const end = (how: "finished" | "skipped") => {
     markTourSeen(how);
+    setEnding(false);
+    if (how === "skipped") toast(p.skipped, { kind: "info", id: "tour" });
     setSteps(null);
     setPlace(null);
     clearTour();
@@ -109,7 +129,7 @@ export function ProtoTour() {
   };
 
   useEffect(() => {
-    if (!steps || !step || anchor) return;
+    if (!steps || !step || anchor || ending) return;
     const next = steps.findIndex((s, i) => i > index && anchorOf(s) !== null);
     if (next >= 0) setIndex(next);
     else {
@@ -143,6 +163,31 @@ export function ProtoTour() {
     if (step && placed) primary.current?.focus();
   }, [step, placed]);
 
+  // The last step's Next leads here: a short ending in the middle of the window, so the tour never just vanishes.
+  if (ending && steps) {
+    return createPortal(
+      <div ref={box} className="ptour ptour-end" role="dialog" aria-labelledby={titleId} aria-describedby={bodyId} style={{}} onKeyDown={(event) => event.key === "Escape" && (event.preventDefault(), end("finished"))}>
+        <div className="ptour-step">
+          <MoonDisc className="ptour-moon ptour-end-moon" phase={0.5} size={40} />
+          <h2 id={titleId} className="ptour-title">
+            {p.doneTitle}
+          </h2>
+          <p id={bodyId} className="ptour-body">
+            {p.doneBody}
+          </p>
+          <div className="ptour-actions">
+            <Button variant="ghost" onClick={(event) => !(event.detail > 1) && (setEnding(false), setIndex(steps.length - 1))}>
+              {t.back}
+            </Button>
+            <Button ref={primary} variant="primary" onClick={(event) => !(event.detail > 1) && end("finished")} autoFocus>
+              {p.doneButton}
+            </Button>
+          </div>
+        </div>
+      </div>,
+      shellRoot(),
+    );
+  }
   if (!steps || !step || !anchor) return null;
   const text = t.steps[step.id];
   const body = typeof text.body === "function" ? text.body(searchKeys) : text.body;
@@ -189,8 +234,8 @@ export function ProtoTour() {
                 {t.back}
               </Button>
             )}
-            <Button ref={primary} variant="primary" onClick={(event) => !stray(event) && (last ? end("finished") : go(index + 1))}>
-              {last ? t.done : t.next}
+            <Button ref={primary} variant="primary" onClick={(event) => !stray(event) && (last ? setEnding(true) : go(index + 1))}>
+              {t.next}
             </Button>
           </span>
         </div>

@@ -29,6 +29,15 @@
 .tplp-box { flex: none; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--thoth-outline); }
 .tplp-quote { padding-left: 10px; box-shadow: inset 2px 0 0 var(--thoth-border-strong); color: var(--thoth-ink-secondary); min-height: 20px; }
 .tplp-text b { font-weight: 600; }
+/* A starter's preview is a filled-in example: the line on what it is for above, a small "Example" tag on the sheet. */
+.tplp-preview:has(.tplp-goodfor) { grid-template-rows: auto minmax(0, 1fr) auto; }
+.tplp-goodfor { margin: 0; padding: 0 4px; font: 550 14px/1.45 var(--thoth-font-sans); color: var(--thoth-ink-primary); text-wrap: pretty; }
+.tplp-sheet[data-example] { position: relative; }
+.tplp-badge { position: absolute; top: 12px; right: 12px; padding: 2px 8px; border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-hover); color: var(--thoth-ink-tertiary); font: var(--thoth-text-small); }
+.tplp-todo[data-done] { color: var(--thoth-ink-tertiary); text-decoration: line-through; text-decoration-color: rgb(var(--thoth-ink) / 0.3); }
+.tplp-todo[data-done] .tplp-box { background: var(--thoth-accent); box-shadow: none; }
+.tplp-todo[data-done] .tplp-box::after { content: ""; display: block; width: 6px; height: 3px; margin: 3px 0 0 3px; border: solid var(--thoth-on-accent); border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg); }
+.tplp-bullet[data-n]::before { content: attr(data-n) "."; width: auto; height: auto; margin: 0 2px 0 0; border-radius: 0; background: none; opacity: 0.7; font-variant-numeric: tabular-nums; }
 .tplp-muted, .tplp-note { color: var(--thoth-ink-tertiary); font: var(--thoth-text-small); }
 .tplp-note { margin: 0; padding: 0 4px; }
 
