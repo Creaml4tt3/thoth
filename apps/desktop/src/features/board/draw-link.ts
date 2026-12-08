@@ -2,7 +2,7 @@
  * Drawing string between two notes on a Board (ADR-0056) adds one link line at the end of the source page, spelled by
  * `linkText` as Connections spells a linked mention. Every open page's pending edits are written first, so the line
  * lands after them; the write is compare-and-swap on the bytes just read, and one conflict reads again and retries.
- * Undo removes that exact line only while it is still the last line and unchanged; it never touches anything else.
+ * Undo finds that exact line by its text anywhere in the page and removes only it; a line the user edited stays.
  * Callers must refresh the session (reconcile + revision bump) after linked/undone, as Connections does, or an open tab
  * of the source page goes stale.
  */
@@ -80,14 +80,18 @@ export async function drawLink(vault: Vault, flushAll: () => Promise<boolean>, f
   if (written === "already") return { outcome: "linked" };
   if (written !== "written") return { outcome: written };
 
-  // Undoable only while our line is still the page's last line, whole and unchanged; then only it (and the line break
-  // it needed) goes.
+  // Our line, whole and unchanged, wherever it is now (the last such line: ours was written at the end). Only it and
+  // its line break go; while it is still the last line, the line break it needed before it goes too.
   const without = (source: string): string | null => {
-    const tail = line + eol;
-    if (!source.endsWith(tail)) return null;
-    const rest = source.slice(0, -tail.length);
-    if (rest !== "" && !rest.endsWith("\n")) return null;
-    return sep && rest.endsWith(sep) ? rest.slice(0, -sep.length) : rest;
+    for (let i = source.lastIndexOf(line); i >= 0; i = i === 0 ? -1 : source.lastIndexOf(line, i - 1)) {
+      if (i > 0 && source[i - 1] !== "\n") continue;
+      const end = i + line.length;
+      const after = source.startsWith("\r\n", end) ? end + 2 : source.startsWith("\n", end) ? end + 1 : end === source.length ? end : -1;
+      if (after < 0) continue;
+      const rest = source.slice(0, i) + source.slice(after);
+      return after === source.length && sep && rest.endsWith(sep) ? rest.slice(0, -sep.length) : rest;
+    }
+    return null;
   };
   const undo = async (): Promise<"undone" | "changed"> => {
     if (!(await flushAll())) return "changed";
