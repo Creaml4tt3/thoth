@@ -1,0 +1,57 @@
+/* Mock-up only (`pnpm proto`): the template picker with a preview, and the row on a new page. Every rule is under a
+   .tplp-* class, which only the mock-up renders, so the app's look is unchanged. Tokens only (Papyrus Black). */
+
+/* The picker: list on the left, the page it would start on the right. */
+.modal:has(.tplp-body) { width: min(820px, 100%); gap: var(--thoth-space-3); }
+.tplp-body { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: var(--thoth-space-4); min-height: 360px; }
+.tplp-list { min-width: 0; display: grid; align-content: start; }
+.tplp-list .template-list { max-height: min(56vh, 440px); gap: var(--thoth-space-2); }
+.tplp-list .result { padding: 6px 8px; border-radius: var(--thoth-radius-md); cursor: default; transition: background-color var(--thoth-dur-fast) var(--thoth-ease-out), box-shadow var(--thoth-dur-fast) var(--thoth-ease-out); }
+.tplp-list .result:hover { background: var(--thoth-bg-hover); }
+/* Raised paper chip for the highlighted template (DECISIONS.md), not a filled bar. */
+.tplp-list .result[aria-selected="true"] { background: var(--thoth-bg); box-shadow: 0 0 0 1px var(--thoth-border), 0 1px 2px rgb(var(--thoth-ink) / 0.08); }
+.tplp-list .result-title { font-weight: 550; }
+.tplp-list .template-description { padding: 0; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.tplp-list .palette-label { padding: 8px 8px 4px; }
+
+.tplp-preview { min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--thoth-space-2); }
+.tplp-sheet { min-height: 0; max-height: min(56vh, 440px); overflow: auto; padding: 20px 24px; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg); box-shadow: 0 0 0 1px var(--thoth-border); color: var(--thoth-ink-primary); font: 400 13px/1.55 var(--thoth-font-sans); animation: thoth-fade-in 120ms var(--thoth-ease-out); }
+.tplp-sheet[data-loading] { animation-delay: 200ms; animation-fill-mode: both; }
+.tplp-sheet > * { margin: 0; }
+.tplp-sheet > * + * { margin-top: 4px; }
+.tplp-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 8px; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.tplp-tag { color: var(--thoth-link); }
+.tplp-h1 { font: 650 19px/1.3 var(--thoth-font-sans); letter-spacing: var(--thoth-tracking-heading); margin-bottom: 6px; }
+.tplp-h2 { font: 600 14px/1.4 var(--thoth-font-sans); margin-top: 14px !important; }
+.tplp-h3 { font: 600 13px/1.4 var(--thoth-font-sans); margin-top: 10px !important; color: var(--thoth-ink-secondary); }
+.tplp-bullet, .tplp-todo { display: flex; align-items: center; gap: 8px; min-height: 20px; color: var(--thoth-ink-secondary); }
+.tplp-bullet::before { content: ""; flex: none; width: 4px; height: 4px; margin: 0 4px; border-radius: 50%; background: currentColor; opacity: 0.6; }
+.tplp-box { flex: none; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--thoth-outline); }
+.tplp-quote { padding-left: 10px; box-shadow: inset 2px 0 0 var(--thoth-border-strong); color: var(--thoth-ink-secondary); min-height: 20px; }
+.tplp-text b { font-weight: 600; }
+.tplp-muted, .tplp-note { color: var(--thoth-ink-tertiary); font: var(--thoth-text-small); }
+.tplp-note { margin: 0; padding: 0 4px; }
+
+.template-footer:has(.tplp-keys) { align-items: center; justify-content: flex-start; gap: var(--thoth-space-2); }
+.tplp-keys { margin-left: auto; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+
+/* Narrow windows: the preview goes under the list, shorter. */
+@media (max-width: 720px) {
+  .tplp-body { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .tplp-list .template-list { max-height: 32vh; }
+  .tplp-sheet { max-height: 28vh; padding: 14px 16px; }
+  .tplp-keys { display: none; }
+}
+
+/* The row on a page just made: quiet chips on the page's left edge, the first one a touch stronger. */
+.tplp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 20px; }
+.tplp-row .template-row-label { margin-right: 4px; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.tplp-row .btn { min-height: 28px; padding: 4px 12px; font-size: 13px; font-weight: 500; background: var(--thoth-bg-container); color: var(--thoth-ink-primary); box-shadow: 0 0 0 1px var(--thoth-border); }
+.tplp-row .btn:hover:not(:disabled) { background: var(--thoth-bg-hover); }
+.tplp-row .tplp-more { background: transparent; box-shadow: none; color: var(--thoth-ink-secondary); }
+.tplp-row kbd { margin-left: 6px; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+
+/* An empty page keeps the editor's 40vh, so the row sat far under the title: while the row shows, the editor is short
+   and the row sits right under it. */
+div:has(> [data-editor-mode]):has(> .tplp-row) .prose,
+div:has(> [data-editor-mode]):has(> .tplp-row) .plain-editor .cm-content { min-height: 0; padding-bottom: var(--thoth-space-2); }
