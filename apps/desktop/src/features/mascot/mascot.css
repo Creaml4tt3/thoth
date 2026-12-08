@@ -106,7 +106,7 @@
    menus, dialogs and tooltips (40–70), above the page. */
 .mascot-layer { position: fixed; left: 0; top: 0; z-index: 30; touch-action: none; }
 .mascot-layer[data-settling] { transition: transform var(--thoth-dur-slow) var(--thoth-ease-emphasized); }
-.mascot { all: unset; box-sizing: border-box; position: relative; display: block; width: 100%; height: 100%; border-radius: var(--thoth-radius-lg); cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.mascot { all: unset; box-sizing: border-box; position: relative; display: block; width: 100%; height: 100%; border-radius: var(--thoth-radius-lg); cursor: grab; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
 .mascot-layer[data-dragging] .mascot { cursor: grabbing; }
 .mascot:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 3px; }
 .mascot-stage { position: absolute; display: block; pointer-events: none; }
@@ -145,7 +145,7 @@
 .bubble-chip[data-kind="excerpt"] { background: var(--thoth-accent-soft); color: var(--thoth-accent-ink); border-color: transparent; }
 .bubble-chip[data-kind="workspace"]::before { content: ""; width: 6px; height: 6px; margin-inline-end: 4px; border-radius: 50%; background: var(--thoth-workspace); }
 .bubble-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
-.bubble-chip-remove { all: unset; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--thoth-ink-secondary); cursor: pointer; }
+.bubble-chip-remove { all: unset; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--thoth-ink-secondary); }
 .bubble-chip-remove:hover { background: var(--thoth-bg-active); color: var(--thoth-ink-primary); }
 .bubble-chip-remove:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 1px; }
 .bubble-chip-none { padding: 0 2px; }
@@ -157,7 +157,7 @@
 .bubble-task textarea { resize: vertical; min-height: 4.5em; font: var(--thoth-text-ui); line-height: 1.5; }
 .bubble-row { display: grid; gap: var(--thoth-space-2); }
 .bubble-agent { display: grid; gap: 6px; }
-.bubble-options summary { cursor: pointer; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); width: fit-content; }
+.bubble-options summary { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); width: fit-content; }
 .bubble-options summary:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; border-radius: 2px; }
 .bubble-options-grid { display: grid; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); }
 .bubble-options-grid .field > span, .bubble-options-grid .field > label { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }

@@ -222,7 +222,7 @@ describe("exits", () => {
 });
 
 describe("what animates, and how", () => {
-  const DURATION = /^var\(--thoth-dur-(instant|fast|base|slow)\)$/;
+  const DURATION = /^var\(--thoth-dur-(instant|fast|base|slow|press|release|hover)\)$/;
   const EASING = /^var\(--thoth-ease-(out|in|emphasized|in-out|spring)\)$/;
   /** Colour and opacity changes, and the two moves that cost nothing to lay out. The one layout exception is below. */
   const CHEAP = new Set(["color", "background-color", "border-color", "box-shadow", "opacity", "transform", "outline-color"]);

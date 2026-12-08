@@ -161,6 +161,7 @@
   --thoth-press-icon: 0.96;  /* icon buttons */
   --thoth-press-pill: 0.97;  /* pills and chips */
   --thoth-press-wide: 0.985; /* Search, the space button, tree rows, tabs, Timeline rows, Board notes, Settings sections */
+  --thoth-dur-hover: 120ms;  /* a hover fading out; it shows at once */
 
   color-scheme: light;
 }
@@ -321,7 +322,7 @@
  *   6. Press feedback is sized to the control, for the pointer only, never keys: --thoth-press-icon 0.96,
  *      --thoth-press-pill 0.97, --thoth-press-wide 0.985 (a switch 0.94, a checkbox 0.88); in over
  *      --thoth-dur-press, back over --thoth-dur-release, both ease-out.
- *   7. Hover shows at once (0ms) and fades out (120ms).
+ *   7. Hover shows at once (0ms) and fades out over --thoth-dur-hover (120ms).
  *   8. Loading shows a skeleton in the shape of the real rows, only after 200ms, for at least 400ms. Working is a small
  *      moon that fills once over the expected wait. Nothing spins or loops.
  *   9. One signal per event. An agent's request shows the card and adds 1 to the bell. Nothing else moves.
@@ -352,6 +353,7 @@
     --thoth-exit-scale: 1;
     --thoth-dur-press: 0ms;
     --thoth-dur-release: 0ms;
+    --thoth-dur-hover: 0ms;
     --thoth-press-icon: 1;
     --thoth-press-pill: 1;
     --thoth-press-wide: 1;
