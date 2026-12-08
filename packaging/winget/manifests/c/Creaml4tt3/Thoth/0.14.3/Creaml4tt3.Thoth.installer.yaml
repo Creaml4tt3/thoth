@@ -1,11 +1,11 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 
 PackageIdentifier: Creaml4tt3.Thoth
-PackageVersion: 0.9.0
+PackageVersion: 0.14.3
 InstallerLocale: en-US
 InstallerType: nullsoft
 Scope: user
-ReleaseDate: 2026-11-09
+ReleaseDate: 2026-12-08
 # The Tauri NSIS installer's uninstall key is HKCU\...\Uninstall\Thoth; its publisher is pinned to "github" (ADR-0031).
 ProductCode: Thoth
 AppsAndFeaturesEntries:
@@ -14,7 +14,7 @@ AppsAndFeaturesEntries:
   ProductCode: Thoth
 Installers:
 - Architecture: x64
-  InstallerUrl: https://download.thothnotes.com/v0.9.0/Thoth_0.9.0_x64-setup.exe
-  InstallerSha256: B4559FAF40D7E11C18595EFDEB756DF49E160538CCF38703C5009B9D58CADE83
+  InstallerUrl: https://download.thothnotes.com/v0.14.3/Thoth_0.14.3_x64-setup.exe
+  InstallerSha256: D915934CB15138F230D110C062741669100CBCACD5C86887EEA9A0CD1932265A
 ManifestType: installer
-ManifestVersion: 1.12.0
+ManifestVersion: 1.28.0
