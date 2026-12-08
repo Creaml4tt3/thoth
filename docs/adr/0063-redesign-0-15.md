@@ -1,7 +1,7 @@
 # ADR-0063: The 0.15.0 redesign: a floating page, quiet selection, and mistake-proof answers
 
 - **Status:** Proposed 2026-12-08 (the owner approved the mock-up and said "start the redesign plan"). On 2026-12-09 the
-  owner settled O1, O2, O4, O5 and O7 (below); O3 is still open.
+  owner settled O1 to O7 (below).
 - **Date:** 2026-12-08
 - **Deciders:**
   - owner: the direction ("more clean, simple, fast, beauty and rich like Ardia app"; "not more features"), the scope
@@ -44,7 +44,7 @@ check ease of use and mistake-proofing first.
 6. **Every answer can be undone.** Undo after Apply takes back only the lines the agent added, found by text. Undo after
    Allow revokes the permission. Undo after Bring back and after a whole import exist too.
 7. **The Assistant lives in the sidebar footer.** A click opens the Ask box at once; a flight runs alongside only on the
-   first open of a session; it dozes after 20 s and fades home. It reacts only to its own work.
+   first open of a session; it dozes after 30 s and fades home. It reacts only to its own work.
 8. **The Poka Yoke rules in DECISIONS.md are requirements,** each proven by a test (spec parts 5 and 6, plan "Poka
    Yoke to prove").
 9. **Import always makes a new folder or space,** in five steps, and never merges. Hidden files are skipped. A plain
@@ -90,8 +90,11 @@ Settled 2026-12-09 (the owner: "the rest is go" on the recommendations):
   the `pnpm proto` mock-ups (PR #107).
 - O2: two releases. 0.15.0 is the new frame (plan "Proposed split"); 0.16.0 is the Level 2 layouts and per-workspace
   tabs.
-- O3 (still open): the mock-up-only Settings rows ("Play a sound", "Install updates when you quit", "Doze when quiet", a
-  Daily note switch). Blocks nothing; not built until the owner answers.
+- O3 (2026-12-09, the owner: "yes from your suggestions"): three of the four mock-up-only Settings rows are built in
+  0.15.0. "Doze when quiet" (Assistant, on) comes with the doze in plan Task 13, after 30 s (the owner chose 30 s over
+  the mock-up's 20 s). "Play a sound" (Notifications, off) and a Daily note switch (This Private Space, on) are plan
+  Task 26. "Install updates when you quit" is 0.16.0 work (`docs/backlog.md`): it installs without reopening on three
+  systems and only helps once updates download in the background.
 - O4: no Undo under the bell; Undo stays on the toast for 8 s.
 - O5: per-workspace tabs are built, in 0.16.0 (plan Task 7).
 - O6: which fixes ship early as 0.14.x. Settled: all of them shipped in 0.14.3 (PR #105).

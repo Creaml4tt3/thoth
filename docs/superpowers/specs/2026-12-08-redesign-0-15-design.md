@@ -60,7 +60,7 @@ DECISIONS.md wins over the mock-up. Where an earlier ADR also disagrees, the ite
 | 7 | Mock-up: below 860 px the sidebar becomes an overlay drawer. Today it stacks above the page below 600 px, for 200% zoom (WCAG 1.4.10, `packages/app-ui/src/shell.css:9`). | DECISIONS.md is silent. | Keep today's tested rule. The drawer is not built. |
 | 8 | Mock-up: tabs are as wide as their title, up to 190 px. Today they open at 202 px (ADR-0019 amendment, `tests/e2e/sidebar-ui.e2e.ts:286`). ADR. | DECISIONS.md is silent. | Follow the mock-up, which the owner approved later: content width, 190 px at most, the close button over the end. The e2e test changes. |
 | 9 | Mock-up: every answer's Undo is on the toast for 8 s, "then under the bell". | DECISIONS.md: "every answer has an Undo toast". | The toast is built. Undo under the bell is a new feature: owner decision O4. |
-| 10 | Mock-up Settings rows that do not exist today: "Play a sound" (Notifications), "Install updates when you quit" (Updates), "Doze when quiet" (Assistant), a Daily note on/off switch (Today). | DECISIONS.md: "not more features". | Not built unless the owner says so: owner decision O3. |
+| 10 | Mock-up Settings rows that do not exist today: "Play a sound" (Notifications), "Install updates when you quit" (Updates), "Doze when quiet" (Assistant), a Daily note on/off switch (Today). | DECISIONS.md: "not more features". | Owner decision O3: Doze when quiet (30 s), Play a sound and the Daily note switch are built in 0.15.0; Install updates when you quit waits for 0.16.0. |
 | 11 | Mock-up and today: reduced motion turns every animation off. The research suggests keeping opacity fades. | DECISIONS.md is silent. | Keep today's rule: everything off (`packages/app-ui/src/ui.css`, the last `@media` block). |
 
 ## 3. Tokens
@@ -691,8 +691,7 @@ owner decisions below, with what the plan does by default.
 
 ## 10. Owner decisions
 
-The plan does not decide these. On 2026-12-09 the owner took the default for O1, O2, O4, O5 and O7 (ADR-0063); O3 is
-still open.
+The plan does not decide these. On 2026-12-09 the owner took the default for O1, O2, O4, O5 and O7, and answered O3 (ADR-0063).
 
 - **O1. The Templates picker, first run and the tour were never mocked.** Option A: mock all three first (about 2 days
   of mock-up work), then build them as a 0.15.x or 0.16.0 task. Option B: a theme-only pass in 0.15.0 (they pick up
@@ -704,6 +703,8 @@ still open.
   tabs. Default: B.
 - **O3. Mock-up-only Settings rows** ("Play a sound", "Install updates when you quit", "Doze when quiet", the Daily
   note switch). Default: not built. "Doze when quiet" needs no row if the 20 s doze is simply how it works.
+  **Answered 2026-12-09:** Doze when quiet (after 30 s), Play a sound and the Daily note switch are built in 0.15.0;
+  Install updates when you quit is 0.16.0.
 - **O4. Undo under the bell.** Default: not built; Undo stays on the toast for 8 s.
 - **O5. Per-workspace tabs and a workspace swapping the whole sidebar** (DECISIONS.md, "Space switcher"). It is a
   behaviour change with a large session cost. Default: built, in 0.16.0 if O2 is B.
