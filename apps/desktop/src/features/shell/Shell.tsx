@@ -21,7 +21,7 @@ import { UpdateNotice } from "../updates/UpdateNotice.tsx";
 import { Tour } from "../tour/Tour.tsx";
 import { ProtoTour } from "../tour/proto/ProtoTour.tsx";
 import { isProto } from "../../platform/proto.ts";
-import { NewTabStart } from "../templates/proto/NewTabStart.tsx";
+import { ProtoNewTab } from "../templates/proto/ProtoNewTab.tsx";
 import { requestTour } from "../tour/store.ts";
 import type { Tab, TabTarget, TabsState } from "@thoth/app-ui/tabs/model.ts";
 import { TabBar, type TabItem } from "@thoth/app-ui/tabs/TabBar.tsx";
@@ -594,10 +594,7 @@ export function Shell() {
       <BoardTab key={`${id}\n${shown.path ?? ""}`} tabId={id} path={shown.path} />
     ) : shown.kind === "blank" && isProto() ? (
       // Mock-up (pnpm proto): a new tab first offers to start a page, blank or from a template, above Home.
-      <div className="tplp-newtab">
-        <NewTabStart />
-        <HomeView recent={homeRecent} favorites={homeFavorites} today={homeToday} onTimeline={openTimeline} />
-      </div>
+      <ProtoNewTab recent={homeRecent} favorites={homeFavorites} today={homeToday} onTimeline={openTimeline} />
     ) : (
       <HomeView recent={homeRecent} favorites={homeFavorites} today={homeToday} onTimeline={openTimeline} />
     );

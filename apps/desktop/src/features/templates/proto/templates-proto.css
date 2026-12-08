@@ -68,23 +68,61 @@
 div:has(> [data-editor-mode]):has(> .tplp-row) .prose,
 div:has(> [data-editor-mode]):has(> .tplp-row) .plain-editor .cm-content { min-height: 0; padding-bottom: var(--thoth-space-2); }
 
-/* A new tab: "Start a page", Blank first, then templates as cards with what each is for. */
-/* Home's 640 px column and its 24 px gutters, so the cards line up with Home under them. */
-.tplp-start { max-width: calc(640px + 48px); margin: 0 auto; padding: 40px 24px 0; display: grid; gap: var(--thoth-space-3); }
-.tplp-newtab > .home { padding-top: 32px; }
-.tplp-start-title { margin: 0; font: 600 13px/18px var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
-.tplp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: var(--thoth-space-2); }
-.tplp-card { display: grid; grid-template-columns: 20px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; row-gap: 2px; align-items: start; min-height: 64px; padding: 12px; border: 0; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-container); color: var(--thoth-ink-primary); text-align: start; font: inherit; cursor: default; box-shadow: 0 0 0 1px var(--thoth-border); transition: background-color 120ms var(--thoth-ease-out), box-shadow 120ms var(--thoth-ease-out), transform 160ms var(--thoth-ease-out); }
-.tplp-card:hover { background: var(--thoth-bg); box-shadow: 0 0 0 1px var(--thoth-border-strong), 0 2px 6px -2px rgb(var(--thoth-ink) / 0.12); }
-.tplp-card:active { transform: scale(0.985); }
-.tplp-card:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
-.tplp-card-icon { grid-row: 1 / span 2; display: grid; place-items: center; width: 20px; height: 20px; color: var(--thoth-ink-tertiary); }
-.tplp-card-blank .tplp-card-icon { color: var(--thoth-accent); }
-.tplp-card-name { font: 600 13.5px/18px var(--thoth-font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tplp-card-line { font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.tplp-all { justify-self: start; padding: 4px 8px; margin-left: -8px; border: 0; border-radius: var(--thoth-radius-md); background: none; color: var(--thoth-ink-secondary); font: 500 13px/18px var(--thoth-font-sans); cursor: default; }
-.tplp-all:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
-.tplp-all:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .tplp-card { transition: none; } }
-.tplp-newtab { height: 100%; overflow: auto; }
-.tplp-newtab > .home { height: auto; overflow: visible; }
+/* ---- Mock-up: the new tab, re-laid out (owner 2026-12-08: "very crowded"). One 640 px column, three parts with
+   48 px between them, one heading style, no empty-state filler. ---- */
+.ntab { height: 100%; overflow: auto; padding: 56px 24px 48px; }
+.ntab-inner { container: ntab / inline-size; max-width: 640px; margin: 0 auto; display: grid; gap: 40px; }
+.ntab-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+.ntab-hello { margin: 0; font: 600 28px/1.2 var(--thoth-font-sans); letter-spacing: -0.02em; color: var(--thoth-ink-primary); }
+.ntab-moon { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.ntab-moon-disc .pfr-moon-dark { fill: none; stroke: currentColor; stroke-width: 1.2px; opacity: 0.6; }
+.ntab-moon-disc .pfr-moon-lit { fill: color-mix(in srgb, var(--thoth-moon) 72%, transparent); }
+.ntab-link { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--thoth-radius-md); background: none; color: var(--thoth-ink-secondary); font: 500 13px/1 var(--thoth-font-sans); cursor: default; }
+.ntab-link:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
+.ntab-link:focus-visible, .ntab-place:focus-visible, .ntab-card:focus-visible, .ntab-row:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
+
+.ntab-section { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.ntab-h2 { margin: 0; font: 600 13px/18px var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
+.ntab-note { margin: 0; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+
+/* "New page in [place ▾]": the place reads as part of the sentence, and is the one control that changes where. */
+.ntab-where { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ntab-place { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 100%; padding: 0 8px; border: 0; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); font: 600 13px/1 var(--thoth-font-sans); cursor: default; }
+.ntab-place:hover { background: var(--thoth-bg-active); }
+.ntab-place-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntab-place-kind { font-weight: 450; color: var(--thoth-ink-tertiary); white-space: nowrap; }
+.ntab-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--thoth-private); }
+.ntab-dot-shared { background: var(--thoth-workspace); }
+/* Who will see it: said before anything is made, in the workspace colour. */
+.ntab-shared { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; border-radius: var(--thoth-radius-md); background: var(--thoth-secondary-container); color: var(--thoth-on-secondary-container); font: var(--thoth-text-small); }
+
+.ntab-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@container ntab (max-width: 560px) { .ntab-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ntab-card { display: grid; grid-template-rows: auto auto auto; justify-items: start; gap: 4px; min-height: 104px; padding: 12px; border: 0; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-container); color: var(--thoth-ink-primary); text-align: start; font: inherit; cursor: default; box-shadow: 0 0 0 1px var(--thoth-border); transition: background-color 120ms var(--thoth-ease-out), box-shadow 120ms var(--thoth-ease-out), transform 160ms var(--thoth-ease-out); }
+.ntab-card > svg { color: var(--thoth-ink-tertiary); margin-bottom: 4px; }
+.ntab-card-blank > svg { color: var(--thoth-accent); }
+.ntab-card:hover { background: var(--thoth-bg); box-shadow: 0 0 0 1px var(--thoth-border-strong), 0 2px 6px -2px rgb(var(--thoth-ink) / 0.12); }
+.ntab-card:active { transform: scale(0.985); }
+.ntab-card-name { font: 600 13.5px/18px var(--thoth-font-sans); }
+.ntab-card-line { font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ntab-all { justify-self: start; margin-left: -8px; }
+
+/* Continue: Recent and Favorites side by side when both have pages. */
+.ntab-continue { display: grid; gap: 32px; }
+.ntab-continue.ntab-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ntab-list { list-style: none; margin: 0 0 0 -8px; padding: 0; display: grid; gap: 1px; }
+.ntab-row { display: grid; width: 100%; gap: 1px; padding: 6px 8px; border: 0; border-radius: var(--thoth-radius-md); background: none; color: var(--thoth-ink-primary); text-align: start; font: inherit; cursor: default; }
+.ntab-row:hover { background: var(--thoth-bg-hover); }
+.ntab-row-title { font: 500 13.5px/18px var(--thoth-font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntab-row-where { font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntab-row-where:empty { display: none; }
+.ntab-row[data-unavailable] .ntab-row-title { color: var(--thoth-ink-tertiary); }
+
+@media (max-width: 640px) {
+  .ntab { padding: 32px 16px; }
+  .ntab-continue.ntab-two { grid-template-columns: minmax(0, 1fr); }
+  .ntab-head { align-items: start; flex-direction: column; }
+  .ntab-link:first-of-type { margin-left: -8px; }
+}
+@media (prefers-reduced-motion: reduce) { .ntab-card { transition: none; } }
+.ntab-chev { flex: none; color: var(--thoth-ink-tertiary); }
