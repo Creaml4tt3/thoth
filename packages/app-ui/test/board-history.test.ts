@@ -1,6 +1,6 @@
 // The Board's undo history: the order of undo and redo, redo cleared by a new action, and awaited, one at a time.
 import { describe, expect, it } from "vitest";
-import { createHistory } from "../src/board/history.ts";
+import { createHistory, HISTORY_LIMIT } from "../src/board/history.ts";
 
 const log: string[] = [];
 const entry = (name: string) => ({ undo: () => void log.push(`undo ${name}`), redo: () => void log.push(`redo ${name}`) });
@@ -21,6 +21,20 @@ describe("createHistory", () => {
     await h.redo();
     await h.redo(); // nothing left
     expect(log).toEqual(["undo b", "undo a", "redo a", "redo b"]);
+  });
+
+  it("keeps the newest 50 steps: 60 moves undo 50 times, then nothing", async () => {
+    log.length = 0;
+    const h = createHistory();
+    for (let i = 1; i <= 60; i++) h.push(entry(String(i)));
+    for (let i = 0; i < 60; i++) await h.undo();
+    expect(HISTORY_LIMIT).toBe(50);
+    expect(log).toHaveLength(50);
+    expect([log[0], log.at(-1)]).toEqual(["undo 60", "undo 11"]);
+    expect(h.canUndo()).toBe(false);
+    for (let i = 0; i < 60; i++) await h.redo();
+    expect(log).toHaveLength(100);
+    expect(h.canRedo()).toBe(false);
   });
 
   it("a new action clears redo", async () => {
