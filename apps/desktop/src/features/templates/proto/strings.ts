@@ -13,6 +13,11 @@ const en = {
   starterNote: "Thoth adds it to your Templates folder the first time you use it.",
   example: "Example",
   exampleNote: "How it looks after a week of use. You start with the empty outline.",
+  startTitle: "Start a page",
+  blank_: "Blank page",
+  blankLine: "An empty page, just a title.",
+  yourTemplate: "One of your templates.",
+  allTemplates: "All templates…",
 };
 
 const th: typeof en = {
@@ -27,6 +32,11 @@ const th: typeof en = {
   starterNote: "Thoth จะเพิ่มแม่แบบนี้ในโฟลเดอร์ Templates เมื่อคุณใช้ครั้งแรก", // REVIEW
   example: "ตัวอย่าง", // REVIEW
   exampleNote: "หน้าตาหลังใช้ไปหนึ่งสัปดาห์ คุณจะเริ่มจากโครงที่ยังว่างอยู่", // REVIEW
+  startTitle: "เริ่มหน้าใหม่", // REVIEW
+  blank_: "หน้าว่าง", // REVIEW
+  blankLine: "หน้าเปล่า มีแค่ชื่อ", // REVIEW
+  yourTemplate: "แม่แบบของคุณ", // REVIEW
+  allTemplates: "แม่แบบทั้งหมด…", // REVIEW
 };
 
 export const protoStrings = (lang: Lang) => (lang === "th" ? th : en);

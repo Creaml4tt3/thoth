@@ -24,14 +24,14 @@ import { TemplatePreview } from "./proto/TemplatePreview.tsx";
 import { protoStrings } from "./proto/strings.ts";
 import "./proto/templates-proto.css";
 
-const idOf = (item: TemplateItem): string => (item.kind === "page" ? `page:${item.path}` : `starter:${item.starter.id}`);
+export const idOf = (item: TemplateItem): string => (item.kind === "page" ? `page:${item.path}` : `starter:${item.starter.id}`);
 const pickerItem = (item: TemplateItem): PickerItem =>
   item.kind === "page"
     ? { id: idOf(item), name: item.name, group: "yours", ...(item.folder ? { folder: item.folder } : {}) }
     : { id: idOf(item), name: item.name, group: "starters", description: item.description };
 
 /** The template list of this Private Space, read after the page is on screen; `reload` after hiding or showing starters. */
-function useTemplateList(): { items: TemplateItem[] | null; hidden: boolean; toggle(): void } {
+export function useTemplateList(): { items: TemplateItem[] | null; hidden: boolean; toggle(): void } {
   const { vault, connection, revision } = useSession();
   const lang = useStrings().lang;
   const hidden = useStartersHidden(connection.root);

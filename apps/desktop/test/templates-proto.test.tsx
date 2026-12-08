@@ -67,3 +67,14 @@ describe("the starters' examples", () => {
     ]);
   });
 });
+
+describe("New page requests", () => {
+  it("carry a chosen template, so a New tab card makes the page from it without the picker", async () => {
+    const { requestNewPage, usePendingNewFolder } = await import("@thoth/app-ui/order/new-folder-request.ts");
+    const { renderHook, act } = await import("@testing-library/react");
+    const { result } = renderHook(() => usePendingNewFolder());
+    act(() => requestNewPage({ use: "starter:weekly" }));
+    expect(result.current).toMatchObject({ kind: "page", use: "starter:weekly" });
+    expect(result.current).not.toHaveProperty("template");
+  });
+});

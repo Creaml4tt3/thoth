@@ -212,8 +212,8 @@ export function ProtoTour() {
   const phase = steps.length > 1 ? 0.04 + (0.46 * index) / (steps.length - 1) : 0.5;
 
   return createPortal(
-    <div ref={box} className="ptour" role="dialog" aria-labelledby={titleId} aria-describedby={bodyId} data-side={place?.side ?? "bottom"} data-step={step.id} style={style} onKeyDown={onKeyDown}>
-      <div key={step.id} className="ptour-step">
+    <div ref={box} className="ptour" role="dialog" aria-labelledby={titleId} aria-describedby={bodyId} data-side={place?.side ?? "bottom"} data-step={step.id} data-moving={index > 0 ? "" : undefined} style={style} onKeyDown={onKeyDown}>
+      <div className="ptour-step">
         <p className="ptour-progress">
           <MoonDisc className="ptour-moon" phase={phase} size={14} />
           {t.progress(index + 1, steps.length)}

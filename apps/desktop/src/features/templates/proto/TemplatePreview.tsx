@@ -1,7 +1,8 @@
 /**
  * Mock-up only (`pnpm proto`): the preview beside the template picker's list. It reads the highlighted template (a page
- * in Templates, or a bundled starter) and shows the page it would start, filled for now and this page's title. Reading
- * waits 120 ms after the highlight stops, so holding an arrow key doesn't read every template.
+ * in Templates, or a bundled starter) and shows the page it would start, filled for now and this page's title. A
+ * starter's example is there at once; a file of the person's waits 80 ms after the highlight stops, and meanwhile the
+ * last preview stays on screen (no "Loading", no fade), so moving quickly over the list never flickers.
  */
 import { useEffect, useState } from "react";
 import type { Vault } from "@thoth/local-store";
@@ -33,12 +34,15 @@ export function TemplatePreview({ vault, lang, item, title }: { vault: Vault; la
       if (id.startsWith("page:")) return (await vault.readPage(id.slice("page:".length))).source;
       throw new Error(id);
     };
+    const show = (source: string) => live && setState({ id, preview: previewOf(source, { now: new Date(), title }) });
+    const starter = starterOf(id);
+    if (starter) {
+      show(exampleOf(starter.id, lang).text);
+      return () => void (live = false);
+    }
     const timer = setTimeout(() => {
-      void read().then(
-        (source) => live && setState({ id, preview: previewOf(source, { now: new Date(), title }) }),
-        () => live && setState({ id, preview: null }),
-      );
-    }, 120);
+      void read().then(show, () => live && setState({ id, preview: null }));
+    }, 80);
     return () => {
       live = false;
       clearTimeout(timer);
@@ -46,14 +50,16 @@ export function TemplatePreview({ vault, lang, item, title }: { vault: Vault; la
   }, [vault, lang, id, title]);
 
   if (!item) return <aside className="tplp-preview" aria-hidden="true" />;
-  const ready = state?.id === item.id;
-  const preview = ready ? state.preview : null;
-  const starter = starterOf(item.id);
+  // The last preview stays until the new one is read: no blank sheet between two templates.
+  const ready = state !== null;
+  const preview = state?.preview ?? null;
+  const starter = starterOf(state?.id ?? item.id);
   const example = starter ? exampleOf(starter.id, lang) : null;
   return (
     <aside className="tplp-preview" aria-label={p.previewOf(item.name)}>
-      {example && <p className="tplp-goodfor">{example.goodFor}</p>}
-      <div className="tplp-sheet" data-loading={ready ? undefined : ""} data-example={example ? "" : undefined} key={item.id}>
+      {/* Always there (empty for the person's own templates), so the sheet never moves between two kinds. */}
+      <p className="tplp-goodfor">{example?.goodFor ?? ""}</p>
+      <div className="tplp-sheet" data-loading={ready ? undefined : ""} data-example={example ? "" : undefined}>
         {example && <span className="tplp-badge">{p.example}</span>}
         {!ready && <p className="tplp-muted">{p.loading}</p>}
         {ready && !preview && <p className="tplp-muted">{p.unreadable}</p>}

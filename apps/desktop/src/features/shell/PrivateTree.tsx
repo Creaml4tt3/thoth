@@ -306,7 +306,8 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     if (!folderRequest) return;
     clearNewFolder();
     const parent = folderRequest.parent ?? contextFolder();
-    if (folderRequest.kind === "page" && folderRequest.template) setPicking(parent);
+    if (folderRequest.kind === "page" && folderRequest.use) void newPage(parent, folderRequest.use);
+    else if (folderRequest.kind === "page" && folderRequest.template) setPicking(parent);
     else void (folderRequest.kind === "page" ? newPage(parent) : newFolder(parent));
     // `newFolder` and `newPage` read the current tree; the request is what triggers this.
   }, [folderRequest]);
