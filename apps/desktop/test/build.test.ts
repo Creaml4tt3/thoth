@@ -31,11 +31,12 @@ describe("production build", () => {
 
     // Fonts ship inside the app (Inter latin + latin-ext, Noto Sans Thai), never from the network or the system.
     const fonts = built.filter((f) => f.endsWith(".woff2")).map((f) => f.slice(f.lastIndexOf("/") + 1));
-    for (const face of ["inter-latin-wght-normal", "inter-latin-ext-wght-normal", "noto-sans-thai-thai-wght-normal"]) {
+    for (const face of ["inter-latin-opsz-normal", "inter-latin-ext-opsz-normal", "noto-sans-thai-thai-wght-normal"]) {
       expect(fonts.some((f) => f.startsWith(face)), face).toBe(true);
     }
     expect(fonts).toHaveLength(3);
-    expect(built.filter((f) => f.endsWith(".woff2")).reduce((n, f) => n + statSync(f).size, 0)).toBeLessThan(200_000);
+    // Inter with its optical-size axis is about 233 KB with Thai (ADR-0063); the budget keeps it near that.
+    expect(built.filter((f) => f.endsWith(".woff2")).reduce((n, f) => n + statSync(f).size, 0)).toBeLessThan(260_000);
     const css = built.filter((f) => f.endsWith(".css")).map((f) => readFileSync(f, "utf8")).join("\n");
     const sources = [...css.matchAll(/@font-face\s*{[^}]*?src:\s*url\(([^)]+)\)/g)].map((m) => m[1]!.replace(/["']/g, ""));
     expect(sources).toHaveLength(3);

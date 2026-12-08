@@ -20,11 +20,16 @@
   /* Headings inside a page (both editors), smaller than the interface's h1-h3 (DESIGN.md section 3). */
   --thoth-text-doc-h1: 700 32px / 1.2 var(--thoth-font-sans);
   --thoth-text-doc-h2: 600 22px / 1.3 var(--thoth-font-sans);
-  --thoth-text-body: 400 16px / 1.65 var(--thoth-font-sans);
-  --thoth-text-ui: 450 14px / 20px var(--thoth-font-sans);
+  --thoth-text-body: 400 16px / 1.7 var(--thoth-font-sans);
+  --thoth-text-ui: 450 14px / 20px var(--thoth-font-sans);            /* Settings rows, dialogs, forms */
+  --thoth-text-chrome: 450 13px / 20px var(--thoth-font-sans);        /* the sidebar, tab bar, menus, the ⌘K list, cards */
   --thoth-text-small: 450 12px / 16px var(--thoth-font-sans);
+  --thoth-text-label: 600 11px / 1 var(--thoth-font-sans);            /* group labels, uppercase with --thoth-tracking-label */
   --thoth-tracking-display: -0.035em;
   --thoth-tracking-heading: -0.015em;
+  --thoth-tracking-h1: -0.022em;                                      /* the page title (--thoth-text-h1) */
+  --thoth-tracking-label: 0.06em;
+  --thoth-label-case: uppercase;
 
   /* Ink ramp base (Notion-style opacity, papyrus ink). The ramp itself is
      declared below on every theme scope so it re-resolves per theme. */
@@ -35,9 +40,9 @@
   --thoth-bg-sidebar: #F8F0E2;
   --thoth-bg-container: #FAEFDF;      /* cards, inputs, raised panels */
   --thoth-outline: #7F7668;           /* borders of controls and focus parts: 3:1 on every surface */
-  --thoth-bg-hover: rgb(var(--thoth-ink) / 0.045);
-  --thoth-bg-active: rgb(var(--thoth-ink) / 0.08);
-  --thoth-border: rgb(var(--thoth-ink) / 0.09);
+  --thoth-bg-hover: rgb(var(--thoth-ink) / 0.05);
+  --thoth-bg-active: rgb(var(--thoth-ink) / 0.085);
+  --thoth-border: rgb(var(--thoth-ink) / 0.08);
   --thoth-border-strong: rgb(var(--thoth-ink) / 0.16);
   --thoth-stone-400: #7F7668;
   --thoth-stone-600: #615E57;
@@ -105,7 +110,9 @@
   --thoth-radius-pill: 9999px;
 
   /* Elevation — hairlines first, shadows only for floating layers */
-  --thoth-shadow-pop: 0 0 0 1px rgb(var(--thoth-ink) / 0.06), 0 8px 24px -6px rgb(var(--thoth-ink) / 0.16);
+  --thoth-shadow-pop: 0 0 0 1px rgb(var(--thoth-ink) / 0.07), 0 10px 30px -8px rgb(var(--thoth-ink) / 0.22);
+  --thoth-shadow-panel: 0 0 0 1px rgb(var(--thoth-ink) / 0.07), 0 1px 2px rgb(var(--thoth-ink) / 0.05), 0 8px 28px -12px rgb(var(--thoth-ink) / 0.16); /* the floating page */
+  --thoth-glow: none; /* moonlight behind the space mark, at night only */
   --thoth-shadow-modal: 0 0 0 1px rgb(var(--thoth-ink) / 0.06), 0 24px 64px -12px rgb(var(--thoth-ink) / 0.28);
 
   /* Spacing (4px grid) */
@@ -115,15 +122,23 @@
   --thoth-space-4: 16px;
   --thoth-space-6: 24px;
   --thoth-space-8: 32px;
+  --thoth-space-10: 40px;
   --thoth-space-12: 48px;
   --thoth-space-16: 64px;
   --thoth-content-width: 720px;
   --thoth-sidebar-width: 260px;
+  /* Sizes: chrome controls (tree rows, tabs, icon buttons, segmented controls, one-line menu rows), buttons and inputs,
+     the top bar, a child row's indent, and the one left edge everything in the sidebar lines up on. */
+  --thoth-row: 28px;
+  --thoth-control: 32px;
+  --thoth-bar: 44px;
+  --thoth-indent: 24px;
+  --thoth-edge: 16px;
 
   /* Motion — calm, quick, purposeful (see the "Motion" note at the end of this file).
      Durations: instant for dense list hovers, fast for popovers, tab and tree changes and colour changes, base for
      dialogs, slow for first-run moments only. Exits are one step faster than their enter.
-     Easings: out for things arriving, in for things leaving, emphasized for a larger surface settling,
+     Easings: out for things arriving, in (linear) for things leaving, emphasized for a larger surface settling,
      in-out for something that moves while staying on screen, spring for a dialog (no overshoot). */
   --thoth-dur-instant: 80ms;
   --thoth-dur-fast: 140ms;
@@ -132,7 +147,7 @@
   --thoth-dur: var(--thoth-dur-base); /* the website still uses this name */
   --thoth-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --thoth-ease: var(--thoth-ease-out); /* the website still uses this name */
-  --thoth-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --thoth-ease-in: linear; /* exits: an opacity fade of 100ms or less */
   --thoth-ease-emphasized: cubic-bezier(0.32, 0.72, 0, 1);
   --thoth-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --thoth-ease-spring: var(--thoth-ease-emphasized); /* replaced by a real spring below where linear() exists */
@@ -140,6 +155,12 @@
   --thoth-shift: 6px;
   --thoth-pop-scale: 0.97;
   --thoth-exit-scale: 0.985;
+  /* Press feedback, pointer only: shrink fast, come back a little slower, sized to the control. */
+  --thoth-dur-press: 100ms;
+  --thoth-dur-release: 160ms;
+  --thoth-press-icon: 0.96;  /* icon buttons */
+  --thoth-press-pill: 0.97;  /* pills and chips */
+  --thoth-press-wide: 0.985; /* Search, the space button, tree rows, tabs, Timeline rows, Board notes, Settings sections */
 
   color-scheme: light;
 }
@@ -151,9 +172,9 @@
   --thoth-bg-sidebar: #171514;
   --thoth-bg-container: #211F1C;
   --thoth-outline: #93908D;
-  --thoth-bg-hover: rgb(232 226 216 / 0.05);
-  --thoth-bg-active: rgb(232 226 216 / 0.09);
-  --thoth-border: rgb(232 226 216 / 0.09);
+  --thoth-bg-hover: rgb(232 226 216 / 0.055);
+  --thoth-bg-active: rgb(232 226 216 / 0.095);
+  --thoth-border: rgb(232 226 216 / 0.08);
   --thoth-border-strong: rgb(232 226 216 / 0.16);
   --thoth-moon: #E8590C;
   --thoth-private: #CAC6BE;
@@ -193,9 +214,12 @@
   --thoth-danger: #FFB4AA;
   /* Light ink on the soft black needs more opacity than dark ink on paper to keep 4.5:1 on active rows. A real two-step
      ramp (0.94 / 0.82 / 0.66): tertiary is the AA floor over the Moon wash on the sidebar, secondary sits well above it. */
+  --thoth-ink-primary: rgb(var(--thoth-ink) / 0.94);
   --thoth-ink-secondary: rgb(var(--thoth-ink) / 0.82);
   --thoth-ink-tertiary: rgb(var(--thoth-ink) / 0.66);
-  --thoth-shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.08), 0 12px 32px -8px rgb(0 0 0 / 0.7);
+  --thoth-shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.08), 0 14px 36px -8px rgb(0 0 0 / 0.75);
+  --thoth-shadow-panel: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 30px -12px rgb(0 0 0 / 0.7);
+  --thoth-glow: radial-gradient(380px 240px at 70px 30px, rgb(255 140 95 / 0.085), transparent 70%);
   --thoth-shadow-modal: 0 0 0 1px rgb(255 255 255 / 0.08), 0 32px 80px -16px rgb(0 0 0 / 0.8);
   color-scheme: dark;
 }
@@ -207,9 +231,9 @@
     --thoth-bg-sidebar: #171514;
     --thoth-bg-container: #211F1C;
     --thoth-outline: #93908D;
-    --thoth-bg-hover: rgb(232 226 216 / 0.05);
-    --thoth-bg-active: rgb(232 226 216 / 0.09);
-    --thoth-border: rgb(232 226 216 / 0.09);
+    --thoth-bg-hover: rgb(232 226 216 / 0.055);
+    --thoth-bg-active: rgb(232 226 216 / 0.095);
+    --thoth-border: rgb(232 226 216 / 0.08);
     --thoth-border-strong: rgb(232 226 216 / 0.16);
     --thoth-moon: #E8590C;
     --thoth-private: #CAC6BE;
@@ -247,8 +271,13 @@
     --thoth-success: #78DB97;
     --thoth-warning: #F8BC60;
     --thoth-danger: #FFB4AA;
+    --thoth-ink-primary: rgb(var(--thoth-ink) / 0.94);
     --thoth-ink-secondary: rgb(var(--thoth-ink) / 0.82);
     --thoth-ink-tertiary: rgb(var(--thoth-ink) / 0.66);
+    --thoth-shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.08), 0 14px 36px -8px rgb(0 0 0 / 0.75);
+    --thoth-shadow-modal: 0 0 0 1px rgb(255 255 255 / 0.08), 0 32px 80px -16px rgb(0 0 0 / 0.8);
+    --thoth-shadow-panel: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 30px -12px rgb(0 0 0 / 0.7);
+    --thoth-glow: radial-gradient(380px 240px at 70px 30px, rgb(255 140 95 / 0.085), transparent 70%);
     color-scheme: dark;
   }
 }
@@ -256,34 +285,53 @@
 /* Custom properties resolve where declared, so the ramp must be re-declared
    wherever --thoth-ink changes, not only on :root. */
 :root, [data-theme] {
-  --thoth-ink-primary: rgb(var(--thoth-ink) / 0.94);
+  --thoth-ink-primary: rgb(var(--thoth-ink) / 0.92);
   --thoth-ink-secondary: rgb(var(--thoth-ink) / 0.66);
   --thoth-ink-tertiary: rgb(var(--thoth-ink) / 0.64); /* the lowest alpha that keeps 4.5:1 on light active rows */
   --thoth-ink-faint: rgb(var(--thoth-ink) / 0.28);
-  --thoth-bg-hover: rgb(var(--thoth-ink) / 0.045);
-  --thoth-bg-active: rgb(var(--thoth-ink) / 0.08);
-  /* Derived accent roles, re-declared per theme scope like the ramp. Other agents' tabs and drag and drop use these. */
-  --thoth-tab-active-bg: var(--thoth-accent);
-  --thoth-tab-active-ink: var(--thoth-on-accent);
-  --thoth-tab-active-line: var(--thoth-accent);
+  --thoth-bg-hover: rgb(var(--thoth-ink) / 0.05);
+  --thoth-bg-active: rgb(var(--thoth-ink) / 0.085);
+  /* Derived roles, re-declared per theme scope like the ramp. The current tab is a raised paper chip (ADR-0063), the
+     same look as every other selected thing: --thoth-selected-shadow. Drag and drop keeps the accent. */
+  --thoth-tab-active-bg: var(--thoth-bg);
+  --thoth-tab-active-ink: var(--thoth-ink-primary);
+  --thoth-tab-active-line: var(--thoth-border);
+  --thoth-selected-shadow: 0 0 0 1px var(--thoth-border), 0 1px 2px rgb(var(--thoth-ink) / 0.06);
   --thoth-drop-indicator: var(--thoth-accent);
   color: var(--thoth-ink-primary);
 }
 
-/* Motion
+/* Thai has stacked marks and no capitals: group labels keep its own letters and spacing (spec 3.8). */
+:lang(th) {
+  --thoth-tracking-label: 0;
+  --thoth-label-case: none;
+}
+
+/* Motion (ADR-0063, design/DESIGN.md part 6). packages/app-ui/src/ui.css has the keyframes and the global
+ * reduced-motion override; packages/app-ui/test/motion.test.ts checks these rules on the real CSS.
+ *   1. Match motion to how often a thing happens. Things done hundreds of times a day (keyboard actions, ⌘K, page and
+ *      tab switches, typing) do not animate. Occasional things (menus, toasts, cards, dialogs) animate briefly. Rare
+ *      moments (the first Ask of a session) may delight.
+ *   2. Nothing waits for an animation. Input is accepted at 0ms.
+ *   3. Enter is ease-out. Exit is a linear opacity fade of 100ms or less (--thoth-ease-in is linear). Something moving
+ *      on screen uses ease-in-out.
+ *   4. Only transform and opacity move. Two exceptions stay: the height of an opening tree folder (grid-template-rows
+ *      0fr to 1fr) and the width of a tab opening or closing.
+ *   5. Popovers grow from their trigger (transform-origin), from scale 0.96 to 0.98, never from 0.
+ *   6. Press feedback is sized to the control, for the pointer only, never keys: --thoth-press-icon 0.96,
+ *      --thoth-press-pill 0.97, --thoth-press-wide 0.985 (a switch 0.94, a checkbox 0.88); in over
+ *      --thoth-dur-press, back over --thoth-dur-release, both ease-out.
+ *   7. Hover shows at once (0ms) and fades out (120ms).
+ *   8. Loading shows a skeleton in the shape of the real rows, only after 200ms, for at least 400ms. Working is a small
+ *      moon that fills once over the expected wait. Nothing spins or loops.
+ *   9. One signal per event. An agent's request shows the card and adds 1 to the bell. Nothing else moves.
+ *  10. Reduced motion: every animation and transition is off, and nothing depends on motion to be understood. Every
+ *      duration below becomes 0, every distance 0 and every scale 1, and ui.css forces animation and transition off
+ *      for anything else.
  *
- * Rules the app follows (packages/app-ui/src/ui.css has the keyframes and the global reduced-motion override):
- *   1. Only transform and opacity move. Two deliberate exceptions, both tiny: the grid row of an opening tree folder
- *      (grid-template-rows 0fr to 1fr) and the width of a tab opening or closing in the tab strip.
- *   2. Nothing animates while typing, on keyboard navigation inside a list, or on every keystroke of a filter.
- *      A popover pops in once when it opens; its rows do not move.
- *   3. Enter uses ease-out, exit uses ease-in and is one duration step shorter.
- *   4. Popovers grow from where they came from (transform-origin), never from the centre, never from scale(0).
- *   5. `prefers-reduced-motion: reduce` removes motion: every duration below becomes 0 and every distance 0, and
- *      ui.css forces animation and transition off for anything else.
- *
- *   instant 80ms  dense list hover        fast 140ms  menus, tabs, tree, page fade, colour changes
+ *   instant 80ms  dense list hover        fast 140ms  menus, tabs, tree, colour changes
  *   base 200ms    dialogs, banners        slow 280ms  first-run screens only
+ *   press 100ms   a control pressed       release 160ms  and let go
  */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
@@ -302,5 +350,10 @@
     --thoth-shift: 0px;
     --thoth-pop-scale: 1;
     --thoth-exit-scale: 1;
+    --thoth-dur-press: 0ms;
+    --thoth-dur-release: 0ms;
+    --thoth-press-icon: 1;
+    --thoth-press-pill: 1;
+    --thoth-press-wide: 1;
   }
 }
