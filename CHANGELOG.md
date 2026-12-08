@@ -8,11 +8,20 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
-## [Unreleased]
+## [0.14.3] - 2026-12-08
 
 ### Fixed
 
 - On Windows, updating no longer stops on "Error opening file for writing: thoth-mcp.exe" while Claude Desktop, Cursor or another app is using Thoth's memory and notes.
+- Import no longer brings in files and folders whose name starts with a dot. The scan lists them as "Hidden, not imported".
+- A folder of Markdown without Obsidian's `.obsidian` folder now imports as a plain folder, so its pages name `folder` as their source instead of `obsidian`. Imports started before this update still resume.
+- When the import folder's name is already taken, the new folder is called "Name (2)", "Name (3)" instead of "Name 2".
+- Board: Undo of a drawn string finds the link line anywhere in the page, also after you typed below it, and leaves the line alone if you edited it. Redo writes the line once.
+- Board: each board keeps its last 50 Undo steps.
+- Board: a note drag that ends without letting go of the button (Esc, switching tabs, a lost pointer) puts the note back where it was.
+- Board: holding an arrow key to move a note makes one Undo step.
+- Settings → Servers: Sign out asks first, with Cancel focused.
+- Settings → Servers: "Remove server?" starts with focus on Keep it instead of the close button.
 
 ## [0.14.2] - 2026-12-07
 
@@ -516,7 +525,8 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
-[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.14.2...HEAD
+[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.14.3...HEAD
+[0.14.3]: https://github.com/Creaml4tt3/thoth/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/Creaml4tt3/thoth/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/Creaml4tt3/thoth/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/Creaml4tt3/thoth/compare/v0.13.1...v0.14.0
