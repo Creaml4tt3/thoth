@@ -1341,6 +1341,7 @@ export const th: DesktopStrings = {
       file_folder_conflict: { title: "ชื่อเดียวใช้เป็นทั้งไฟล์และโฟลเดอร์", explanation: "วางรายการเหล่านี้ไม่ได้ เพราะต้องใช้ชื่อเดียวกันเป็นทั้งไฟล์และโฟลเดอร์ จึงข้ามไป" },
       reserved_path: { title: "อยู่ในโฟลเดอร์ .thoth", explanation: "Thoth เก็บข้อมูลของตัวเองไว้ในโฟลเดอร์ .thoth และไม่นำเข้าไปในนั้นเด็ดขาด รายการเหล่านี้จึงถูกข้าม" },
       skipped_metadata: { title: "ข้ามข้อมูลของเครื่องมือ", explanation: "โฟลเดอร์ข้อมูลของระบบควบคุมเวอร์ชันและของ Thoth ไม่ถูกนำเข้า" },
+      hidden_skipped: { title: "ไฟล์ซ่อน ไม่ได้นำเข้า", explanation: "ไฟล์และโฟลเดอร์ที่ชื่อขึ้นต้นด้วยจุดเป็นไฟล์ซ่อนในคอมพิวเตอร์ Thoth จึงไม่นำเข้า" }, // REVIEW
       obsidian_config_skipped: { title: "ข้ามการตั้งค่า Obsidian", explanation: "การตั้งค่าแอปและปลั๊กอินของ Obsidian ไม่ถูกนำเข้า และโค้ดปลั๊กอินไม่ถูกเรียกใช้" },
       plugin_syntax: { title: "ไวยากรณ์ที่ต้องใช้ปลั๊กอิน", explanation: "ไวยากรณ์ของ Dataview, Templater และปลั๊กอินแบบเดียวกันเก็บไว้เป็นข้อความหรือโค้ด และจะไม่ทำงานใน Thoth" },
       obsidian_comment: { title: "ความคิดเห็นของ Obsidian", explanation: "ความคิดเห็นแบบ %% … %% เก็บไว้เป็นข้อความ และจะมองเห็นได้ใน Thoth" },

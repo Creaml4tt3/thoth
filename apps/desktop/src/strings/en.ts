@@ -1405,6 +1405,7 @@ export const en = {
       file_folder_conflict: { title: "Name used as both a file and a folder", explanation: "These items could not be placed because the same name is needed as a file and as a folder. They were skipped." },
       reserved_path: { title: "Inside a .thoth folder", explanation: "Thoth keeps its own data in .thoth folders and never imports into them. These were skipped." },
       skipped_metadata: { title: "Tool metadata skipped", explanation: "Version-control and Thoth metadata folders are never imported." },
+      hidden_skipped: { title: "Hidden, not imported", explanation: "Files and folders whose name starts with a dot are hidden on your computer, so Thoth leaves them out." },
       obsidian_config_skipped: { title: "Obsidian settings skipped", explanation: "Obsidian's app and plugin settings are not imported, and plugin code is never run." },
       plugin_syntax: { title: "Plugin-dependent syntax", explanation: "Dataview, Templater and similar plugin syntax is kept as plain text or code. It will not run in Thoth." },
       obsidian_comment: { title: "Obsidian comments", explanation: "%% comments %% are kept as text and will be visible in Thoth." },

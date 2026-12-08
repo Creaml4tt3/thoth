@@ -30,7 +30,7 @@ import {
   type LinkStats,
 } from "./manifest.ts";
 import type { ImportProvider } from "./provider.ts";
-import type { ImportSource } from "./source.ts";
+import { isHiddenEntry, type ImportSource } from "./source.ts";
 
 /** Top-level metadata folders never imported regardless of provider (compared case-insensitively). */
 const ALWAYS_SKIP = new Set([".thoth", ".git"]);
@@ -205,7 +205,12 @@ export async function planImport(input: PlanInput): Promise<{ manifest: ImportMa
     return true;
   });
   const prefix = provider.rootPrefix?.(usable.map((e) => e.path)) ?? "";
-  const classified = provider.classify(usable.map((e) => ({ ...e, path: e.path.slice(prefix.length) })));
+  const classified = provider.classify(usable.map((e) => ({ ...e, path: e.path.slice(prefix.length) }))).map((c) =>
+    // Still hashed as a skipped item, so the source fingerprint matches imports made before hidden files were skipped.
+    c.kind !== "skipped" && isHiddenEntry(c.sourcePath)
+      ? { sourcePath: c.sourcePath, kind: "skipped" as const, warnings: [{ code: "hidden_skipped", severity: "info" as const, message: "Hidden file or folder (name starts with a dot); not imported", sourcePath: prefix + c.sourcePath }] }
+      : c,
+  );
 
   // Hash every entry so resume and duplicate-import detection are content-based.
   // Memory stays O(largest file): pages and database CSVs are read one at a time
