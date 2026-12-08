@@ -23,6 +23,7 @@ const IMPORTERS: Record<ImportSourceKind, HostImporter> = {
   "notion-folder": NotionMarkdownCsvImporter,
   "obsidian-vault": ObsidianVaultImporter,
   "obsidian-zip": ObsidianZipImporter,
+  folder: ObsidianVaultImporter,
 };
 
 export const openImportSource: OpenImportSource = async (platform, kind, location) => {

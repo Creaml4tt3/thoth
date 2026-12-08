@@ -7,7 +7,7 @@ import { commonRootFolder, type ClassifiedEntry, type ImportProvider, type Sourc
  * interface: notes are copied verbatim, wikilinks stay wikilinks, and only
  * links whose target would otherwise change are rewritten.
  */
-const OBSIDIAN_DIR = ".obsidian";
+export const OBSIDIAN_DIR = ".obsidian";
 /** Fenced code languages owned by community plugins; content is kept, semantics are not. */
 const PLUGIN_CODE_BLOCKS = new Set(["dataview", "dataviewjs", "tasks", "query", "excalidraw", "mermaid-js", "kanban", "chart", "tracker"]);
 const TEMPLATER = /<%[\s\S]*?%>/;
