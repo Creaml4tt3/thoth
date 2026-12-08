@@ -1,0 +1,25 @@
+{
+  "serial": 1,
+  "program": { "version": "0.1.0", "protocol": 1, "targets": {} },
+  "models": [
+    {
+      "id": "voyage-4-nano",
+      "version": "q4-20261207",
+      "minApp": "0.15.0",
+      "protocol": 1,
+      "files": [
+        { "name": "model.onnx", "url": "https://download.thothnotes.com/modules/meaning/models/voyage-4-nano/q4-20261207/model.onnx.gz", "size": 0, "sha256": "" },
+        { "name": "model_q4.onnx_data", "url": "https://download.thothnotes.com/modules/meaning/models/voyage-4-nano/q4-20261207/model_q4.onnx_data.gz", "size": 0, "sha256": "" },
+        { "name": "tokenizer.json", "url": "https://download.thothnotes.com/modules/meaning/models/voyage-4-nano/q4-20261207/tokenizer.json.gz", "size": 0, "sha256": "" },
+        { "name": "config.json", "url": "https://download.thothnotes.com/modules/meaning/models/voyage-4-nano/q4-20261207/config.json.gz", "size": 0, "sha256": "" },
+        { "name": "NOTICE", "url": "https://download.thothnotes.com/modules/meaning/models/voyage-4-nano/q4-20261207/NOTICE.gz", "size": 0, "sha256": "" }
+      ],
+      "testQuery": "Which typeface do the headings use?",
+      "testPassage": "Titles are set in Inter Bold; body text uses Source Serif.",
+      "testMin": 0.45,
+      "floor": 0.30,
+      "sure": 0.56,
+      "k": 60
+    }
+  ]
+}
