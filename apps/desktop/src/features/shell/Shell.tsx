@@ -19,6 +19,8 @@ import { taskTitle } from "../agents/parts.tsx";
 import { MascotLayer } from "../mascot/MascotLayer.tsx";
 import { UpdateNotice } from "../updates/UpdateNotice.tsx";
 import { Tour } from "../tour/Tour.tsx";
+import { ProtoTour } from "../tour/proto/ProtoTour.tsx";
+import { isProto } from "../../platform/proto.ts";
 import { requestTour } from "../tour/store.ts";
 import type { Tab, TabTarget, TabsState } from "@thoth/app-ui/tabs/model.ts";
 import { TabBar, type TabItem } from "@thoth/app-ui/tabs/TabBar.tsx";
@@ -678,7 +680,8 @@ export function Shell() {
       {!side.hidden && <SidebarResizer sidebar={sidebar} shell={shell} />}
       <MascotLayer />
       <UpdateNotice />
-      <Tour />
+      {/* The 0.15.0 tour is a mock-up, in the browser prototype only (docs/dev/prototype.md). */}
+      {isProto() ? <ProtoTour /> : <Tour />}
       <TooltipLayer />
       <SpaceDragBadge />
       <div className="sr-only" aria-live="polite" aria-atomic="true" data-favorites-note="">
