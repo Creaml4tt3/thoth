@@ -24,6 +24,15 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 ### Fixed
 
 - On Windows, updating no longer stops on "Error opening file for writing: thoth-mcp.exe" while Claude Desktop, Cursor or another app is using Thoth's memory and notes.
+- Import no longer brings in files and folders whose name starts with a dot. The scan lists them as "Hidden, not imported".
+- A folder of Markdown without Obsidian's `.obsidian` folder now imports as a plain folder, so its pages name `folder` as their source instead of `obsidian`. Imports started before this update still resume.
+- When the import folder's name is already taken, the new folder is called "Name (2)", "Name (3)" instead of "Name 2".
+- Board: Undo of a drawn string finds the link line anywhere in the page, also after you typed below it, and leaves the line alone if you edited it. Redo writes the line once.
+- Board: each board keeps its last 50 Undo steps.
+- Board: a note drag that ends without letting go of the button (Esc, switching tabs, a lost pointer) puts the note back where it was.
+- Board: holding an arrow key to move a note makes one Undo step.
+- Settings → Servers: Sign out asks first, with Cancel focused.
+- Settings → Servers: "Remove server?" starts with focus on Keep it instead of the close button.
 
 ## [0.14.2] - 2026-12-07
 
