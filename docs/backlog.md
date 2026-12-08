@@ -20,6 +20,10 @@ something ("later", "no", "yes, next"), write it on the line. New ideas go in th
 
 ## Owner said later
 
+- **Install updates when you quit (M–L), 0.16.0** (owner decision O3, 2026-12-09; ADR-0063). Settings → Updates
+  switch: a downloaded update installs as Thoth quits, without reopening. Needs a quiet install per system (today's
+  "Restart now" path in `apps/desktop/src-tauri/src/lib.rs`, `RunEvent::Exit`), background downloads first, and a check
+  that macOS's Dock Quit reaches that step at all.
 - Live co-editing (CRDT, shared cursors), "project B" of ADR-0041 (L). Option A shipped in 0.5.0.
 - Notifications for @ mentions of people (M), ADR-0049 follow-up.
 - Native mobile app, or capture-only first (L). The web app on phones comes first (ADR-0045).
