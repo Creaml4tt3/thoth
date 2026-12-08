@@ -10,7 +10,8 @@ import { selectPlatform } from "./platform/select.ts";
 import { selectNotifier } from "./platform/notifier.ts";
 import { createErrorReporter } from "./platform/errors.ts";
 
-startWindowGlass(isMacTauri(), desktopTheme, async () => (await import("@tauri-apps/api/window")).getCurrentWindow());
+// A window on one file keeps the native title bar; the others draw theirs over the page (lib.rs, build_window).
+startWindowGlass(isMacTauri(), desktopTheme, async () => (await import("@tauri-apps/api/window")).getCurrentWindow(), document.documentElement, !readFileLaunch(window.location.search));
 
 const container = document.getElementById("root");
 if (!container) throw new Error("Missing #root");

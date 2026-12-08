@@ -6,6 +6,7 @@ import { displayPath } from "../settings/path.ts";
 import { tipIfClipped } from "@thoth/app-ui/ui/Tooltip.tsx";
 import { useFolderPicker } from "./FolderNote.tsx";
 import ibis from "./art/ibis.webp";
+import { dragRegion } from "../../platform/window-glass.ts";
 
 interface Props {
   platform: Platform;
@@ -48,7 +49,7 @@ export function Onboarding({ platform, busy, error, left = null, onOpen }: Props
   const listed = left === null ? recent : [left, ...recent.filter((root) => root !== left)];
 
   return (
-    <main className="onboarding onboarding-first">
+    <main className="onboarding onboarding-first" {...dragRegion()}>
       <div className="first-stage" aria-hidden="true">
         <div className="first-moon" />
         <img className="first-ibis" src={ibis} alt="" width={414} height={720} />

@@ -6,6 +6,7 @@ import { ImportWizard } from "../import/LazyImportWizard.tsx";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { seedWelcome } from "./welcome.ts";
+import { dragRegion } from "../../platform/window-glass.ts";
 
 /**
  * Shown once for an empty Private Space (it follows the theme, like the first screen): start writing, which writes the Welcome pages the first time
@@ -28,7 +29,7 @@ export function Intro({ onContinue }: { onContinue(welcome?: string): void }) {
 
   if (importing) {
     return (
-      <main className="onboarding onboarding-wizard">
+      <main className="onboarding onboarding-wizard" {...dragRegion()}>
         <ImportWizard
           onClose={() => {
             setImporting(false);
@@ -46,7 +47,7 @@ export function Intro({ onContinue }: { onContinue(welcome?: string): void }) {
   }
 
   return (
-    <main className="onboarding">
+    <main className="onboarding" {...dragRegion()}>
       <div className="onboarding-inner">
         <h1 className="display onboarding-title">
           <Mark size={48} /> {t.ready}

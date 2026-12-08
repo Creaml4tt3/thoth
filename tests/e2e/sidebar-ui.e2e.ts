@@ -363,8 +363,140 @@ test("the window never scrolls as a whole, even on a long Settings section: only
     sidebarBottom: document.querySelector(".sidebar")!.getBoundingClientRect().bottom,
   }));
   expect(where).toEqual({ scrolled: 0, tall: 0, shellTop: 0, shellScrolled: 0, mainScrolled: 0, sidebarBottom: 400 });
-  // The tab bar is still at the top.
-  expect(await page.locator(".tabstrip").evaluate((el) => el.getBoundingClientRect().top)).toBe(0);
+  // The tab bar is still at the top of the page panel, 8px under the window's edge (ADR-0063).
+  expect(await page.locator(".tabstrip").evaluate((el) => el.getBoundingClientRect().top)).toBe(8);
+});
+
+const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
+
+test("the frame: the page floats as one panel 8px from the window's edges, from 1280px to 400px and at 200% zoom; the window never scrolls", async ({ page }) => {
+  await page.getByRole("treeitem", { name: "Alpha", exact: true }).click();
+  await page.getByRole("treeitem", { name: LONG, exact: true }).click({ modifiers: ["ControlOrMeta"] });
+  // 640 × 400 CSS px is a 1280 × 800 window at 200% zoom (WCAG 1.4.10); 400 × 800 is an 800px window at 200%.
+  for (const [width, height] of [[1280, 800], [1024, 800], [860, 800], [720, 600], [640, 400], [600, 800], [520, 800], [400, 800]] as const) {
+    await page.setViewportSize({ width, height });
+    await settled(page);
+    const at = `${width}×${height}`;
+    const frame = await page.evaluate(() => {
+      const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+      const panel = box(".main");
+      const side = box(".sidebar");
+      return {
+        scrollsX: document.documentElement.scrollWidth > innerWidth,
+        scrollsY: document.documentElement.scrollHeight > innerHeight,
+        right: Math.round(innerWidth - panel.right),
+        bottom: Math.round(innerHeight - panel.bottom),
+        top: Math.round(panel.top - (side.bottom <= panel.top + 1 ? side.bottom : 0)),
+        left: Math.round(panel.left - (side.bottom <= panel.top + 1 ? 0 : side.right)),
+        radius: getComputedStyle(document.querySelector(".main")!).borderTopLeftRadius,
+        shadow: getComputedStyle(document.querySelector(".main")!).boxShadow !== "none",
+        hairline: getComputedStyle(document.querySelector(".sidebar")!).borderRightWidth,
+        bar: Math.round(box(".tabstrip").height),
+      };
+    });
+    const narrow = width <= 600;
+    expect(frame, at).toEqual({ scrollsX: false, scrollsY: false, right: 8, bottom: 8, top: narrow ? 0 : 8, left: narrow ? 8 : 0, radius: "12px", shadow: true, hairline: "0px", bar: 44 });
+    await expect(page.locator(".tabstrip").first(), at).toBeInViewport();
+  }
+  // The sidebar hidden: the panel keeps its 8px on the left too, and the sky line goes with the sidebar.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("button", { name: "Hide sidebar" }).click();
+  await expect(page.getByRole("button", { name: "Show sidebar" })).toBeVisible();
+  await settled(page);
+  expect(await page.locator(".main").evaluate((el) => Math.round(el.getBoundingClientRect().left))).toBe(8);
+  await expect(page.locator(".sky-line")).toBeHidden();
+  await page.getByRole("button", { name: "Show sidebar" }).click();
+  await expect(page.locator(".sky-line")).toBeVisible();
+});
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`the frame passes the accessibility check in ${scheme}, at full width and at 200% zoom`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.getByRole("treeitem", { name: "Alpha", exact: true }).click();
+    for (const [width, height] of [[1280, 800], [640, 400]] as const) {
+      await page.setViewportSize({ width, height });
+      await settled(page);
+      const bad = (await new AxeBuilder({ page }).include(".shell").exclude(".tab-panel").withTags(AXE_TAGS).analyze()).violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+      expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), `${width}`).toEqual([]);
+    }
+  });
+}
+
+test("with the macOS overlay title bar, a press on empty bar space or the window buttons' row moves the window; dragging a tab never does", async ({ page }) => {
+  // As main.tsx marks the macOS app's window, and Tauri's drag script (tauri 2.12 src/window/scripts/drag.js, its rules
+  // copied here) would answer a press: it records a window drag instead of starting one.
+  await page.addInitScript(() => {
+    // Before the app's scripts run: the <html> element exists only once the parser has made it.
+    const mark = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      document.documentElement.setAttribute("data-titlebar", "overlay");
+      mark.disconnect();
+    });
+    mark.observe(document, { childList: true });
+    const CLICKABLE = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "LABEL", "SUMMARY"]);
+    const ROLES = new Set(["button", "link", "menuitem", "tab", "checkbox", "radio", "switch", "option"]);
+    const clickable = (el: HTMLElement) =>
+      CLICKABLE.has(el.tagName) || (el.hasAttribute("contenteditable") && el.getAttribute("contenteditable") !== "false") || (el.hasAttribute("tabindex") && el.getAttribute("tabindex") !== "-1") || ROLES.has(el.getAttribute("role") ?? "");
+    const isDragRegion = (path: EventTarget[]) => {
+      for (const el of path) {
+        if (!(el instanceof HTMLElement)) continue;
+        const attr = el.getAttribute("data-tauri-drag-region");
+        if (clickable(el) && attr === null) return false;
+        if (attr === null) continue;
+        if (attr === "false") return false;
+        if (attr === "deep") return true;
+        if (attr === "" || attr === "true") return el === path[0];
+      }
+      return false;
+    };
+    const starts: string[] = [];
+    (window as unknown as { __windowDrags: string[] }).__windowDrags = starts;
+    document.addEventListener("mousedown", (e) => {
+      if (e.button === 0 && (e.detail === 1 || e.detail === 2) && isDragRegion(e.composedPath())) starts.push((e.target as Element).className);
+    });
+  });
+  await page.reload();
+  await pickSpace(page);
+  await page.getByRole("treeitem", { name: "Alpha", exact: true }).click();
+  await page.getByRole("treeitem", { name: "Beta", exact: true }).click({ modifiers: ["ControlOrMeta"] });
+  await settled(page);
+  const drags = () => page.evaluate(() => (window as unknown as { __windowDrags: string[] }).__windowDrags.slice());
+
+  // The sidebar starts under the window buttons' row and the sky line runs under them.
+  const side = (await page.locator(".sidebar").evaluate((el) => parseFloat(getComputedStyle(el).paddingTop)));
+  expect(side).toBe(60);
+  expect(await page.locator(".sky-line").evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBe(48);
+
+  // A real pointer drag of a tab along the bar reorders it and never moves the window.
+  const alpha = (await page.getByRole("tab", { name: "Alpha" }).boundingBox())!;
+  const beta = (await page.getByRole("tab", { name: "Beta" }).boundingBox())!;
+  await page.mouse.move(alpha.x + 20, alpha.y + alpha.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(alpha.x + 40, alpha.y + alpha.height / 2, { steps: 4 });
+  await page.mouse.move(beta.x + beta.width - 10, beta.y + beta.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await expect(page.getByRole("tab")).toHaveText(["Beta", "Alpha"]);
+  // Clicks on a tab and on the new-tab button do not either.
+  await page.getByRole("tab", { name: "Beta" }).click();
+  await page.getByRole("button", { name: "New tab" }).hover();
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.press("ControlOrMeta+w");
+  expect(await drags()).toEqual([]);
+
+  // The empty bar after the new-tab button, and the window buttons' row over the sidebar, do.
+  const fill = (await page.locator(".tab-fill").boundingBox())!;
+  await page.mouse.click(fill.x + fill.width / 2, fill.y + fill.height / 2);
+  await page.mouse.click(120, 20);
+  expect(await drags()).toEqual(["tab-fill", "frame-top"]);
+
+  // With the sidebar hidden, the first bar keeps the window buttons' room before its first button.
+  await page.keyboard.press("ControlOrMeta+Backslash");
+  const show = page.getByRole("button", { name: "Show sidebar" });
+  await expect(show).toBeVisible();
+  await settled(page);
+  expect((await show.boundingBox())!.x).toBeGreaterThanOrEqual(84);
+  await page.keyboard.press("ControlOrMeta+Backslash");
 });
 
 test("Settings: one section at a time, chosen from its tab by pointer or arrow keys, in both themes; the shell stays put", async ({ page }) => {

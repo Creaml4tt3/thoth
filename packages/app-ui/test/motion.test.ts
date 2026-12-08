@@ -153,6 +153,7 @@ describe("motion tokens", () => {
 
   it("has the 0.15.0 press feedback: press 100ms, release 160ms, and a scale per control size, each just under 1", () => {
     expect([value("--thoth-dur-press"), value("--thoth-dur-release")]).toEqual(["100ms", "160ms"]);
+    expect(value("--thoth-dur-page")).toBe("100ms"); // a page switch by pointer (spec 3.5)
     expect([value("--thoth-press-icon"), value("--thoth-press-pill"), value("--thoth-press-wide")]).toEqual(["0.96", "0.97", "0.985"]);
   });
 
@@ -169,7 +170,7 @@ describe("motion tokens", () => {
   it("zeroes the press and release durations and sets every press scale to 1 under reduced motion", () => {
     const start = TOKENS.indexOf(`${REDUCE} {`);
     const reduced = TOKENS.slice(start, TOKENS.indexOf("\n}\n", start));
-    for (const name of ["--thoth-dur-press", "--thoth-dur-release"]) expect(reduced, name).toMatch(new RegExp(`${name}:\\s*0ms;`));
+    for (const name of ["--thoth-dur-press", "--thoth-dur-release", "--thoth-dur-page"]) expect(reduced, name).toMatch(new RegExp(`${name}:\\s*0ms;`));
     for (const name of ["--thoth-press-icon", "--thoth-press-pill", "--thoth-press-wide"]) expect(reduced, name).toMatch(new RegExp(`${name}:\\s*1;`));
   });
 

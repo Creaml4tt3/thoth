@@ -80,7 +80,8 @@ test("the whole sidebar hides with Cmd/Ctrl+\\ and its button: the page takes th
   await expect(show).toBeFocused();
   await settled(page);
   await expect(sidebar).toHaveAttribute("inert", "");
-  expect(await page.locator(".main").evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(1200);
+  // The page panel takes the whole width but its 8px gap on each side (ADR-0063).
+  expect(await page.locator(".main").evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(1200 - 16);
   await expect(page.getByRole("separator", { name: "Resize sidebar" })).toHaveCount(0);
   // Tab from the Show button never lands in the hidden sidebar.
   for (let i = 0; i < 6; i++) {

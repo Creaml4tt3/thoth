@@ -80,6 +80,23 @@ const backdrop = (page: Page, state: "in" | "out") =>
 
 const folderRow = (page: Page, name: string) => page.getByRole("treeitem", { name: new RegExp(`^${name}`) });
 
+/** From now on, notes every page fade the shell starts (page-fade.ts): its duration and where it runs. */
+const recordFades = (page: Page) =>
+  page.evaluate(() => {
+    const real = Element.prototype.animate;
+    const seen: { duration: number; easing: string; on: string }[] = [];
+    (window as unknown as { __fades: typeof seen }).__fades = seen;
+    Element.prototype.animate = function (this: Element, keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) {
+      const animation = real.call(this, keyframes, options);
+      if (animation.id === "thoth-page-fade") {
+        const o = options as KeyframeAnimationOptions;
+        seen.push({ duration: Number(o.duration), easing: String(o.easing), on: this.parentElement?.className ?? "" });
+      }
+      return animation;
+    };
+  });
+const fades = (page: Page) => page.evaluate(() => (window as unknown as { __fades: { duration: number; easing: string; on: string }[] }).__fades.slice());
+
 test.describe("with motion", () => {
   test("a dialog rises in, and leaves on an inert copy: focus is back at once and the keyboard is not blocked", async ({ page }) => {
     await openVault(page);
@@ -175,6 +192,38 @@ test.describe("with motion", () => {
     await expect(leaving).toHaveCount(0);
   });
 
+  test("a page switch made with the pointer fades the page in for 100ms; one made with a key does not; focus stays put", async ({ page }) => {
+    await openVault(page);
+    await newPage(page, "Plan");
+    await newPage(page, "Notes");
+    await settled(page);
+    await recordFades(page);
+
+    const plan = page.getByRole("treeitem", { name: "Plan", exact: true });
+    await plan.click();
+    await expect(page.getByRole("heading", { level: 1, name: "Plan" })).toBeVisible();
+    await expect.poll(() => fades(page)).toEqual([{ duration: 100, easing: expect.stringMatching(/^cubic-bezier\(/), on: "tab-panel" }]);
+    await expect(plan).toBeFocused(); // the fade never takes focus
+    await settled(page);
+
+    // The keyboard: the same switch, from the tree and from the tab bar, does not fade.
+    const notes = page.getByRole("treeitem", { name: "Notes", exact: true });
+    await notes.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 1, name: "Notes" })).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+t");
+    await expect(page.getByRole("tab", { selected: true })).toHaveText("New tab");
+    await page.keyboard.press("Control+Shift+Tab");
+    await expect(page.getByRole("heading", { level: 1, name: "Notes" })).toBeVisible();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(await fades(page)).toHaveLength(1);
+
+    // A tab clicked with the pointer fades again.
+    await page.getByRole("tab", { name: "New tab" }).click();
+    await expect(page.getByRole("tab", { selected: true })).toHaveText("New tab");
+    await expect.poll(async () => (await fades(page)).length).toBe(2);
+  });
+
   test("changing the theme dissolves the page once; the first paint and a second look never do", async ({ page }) => {
     const dissolving = () => page.evaluate(() => document.getAnimations().filter((a) => ((a.effect as KeyframeEffect | null)?.pseudoElement ?? "").startsWith("::view-transition")).length);
     await openVault(page);
@@ -254,6 +303,14 @@ test.describe("with reduced motion", () => {
     await expect(page.locator(".tree-collapse")).toHaveCount(0);
     await folderRow(page, "Archive").click();
     await expect(page.getByRole("treeitem", { name: "Old" })).toBeVisible();
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+
+    // Page switches: a click on a page does not fade it in.
+    await recordFades(page);
+    await page.getByRole("treeitem", { name: "Old", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Old" })).toBeVisible();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(await fades(page)).toEqual([]);
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
 
     // Tabs: nothing enters or leaves.

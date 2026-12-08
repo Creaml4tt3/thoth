@@ -66,3 +66,5 @@
 /* Thai stacks marks above and below the line: give the big headline room. */
 :lang(th) .first-title { line-height: 1.22; letter-spacing: -0.01em; }
 :lang(th) .first-choice-note, :lang(th) .first-lede { line-height: 1.7; }
+/* macOS draws the window buttons over the page (ADR-0063): the first screen starts under them. */
+html[data-titlebar="overlay"] .onboarding-first { padding-top: max(clamp(28px, 5vh, 64px), calc(var(--thoth-space-2) + var(--thoth-bar))); }
