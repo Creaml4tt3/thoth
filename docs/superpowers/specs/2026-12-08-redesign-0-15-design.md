@@ -691,7 +691,8 @@ owner decisions below, with what the plan does by default.
 
 ## 10. Owner decisions
 
-The plan does not decide these. Each has a default the plan follows until the owner answers.
+The plan does not decide these. On 2026-12-09 the owner took the default for O1, O2, O4, O5 and O7 (ADR-0063); O3 is
+still open.
 
 - **O1. The Templates picker, first run and the tour were never mocked.** Option A: mock all three first (about 2 days
   of mock-up work), then build them as a 0.15.x or 0.16.0 task. Option B: a theme-only pass in 0.15.0 (they pick up

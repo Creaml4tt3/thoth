@@ -1,7 +1,7 @@
 # ADR-0063: The 0.15.0 redesign: a floating page, quiet selection, and mistake-proof answers
 
-- **Status:** Proposed 2026-12-08 (the owner approved the mock-up and said "start the redesign plan"; owner decisions
-  O1 to O7 in the spec are open)
+- **Status:** Proposed 2026-12-08 (the owner approved the mock-up and said "start the redesign plan"). On 2026-12-09 the
+  owner settled O1, O2, O4, O5 and O7 (below); O3 is still open.
 - **Date:** 2026-12-08
 - **Deciders:**
   - owner: the direction ("more clean, simple, fast, beauty and rich like Ardia app"; "not more features"), the scope
@@ -81,13 +81,20 @@ check ease of use and mistake-proofing first.
 Section 2 (locked decisions: Markdown files stay the source; nothing here changes a file format except the import
 header's `system` value), and the UI sections that ADR-0016, ADR-0018 and ADR-0053 implement.
 
-## Open questions
+## Owner decisions
 
-- O1: mock the Templates picker, first run and the tour first, or a theme-only pass in 0.15.0. Blocks plan Task 22.
-- O2: one release, or 0.15.0 and 0.16.0. Blocks the release plan.
-- O3: the mock-up-only Settings rows ("Play a sound", "Install updates when you quit", "Doze when quiet", a Daily note
-  switch). Blocks nothing; default not built.
-- O4: Undo under the bell. Default not built.
-- O5: per-workspace tabs. Blocks plan Task 7.
+Settled 2026-12-09 (the owner: "the rest is go" on the recommendations):
+
+
+- O1: a theme-only pass in 0.15.0 for the Templates picker, first run and the tour; their redesign follows later from
+  the `pnpm proto` mock-ups (PR #107).
+- O2: two releases. 0.15.0 is the new frame (plan "Proposed split"); 0.16.0 is the Level 2 layouts and per-workspace
+  tabs.
+- O3 (still open): the mock-up-only Settings rows ("Play a sound", "Install updates when you quit", "Doze when quiet", a
+  Daily note switch). Blocks nothing; not built until the owner answers.
+- O4: no Undo under the bell; Undo stays on the toast for 8 s.
+- O5: per-workspace tabs are built, in 0.16.0 (plan Task 7).
 - O6: which fixes ship early as 0.14.x. Settled: all of them shipped in 0.14.3 (PR #105).
-- O7: Browse Private Spaces shortcut, ⌘⇧H or Alt+Shift+H. Blocks plan Task 6.
+- O7: Browse Private Spaces keeps Alt+Shift+H. ⌘⇧H is the editor's Highlight.
+- The dark Moon wash (`--thoth-accent-soft`, `--thoth-moon-soft`) stays 0.31, not the mock-up's 0.28, which falls below
+  the 1.5:1 floor (PR #111).
