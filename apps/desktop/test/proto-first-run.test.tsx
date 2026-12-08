@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, openApp, screen, waitFor, within } from "./support/render.tsx";
 import { tempDirs } from "./support/node-platform.ts";
 import { render } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { userEvent } from "@testing-library/user-event";
 import type { Platform } from "@thoth/platform";
 import { litPath, moonPhase } from "../src/features/onboarding/proto/moon.tsx";
 import { ProtoOnboarding } from "../src/features/onboarding/proto/ProtoOnboarding.tsx";
