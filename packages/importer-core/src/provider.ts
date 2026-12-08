@@ -18,7 +18,8 @@ export interface ClassifiedEntry {
  * Providers never touch the vault or the source directly.
  */
 export interface ImportProvider {
-  readonly system: "notion" | "obsidian";
+  /** "folder" is a plain folder of Markdown: an Obsidian-style import of a folder with no `.obsidian/`. */
+  readonly system: "notion" | "obsidian" | "folder";
   readonly sourceKind: ImportSourceKind;
   /** Classifies source entries (paths already stripped of any wrapper folder). */
   classify(entries: readonly SourceEntry[]): ClassifiedEntry[];

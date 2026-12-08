@@ -8,7 +8,7 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const HEX_ID = /\b[0-9a-f]{32}\b/gi;
 // Characters that are unsafe or awkward in a folder name on macOS, Windows or Linux.
 const UNSAFE = /[\\/:*?"<>|\u0000-\u001f\u007f]+/g;
-const SYSTEM_NAME: Record<ImportProvider["system"], string> = { notion: "Notion", obsidian: "Obsidian" };
+const SYSTEM_NAME: Record<ImportProvider["system"], string> = { notion: "Notion", obsidian: "Obsidian", folder: "Folder" };
 
 /** The words in a default import folder, in the user's language. */
 export interface ImportFolderNames {

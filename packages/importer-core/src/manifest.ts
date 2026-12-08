@@ -55,7 +55,7 @@ export type LinkStats = z.infer<typeof LinkStatsSchema>;
 export const ImportManifestSchema = z.object({
   manifestVersion: z.literal(MANIFEST_VERSION),
   jobId: z.string(),
-  system: z.enum(["notion", "obsidian"]),
+  system: z.enum(["notion", "obsidian", "folder"]),
   sourceKind: ImportSourceKindSchema,
   sourceLabel: z.string(),
   sourceLocation: z.string(),
