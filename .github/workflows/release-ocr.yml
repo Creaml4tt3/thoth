@@ -28,6 +28,9 @@ on:
       - ".github/workflows/release-ocr.yml"
       - "crates/thoth-ocr/**"
       - "modules/**"
+      # Meaning search has its own workflow (release-meaning.yml).
+      - "!modules/meaning.json"
+      - "!modules/meaning/**"
       - "scripts/ocr/**"
       - "scripts/publish-modules.ts"
   workflow_dispatch:

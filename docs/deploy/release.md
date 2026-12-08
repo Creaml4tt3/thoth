@@ -192,8 +192,7 @@ Meaning search (ADR-0062) is a second module under `https://download.thothnotes.
 1.28.0 with OCR (one download for both) and the same signing key, with its own list:
 
 - **The program:** `thoth-embed`, from `crates/thoth-embed` (its own Cargo workspace), with its `NOTICE.txt`.
-  - It is code, so it changes only with an app update.
-  - Its file URLs and SHA-256 are compiled into the app.
+  - Unlike `thoth-ocr`, its file URLs and SHA-256 are in the signed list, not compiled into the app.
   - Targets: aarch64-apple-darwin, x86_64-pc-windows-msvc and x86_64-unknown-linux-gnu. Intel Macs get none: ONNX
     Runtime 1.28.0 has no x86_64 macOS build.
 - **`NOTICE.txt`** is written by `python3 -I scripts/ocr/notice.py --crate thoth-embed <target> <out> ort/LICENSE
