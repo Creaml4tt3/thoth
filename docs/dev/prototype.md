@@ -14,9 +14,10 @@ pnpm proto                       # the `full` seed; opens the browser
 pnpm proto --seed empty          # an empty folder: the first-run screen
 pnpm proto --fresh               # wipe this seed's scratch folder and start it again from the seed
 pnpm proto --no-open             # print the address without opening the browser
+pnpm proto --port 1431           # another port, to run a second prototype beside the first
 ```
 
-It prints one address, `http://127.0.0.1:1430/`, and listens on 127.0.0.1 only. Ctrl+C stops the host, the bridge
+It prints one address, `http://127.0.0.1:1430/` by default, and listens on 127.0.0.1 only. Ctrl+C stops the host, the bridge
 and Vite together.
 
 The first run builds the host harness with cargo, which takes a few minutes. Later runs take seconds.

@@ -2,7 +2,7 @@
  * `pnpm proto`: the real desktop UI in a browser, on the real Rust host, with Vite's hot reload, for trying redesign
  * mock-ups (docs/dev/prototype.md). Dev-only: the e2e bridge and this script's Vite plugin are never in the app bundle.
  *
- *   pnpm proto [--seed full|empty|<folder in scripts/proto/seeds>] [--fresh] [--no-open]
+ *   pnpm proto [--seed full|empty|<folder in scripts/proto/seeds>] [--fresh] [--no-open] [--port 1430]
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -16,8 +16,6 @@ import { startBridge } from "../tests/e2e/bridge.ts";
 import { buildBridgeBundle } from "../tests/e2e/setup.ts";
 import { REPO, buildHarness } from "../tests/ports/harness.ts";
 
-/** Fixed, so the browser keeps the page's storage between runs; not 1420, so `pnpm tauri dev` can run beside it. */
-const PORT = 1430;
 const DESKTOP = join(REPO, "apps", "desktop");
 const SEEDS = join(REPO, "scripts", "proto", "seeds");
 /** apps/desktop/src/app/last-space.ts: the Private Space the main window opens at launch. */
@@ -34,8 +32,14 @@ interface Vite {
   createServer(config: Record<string, unknown>): Promise<ViteServer>;
 }
 
-const { values } = parseArgs({ options: { seed: { type: "string", default: "full" }, fresh: { type: "boolean", default: false }, "no-open": { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { seed: { type: "string", default: "full" }, fresh: { type: "boolean", default: false }, "no-open": { type: "boolean", default: false }, port: { type: "string", default: "1430" } } });
 const seed = values.seed;
+// 1430 by default, so the browser keeps the page's storage between runs; not 1420, so `pnpm tauri dev` can run beside it.
+const PORT = Number(values.port);
+if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535) {
+  console.error(`--port must be a number from 1024 to 65535.`);
+  process.exit(1);
+}
 if (!/^[a-z0-9-]+$/.test(seed) || !existsSync(join(SEEDS, seed))) {
   console.error(`No seed "${seed}" in scripts/proto/seeds/.`);
   process.exit(1);
