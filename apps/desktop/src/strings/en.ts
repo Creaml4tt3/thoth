@@ -770,6 +770,8 @@ export const en = {
     tokenLabel: "Personal access token (sent once to the app's host and stored in your system keychain; it is never shown again)",
     checking: "Checking…",
     signInWithToken: "Sign in with token",
+    signOutTitle: (server: string) => `Sign out of ${server}?`,
+    signOutBody: "You can sign in again at any time. Pages on the server are not changed, and nothing in your Private Space is touched.",
     removeTitle: (server: string) => `Remove ${server}?`,
     removeBody: "Thoth signs you out of this server and forgets it. Pages on the server are not changed, and nothing in your Private Space is touched.",
     keepIt: "Keep it",

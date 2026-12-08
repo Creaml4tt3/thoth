@@ -252,11 +252,29 @@ describe("Settings → Servers: sign in", () => {
 });
 
 describe("Settings → Servers: sign out and remove", () => {
+  it("signs out only after asking, with Cancel focused; Esc or Cancel keeps the session", async () => {
+    const { app, servers, server } = await withWorkspace();
+    await screen.findByRole("tree", { name: "Workspaces on Team server" });
+    await openServersSettings(app);
+    const signOut = within(card("Team server")).getByRole("button", { name: "Sign out" });
+    await app.user.click(signOut);
+    const ask = screen.getByRole("dialog", { name: "Sign out of Team server?" });
+    expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "Cancel" }));
+    await app.user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Sign out of Team server?" })).toBeNull();
+    expect(document.activeElement).toBe(signOut);
+    await app.user.click(signOut);
+    await app.user.click(within(screen.getByRole("dialog", { name: "Sign out of Team server?" })).getByRole("button", { name: "Cancel" }));
+    expect(servers.info(server)?.auth).not.toBe("signed-out");
+    expect(screen.getByRole("tree", { name: "Workspaces on Team server" })).toBeTruthy();
+  });
+
   it("signs out, then removes the server only after confirmation", async () => {
     const { app, servers, server } = await withWorkspace();
     await screen.findByRole("tree", { name: "Workspaces on Team server" });
     await openServersSettings(app);
     await app.user.click(within(card("Team server")).getByRole("button", { name: "Sign out" }));
+    await app.user.click(within(screen.getByRole("dialog", { name: "Sign out of Team server?" })).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(within(card("Team server")).getByTestId("server-account").textContent).toBe("Not signed in."));
     expect(servers.info(server)?.auth).toBe("signed-out");
     expect(screen.queryByRole("tree", { name: "Workspaces on Team server" })).toBeNull();
