@@ -281,7 +281,11 @@ describe("Settings → Servers: sign out and remove", () => {
 
     await app.user.click(within(card("Team server")).getByRole("button", { name: "Remove" }));
     const confirm = screen.getByRole("dialog", { name: "Remove Team server?" });
-    await app.user.click(within(confirm).getByRole("button", { name: "Keep it" }));
+    expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "Keep it" }));
+    await app.user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Remove Team server?" })).toBeNull();
+    await app.user.click(within(card("Team server")).getByRole("button", { name: "Remove" }));
+    await app.user.click(within(screen.getByRole("dialog", { name: "Remove Team server?" })).getByRole("button", { name: "Keep it" }));
     expect(screen.getByRole("article", { name: "Team server" })).toBeTruthy();
 
     await app.user.click(within(card("Team server")).getByRole("button", { name: "Remove" }));

@@ -220,7 +220,7 @@ export function ServerCard({ info, error, directory, signInOnly = false }: { inf
         <Modal title={t.removeTitle(info.label)} onClose={() => setConfirmRemove(false)}>
           <p>{t.removeBody}</p>
           <div className="modal-actions">
-            <Button variant="quiet" onClick={() => setConfirmRemove(false)}>
+            <Button variant="quiet" data-autofocus="" onClick={() => setConfirmRemove(false)}>
               {t.keepIt}
             </Button>
             <Button
