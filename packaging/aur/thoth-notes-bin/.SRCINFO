@@ -1,6 +1,6 @@
 pkgbase = thoth-notes-bin
 	pkgdesc = Notes in plain Markdown files on your computer, with shared workspaces you can host yourself
-	pkgver = 0.9.0
+	pkgver = 0.14.3
 	pkgrel = 1
 	url = https://thothnotes.com/
 	arch = x86_64
@@ -17,7 +17,7 @@ pkgbase = thoth-notes-bin
 	depends = webkit2gtk-4.1
 	options = !strip
 	options = !debug
-	source = https://download.thothnotes.com/v0.9.0/Thoth_0.9.0_amd64.deb
-	sha256sums = 03352d287917fe41ae9231f58116d26621392cae0d4a325f685ca3b165939b1f
+	source = https://download.thothnotes.com/v0.14.3/Thoth_0.14.3_amd64.deb
+	sha256sums = 55824b47c81001f9e7fac843d1a7c276a1cd3eb65e19281e433b081ac6ee75b8
 
 pkgname = thoth-notes-bin

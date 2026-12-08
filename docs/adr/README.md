@@ -72,6 +72,7 @@ trade-off.
 | [0060](0060-page-templates.md) | Page templates: template or blank at "New page", starters written on first use (refines 0050, 0051) | Accepted 2026-12-03 |
 | [0061](0061-memory-recall-phase-1.md) | Agent memory recall, Phase 1: coverage ranking, `asks`, replaced and ended memories, project scope (amends 0052) | Accepted 2026-12-07 |
 | [0062](0062-memory-meaning-search.md) | Agent memory Phase 2: meaning search as a download, memories first, all notes per Private Space (amends 0055, 0061) | Accepted 2026-12-07 |
+| [0063](0063-redesign-0-15.md) | The 0.15.0 redesign: a floating page, quiet selection, and mistake-proof answers (amends 0018, 0019, 0037, 0053, 0054) | Proposed 2026-12-08 |
 
 Template: [0000-template.md](0000-template.md).
 

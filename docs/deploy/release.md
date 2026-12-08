@@ -192,8 +192,7 @@ Meaning search (ADR-0062) is a second module under `https://download.thothnotes.
 1.28.0 with OCR (one download for both) and the same signing key, with its own list:
 
 - **The program:** `thoth-embed`, from `crates/thoth-embed` (its own Cargo workspace), with its `NOTICE.txt`.
-  - It is code, so it changes only with an app update.
-  - Its file URLs and SHA-256 are compiled into the app.
+  - Unlike `thoth-ocr`, its file URLs and SHA-256 are in the signed list, not compiled into the app.
   - Targets: aarch64-apple-darwin, x86_64-pc-windows-msvc and x86_64-unknown-linux-gnu. Intel Macs get none: ONNX
     Runtime 1.28.0 has no x86_64 macOS build.
 - **`NOTICE.txt`** is written by `python3 -I scripts/ocr/notice.py --crate thoth-embed <target> <out> ort/LICENSE
@@ -217,6 +216,28 @@ Meaning search (ADR-0062) is a second module under `https://download.thothnotes.
 
 Before anything is published, each built `thoth-embed` must score the list's test pair above `testMin` on its own
 platform. A published file never changes: a new model is a new version folder and a higher `serial`.
+
+**How it is built:** `.github/workflows/release-meaning.yml`, on a `meaning-v*` tag or by hand. Its layout:
+
+- `modules/meaning/program/<version>/<target>/`: `thoth-embed` and `NOTICE.txt`. The program's files are listed per
+  target in the signed list (`program.targets`), not compiled into the app, so a new `thoth-embed` needs a new list,
+  not an app update. Its `protocol` must still match the app's.
+- `modules/meaning/models/voyage-4-nano/<version>/`: the model, downloaded at the revision in
+  `modules/meaning/model.lock` and checked against it (`scripts/meaning/stage-model.sh`). Thoth adds `config.json`
+  (`modules/meaning/config.json`) and `NOTICE`.
+- `modules/meaning.json` + `.sig`: from `modules/meaning.json`, the unsigned source. `program.version` must equal the
+  `thoth-embed` crate version, and `serial` rises with every publish. `scripts/publish-modules.ts --meaning` fills in
+  the targets, sizes and hashes.
+
+The smoke job (`scripts/meaning/smoke.py`) runs the same check the app runs before it switches a model in.
+
+**Try it without publishing:** `gh workflow run release-meaning.yml --ref <branch> -f publish=false`. The
+`meaning-json` artifact holds what a publish would write.
+
+**Publishing:** tag `meaning-v<version>` (the `thoth-embed` crate version) and push it. It uses the OCR module's
+signing key and R2 secrets (the `downloads` environment). No commit is needed afterwards: apps from 0.15.0 read the
+signed list. Nothing is offered before 0.15.0, because the model's `minApp` is 0.15.0 and older apps don't read
+`meaning.json`. Publish it before 0.15.0 goes out, so meaning search can be downloaded on the first day.
 
 ## Package managers
 

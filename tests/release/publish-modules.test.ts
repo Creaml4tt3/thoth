@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { fillList, gzipTo, type ModelList, signList } from "../../scripts/publish-modules.ts";
+import { fillList, fillMeaning, gzipTo, type MeaningList, type ModelList, signList } from "../../scripts/publish-modules.ts";
 
 const dirs: string[] = [];
 afterAll(async () => {
@@ -92,5 +92,63 @@ describe("publish-modules", () => {
     } finally {
       for (const s of spies) s.mockRestore();
     }
+  });
+
+  describe("meaning", () => {
+    const P = `${BASE}meaning/`;
+    const meaning = (serial: number, over: Partial<MeaningList["models"][number]> = {}): MeaningList => ({
+      serial,
+      program: { version: "0.1.0", protocol: 1, targets: {} },
+      models: [
+        { id: "voyage-4-nano", version: "q4-1", minApp: "0.15.0", protocol: 1, files: [{ name: "model.onnx", url: `${P}models/voyage-4-nano/q4-1/model.onnx.gz`, size: 0, sha256: "" }],
+          testQuery: "q", testPassage: "p", testMin: 0.45, floor: 0.3, sure: 0.56, k: 60, ...over },
+      ],
+    });
+    const stagedMeaning = async (programs: Record<string, string[]>) => {
+      const root = await tmp();
+      const keys = ["modules/meaning/models/voyage-4-nano/q4-1/model.onnx", ...Object.entries(programs).flatMap(([t, names]) => names.map((n) => `modules/meaning/program/0.1.0/${t}/${n}`))];
+      for (const key of keys) {
+        await mkdir(dirname(join(root, key)), { recursive: true });
+        await writeFile(join(root, key), key);
+        await gzipTo(join(root, key), join(root, `${key}.gz`));
+      }
+      return root;
+    };
+
+    it("lists thoth-embed per target as executable and fills each gz", async () => {
+      const root = await stagedMeaning({ "aarch64-apple-darwin": ["thoth-embed", "NOTICE.txt"], "x86_64-pc-windows-msvc": ["thoth-embed.exe", "NOTICE.txt"] });
+      const filled = fillMeaning(meaning(1), root, 0, "0.1.0");
+      expect(Object.keys(filled.program.targets)).toEqual(["aarch64-apple-darwin", "x86_64-pc-windows-msvc"]);
+      expect(filled.program.targets["aarch64-apple-darwin"]).toEqual([
+        expect.objectContaining({ name: "NOTICE.txt", url: `${P}program/0.1.0/aarch64-apple-darwin/NOTICE.txt.gz` }),
+        expect.objectContaining({ name: "thoth-embed", executable: true }),
+      ]);
+      expect(filled.program.targets["aarch64-apple-darwin"]![0]!.executable).toBeUndefined();
+      expect(filled.program.targets["x86_64-pc-windows-msvc"]![1]).toMatchObject({ name: "thoth-embed.exe", executable: true });
+      const gz = await readFile(join(root, "modules/meaning/models/voyage-4-nano/q4-1/model.onnx.gz"));
+      expect(filled.models[0]!.files[0]).toMatchObject({ size: gz.length, sha256: createHash("sha256").update(gz).digest("hex") });
+    });
+
+    it("refuses what the app would refuse or never offer", async () => {
+      const root = await stagedMeaning({ "aarch64-apple-darwin": ["thoth-embed"] });
+      expect(() => fillMeaning(meaning(2), root, 2, "0.1.0")).toThrow(/serial 2 must be above the published 2/);
+      expect(() => fillMeaning(meaning(1), root, 0, "0.2.0")).toThrow(/thoth-embed is 0\.2\.0/);
+      expect(() => fillMeaning(meaning(1, { protocol: 2 }), root, 0, "0.1.0")).toThrow(/not valid/);
+      expect(() => fillMeaning(meaning(1, { floor: 0.7, sure: 0.5 }), root, 0, "0.1.0")).toThrow(/not valid/);
+      expect(() => fillMeaning(meaning(1, { testQuery: "" }), root, 0, "0.1.0")).toThrow(/not valid/);
+      const noProgram = await stagedMeaning({ "x86_64-unknown-linux-gnu": ["NOTICE.txt"] });
+      expect(() => fillMeaning(meaning(1), noProgram, 0, "0.1.0")).toThrow(/x86_64-unknown-linux-gnu: thoth-embed is missing/);
+    });
+
+    it("the repo's meaning list names the program's version and only files under modules/meaning/", async () => {
+      const repo = join(import.meta.dirname, "..", "..");
+      const source = JSON.parse(await readFile(join(repo, "modules/meaning.json"), "utf8")) as MeaningList;
+      const crate = /^version = "([^"]+)"/m.exec(await readFile(join(repo, "crates/thoth-embed/Cargo.toml"), "utf8"))![1];
+      expect(source.program.version).toBe(crate);
+      for (const m of source.models) {
+        expect(m.files.map((f) => f.name).sort()).toEqual(["NOTICE", "config.json", "model.onnx", "model_q4.onnx_data", "tokenizer.json"]);
+        for (const f of m.files) expect(f.url).toBe(`${P}models/${m.id}/${m.version}/${f.name}.gz`);
+      }
+    });
   });
 });

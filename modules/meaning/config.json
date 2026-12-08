@@ -1,0 +1,1 @@
+{"queryPrefix":"Represent the query for retrieving supporting documents: ","passagePrefix":"Represent the document for retrieval: ","dims":2048,"maxTokens":1024,"pooling":"mean"}
