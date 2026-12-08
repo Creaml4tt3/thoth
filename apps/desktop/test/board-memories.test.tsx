@@ -208,7 +208,8 @@ describe("The Overview's memories", () => {
       await waitFor(() => expect(trashed).toEqual(["Memory/fresh.md"]));
       rev.rerender(++rev.n);
       await waitFor(() => expect(card("Fresh one")).toBeNull());
-      expect(message()).toContain("Undone: Fresh one is in the Trash.");
+      // The card can go with the board's reload before Undo's own refresh ends and says so.
+      await waitFor(() => expect(message()).toContain("Undone: Fresh one is in the Trash."));
     });
 
     it("Undo never trashes a memory edited after it was saved", async () => {
