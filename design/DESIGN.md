@@ -76,18 +76,26 @@ Verified rendering: 256 / 96 / 48 / 24 / 16px on Night and Paper. Not yet done:
 - **Sans**: Inter Variable, with Noto Sans Thai as fallback (Thai is a
   first-class script in fixtures and search): a plain, readable family that
   stays out of the way of writing. Headlines get their confidence from the
-  `display` token: 600 weight, −0.035em.
+  `display` token: 600 weight, −0.035em. Since 0.15.0 (ADR-0063) Inter's files
+  carry the optical-size axis (`opsz` 14–32) with weight, and `body` sets
+  `font-optical-sizing: auto`, so large titles take Inter's display cut on
+  their own. Same subsets (latin, latin-ext), same files in the web client.
 - **Serif (optional reading mode)**: Newsreader / Noto Serif Thai, per page.
 - **Mono**: JetBrains Mono for code, diffs and agent logs.
 
 | Token | Spec |
 |---|---|
 | display | 600, 40–72px, 1.02 (onboarding's headline: 700, 44–76px, like the site) |
-| h1 / h2 / h3 | 40 / 28 / 20px, weight 600 (interface and the page title) |
+| h1 / h2 / h3 | 40 / 28 / 20px, weight 600 (interface and the page title); the page title tracks −0.022em (`--thoth-tracking-h1`) |
 | doc-h1 / doc-h2 | 32px 700 / 22px 600: headings inside a page, in both editors; H3–H6 17px 600 |
-| body | 16px / 1.65 |
-| UI | 14px / 20px |
-| small | 12px |
+| body | 16px / 1.7, both editors |
+| UI | 450 14px / 20px: Settings rows, dialogs, forms |
+| chrome | 450 13px / 20px: the sidebar, the tab bar, menus, the ⌘K list, cards |
+| small | 450 12px / 16px: crumbs, sub-lines, kbd |
+| label | 600 11px / 1, uppercase, tracking 0.06em: group labels ("PAGES"). Thai: no tracking, no uppercase (`:lang(th)` sets `--thoth-tracking-label` and `--thoth-label-case`) |
+
+Thai at 13px: Noto Sans Thai has stacked marks above and below, so chrome rows are 28px and Thai text in them is
+never clipped; `:lang(th)` keeps its looser line height (`apps/desktop/src/fonts/fonts.css`).
 
 Tables in a page have row lines only, with grey header text.
 
@@ -100,8 +108,18 @@ The editor's content column is 720px.
 - **Actions** (buttons, chips, context pills, CTA) are full pills (9999px),
   round like the moon, so anything that does something reads apart from content.
 - Feature cards and the marketing window use a 20px radius.
-- Use hairline borders first (9% ink). Shadows are only for floating layers
-  (popover, modal).
+- Hairlines are mostly gone (0.15.0): borders are 8% ink where one is still needed.
+  Depth comes from three shadows: `--thoth-shadow-panel` (the floating page),
+  `--thoth-shadow-pop` (menus, popovers) and `--thoth-shadow-modal` (dialogs).
+- **Selected** is one look everywhere: a raised paper chip (`--thoth-bg` with
+  `--thoth-selected-shadow`, a 1px border ring and a 2px soft shadow) for the
+  current tab, tree row, segmented pill and Settings section.
+- At night `--thoth-glow` puts a faint Moon light behind the space mark only.
+- **Sizes** (4px grid; 2px only for hairline insets): `--thoth-row` 28px for chrome
+  controls (tree rows, tabs, icon buttons, segmented controls, one-line menu rows),
+  `--thoth-control` 32px for buttons and inputs, `--thoth-bar` 44px for the top
+  bar, `--thoth-indent` 24px for child rows, `--thoth-edge` 16px for the one left
+  edge, `--thoth-space-10` 40px for the page's padding.
 
 ### Board
 
@@ -124,7 +142,7 @@ The Board (ADR-0056) is the one place where the paper desk is drawn literally. S
 | Surface | Base theme | Notes |
 |---|---|---|
 | Marketing site | Follows the system (Papyrus or Black) | Hooded ibis in front of its moon, Moon pill CTA, notebook-cover intro |
-| Editor, sidebar, page views | Follows the chosen theme | Document layout: sidebar 260px, breadcrumbs (no `.md`), properties row, callouts on a warm tint; page headings 32/700 and 22/600 (the page title above them is 40/600); the current tab filled with Moon; selection otherwise neutral (ADR-0053 amendment 2026-11-16) |
+| Editor, sidebar, page views | Follows the chosen theme | Document layout: sidebar 260px, breadcrumbs (no `.md`), properties row, callouts on a warm tint; page headings 32/700 and 22/600 (the page title above them is 40/600); the current tab a raised paper chip (ADR-0063); selection otherwise neutral (ADR-0053 amendment 2026-11-16) |
 | Onboarding, import wizard | Follows the chosen theme | Moon primary pill, neutral secondary pills |
 | Agent Hub, agent side panel | Follows the chosen theme | Your messages in the secondary container; the agent's answers on the container in ink with a 3px Moon rule at the left (calmer than a Moon wash in long chats; owner's pick 2026-11-15); Apply/Discard pills |
 | Transfer review (Private → Workspace) | Modal on the raised step | Shows destination workspace and members before commit (spec §12) |
@@ -144,20 +162,40 @@ The Board (ADR-0056) is the one place where the paper desk is drawn literally. S
   where a Moon wash is still used: text highlights, drop targets, the chosen option in pickers, the Running badge
   and the excerpt chip. Rows that are selected or hovered (tree, favourites, settings, Agent Hub, menus, search) and
   pressed toolbar buttons use the neutral `--thoth-bg-active` since 2026-11-16 (ADR-0053 amendment).
-- The current tab is a Moon fill with `--thoth-on-accent` text (white on `#B64201`, `#370E00` on `#FF8C5F`), both
-  above 4.5:1; its focus ring switches to `--thoth-on-accent` so it stays visible on the fill.
-- `prefers-reduced-motion` removes motion: the motion duration and distance tokens become 0, and `ui.css` forces
-  animation and transition off everywhere in the app.
+- The current tab is a raised paper chip (ADR-0063): primary ink on `--thoth-bg`, with the usual accent focus ring
+  (3:1 or more on paper). Tertiary ink keeps 4.5:1 at the 13px chrome size on the sidebar ground (also on the darkest
+  grain pixel at 4.5% by day and the lightest at 0.8% at night), on the chip and on a card.
+- `prefers-reduced-motion` removes motion: the motion duration and distance tokens become 0, the press scales 1, and
+  `ui.css` forces animation and transition off everywhere in the app.
 
 ### Motion
 
-Calm, quick and purposeful (tokens and rules: the "Motion" note in `packages/ui/src/tokens.css`).
+Calm, quick and purposeful. Tokens: the "Motion" note in `packages/ui/src/tokens.css`; checked by
+`packages/app-ui/test/motion.test.ts`.
 
-- Durations: instant 80ms (dense list hover), fast 140ms (menus, tabs, tree, page fade), base 200ms (dialogs, banners),
-  slow 280ms (first-run screens only). An exit is a step shorter than its enter.
-- Easings: ease-out for arriving, ease-in for leaving, an overshoot-free spring for dialogs.
-- Only transform and opacity move; the exceptions are the grid row of an opening tree folder and a tab's width.
-- Never animated: typing, the caret, list rows, filtering, keyboard navigation inside a list, focus rings.
+- Durations: instant 80ms (dense list hover), fast 140ms (menus, tabs, tree), base 200ms (dialogs, banners), slow
+  280ms (first-run screens only). Press 100ms and release 160ms, both ease-out.
+- Easings: ease-out for arriving, a linear fade for leaving (`--thoth-ease-in` is `linear`), ease-in-out for something
+  moving on screen, an overshoot-free spring for dialogs.
+- Press scales, pointer only: 0.96 icon buttons, 0.97 pills and chips, 0.985 wide controls (Search, the space button,
+  tree rows, tabs, Timeline rows, Board notes, Settings sections); a switch 0.94, a checkbox 0.88.
+
+The ten rules (ADR-0063):
+
+1. Match motion to how often a thing happens. Things done hundreds of times a day (keyboard actions, ⌘K, page and tab
+   switches, typing) do not animate. Occasional things (menus, toasts, cards, dialogs) animate briefly. Rare moments
+   (the first Ask of a session) may delight.
+2. Nothing waits for an animation. Input is accepted at 0ms.
+3. Enter is ease-out. Exit is a linear opacity fade of 100ms or less. Something moving on screen uses ease-in-out.
+4. Only transform and opacity move. Two exceptions stay: the height of an opening tree folder and the width of a tab
+   opening or closing.
+5. Popovers grow from their trigger, from scale 0.96 to 0.98, never from 0.
+6. Press feedback is sized to the control (above), for the pointer only.
+7. Hover shows at once and fades out (120ms).
+8. Loading shows a skeleton in the shape of the real rows, only after 200ms, for at least 400ms. Working is a small
+   moon that fills once over the expected wait. Nothing spins or loops.
+9. One signal per event. An agent's request shows the card and adds 1 to the bell. Nothing else moves.
+10. Reduced motion: every animation and transition is off, and nothing depends on motion to be understood.
 
 ## 7. Open design questions
 

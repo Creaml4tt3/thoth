@@ -52,6 +52,8 @@ function ratio(a: Rgb, b: Rgb): number {
 const TEXT_COLOURS = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "red"];
 
 const themes = { light, dark: night, "system (dark OS)": systemDark };
+/** The ramp and derived roles every theme scope re-declares (`:root, [data-theme]`). */
+const ramp = block(css, ":root, [data-theme] {");
 
 describe.each(Object.entries(themes))("accent contrast, %s theme", (_name, t) => {
   const token = (name: string): Colour => parse(t[name] ?? (() => { throw new Error(`missing ${name}`); })());
@@ -72,7 +74,7 @@ describe.each(Object.entries(themes))("accent contrast, %s theme", (_name, t) =>
     expect(ratio(bg("--thoth-accent-ink"), wash)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(surfaces)("focus ring, active-tab line and drop indicator on %s are at least 3:1", (surface) => {
+  it.each(surfaces)("focus ring and drop indicator on %s are at least 3:1", (surface) => {
     expect(ratio(accent, bg(surface))).toBeGreaterThanOrEqual(3);
   });
 
@@ -87,7 +89,8 @@ describe.each(Object.entries(themes))("accent contrast, %s theme", (_name, t) =>
 
   it.each(surfaces)("primary text and moon-ink on the highlight over %s are at least 4.5:1", (surface) => {
     const wash = over(token("--thoth-moon-soft"), bg(surface));
-    const ink = parse(t["--thoth-ink"]!.split(" ").length === 3 ? `rgb(${t["--thoth-ink"]} / 0.94)` : t["--thoth-ink"]!);
+    const primary = (t["--thoth-ink-primary"] ?? ramp["--thoth-ink-primary"]!).replace("var(--thoth-ink)", t["--thoth-ink"]!);
+    const ink = parse(primary);
     expect(ratio(over(ink, bg(surface)), wash)).toBeGreaterThanOrEqual(4.5);
     expect(ratio(bg("--thoth-moon-ink"), wash)).toBeGreaterThanOrEqual(4.5);
   });
@@ -268,10 +271,12 @@ describe("faint ink is not text", () => {
 describe("accent role tokens", () => {
   it("defines the tab and drop roles in terms of the accent for every theme scope", () => {
     const scope = block(css, ":root, [data-theme] {");
-    expect(scope["--thoth-tab-active-line"]).toBe("var(--thoth-accent)");
     expect(scope["--thoth-drop-indicator"]).toBe("var(--thoth-accent)");
-    expect(scope["--thoth-tab-active-bg"]).toBe("var(--thoth-accent)"); // the current tab is filled (owner, 2026-11-16)
-    expect(scope["--thoth-tab-active-ink"]).toBe("var(--thoth-on-accent)");
+    // The current tab is a raised paper chip (ADR-0063, replacing the Moon fill of 2026-11-16).
+    expect(scope["--thoth-tab-active-bg"]).toBe("var(--thoth-bg)");
+    expect(scope["--thoth-tab-active-ink"]).toBe("var(--thoth-ink-primary)");
+    expect(scope["--thoth-tab-active-line"]).toBe("var(--thoth-border)");
+    expect(scope["--thoth-selected-shadow"]).toBe("0 0 0 1px var(--thoth-border), 0 1px 2px rgb(var(--thoth-ink) / 0.06)");
   });
 
   it("the public share page copies the app's highlight, light and dark", () => {
@@ -334,5 +339,68 @@ describe.each(Object.entries(themes))("Board notes, %s theme", (_name, t) => {
     expect(ratio(over(token("--thoth-note-ink"), back), back)).toBeGreaterThanOrEqual(4.5);
     expect(ratio(over(token("--thoth-note-ink-muted"), back), back)).toBeGreaterThanOrEqual(4.5);
     expect(ratio(token("--thoth-accent-ink").rgb, chip)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+/** The 0.15.0 redesign (ADR-0063, spec 3.1): the colour roles that moved, and the faintest text at the new 13px chrome
+ * size (not large text, so 4.5:1) on the three grounds chrome sits on: the sidebar (with its grain at the strength the
+ * frame may use), the raised paper chip of the current tab or row, and a card. */
+describe.each(Object.entries(themes))("0.15.0 redesign, %s theme", (name, theme) => {
+  const t: Record<string, string> = { ...ramp, ...theme };
+  const dark = name !== "light";
+  const colour = (token: string): Colour => {
+    const value = t[token] ?? (() => { throw new Error(`missing ${token}`); })();
+    return parse(value.replace("var(--thoth-ink)", t["--thoth-ink"]!).replace(/\s*\/\*.*$/, ""));
+  };
+  const rgb = (token: string): Rgb => colour(token).rgb;
+  const text = (ink: string, back: Rgb) => ratio(over(colour(ink), back), back);
+  const resolve = (token: string) => rgb(t[token]!.replace(/^var\((--[\w-]+)\)$/, "$1"));
+
+  it("moves hover, active, border and primary ink to the mock-up's alphas", () => {
+    const alpha = (token: string) => colour(token).alpha;
+    expect([alpha("--thoth-bg-hover"), alpha("--thoth-bg-active"), alpha("--thoth-border")]).toEqual(dark ? [0.055, 0.095, 0.08] : [0.05, 0.085, 0.08]);
+    expect(alpha("--thoth-ink-primary")).toBe(dark ? 0.94 : 0.92);
+    // The mock-up's dark Moon wash (0.28) is 1.42:1 on the page, under the 1.5:1 the wash needs to be seen (above), so
+    // it stays at 0.31 until the owner decides.
+    if (dark) for (const wash of ["--thoth-accent-soft", "--thoth-moon-soft"]) expect(alpha(wash), wash).toBe(0.31);
+  });
+
+  // Paper grain (spec 3.7): the mock-up's strength, 4.5% by day and 0.8% at night. The worst pixel is the one that
+  // moves the ground toward the ink: black on paper, white on black. The frame (plan Task 3) may not go above these.
+  const GRAIN = dark ? { alpha: 0.008, pixel: [255, 255, 255] as Rgb } : { alpha: 0.045, pixel: [0, 0, 0] as Rgb };
+  const sidebar = rgb("--thoth-bg-sidebar");
+  const grounds: [string, Rgb][] = [
+    ["the sidebar ground", sidebar],
+    ["the sidebar ground's worst grain pixel", over({ rgb: GRAIN.pixel, alpha: GRAIN.alpha }, sidebar)],
+    ["the raised chip (paper on the sidebar)", rgb("--thoth-bg")],
+    ["a hovered chip", over(colour("--thoth-bg-hover"), rgb("--thoth-bg"))],
+    ["a card (the container)", rgb("--thoth-bg-container")],
+  ];
+  it.each(grounds)("tertiary ink at 13px is at least 4.5:1 on %s", (_ground, back) => {
+    expect(text("--thoth-ink-tertiary", back)).toBeGreaterThanOrEqual(4.5);
+  });
+  it.each(grounds)("secondary and primary ink are at least 4.5:1 on %s", (_ground, back) => {
+    for (const ink of ["--thoth-ink-secondary", "--thoth-ink-primary"]) expect(text(ink, back), ink).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("the current tab (the raised chip): its text is at least 4.5:1 and the focus ring on it at least 3:1", () => {
+    const chip = resolve("--thoth-tab-active-bg");
+    expect(text("--thoth-ink-primary", chip)).toBeGreaterThanOrEqual(4.5);
+    expect(t["--thoth-tab-active-ink"]).toBe("var(--thoth-ink-primary)");
+    expect(ratio(rgb("--thoth-accent"), chip)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("hover and active rows still read as a change on the sidebar and the page", () => {
+    for (const ground of ["--thoth-bg-sidebar", "--thoth-bg"]) {
+      const back = rgb(ground);
+      expect(ratio(over(colour("--thoth-bg-active"), back), back), ground).toBeGreaterThan(ratio(over(colour("--thoth-bg-hover"), back), back));
+      expect(ratio(over(colour("--thoth-bg-hover"), back), back), ground).toBeGreaterThan(1.05);
+    }
+  });
+
+  it("the new depth tokens are set for this theme: the panel shadow, the menu shadow and the night glow", () => {
+    expect(t["--thoth-shadow-panel"]).toMatch(/^0 0 0 1px rgb\(/);
+    expect(t["--thoth-shadow-pop"]).toBe(dark ? "0 0 0 1px rgb(255 255 255 / 0.08), 0 14px 36px -8px rgb(0 0 0 / 0.75)" : "0 0 0 1px rgb(var(--thoth-ink) / 0.07), 0 10px 30px -8px rgb(var(--thoth-ink) / 0.22)");
+    expect(t["--thoth-glow"]).toBe(dark ? "radial-gradient(380px 240px at 70px 30px, rgb(255 140 95 / 0.085), transparent 70%)" : "none");
   });
 });

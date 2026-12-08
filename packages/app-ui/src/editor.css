@@ -148,7 +148,7 @@
 @media (forced-colors: active) {
   .settings-tab[aria-selected="true"] { outline: 2px solid Highlight; }
 }
-.page-title { font: var(--thoth-text-h1); letter-spacing: var(--thoth-tracking-heading); margin: var(--thoth-space-4) 0 var(--thoth-space-1); overflow-wrap: anywhere; }
+.page-title { font: var(--thoth-text-h1); letter-spacing: var(--thoth-tracking-h1); margin: var(--thoth-space-4) 0 var(--thoth-space-1); overflow-wrap: anywhere; }
 .page-props { display: flex; gap: 14px; flex-wrap: wrap; color: var(--thoth-ink-tertiary); margin-bottom: var(--thoth-space-4); }
 .page-props b { font-weight: 450; color: var(--thoth-ink-secondary); }
 .crumbs { display: flex; align-items: center; gap: var(--thoth-space-3); justify-content: space-between; padding: 4px 12px 4px var(--thoth-space-6); font: 450 13px / 18px var(--thoth-font-sans); color: var(--thoth-ink-tertiary); min-height: 40px; }

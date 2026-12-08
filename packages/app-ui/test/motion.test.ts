@@ -138,7 +138,8 @@ describe("motion tokens", () => {
   });
 
   it("has out, in, emphasized, in-out and spring easings, and the spring has a fallback where linear() is missing", () => {
-    for (const name of ["--thoth-ease-out", "--thoth-ease-in", "--thoth-ease-emphasized", "--thoth-ease-in-out"]) expect(value(name), name).toMatch(/^cubic-bezier\(/);
+    for (const name of ["--thoth-ease-out", "--thoth-ease-emphasized", "--thoth-ease-in-out"]) expect(value(name), name).toMatch(/^cubic-bezier\(/);
+    expect(value("--thoth-ease-in")).toBe("linear"); // exits are a linear fade (ADR-0063, rule 3)
     expect(value("--thoth-ease-spring")).toBe("var(--thoth-ease-emphasized)");
     expect(TOKENS).toMatch(/@supports \(transition-timing-function: linear\(0, 1\)\) \{\s*:root \{[^}]*--thoth-ease-spring: linear\(/);
   });
@@ -150,6 +151,11 @@ describe("motion tokens", () => {
     expect(Number.parseFloat(value("--thoth-exit-scale")!)).toBeGreaterThan(scale);
   });
 
+  it("has the 0.15.0 press feedback: press 100ms, release 160ms, and a scale per control size, each just under 1", () => {
+    expect([value("--thoth-dur-press"), value("--thoth-dur-release")]).toEqual(["100ms", "160ms"]);
+    expect([value("--thoth-press-icon"), value("--thoth-press-pill"), value("--thoth-press-wide")]).toEqual(["0.96", "0.97", "0.985"]);
+  });
+
   it("zeroes every duration and distance under reduced motion", () => {
     const start = TOKENS.indexOf(`${REDUCE} {`);
     expect(start).toBeGreaterThan(0);
@@ -158,6 +164,21 @@ describe("motion tokens", () => {
     expect(reduced).toMatch(/--thoth-shift:\s*0px/);
     expect(reduced).toMatch(/--thoth-pop-scale:\s*1;/);
     expect(reduced).toMatch(/--thoth-exit-scale:\s*1;/);
+  });
+
+  it("zeroes the press and release durations and sets every press scale to 1 under reduced motion", () => {
+    const start = TOKENS.indexOf(`${REDUCE} {`);
+    const reduced = TOKENS.slice(start, TOKENS.indexOf("\n}\n", start));
+    for (const name of ["--thoth-dur-press", "--thoth-dur-release"]) expect(reduced, name).toMatch(new RegExp(`${name}:\\s*0ms;`));
+    for (const name of ["--thoth-press-icon", "--thoth-press-pill", "--thoth-press-wide"]) expect(reduced, name).toMatch(new RegExp(`${name}:\\s*1;`));
+  });
+
+  it("covers every duration and scale token of :root in the reduced-motion block", () => {
+    const start = TOKENS.indexOf(`${REDUCE} {`);
+    const reduced = TOKENS.slice(start, TOKENS.indexOf("\n}\n", start));
+    const names = [...root.matchAll(/(--thoth-(?:dur-[\w-]+|[\w-]*scale|press-[\w-]+)):\s*([^;]+);/g)].filter((m) => !m[2]!.startsWith("var(")).map((m) => m[1]!);
+    expect(names.length).toBeGreaterThanOrEqual(11);
+    expect(names.filter((name) => !reduced.includes(`${name}:`))).toEqual([]);
   });
 });
 
@@ -189,6 +210,14 @@ describe("reduced motion", () => {
 
   it("is not switched off for anyone by a no-preference query that re-enables motion", () => {
     for (const css of Object.values(FILES)) expect(css).not.toMatch(/prefers-reduced-motion:\s*no-preference/);
+  });
+});
+
+describe("exits", () => {
+  it("every leaving or closing animation uses the exit easing, which is linear", () => {
+    const exits = motionDeclarations.filter((d) => d.prop === "animation" && d.value !== "none" && /-out\b/.test(d.value.split(/\s+/)[0]!));
+    expect(exits.length).toBeGreaterThan(2);
+    expect(exits.filter((d) => !d.value.includes("var(--thoth-ease-in)")).map(where)).toEqual([]);
   });
 });
 
