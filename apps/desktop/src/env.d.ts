@@ -11,6 +11,8 @@ interface Window {
    * system notification the app would show. Checked before Tauri's plugin.
    */
   __THOTH_NOTIFICATION_PLUGIN__?: import("@thoth/app-ui/notifications/core.ts").NotificationPlugin;
+  /** Set by the browser prototype's page script (`pnpm proto`); read it through `isProto()` (platform/proto.ts). */
+  __THOTH_PROTO__?: boolean;
   /** Present only inside a Tauri webview. */
   __TAURI_INTERNALS__?: unknown;
 }

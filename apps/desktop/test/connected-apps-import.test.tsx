@@ -213,6 +213,8 @@ describe("Thoth's skills when a Private Space is shared", () => {
     apps.state.spaces = [await shownRoot()];
     await open();
     await waitFor(async () => expect(await skillThere()).toBe(true));
+    // The name is remembered just after the write: closing the window before that would offer it again.
+    await waitFor(async () => expect(localStorage.getItem(`${SKILLS_OFFERED_PREFIX}${await shownRoot()}`)).toContain("thoth-import-memories"));
     cleanup();
     await rm(join(root, "Skills"), { recursive: true, force: true });
     apps.setup["claude-code"].memories = 1;

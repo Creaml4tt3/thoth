@@ -35,10 +35,18 @@ describe("importFolderName", () => {
 });
 
 describe("defaultImportRoot", () => {
-  it("adds a number when the folder already exists", async () => {
-    const taken = new Set(["Imports/Notion import 2026-10-22", "Imports/Notion import 2026-10-22 2"]);
-    expect(await defaultImportRoot(async (p) => taken.has(p), "Notion import 2026-10-22")).toBe("Imports/Notion import 2026-10-22 3");
+  it("adds a number in brackets when the folder already exists", async () => {
+    const taken = new Set(["Imports/Notion import 2026-10-22", "Imports/Notion import 2026-10-22 (2)"]);
+    expect(await defaultImportRoot(async (p) => taken.has(p), "Notion import 2026-10-22")).toBe("Imports/Notion import 2026-10-22 (3)");
     expect(await defaultImportRoot(async () => false, "MyVault")).toBe("Imports/MyVault");
+  });
+
+  it("gives \"Recipes (2)\" then \"Recipes (3)\" when Recipes is taken", async () => {
+    const taken = new Set(["Imports/Recipes"]);
+    const next = () => defaultImportRoot(async (p) => taken.has(p), "Recipes");
+    taken.add(await next());
+    taken.add(await next());
+    expect([...taken]).toEqual(["Imports/Recipes", "Imports/Recipes (2)", "Imports/Recipes (3)"]);
   });
 
   it("speaks the user's language", async () => {

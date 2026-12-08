@@ -15,9 +15,14 @@ export async function buildAll(): Promise<{ dist: string; bridgeDir: string; bin
   if (process.env.THOTH_E2E_PREBUILT === "1") return { dist: DIST, bridgeDir: BRIDGE_DIR, binary: await buildHarness() };
   const desktop = join(REPO, "apps", "desktop");
   execFileSync("pnpm", ["exec", "vite", "build", "--logLevel", "warn"], { cwd: desktop, stdio: "inherit" });
-  // The bridge transport as a standalone ES module served at /__bridge__.js (test-only; never part of the app bundle).
+  buildBridgeBundle();
+  return { dist: DIST, bridgeDir: BRIDGE_DIR, binary: await buildHarness() };
+}
+
+/** The bridge transport as a standalone ES module served at /__bridge__.js (test-only; never part of the app bundle). */
+export function buildBridgeBundle(): string {
   const script = `import { build } from "vite";
 await build({ configFile: false, logLevel: "warn", build: { outDir: ${JSON.stringify(BRIDGE_DIR)}, emptyOutDir: true, target: "es2022", lib: { entry: ${JSON.stringify(join(REPO, "packages/platform/src/http.ts"))}, formats: ["es"], fileName: () => "__bridge__.js" } } });`;
-  execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: desktop, stdio: "inherit" });
-  return { dist: DIST, bridgeDir: BRIDGE_DIR, binary: await buildHarness() };
+  execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: join(REPO, "apps", "desktop"), stdio: "inherit" });
+  return BRIDGE_DIR;
 }

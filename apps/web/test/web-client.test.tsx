@@ -56,7 +56,7 @@ describe("sign-in", () => {
     expect(browser.location.pathname).toBe("/app/");
     expect(browser.location.search).toBe("");
     expect(browser.session.size).toBe(0);
-    expect(screen.getByText("Signed in as Ada Lovelace")).toBeTruthy();
+    expect(await screen.findByText("Signed in as Ada Lovelace")).toBeTruthy();
     // The access token is used only as a bearer header, and is nowhere a script could find it.
     const apiCall = browser.server.requests.find((r) => r.url.endsWith("/api/v1/workspaces"))!;
     expect(apiCall.headers["authorization"]).toMatch(/^Bearer thoth_at_/);
@@ -197,6 +197,8 @@ describe("workspaces", () => {
     setup(server);
     const browser = fakeBrowser(server, options);
     await signInThroughUi(browser);
+    // Sign out shows before the workspace list has loaded; the tests start from the list.
+    await screen.findByRole("tree", { name: "Workspaces" });
     return browser;
   }
 

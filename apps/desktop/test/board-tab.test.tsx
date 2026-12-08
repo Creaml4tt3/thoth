@@ -195,6 +195,32 @@ describe("BoardTab", () => {
     expect(writes).toHaveBeenCalledTimes(2);
   });
 
+  it("a held arrow key is one undo step, closed when the key comes up", async () => {
+    const { user } = setup("Research/Alpha board.canvas");
+    await user.click(await screen.findByRole("button", { name: /^A,/ }));
+    fake();
+    fireEvent.keyDown(note(/^A,/), { key: "ArrowRight" });
+    for (let i = 0; i < 10; i++) fireEvent.keyDown(note(/^A,/), { key: "ArrowRight", repeat: true });
+    fireEvent.keyUp(note(/^A,/), { key: "ArrowRight" });
+    fireEvent.keyDown(note(/^A,/), { key: "ArrowDown" });
+    fireEvent.keyUp(note(/^A,/), { key: "ArrowDown" });
+    await advance(500);
+    await until(async () => (await nodes("Research/Alpha board.canvas"))[0]!.y === 8);
+    expect((await nodes("Research/Alpha board.canvas"))[0]).toMatchObject({ x: 88, y: 8 });
+    fireEvent.keyDown(note(/^A,/), { key: "z", ctrlKey: true });
+    await advance(500);
+    await until(async () => (await nodes("Research/Alpha board.canvas"))[0]!.y === 0);
+    expect((await nodes("Research/Alpha board.canvas"))[0]).toMatchObject({ x: 88, y: 0 });
+    fireEvent.keyDown(note(/^A,/), { key: "z", ctrlKey: true });
+    await advance(500);
+    await until(async () => (await nodes("Research/Alpha board.canvas"))[0]!.x === 0);
+    expect((await nodes("Research/Alpha board.canvas"))[0]).toMatchObject({ x: 0, y: 0 });
+    // Redo puts back the whole hold, to where the repeats got.
+    fireEvent.keyDown(note(/^A,/), { key: "z", ctrlKey: true, shiftKey: true });
+    await advance(500);
+    await until(async () => (await nodes("Research/Alpha board.canvas"))[0]!.x === 88);
+  });
+
   it("a saved move is written when the tab closes before the 500 ms", async () => {
     const { user } = setup("Research/Alpha board.canvas");
     await user.click(await screen.findByRole("button", { name: /^A,/ }));

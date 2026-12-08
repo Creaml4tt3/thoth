@@ -1,4 +1,4 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -198,6 +198,24 @@ describe("ObsidianZipImporter", () => {
     const index = await read("index.md");
     expect(index).toMatch(/\[\[notes\/(Readme 2|README)\]\] and \[\[notes\/(Readme 2|README)\]\]/);
     expect(new Set(index.match(/\[\[[^\]]+\]\]/g)).size).toBe(2);
+  });
+});
+
+describe("a plain folder", () => {
+  it("imports as kind and system folder, while a vault stays obsidian", async () => {
+    const plain = join(work, "Recipes");
+    await mkdir(plain);
+    await writeFile(join(plain, "Soup.md"), "# Soup\n");
+    const { source, provider } = await ObsidianVaultImporter.open(plain);
+    const { manifest } = await planImport({ vault, source, provider, options: { destinationRoot: "Plain" } });
+    await runImport(vault, source, manifest);
+    await source.close();
+    expect([manifest.system, manifest.sourceKind]).toEqual(["folder", "folder"]);
+    expect(parseFrontmatter(await read("Plain/Soup.md")).data["thoth_source"]).toMatchObject({ system: "folder", sourcePath: "Soup.md" });
+
+    const vaultSource = await ObsidianVaultImporter.open(FIXTURE);
+    expect([vaultSource.provider.system, vaultSource.provider.sourceKind]).toEqual(["obsidian", "obsidian-vault"]);
+    await vaultSource.source.close();
   });
 });
 

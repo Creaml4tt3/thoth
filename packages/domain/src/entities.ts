@@ -14,7 +14,7 @@ export type Space = z.infer<typeof SpaceSchema>;
 
 /** Provenance stored in frontmatter key `thoth_source` (ADR-003). */
 export const ProvenanceSchema = z.object({
-  system: z.enum(["notion", "obsidian", "workspace", "thoth"]),
+  system: z.enum(["notion", "obsidian", "folder", "workspace", "thoth"]),
   sourcePath: z.string().optional(),
   sourceId: z.string().optional(),
   importJobId: z.string().optional(),
@@ -80,7 +80,7 @@ export const TransferStateSchema = z.enum([
 ]);
 export type TransferState = z.infer<typeof TransferStateSchema>;
 
-export const ImportSourceKindSchema = z.enum(["notion-zip", "notion-folder", "obsidian-vault", "obsidian-zip"]);
+export const ImportSourceKindSchema = z.enum(["notion-zip", "notion-folder", "obsidian-vault", "obsidian-zip", "folder"]);
 export type ImportSourceKind = z.infer<typeof ImportSourceKindSchema>;
 
 export const ImportJobStateSchema = z.enum([

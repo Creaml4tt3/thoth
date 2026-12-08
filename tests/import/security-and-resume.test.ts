@@ -227,6 +227,28 @@ describe("interruption and resume (spec §7.1.8, §7.5)", () => {
     expect(await readdir(join(vaultRoot, ".thoth/operations/imports"))).toEqual([]);
   });
 
+  it("resumes a plain-folder job started before folder imports had their own kind (obsidian-vault)", async () => {
+    const src = join(work, "Plain");
+    await mkdir(src);
+    for (const n of ["a", "b", "c"]) await writeFile(join(src, `${n}.md`), `# ${n}\n`);
+    const { source, provider } = await ObsidianVaultImporter.open(src);
+    const { manifest } = await planImport({ vault, source, provider, options: { destinationRoot: "Old" } });
+    // What 0.14.2 wrote for the same folder.
+    const old = { ...manifest, system: "obsidian" as const, sourceKind: "obsidian-vault" as const, items: manifest.items.map((i) => ({ ...i, key: i.key.replace(/^folder:/, "obsidian:") })) };
+    await expect(runImport(vault, source, old, { afterCommitItem: () => Promise.reject(new Error("simulated crash")) })).rejects.toThrow("simulated crash");
+    await source.close();
+
+    await vault.close();
+    ({ vault } = await openNodeVault(vaultRoot));
+    expect((await loadManifest(vault.fs, manifest.jobId)).sourceKind).toBe("obsidian-vault");
+    const reopened = await ObsidianVaultImporter.open(src);
+    const report = await resumeImport(vault, manifest.jobId, reopened.source);
+    await reopened.source.close();
+    expect(report.state).toBe("completed");
+    expect(report.imported.pages).toBe(3);
+    expect(await readFile(join(vaultRoot, "Old/c.md"), "utf8")).toContain("system: obsidian");
+  });
+
   it("supports cancellation and later resumption", async () => {
     const controller = new AbortController();
     const { source, provider } = await ObsidianVaultImporter.open(FIXTURE);

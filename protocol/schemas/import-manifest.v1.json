@@ -15,7 +15,8 @@
       "type": "string",
       "enum": [
         "notion",
-        "obsidian"
+        "obsidian",
+        "folder"
       ]
     },
     "sourceKind": {
@@ -24,7 +25,8 @@
         "notion-zip",
         "notion-folder",
         "obsidian-vault",
-        "obsidian-zip"
+        "obsidian-zip",
+        "folder"
       ]
     },
     "sourceLabel": {

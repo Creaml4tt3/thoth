@@ -367,9 +367,10 @@ pub(crate) fn building_progress(env: &Env, root: &std::path::Path) -> Option<(us
 }
 
 /// Starts a build of `work` for `entry`'s Space on a thread of its own after `delay`, or hands the work to the build
-/// already running there (one at a time per Space). Nothing happens unless the switch is `all`.
+/// already running there (one at a time per Space). Nothing happens unless the switch is `all` and the module is
+/// installed: without it no build is started, so `meaning.scope.get` never shows one that would do nothing.
 pub(crate) fn request(env: &Env, entry: &Arc<VaultEntry>, handle: &str, work: Work, delay: Duration) {
-    if load_scope(&entry.index_db) != Scope::All {
+    if load_scope(&entry.index_db) != Scope::All || env.modules.meaning_thresholds().is_none() {
         return;
     }
     {
