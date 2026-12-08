@@ -19,6 +19,8 @@
 
 - ครั้งแรกที่เปิด Thoth หลังอัปเดต แอปจะสร้างดัชนีค้นหาใหม่หนึ่งครั้ง ถ้า Private Space ใหญ่อาจใช้เวลาสักครู่
 
+## [0.14.3] - 2026-12-08
+
 ### Fixed
 
 - บน Windows การอัปเดตไม่หยุดที่ข้อความ "Error opening file for writing: thoth-mcp.exe" อีกแล้ว แม้ Claude Desktop, Cursor หรือแอปอื่นกำลังใช้ความจำและโน้ตของ Thoth อยู่
@@ -534,7 +536,8 @@
 - เว็บแอปที่ thothnotes.com/app/ เปิดเวิร์กสเปซบนเซิร์ฟเวอร์ทดลองที่ใช้ฟรี
 - แอปมีทั้งภาษาอังกฤษและภาษาไทย ตามภาษาของระบบ และเลือกได้ใน การตั้งค่า → ภาษา
 
-[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.14.2...HEAD
+[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.14.3...HEAD
+[0.14.3]: https://github.com/Creaml4tt3/thoth/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/Creaml4tt3/thoth/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/Creaml4tt3/thoth/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/Creaml4tt3/thoth/compare/v0.13.1...v0.14.0

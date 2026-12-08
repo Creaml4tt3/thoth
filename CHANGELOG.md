@@ -21,6 +21,8 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 - The first time you open Thoth after updating, it rebuilds the search index once. In a big Private Space this can take a moment.
 
+## [0.14.3] - 2026-12-08
+
 ### Fixed
 
 - On Windows, updating no longer stops on "Error opening file for writing: thoth-mcp.exe" while Claude Desktop, Cursor or another app is using Thoth's memory and notes.
@@ -536,7 +538,8 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
-[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.14.2...HEAD
+[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.14.3...HEAD
+[0.14.3]: https://github.com/Creaml4tt3/thoth/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/Creaml4tt3/thoth/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/Creaml4tt3/thoth/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/Creaml4tt3/thoth/compare/v0.13.1...v0.14.0
