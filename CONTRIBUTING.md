@@ -22,6 +22,11 @@ git rebase --signoff main
 
 Pull requests with unsigned commits cannot be merged.
 
+## Try the app in a browser
+
+`pnpm proto` runs the real desktop UI in your browser on the real Rust host, with
+hot reload and a sample Private Space. See [`docs/dev/prototype.md`](docs/dev/prototype.md).
+
 ## Before you open a pull request
 
 ```sh

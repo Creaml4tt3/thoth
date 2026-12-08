@@ -28,6 +28,8 @@ export interface Bridge {
   home: string;
   /** The page script that injects the bridge platform before the app starts. */
   initScript: string;
+  /** Closes the handles `window` opened, as the desktop shell does when that window's page starts loading. */
+  release(window: string): Promise<void>;
   /**
    * Holds the next call of `command` until `release()`, so a test can act while an operation is provably still
    * running (for example: cancel an import mid-run). `when` picks which call (by its arguments). `reached` resolves
@@ -43,8 +45,11 @@ async function body(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** `port`: listen there (a restart on the same origin keeps the browser's storage); a free one by default. */
-export async function startBridge(options: { dist: string; bridgeDir: string; host: StdioTransportOptions; port?: number }): Promise<Bridge> {
+/**
+ * `port`: listen there (a restart on the same origin keeps the browser's storage); a free one by default. Without `dist`
+ * it serves only the calls, events and `__bridge__.js`, for a dev server in front of it (`pnpm proto`).
+ */
+export async function startBridge(options: { dist?: string; bridgeDir: string; host: StdioTransportOptions; port?: number }): Promise<Bridge> {
   // Harness events such as `browser.open` go to the test (options.host.onHostEvent), never to the page. Connected apps'
   // events (ADR-0021) go to the pages too, as the desktop shell sends them to its windows.
   const streams = new Set<ServerResponse>();
@@ -109,14 +114,16 @@ export async function startBridge(options: { dist: string; bridgeDir: string; ho
       if (url.pathname === "/__bridge__.js") {
         return void res.writeHead(200, { "content-type": "text/javascript" }).end(await readFile(join(options.bridgeDir, "__bridge__.js")));
       }
+      const dist = options.dist;
+      if (dist === undefined) return void res.writeHead(404).end();
       // Static files from dist only; anything else falls back to index.html.
-      const file = normalize(join(options.dist, url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname)));
-      const safe = file.startsWith(options.dist + sep) ? file : join(options.dist, "index.html");
+      const file = normalize(join(dist, url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname)));
+      const safe = file.startsWith(dist + sep) ? file : join(dist, "index.html");
       // A window's page starting to load (a reload, a restart on the same origin): its old handles go, as in the shell.
       // Only a browser's navigation counts: tools on the machine probe new local ports with a bare `GET /`, which would
       // otherwise close the open Private Space under the test.
       if (safe.endsWith(`${sep}index.html`) && req.headers["sec-fetch-mode"] === "navigate") await releaseWindow(url.searchParams.get("window") ?? "main");
-      const data = await readFile(safe).catch(() => readFile(join(options.dist, "index.html")));
+      const data = await readFile(safe).catch(() => readFile(join(dist, "index.html")));
       res.writeHead(200, { "content-type": TYPES[extname(safe)] ?? "application/octet-stream" }).end(data);
     })().catch((error: unknown) => res.writeHead(500).end(String(error)));
   });
@@ -129,6 +136,7 @@ export async function startBridge(options: { dist: string; bridgeDir: string; ho
     url,
     token,
     initScript: `window.__THOTH_PLATFORM__ = async () => (await import(${JSON.stringify(`${url}/__bridge__.js`)})).createHttpPlatform(${JSON.stringify(url)}, ${JSON.stringify(token)});`,
+    release: releaseWindow,
     holdNext(command, when = () => true) {
       let arrive!: () => void;
       let release!: () => void;
