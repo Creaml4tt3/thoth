@@ -577,7 +577,8 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
           },
           redo: async () => {
             const again = await drawLink(vault, flushAll, from, to);
-            if (again.undo) undo = again.undo;
+            // Nothing written (already linked): the next Undo must not remove a line this redo did not write.
+            undo = again.undo ?? (async () => "changed" as const);
             if (again.outcome === "linked") await refresh([from]);
           },
         });
