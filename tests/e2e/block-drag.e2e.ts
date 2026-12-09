@@ -18,6 +18,8 @@ import { clickInEditor } from "./editor-click.ts";
 const SHOTS = join(REPO, "tests", ".tmp", "block-drag");
 const LONG = "Birds excrete nitrogen as uric acid, a white paste that saves water, which matters for animals that fly far.";
 const PAGE = `# Birds\n\n${LONG}\n\n![Heron](heron.svg)\n\nMiddle line.\n\nLast line.\n`;
+// One of each kind of block whose type and spacing changed in 0.15 (spec 7), for the handle's place beside them.
+const KINDS = `# Kinds of block\n\nA paragraph of body text.\n\n## A heading\n\n- [ ] A to-do\n\n> A quote on its panel.\n\n> [!note] A callout\n> Its body.\n\n| Col | Two |\n| --- | --- |\n| a | b |\n`;
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120"><rect width="240" height="120" fill="#7a8f86"/><circle cx="170" cy="45" r="22" fill="#f6d27a"/></svg>`;
 
 let built: { dist: string; bridgeDir: string; binary: string };
@@ -37,6 +39,7 @@ test.beforeEach(async ({ page }) => {
   vault = join(scratch, "Vault");
   await mkdir(vault, { recursive: true });
   await writeFile(join(vault, "Birds.md"), PAGE);
+  await writeFile(join(vault, "Kinds.md"), KINDS);
   await writeFile(join(vault, "heron.svg"), SVG);
   bridge = await startBridge({ dist: built.dist, bridgeDir: built.bridgeDir, host: { binary: built.binary, pickVault: vault, dataDir: join(scratch, "data") } });
   await page.addInitScript(bridge.initScript);
@@ -203,4 +206,33 @@ test("keyboard moves are unchanged: Alt+Shift+ArrowDown moves the block down", a
   await page.keyboard.press("Alt+Shift+ArrowDown");
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(() => readFile(join(vault, "Birds.md"), "utf8")).toBe(`# Birds\n\n${LONG}\n\n![Heron](heron.svg)\n\nLast line.\n\nMiddle line.\n`);
+});
+
+test("the handle sits beside each block's first line: the title, text, a heading, a to-do, a quote, a callout, a table", async ({ page }) => {
+  await openBirds(page);
+  await page.getByRole("tree", { name: "Pages in this Private Space" }).getByRole("treeitem", { name: "Kinds", exact: true }).click();
+  const box = page.getByRole("textbox", { name: /page content/i });
+  await expect(box).toContainText("Its body.");
+  const handle = page.locator(".block-handle");
+  for (const text of ["Kinds of block", "A paragraph of body text.", "A heading", "A to-do", "A quote on its panel.", "A callout", "Col"]) {
+    const block = box.getByText(text, { exact: true }).first();
+    await block.hover();
+    await expect(handle).toBeVisible();
+    await settled(page);
+    // The handle's middle is on the text's first line, and the handle stays in the gutter, clear of the block.
+    const at = await block.evaluate((el, name) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const first = walker.nextNode()!;
+      const range = document.createRange();
+      range.setStart(first, 0);
+      range.setEnd(first, 1);
+      const line = range.getBoundingClientRect();
+      const h = document.querySelector(".block-handle")!.getBoundingClientRect();
+      const top = el.closest(".ProseMirror > *")!.getBoundingClientRect();
+      return { name, middle: h.top + h.height / 2, line: [line.top, line.bottom], gap: top.left - h.right };
+    }, text);
+    expect(at.middle, JSON.stringify(at)).toBeGreaterThanOrEqual(at.line[0]! - 1);
+    expect(at.middle, JSON.stringify(at)).toBeLessThanOrEqual(at.line[1]! + 1);
+    expect(at.gap, JSON.stringify(at)).toBeGreaterThanOrEqual(0);
+  }
 });

@@ -102,6 +102,17 @@ describe("node views", () => {
     expect(within(crumbs).getByText("Target Page").closest("li")!.getAttribute("aria-current")).toBe("page");
   });
 
+  it("the page's dates share the crumb's line (spec 5.7), outside the page's text", async () => {
+    const { box } = await openRich();
+    const crumbs = (await screen.findByRole("navigation", { name: "Breadcrumb" })).closest("header")!;
+    const info = await waitFor(() => crumbs.querySelector(".page-info") ?? Promise.reject(new Error("no dates yet")));
+    expect(info.textContent).toMatch(/^(Created|Edited) /);
+    // One line: the trail, the dates, then the page's tools, and no second row under it.
+    expect([...crumbs.children].map((el) => el.className)).toEqual(["crumb-trail", "page-info", "crumb-tools"]);
+    expect(document.querySelector(".page-view > .page-info")).toBeNull();
+    expect(box.contains(info)).toBe(false);
+  });
+
   it("a folder crumb shows that folder in the sidebar and focuses its row; the badge focuses the section", async () => {
     const { app, box } = await openRich();
     await app.user.click(box.querySelector<HTMLElement>("a.wikilink")!);

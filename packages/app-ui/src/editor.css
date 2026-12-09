@@ -2,27 +2,35 @@
 .editor-surface { max-width: var(--thoth-content-width); margin: 0 auto; }
 .prose { outline: none; font: var(--thoth-text-body); min-height: 40vh; padding-bottom: var(--thoth-space-16); caret-color: var(--thoth-accent); }
 .prose[contenteditable="false"] { cursor: default; }
-.prose p { margin: 0 0 0.6em; }
+.prose p { margin: 0 0 var(--thoth-space-3); }
 .prose h1 { font: var(--thoth-text-doc-h1); letter-spacing: -0.02em; margin: 1.2em 0 0.35em; }
-.prose > h1:first-child { margin-top: 0.2em; }
-.prose h2 { font: var(--thoth-text-doc-h2); letter-spacing: -0.01em; margin: 1.3em 0 0.35em; }
+/* The page's title is its first `# ` heading (Blocks keeps frontmatter aside): 40/600, tracked tighter (spec 3.2). */
+.prose > h1:first-child { font: var(--thoth-text-h1); letter-spacing: var(--thoth-tracking-h1); margin: 0 0 var(--thoth-space-4); }
+.prose h2 { font: var(--thoth-text-doc-h2); letter-spacing: var(--thoth-tracking-h2); margin: var(--thoth-space-8) 0 var(--thoth-space-2); }
+/* Thai takes no tracking: its stacked marks would touch (spec 3.8). */
+.prose > h1:first-child:lang(th), .prose h2:lang(th) { letter-spacing: 0; }
 .prose h3, .prose h4, .prose h5, .prose h6 { font: 600 17px / 1.4 var(--thoth-font-sans); margin: 1em 0 0.3em; }
-.prose ul, .prose ol { margin: 0 0 0.6em; padding-left: 1.5em; }
+.prose ul, .prose ol { margin: 0 0 var(--thoth-space-3); padding-left: 1.5em; }
 .prose li > p { margin: 0 0 0.2em; }
 .prose ul[data-type="taskList"] { list-style: none; padding-left: 0.2em; }
 .prose ul[data-type="taskList"] > li { margin: 0; }
 .prose ul[data-type="taskList"] > li > .task-content > p { margin: 0 0 2px; }
 .task-item { display: flex; gap: 8px; align-items: flex-start; }
-/* A 24×24 target (WCAG 2.5.8): a 16px box drawn inside two 4px transparent borders; the negative margin keeps the row laid out as for the old 15px box. */
-.task-check { padding-top: 0; height: 26px; display: flex; align-items: center; }
-.task-box { appearance: none; -webkit-appearance: none; box-sizing: content-box; width: 16px; height: 16px; margin: -5.5px; border: 4px solid transparent; background: var(--thoth-bg) padding-box; box-shadow: inset 0 0 0 1.5px var(--thoth-outline); border-radius: 7px; display: inline-grid; place-content: center; vertical-align: -3px; transition: background-color var(--thoth-dur-fast) var(--thoth-ease-out), box-shadow var(--thoth-dur-fast) var(--thoth-ease-out); }
-.task-box::after { content: ""; width: 10px; height: 10px; background: var(--thoth-on-accent, #fff); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 5.2l2.2 2.2L8.5 2.6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 5.2l2.2 2.2L8.5 2.6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; opacity: 0; transform: scale(0.6); transition: transform var(--thoth-dur-fast) var(--thoth-ease-out), opacity var(--thoth-dur-fast) var(--thoth-ease-out); }
+/* A 24×24 target (WCAG 2.5.8): a 20px box drawn inside 2px transparent borders, which the negative margin takes back,
+   centred on the item's first line. */
+.task-check { padding-top: 0; height: 1lh; display: flex; align-items: center; }
+.task-box { appearance: none; -webkit-appearance: none; box-sizing: content-box; width: var(--thoth-check); height: var(--thoth-check); margin: -2px; border: 2px solid transparent; background: var(--thoth-bg) padding-box; box-shadow: inset 0 0 0 1.5px var(--thoth-outline); border-radius: var(--thoth-radius-md); display: inline-grid; place-content: center; vertical-align: -5px; transition: background-color var(--thoth-dur-fast) var(--thoth-ease-out), box-shadow var(--thoth-dur-fast) var(--thoth-ease-out); }
+/* The tick pops in on the spring when the box is ticked, and only fades out (opacity) when it is cleared. Only a tick
+   changing moves it: typing never does. */
+.task-box::after { content: ""; width: var(--thoth-space-3); height: var(--thoth-space-3); background: var(--thoth-on-accent); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 5.2l2.2 2.2L8.5 2.6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 5.2l2.2 2.2L8.5 2.6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; opacity: 0; transform: scale(0.4); transition: opacity var(--thoth-dur-instant) var(--thoth-ease-in); }
 .task-box:checked { background-color: var(--thoth-accent); box-shadow: inset 0 0 0 1.5px var(--thoth-accent); }
-.task-box:checked::after { opacity: 1; transform: scale(1); }
+.task-box:checked::after { opacity: 1; transform: scale(1); transition: transform var(--thoth-dur-base) var(--thoth-ease-spring), opacity var(--thoth-dur-instant) var(--thoth-ease-out); }
 .task-box:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -1px; }
 .task-content { flex: 1; }
 .task-item[data-checked="true"] > .task-content { color: var(--thoth-ink-tertiary); text-decoration: line-through; }
-.prose blockquote { margin: 0.8em 0; padding-left: 1em; border-left: 3px solid var(--thoth-border-strong); color: var(--thoth-ink-secondary); }
+/* A quote sits on a soft panel (spec 7). */
+.prose blockquote { margin: var(--thoth-space-4) 0; padding: var(--thoth-space-3) var(--thoth-space-4); border-radius: var(--thoth-radius-md); background: var(--thoth-bg-hover); color: var(--thoth-ink-secondary); }
+.prose blockquote > :last-child { margin-bottom: 0; }
 .prose pre { font: 13px / 1.6 var(--thoth-font-mono); background: var(--thoth-bg-hover); border-radius: var(--thoth-radius-md); padding: 12px 14px; overflow-x: auto; margin: 0.8em 0; white-space: pre-wrap; }
 .prose code { font: 0.9em var(--thoth-font-mono); background: var(--thoth-bg-hover); padding: 0.1em 0.35em; border-radius: var(--thoth-radius-xs); }
 .prose pre code { background: none; padding: 0; }
@@ -119,7 +127,6 @@
 /* Page chrome */
 /* minmax(0, 1fr): the column may be narrower than its content, so a long breadcrumb is cut instead of widening the page. */
 .page-view { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 0; height: 100%; }
-.page-view:has(> .page-info) { grid-template-rows: auto auto 1fr; }
 .page-scroll { overflow: auto; padding: var(--thoth-space-6) var(--thoth-space-8) var(--thoth-space-12); }
 .page-col { max-width: var(--thoth-content-width); margin: 0 auto; }
 /* Settings (ui/SettingsLayout.tsx): a tab list of the sections beside the chosen section, sticky while it scrolls; above
@@ -151,7 +158,8 @@
 .page-title { font: var(--thoth-text-h1); letter-spacing: var(--thoth-tracking-h1); margin: var(--thoth-space-4) 0 var(--thoth-space-1); overflow-wrap: anywhere; }
 .page-props { display: flex; gap: 14px; flex-wrap: wrap; color: var(--thoth-ink-tertiary); margin-bottom: var(--thoth-space-4); }
 .page-props b { font-weight: 450; color: var(--thoth-ink-secondary); }
-.crumbs { display: flex; align-items: center; gap: var(--thoth-space-3); justify-content: space-between; padding: 4px 12px 4px var(--thoth-space-6); font: 450 13px / 18px var(--thoth-font-sans); color: var(--thoth-ink-tertiary); min-height: 40px; }
+/* One quiet line above the title (spec 5.7): the crumb, the page's dates, then the page's tools. */
+.crumbs { display: flex; align-items: center; gap: var(--thoth-space-3); justify-content: space-between; padding: 4px 12px 4px var(--thoth-space-6); font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); min-height: 40px; }
 /* One line that scrolls sideways when it is wider than the page (PageFrame.tsx starts it at its end, the page's own
    crumb), with the tab bar's thin scrollbar. Only this row scrolls: its ancestors clip (shell.css). */
 .crumb-trail { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; overscroll-behavior-x: contain; padding-block: 2px; }
@@ -277,6 +285,7 @@
 .text-color[data-color="red"] { color: var(--thoth-text-red); }
 @media (forced-colors: active) {
   .prose mark { background: Mark; color: MarkText; }
+  .prose blockquote { border-inline-start: 3px solid CanvasText; }
   .task-box { box-shadow: none; border: 2px solid CanvasText; background: Canvas; }
   .task-box:checked { background: Highlight; }
   .task-box::after { background: HighlightText; }
@@ -358,8 +367,10 @@
 .presence-face + .presence-face { margin-left: -6px; }
 .presence-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22ch; }
 
-/* Under the breadcrumbs, outside the page's text: when the page was made and last edited, and by whom. */
-.page-info { margin: -6px 0 0; padding: 0 12px 6px var(--thoth-space-6); line-height: 16px; color: var(--thoth-ink-tertiary); font: var(--thoth-text-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* On the crumb's line, outside the page's text: when the page was made and last edited, and by whom. It is cut first
+   when the line is short (the crumb keeps its room), and gives its place to the page's crumb in a narrow header. */
+.page-info { flex: 0 1000 auto; min-width: 0; margin: 0 0 0 auto; color: var(--thoth-ink-tertiary); font: var(--thoth-text-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumbs-compact .page-info { display: none; }
 
 /* Page history (ADR-0059): the versions on the left, one compared with the page now on the right. */
 .history { display: grid; grid-template-columns: minmax(180px, 15rem) minmax(0, 1fr); gap: var(--thoth-space-4); min-height: 40vh; }

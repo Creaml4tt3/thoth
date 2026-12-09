@@ -105,6 +105,15 @@ describe("Plain mode", () => {
     expect(guard.stale()).toEqual([]);
   });
 
+  it("the dates stay on the crumb's line in Plain, outside its text", async () => {
+    const app = await openPage("Alpha");
+    await app.user.click(modeButton("Plain"));
+    const view = await plainView();
+    const info = await waitFor(() => document.querySelector("header.crumbs > .page-info") ?? Promise.reject(new Error("no dates yet")));
+    expect(info.textContent).toMatch(/^(Created|Edited) /);
+    expect(view.dom.contains(info)).toBe(false);
+  });
+
   it("Ctrl/Cmd+Shift+E toggles the mode and the page remembers it", async () => {
     const app = await openPage("Alpha");
     await editorBox();
