@@ -422,6 +422,7 @@ export function remoteModules(
     install: (model) => transport.call("module.install", { model }),
     cancel: () => transport.call("module.cancel", {}),
     remove: (model) => transport.call("module.remove", { model }),
+    restore: (model) => transport.call("module.restore", { model }),
     setAutoUpdate: (on) => transport.call("module.settings", { autoUpdate: on }),
     read: (kind, bytes, model) => transport.call("ocr.read", model ? { kind, model } : { kind }, bytes),
     cancelRead: async () => void (await transport.call("ocr.cancel", {})),

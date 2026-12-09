@@ -11,6 +11,9 @@
  * review, it says so and opens the review in the run's session tab (as a click on the mascot does then). While there is
  * a run, an "Open in a tab" icon in the head opens its session tab.
  *
+ * It never covers the waiting card or a toast at the bottom of the page: where they are under it, it sits above them.
+ * The head carries the Moon Ibis mark; a working run shows the working moon.
+ *
  * Esc closes it and gives focus back to the mascot; a press outside closes it too. Everything a run does still goes
  * through the Agent service (review before apply, compare-and-swap, read-only workspace copies).
  */
@@ -20,6 +23,7 @@ import { BUDGET_CHOICES_USD, TIME_LIMIT_MINUTES } from "@thoth/agent-core";
 import { basename, stripExtension } from "@thoth/domain";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { IconButton } from "@thoth/app-ui/ui/IconButton.tsx";
+import { Mark } from "@thoth/app-ui/ui/Mark.tsx";
 import { Select } from "@thoth/app-ui/ui/Select.tsx";
 import { tip, tipIfClipped } from "@thoth/app-ui/ui/Tooltip.tsx";
 import { useSession } from "../../app/context.ts";
@@ -29,6 +33,7 @@ import { Answer, EventLine, Outcome, StoppedNotice, providerOf, taskTitle } from
 import { MAX_EXCERPT, PROVIDER_FEATURES, workspaceChoiceKey, type AgentsService, type AgentsState } from "../agents/service.ts";
 import { AGENT_PROVIDERS } from "../agents/settings.ts";
 import type { Insets, Size } from "./placement.ts";
+import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
 
 const GAP = 10;
 const MARGIN = 8;
@@ -42,6 +47,31 @@ export interface BubbleAnchor {
   size: number;
   h: "left" | "right";
   v: "top" | "bottom";
+  /** False when the mascot is not on the page: no tail pointing at it. */
+  tail?: boolean;
+}
+
+/** The top of what shows at the bottom of the page (the waiting card, toasts), and its sides, or null when empty. */
+function useStackTop(): { top: number; left: number; right: number } | null {
+  const [rect, setRect] = useState<{ top: number; left: number; right: number } | null>(null);
+  useLayoutEffect(() => {
+    const stack = document.querySelector<HTMLElement>("[data-panel-stack]");
+    if (!stack) return;
+    const measure = () => {
+      const r = stack.getBoundingClientRect();
+      setRect(r.height > 0 ? { top: r.top, left: r.left, right: r.right } : null);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    if (typeof ResizeObserver === "undefined") return () => window.removeEventListener("resize", measure);
+    const ro = new ResizeObserver(measure);
+    ro.observe(stack);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+  return rect;
 }
 
 /** The text selected in a page editor, if any. */
@@ -320,8 +350,9 @@ function Running({ state, agents, focusNonce }: { state: AgentsState; agents: Ag
   return (
     <div className="bubble-run" aria-busy="true">
       {state.record && <p className="bubble-prompt">{state.record.task.prompt.split("\n")[0]}</p>}
-      <p role="status" className="muted small">
-        {state.phase === "cancelling" ? all.run.cancelling : t.working}
+      <p role="status" className="muted small bubble-working">
+        <WorkingMoon />
+        <span>{state.phase === "cancelling" ? all.run.cancelling : t.working}</span>
       </p>
       <Transcript events={state.events} p={p} t={all.run} />
       <div className="bubble-actions">
@@ -443,15 +474,18 @@ export function Bubble({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const stack = useStackTop();
   const width = Math.min(WIDTH, view.width - 2 * MARGIN);
-  const above = anchor.v === "bottom";
-  const room = above ? anchor.top - GAP - insets.top : view.height - (anchor.top + anchor.size + GAP) - MARGIN;
-  const maxHeight = Math.max(200, room);
-  const shownHeight = Math.min(height, maxHeight);
-  let top = above ? anchor.top - GAP - shownHeight : anchor.top + anchor.size + GAP;
-  top = Math.max(insets.top, Math.min(top, view.height - MARGIN - shownHeight));
   let left = anchor.h === "right" ? anchor.left + anchor.size - width : anchor.left;
   left = Math.max(MARGIN, Math.min(left, view.width - MARGIN - width));
+  // The card and the toasts stay uncovered: where they are under the box, its bottom stays above them.
+  const floor = stack && stack.left < left + width && stack.right > left ? stack.top - GAP : view.height - MARGIN;
+  const above = anchor.v === "bottom";
+  const room = above ? Math.min(anchor.top - GAP, floor) - insets.top : Math.min(view.height - MARGIN, floor) - (anchor.top + anchor.size + GAP);
+  const maxHeight = Math.max(200, room);
+  const shownHeight = Math.min(height, maxHeight);
+  let top = above ? Math.min(anchor.top - GAP, floor) - shownHeight : anchor.top + anchor.size + GAP;
+  top = Math.max(insets.top, Math.min(top, floor - shownHeight, view.height - MARGIN - shownHeight));
   const tail = Math.max(18, Math.min(width - 18, anchor.left + anchor.size / 2 - left));
 
   // A press outside (not on the mascot, which toggles it itself) closes the bubble.
@@ -459,6 +493,8 @@ export function Bubble({
     const onDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (!target || box.current?.contains(target) || mascot.current?.contains(target)) return;
+      // The footer's Assistant button toggles it itself, too.
+      if (target instanceof Element && target.closest("[data-assistant-button]")) return;
       if (target instanceof Element && target.closest(".tooltip")) return;
       onClose(false);
     };
@@ -487,11 +523,15 @@ export function Bubble({
       className="mascot-bubble"
       data-motion={motion}
       data-side={above ? "above" : "below"}
+      data-tail={anchor.tail === false ? "none" : undefined}
       style={{ left: Math.round(left), top: Math.round(top), width, maxHeight, ["--tail-x" as string]: `${Math.round(tail)}px`, transformOrigin: `${Math.round(tail)}px ${above ? "100%" : "0"}` }}
       onKeyDown={onKeyDown}
     >
       <div className="bubble-head">
-        <h2 id="mascot-bubble-title">{t.title}</h2>
+        <h2 id="mascot-bubble-title">
+          <Mark size={16} />
+          {t.title}
+        </h2>
         <span className="bubble-head-actions">
           {(running || reviewing || finished) && state.record !== null && (
             <IconButton

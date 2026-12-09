@@ -1,5 +1,5 @@
 /**
- * Settings → Thoth assistant → Mascot: show it or not, its size (Compact, Full, Auto), its scale (80–140%), its motion
+ * Settings → Thoth assistant → Mascot: whether Thoth comes out on the page, Doze when quiet (owner decision O3), its size (Compact, Full, Auto), its scale (80–140%), its motion
  * (Full, Calm, Off), snapping to the edges, and putting it back in its corner. Changes apply at once to the mascot on
  * screen (one store per window) and are kept per user (prefs.ts).
  */
@@ -31,8 +31,18 @@ export function MascotSettings() {
       <div className="mascot-settings-grid">
         <div className="mascot-settings-controls">
           <div className="set-toggle">
-            <input id="mascot-show" type="checkbox" role="switch" checked={prefs.show} onChange={(e) => store.update({ show: e.target.checked })} />
+            <input id="mascot-show" type="checkbox" role="switch" checked={prefs.show} onChange={(e) => store.update({ show: e.target.checked })} aria-describedby="mascot-show-hint" />
             <label htmlFor="mascot-show">{t.show}</label>
+            <small id="mascot-show-hint" className="muted">
+              {t.showHint}
+            </small>
+          </div>
+          <div className="set-toggle">
+            <input id="mascot-doze" type="checkbox" role="switch" checked={prefs.doze} onChange={(e) => store.update({ doze: e.target.checked })} aria-describedby="mascot-doze-hint" />
+            <label htmlFor="mascot-doze">{t.doze}</label>
+            <small id="mascot-doze-hint" className="muted">
+              {t.dozeHint}
+            </small>
           </div>
           <fieldset className="set-segmented" aria-describedby="mascot-size-hint">
             <legend>{t.size}</legend>

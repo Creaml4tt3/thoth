@@ -9,6 +9,10 @@
  * the badge's corner while the badge grows in. The compact version fills the bottom-left 52×52 of the stage;
  * `facing="left"` mirrors the stage and `vertical="top"` lifts the badge to the top corner, so it shrinks toward the
  * corner the mascot is docked in.
+ *
+ * The idle pose also carries its blink (art/blink*.webp: the same pose with the eyes closed), drawn over it and shown
+ * only while `eyes="closed"`: a blink, and the doze before Thoth goes home (spec 5.11). It is always in the drawing,
+ * so closing the eyes never waits for a picture to load.
  */
 export const MASCOT_STATES = ["idle", "listening", "working", "review", "done", "error", "sleeping"] as const;
 export type MascotState = (typeof MASCOT_STATES)[number];
@@ -33,10 +37,13 @@ interface Props {
   facing?: "right" | "left";
   vertical?: "top" | "bottom";
   motion?: MascotMotion;
+  /** Closed: a blink or a doze. Only the idle pose has closed eyes; the others ignore it. */
+  eyes?: "open" | "closed";
   className?: string;
 }
 
-export function MascotArt({ state, version, facing = "right", vertical = "bottom", motion = "full", className }: Props) {
+export function MascotArt({ state, version, facing = "right", vertical = "bottom", motion = "full", eyes = "open", className }: Props) {
+  const blink = state === "idle";
   return (
     <svg
       className={["mascot-art", className ?? ""].filter(Boolean).join(" ")}
@@ -46,6 +53,7 @@ export function MascotArt({ state, version, facing = "right", vertical = "bottom
       data-facing={facing}
       data-vertical={vertical}
       data-motion={motion}
+      data-eyes={blink && eyes === "closed" ? "closed" : undefined}
       aria-hidden="true"
       focusable="false"
     >
@@ -55,9 +63,20 @@ export function MascotArt({ state, version, facing = "right", vertical = "bottom
             <g className="m-figure" data-part="full" data-state={state}>
               <image className="m-paper-only" href={art(state)} x="0" y="1" width={STAGE} height={STAGE - 1} preserveAspectRatio="xMidYMax meet" />
               <image className="m-night-only" href={art(`${state}-night`)} x="0" y="1" width={STAGE} height={STAGE - 1} preserveAspectRatio="xMidYMax meet" />
+              {blink && (
+                <g className="m-blink">
+                  <image className="m-paper-only" href={art("blink")} x="0" y="1" width={STAGE} height={STAGE - 1} preserveAspectRatio="xMidYMax meet" />
+                  <image className="m-night-only" href={art("blink-night")} x="0" y="1" width={STAGE} height={STAGE - 1} preserveAspectRatio="xMidYMax meet" />
+                </g>
+              )}
             </g>
             <g className="m-badge" data-part="compact" data-state={state}>
               <image href={art(`${state}-head`)} x="2" y="38" width="48" height="48" />
+              {blink && (
+                <g className="m-blink">
+                  <image href={art("blink-head")} x="2" y="38" width="48" height="48" />
+                </g>
+              )}
               {ENGAGED.has(state) && (
                 <g className="m-cue">
                   <circle className="m-cue-ring" cx="44" cy="43" r="6" />

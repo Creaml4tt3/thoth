@@ -91,6 +91,7 @@
     "allow-module-install",
     "allow-module-cancel",
     "allow-module-remove",
+    "allow-module-restore",
     "allow-module-settings",
     "allow-ocr-read",
     "allow-ocr-cancel",

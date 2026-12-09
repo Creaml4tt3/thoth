@@ -95,7 +95,7 @@ pub const COMMANDS: &[&str] = &[
     "agent.history.write", "agent.history.read", "agent.history.list", "agent.history.delete",
     "link.preview", "link.preview.clear", "link.open",
     "update.check", "update.settings", "update.install", "update.cancel", "update.status", "update.restart",
-    "module.status", "module.install", "module.cancel", "module.remove", "module.settings", "ocr.read", "ocr.cancel",
+    "module.status", "module.install", "module.cancel", "module.remove", "module.restore", "module.settings", "ocr.read", "ocr.cancel",
     "meaning.status", "meaning.similar", "meaning.fill", "meaning.scope.get", "meaning.scope.set", "meaning.pages",
     "mcp.settings", "mcp.configure", "mcp.decide", "mcp.forget", "mcp.answer", "mcp.log",
     "mcp.mayPropose", "mcp.proposals", "mcp.proposal", "mcp.settle",
@@ -740,6 +740,8 @@ impl Host {
             "module.install" => json(if modules_meaning(args)? { self.modules.install_meaning()? } else { self.modules.install(modules_model(args)?)? }),
             "module.cancel" => json(if modules_meaning(args)? { self.modules.cancel_meaning() } else { self.modules.cancel() }),
             "module.remove" => json(if modules_meaning(args)? { self.modules.remove_meaning()? } else { self.modules.remove(modules_model(args)?)? }),
+            // Undo of an OCR model's Remove, for a short time after it (meaning search has no Undo).
+            "module.restore" => json(self.modules.restore(modules_model(args)?)?),
             "module.settings" => json(if modules_meaning(args)? { self.modules.meaning_settings(args)? } else { self.modules.settings(args)? }),
             // The bytes are the image or PDF; they go to the program on stdin and nowhere else. Pages: `ocr.progress`.
             "ocr.read" => {

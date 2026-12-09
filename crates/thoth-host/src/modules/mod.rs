@@ -23,8 +23,9 @@ use crate::updates::Version;
 use catalog::{Catalog, MeaningEntry, MeaningList, ModelId, ModuleFile, for_target};
 use runner::{Kind, Program, Runner};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use store::{Dest, Fetch, Store};
@@ -53,6 +54,9 @@ const DOWNLOAD_TIME: Duration = Duration::from_secs(30 * 60);
 /// The signed list and its signature are small.
 const MAX_LIST: usize = 256 * 1024;
 const TEST_FILE: &str = "ocr-test.png";
+/// How long Undo can put a removed OCR model back. Settings' toast leaves a second earlier (ModulesSettings.tsx), and the
+/// status the host sends when this ends closes a toast the pointer or focus kept up.
+pub const UNDO_TIME: Duration = Duration::from_secs(10);
 
 /// The program files under the runtime folder.
 const EXE: &str = if cfg!(windows) { "thoth-ocr.exe" } else { "thoth-ocr" };
@@ -153,6 +157,8 @@ pub struct ModuleOptions {
     pub idle: Duration,
     /// How a new model is checked before it is switched in; the default runs the program.
     pub tester: Option<Tester>,
+    /// How long Undo can put a removed model back (`UNDO_TIME`).
+    pub undo: Duration,
 }
 
 impl ModuleOptions {
@@ -169,6 +175,7 @@ impl ModuleOptions {
             events: None,
             idle: runner::IDLE,
             tester: None,
+            undo: UNDO_TIME,
         }
     }
 }
@@ -218,6 +225,10 @@ pub struct Modules {
     cancel: AtomicBool,
     /// Called when meaning search has just been installed and checked (the host starts its fill and build).
     after_meaning: Mutex<Option<InstalledHook>>,
+    /// The removed models Undo can still put back, each with the number of its Remove (only the last one counts).
+    held: Mutex<HashMap<ModelId, u64>>,
+    removes: AtomicU64,
+    undo: Duration,
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -256,6 +267,9 @@ impl Modules {
             job: Mutex::new(Job::Idle),
             cancel: AtomicBool::new(false),
             after_meaning: Mutex::new(None),
+            held: Mutex::new(HashMap::new()),
+            removes: AtomicU64::new(0),
+            undo: options.undo,
         })
     }
 
@@ -291,6 +305,7 @@ impl Modules {
             return json!({ "available": false, "runtime": null, "models": [], "autoUpdate": false, "job": job });
         };
         let installed = store.installed();
+        let held = locked(&self.held).clone();
         let catalog = locked(&self.catalog);
         let runtime_files = for_target(catalog.runtime_files().unwrap_or_default());
         let runtime_missing = installed.runtime.as_deref() != Some(catalog.runtime.version.as_str());
@@ -308,7 +323,9 @@ impl Modules {
                 // The download a click costs now: the model (or its update), plus the program if it is missing or old.
                 let download = model_size + if runtime_missing { Self::sizes(&runtime_files) } else { 0 };
                 // `offered`: the list has a version this app can run; false, Download would be refused (a newer app is needed).
-                json!({ "id": id.as_str(), "installed": have, "update": update, "downloadSize": download, "size": size, "offered": entry.is_some() })
+                // `restorable`: just removed, and Undo can still put it back (its files are never counted).
+                json!({ "id": id.as_str(), "installed": have, "update": update, "downloadSize": download, "size": size, "offered": entry.is_some(),
+                        "restorable": have.is_none() && held.contains_key(&id) })
             })
             .collect();
         json!({ "available": true, "runtime": installed.runtime, "models": models, "autoUpdate": store.auto_update(), "job": job })
@@ -389,6 +406,8 @@ impl Modules {
             }
             if !going {
                 *job = Job::Downloading { part: Part::Ocr(id), received: 0, total: None };
+                // The new copy replaces the removed one (its files go when the download starts).
+                locked(&self.held).remove(&id);
             }
             drop(job);
             if going {
@@ -490,15 +509,71 @@ impl Modules {
         self.status()
     }
 
-    /// `module.remove`: stops a running read first, then deletes the model (and the program with the last one).
+    /// `module.remove`: stops a running read first, then removes the model (and the program with the last one). Its
+    /// files are held for `UNDO_TIME` so `restore` can put them back, and deleted when that time ends.
     /// Refused while any download or check runs: removing the other model could take the program it is about to use.
-    pub fn remove(&self, id: ModelId) -> HostResult<Value> {
+    pub fn remove(self: &Arc<Self>, id: ModelId) -> HostResult<Value> {
         let store = self.store()?;
-        if matches!(*locked(&self.job), Job::Downloading { .. } | Job::Checking { .. }) {
-            return Err(HostError::new("OCR_BUSY", "Wait for the download to finish or cancel it first"));
+        if locked(&self.job).going() {
+            return Err(ocr_busy());
         }
         self.runner.cancel();
-        store.remove(id)?;
+        {
+            let mut held = locked(&self.held);
+            held.remove(&id);
+            if store.hold(id)? {
+                let number = self.removes.fetch_add(1, Ordering::SeqCst) + 1;
+                held.insert(id, number);
+                let me = Arc::downgrade(self);
+                let undo = self.undo;
+                std::thread::spawn(move || {
+                    std::thread::sleep(undo);
+                    if let Some(me) = me.upgrade() {
+                        me.end_undo(id, number);
+                    }
+                });
+            }
+        }
+        let status = self.status();
+        (self.events)(PROGRESS_EVENT, status.clone());
+        Ok(status)
+    }
+
+    /// Undo's time for Remove number `number` of `id` ended: its held files are deleted (ONNX Runtime's with the last).
+    fn end_undo(&self, id: ModelId, number: u64) {
+        let Some(store) = &self.store else { return };
+        let mut held = locked(&self.held);
+        if held.get(&id) != Some(&number) {
+            return;
+        }
+        held.remove(&id);
+        store.drop_held(Dest::Model(id));
+        if held.is_empty() {
+            store.drop_held(Dest::Runtime);
+        }
+        drop(held);
+        self.emit(false);
+    }
+
+    /// `module.restore`: Undo of the last Remove of `id`, within `UNDO_TIME`. Its files are renamed back and it is
+    /// installed again at once, with no download and no check. `OCR_NOT_HELD` when that can't be done any more.
+    pub fn restore(&self, id: ModelId) -> HostResult<Value> {
+        let store = self.store()?;
+        if locked(&self.job).going() {
+            return Err(ocr_busy());
+        }
+        {
+            let mut held = locked(&self.held);
+            held.remove(&id).ok_or_else(store::not_held)?;
+            let restored = store.restore(id);
+            if restored.is_err() {
+                store.drop_held(Dest::Model(id));
+            }
+            if held.is_empty() {
+                store.drop_held(Dest::Runtime);
+            }
+            restored?;
+        }
         let status = self.status();
         (self.events)(PROGRESS_EVENT, status.clone());
         Ok(status)
@@ -780,6 +855,10 @@ impl Modules {
     }
 }
 
+fn ocr_busy() -> HostError {
+    HostError::new("OCR_BUSY", "Wait for the download to finish or cancel it first")
+}
+
 fn busy() -> HostError {
     HostError::new("MODULE_BUSY", "Wait for the other download to finish or cancel it first")
 }
@@ -861,6 +940,11 @@ echo '{"done":true}'
 
     /// `ort`: this target's runtime has ONNX Runtime (false: an Intel Mac, where OCR runs on tract).
     fn build(dir: &std::path::Path, tester: Option<Tester>, ort: bool) -> (Arc<Modules>, Arc<Served>) {
+        build_with(dir, tester, ort, UNDO_TIME)
+    }
+
+    /// `undo`: how long Undo can put a removed model back.
+    fn build_with(dir: &std::path::Path, tester: Option<Tester>, ort: bool, undo: Duration) -> (Arc<Modules>, Arc<Served>) {
         let served = Arc::new(Served::default());
         let mut runtime_files = vec![serve(&served, "ocr/0.1.0/t", EXE, PROGRAM.as_bytes(), true)];
         if ort {
@@ -897,6 +981,7 @@ echo '{"done":true}'
             events: None,
             idle: Duration::from_secs(10),
             tester,
+            undo,
         });
         (modules, served)
     }
@@ -1012,6 +1097,116 @@ echo '{"done":true}'
         let s = wait_idle(&m);
         assert_eq!((s["models"][0]["installed"].as_str(), s["models"][1]["installed"].as_str()), (Some("v1"), Some("v1")));
         assert_eq!(s["job"]["state"], "idle");
+    }
+
+    #[test]
+    fn remove_then_undo_puts_it_back_without_a_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, served) = setup(dir.path(), None);
+        m.install(ModelId::Fast).unwrap();
+        wait_idle(&m);
+        let store = m.store.as_ref().unwrap();
+        let (model, runtime) = (store.active(Dest::Model(ModelId::Fast)).unwrap(), store.active(Dest::Runtime).unwrap());
+        let files = |d: &std::path::Path| -> BTreeMap<String, Vec<u8>> {
+            std::fs::read_dir(d).unwrap().flatten().map(|e| (e.file_name().into_string().unwrap(), std::fs::read(e.path()).unwrap())).collect()
+        };
+        let before = (files(&model), files(&runtime));
+        let downloads = locked(&served.2).len();
+
+        let removed = m.remove(ModelId::Fast).unwrap();
+        assert_eq!((removed["models"][0]["installed"].clone(), removed["models"][0]["restorable"].clone()), (Value::Null, json!(true)));
+        assert_eq!((removed["runtime"].clone(), removed["models"][0]["size"].clone()), (Value::Null, json!(0)), "held files are never counted");
+        assert_eq!(store.installed().bytes, 0);
+        assert!(!model.exists() && !runtime.exists() && dir.path().join(".removed/fast").is_dir());
+        assert_eq!(m.read(&json!({ "kind": "image" }), b"x").unwrap_err().code, "OCR_NOT_INSTALLED");
+
+        let back = m.restore(ModelId::Fast).unwrap();
+        assert_eq!((back["models"][0]["installed"].as_str(), back["runtime"].as_str()), (Some("v1"), Some("0.1.0")));
+        assert_eq!(back["models"][0]["restorable"], false);
+        assert_eq!((files(&model), files(&runtime)), before, "the same files, byte for byte");
+        assert_eq!(locked(&served.2).len(), downloads, "nothing downloaded");
+        assert!(!dir.path().join(".removed").exists());
+        // OCR works again at once, without a restart; and only the last Remove can be undone.
+        assert_eq!(m.read(&json!({ "kind": "image" }), b"x").unwrap()["pages"][0]["text"], "Getting Started");
+        assert_eq!(m.restore(ModelId::Fast).unwrap_err().code, "OCR_NOT_HELD");
+    }
+
+    #[test]
+    fn undo_of_either_model_brings_the_program_back_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, _) = setup(dir.path(), None);
+        for id in [ModelId::Fast, ModelId::Second] {
+            m.install(id).unwrap();
+            wait_idle(&m);
+        }
+        m.remove(ModelId::Second).unwrap();
+        // The last model: the program goes with it, and comes back with whichever is undone first.
+        assert_eq!(m.remove(ModelId::Fast).unwrap()["runtime"], Value::Null);
+        assert_eq!(m.restore(ModelId::Second).unwrap()["runtime"], "0.1.0");
+        let s = m.restore(ModelId::Fast).unwrap();
+        assert_eq!((s["models"][0]["installed"].as_str(), s["models"][1]["installed"].as_str()), (Some("v1"), Some("v1")));
+        assert_eq!(m.read(&json!({ "kind": "image", "model": "second" }), b"x").unwrap()["model"], "second");
+    }
+
+    #[test]
+    fn undo_is_refused_after_its_time_and_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, _) = build_with(dir.path(), None, true, Duration::from_millis(50));
+        m.install(ModelId::Fast).unwrap();
+        wait_idle(&m);
+        m.remove(ModelId::Fast).unwrap();
+        for _ in 0..500 {
+            if m.status()["models"][0]["restorable"] == false {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!dir.path().join(".removed").exists(), "deleted when Undo's time ended");
+        assert_eq!(m.restore(ModelId::Fast).unwrap_err().code, "OCR_NOT_HELD");
+        // Quit (or crash) within the time: the next start deletes what was held.
+        m.install(ModelId::Fast).unwrap();
+        wait_idle(&m);
+        let (m, _) = setup(dir.path(), None);
+        m.remove(ModelId::Fast).unwrap();
+        assert!(dir.path().join(".removed/fast").is_dir() && dir.path().join(".removed/runtime").is_dir());
+        let (again, _) = setup(dir.path(), None);
+        assert!(!dir.path().join(".removed").exists());
+        assert_eq!(again.restore(ModelId::Fast).unwrap_err().code, "OCR_NOT_HELD");
+        assert_eq!(m.restore(ModelId::Fast).unwrap_err().code, "OCR_NOT_HELD", "the files are gone");
+        assert_eq!(m.status()["models"][0]["installed"], Value::Null);
+    }
+
+    #[test]
+    fn a_new_download_of_the_model_drops_the_held_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, _) = setup(dir.path(), None);
+        m.install(ModelId::Fast).unwrap();
+        wait_idle(&m);
+        m.remove(ModelId::Fast).unwrap();
+        m.install(ModelId::Fast).unwrap();
+        assert_eq!(m.status()["models"][0]["restorable"], false);
+        assert_eq!(wait_idle(&m)["models"][0]["installed"], "v1");
+        assert!(!dir.path().join(".removed").exists());
+        assert_eq!(m.restore(ModelId::Fast).unwrap_err().code, "OCR_NOT_HELD");
+        assert_eq!(m.status()["models"][0]["installed"], "v1", "the new copy stays");
+    }
+
+    #[test]
+    fn undo_waits_for_a_download_and_then_puts_the_model_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, served) = setup(dir.path(), None);
+        m.install(ModelId::Fast).unwrap();
+        wait_idle(&m);
+        m.remove(ModelId::Fast).unwrap();
+        served.slow().store(true, Ordering::SeqCst);
+        m.install(ModelId::Second).unwrap();
+        assert_eq!(m.restore(ModelId::Fast).unwrap_err().code, "OCR_BUSY");
+        served.slow().store(false, Ordering::SeqCst);
+        wait_idle(&m);
+        // Second brought a program of its own; Fast's model comes back beside it.
+        let s = m.restore(ModelId::Fast).unwrap();
+        assert_eq!((s["models"][0]["installed"].as_str(), s["models"][1]["installed"].as_str()), (Some("v1"), Some("v1")));
+        assert_eq!(m.read(&json!({ "kind": "image", "model": "fast" }), b"x").unwrap()["model"], "fast");
     }
 
     #[test]
@@ -1363,6 +1558,7 @@ echo '{"done":true}'
             events: None,
             idle: Duration::from_secs(10),
             tester: None,
+            undo: UNDO_TIME,
         };
         Modules::new(options)
     }

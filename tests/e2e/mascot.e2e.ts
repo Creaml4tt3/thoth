@@ -1,6 +1,6 @@
 /**
  * The Thoth mascot in the real desktop UI (Chromium, the real Rust host through the dev bridge, the FAKE Claude Code
- * CLI): drag it and let it snap, move it with the keyboard, shrink and expand it, change its settings, then run a task
+ * CLI): ask from the sidebar footer's Assistant button and Thoth comes out (spec 5.11), drag it and let it snap, move it with the keyboard, shrink and expand it, change its settings, then run a task
  * from its bubble, review and apply. axe checks the bubble and Settings → Thoth assistant.
  *
  * It also saves pictures of every state in both versions, light and dark (with reduced motion, so each is the still
@@ -14,7 +14,7 @@ import { FAKE_CLAUDE_DIR } from "../helpers/agent.ts";
 import { REPO } from "../ports/harness.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
-import { axe, bubble, layer, mascot, openAssistantSettings, openBubble, openReview, pickOnly, writeAndStart } from "./assistant.ts";
+import { assistantButton, axe, bringOut, bubble, layer, mascot, openAssistantSettings, openBubble, openReview, pickOnly, writeAndStart } from "./assistant.ts";
 import { pickSpace } from "./pick-space.ts";
 
 const SHOTS = join(REPO, "tests", ".tmp", "mascot");
@@ -38,7 +38,10 @@ async function launch(page: Page, context: BrowserContext) {
   await page.goto(bridge.url);
   await pickSpace(page);
   await expect(page.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible();
-  await expect(mascot(page)).toBeVisible();
+  // Thoth starts at home in the footer; an Ask brings it out (the first one of a session flies).
+  await expect(assistantButton(page)).toBeVisible();
+  await expect(mascot(page)).toHaveCount(0);
+  await bringOut(page);
 }
 
 test.beforeEach(async ({ page, context }) => {
@@ -123,7 +126,8 @@ test("drag the mascot, move it with keys, shrink and expand it, change its setti
   await tree.getByText("Plan", { exact: true }).click();
   await expect(page.getByRole("textbox", { name: /page content/i })).toBeVisible();
   const b2 = await openBubble(page);
-  await expect(b2.getByRole("list", { name: "Context" })).toContainText("Plan");
+  // The draft is kept between asks: its context is still the page that was open at the first Ask (launch).
+  await expect(b2.getByRole("list", { name: "Context" })).toContainText("Diary");
   await axe(page, "#mascot-bubble");
   await pickOnly(page, ["Plan"]);
   await writeAndStart(page, "Make it a dog.\n@sleep 400\n@replace Notes/Plan.md :: cat => dog\n");
@@ -256,4 +260,67 @@ test("a recording of the motion: the states and the morph", async ({ browser }) 
   await context.close();
   if (video) await copyFile(await video.path(), join(SHOTS, "motion.webm"));
   expect((await readdir(SHOTS)).includes("motion.webm")).toBe(true);
+});
+
+test("the Assistant in the footer: home, out, working, dozing home, and in Thai, light and dark", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const foot = page.locator(".sidebar .side-actions");
+  const shoot = async (name: string, clip: { x: number; y: number; width: number; height: number }) => {
+    for (const dark of [false, true]) {
+      await theme(page, dark);
+      await page.screenshot({ path: join(SHOTS, `assistant-${name}-${dark ? "dark" : "light"}.png`), clip });
+    }
+    await theme(page, false);
+  };
+  const footClip = async () => {
+    const b = (await foot.boundingBox())!;
+    return { x: 0, y: Math.max(0, b.y - 16), width: Math.ceil(b.x + b.width + 16), height: Math.ceil(b.height + 32) };
+  };
+  // Out (launch brought it out): the footer keeps an empty ring where Thoth's head was.
+  await expect(assistantButton(page)).toHaveAttribute("data-out", "");
+  await shoot("footer-out", await footClip());
+  // The Ask box carries the mark and the new placeholder; a full-window picture with the footer.
+  await assistantButton(page).click();
+  await expect(bubble(page).getByRole("textbox", { name: "Task" })).toBeFocused();
+  await expect(bubble(page).getByRole("textbox", { name: "Task" })).toHaveAttribute("placeholder", "Ask, or give a task…");
+  await expect(bubble(page).locator(".bubble-head .mark")).toBeVisible();
+  await shoot("ask-open", { x: 0, y: 0, width: 1200, height: 800 });
+
+  // Working: the filling moon beside the label and in the box.
+  await pickOnly(page, ["Plan"]);
+  await bubble(page).getByRole("button", { name: "Add context" }).click();
+  await writeAndStart(page, "Tidy the plan.\n@replace Notes/Plan.md :: cat => dog\n@hang\n");
+  await expect(assistantButton(page)).toHaveAccessibleName("Assistant, working");
+  await expect(assistantButton(page).locator(".working-moon")).toBeVisible();
+  await expect(bubble(page).locator(".bubble-working .working-moon")).toBeVisible();
+  await shoot("working", { x: 0, y: 0, width: 1200, height: 800 });
+  await bubble(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(bubble(page).getByRole("button", { name: "New task" })).toBeVisible({ timeout: 15_000 });
+  await bubble(page).getByRole("button", { name: "New task" }).click();
+  await page.keyboard.press("Escape");
+
+  // Dozing: 30 s without the person (focus off Thoth), its eyes close in place, then it is home in the footer.
+  await page.getByRole("tree", { name: "Pages in this Private Space" }).getByText("Diary").click();
+  await expect(layer(page)).toHaveAttribute("data-dozing", "", { timeout: 40_000 });
+  await expect(art(page)).toHaveAttribute("data-eyes", "closed");
+  await shoot("dozing", { x: 640, y: 400, width: 560, height: 400 });
+  await expect(mascot(page)).toHaveCount(0, { timeout: 5_000 });
+  await expect(assistantButton(page)).not.toHaveAttribute("data-out", "");
+  await shoot("footer-home", await footClip());
+
+  // A key brings it out without a flight; the box opens focused.
+  await page.keyboard.press("ControlOrMeta+J");
+  await expect(bubble(page).getByRole("textbox", { name: "Task" })).toBeFocused();
+  await expect(layer(page)).toHaveAttribute("data-entrance", "none");
+  await page.keyboard.press("Escape");
+
+  // Thai at 13 px: the footer label and the box.
+  await page.evaluate(() => localStorage.setItem("thoth.desktop.lang", "th"));
+  await page.reload(); // the last Private Space reopens by itself
+  const th = page.getByRole("button", { name: /^ผู้ช่วย, / });
+  await expect(th).toBeVisible({ timeout: 20_000 });
+  await th.click();
+  await expect(page.getByRole("dialog", { name: "ถาม Thoth" })).toBeVisible();
+  await shoot("thai", { x: 0, y: 0, width: 1200, height: 800 });
 });

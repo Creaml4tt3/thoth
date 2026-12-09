@@ -414,6 +414,10 @@ export const th: DesktopStrings = {
     mb: (bytes) => `${(bytes / 1_048_576).toFixed(1)} MB`,
     download: (size) => `ดาวน์โหลด (${size})`, // REVIEW
     remove: "ลบ", // REVIEW
+    removed: (name, size) => `ลบ ${name} แล้ว ได้พื้นที่คืน ${size}`, // REVIEW
+    undo: "เลิกทำ", // REVIEW
+    restored: (name) => `${name} กลับมาแล้ว`, // REVIEW
+    undoGone: "นำกลับมาไม่ได้แล้ว ดาวน์โหลดใหม่อีกครั้ง", // REVIEW
     cancel: "ยกเลิก", // REVIEW
     needsUpdate: "โมเดลนี้ต้องใช้ Thoth เวอร์ชันใหม่กว่านี้ อัปเดต Thoth ก่อน แล้วจึงดาวน์โหลด",
     update: "อัปเดต", // REVIEW
@@ -1192,6 +1196,9 @@ export const th: DesktopStrings = {
       sleeping: "ผู้ช่วย Thoth กำลังพัก",
     },
     hint: "คลิกเพื่อถาม ลากหรือใช้ปุ่มลูกศรเพื่อย้าย",
+    button: "ผู้ช่วย", // REVIEW
+    buttonHint: "ถาม หรือมอบหมายงาน", // REVIEW
+    outHint: "Thoth ออกมาอยู่บนหน้าแล้ว", // REVIEW
     reviewHint: "คลิกเพื่อตรวจการเปลี่ยนแปลง",
     shrink: "ย่อผู้ช่วย",
     expand: "ขยายผู้ช่วย",
@@ -1210,7 +1217,7 @@ export const th: DesktopStrings = {
       agentOption: (name, state) => `${name} · ${state}`,
       options: "ตัวเลือก",
       task: "งาน",
-      taskHint: "ให้ Thoth ทำอะไรกับหน้าเหล่านี้",
+      taskHint: "ถาม หรือมอบหมายงาน…", // REVIEW
       working: "กำลังทำงาน…",
       reviewReady: "การเปลี่ยนแปลงพร้อมให้คุณตรวจแล้ว",
       openReview: "ตรวจการเปลี่ยนแปลง",
@@ -1225,8 +1232,11 @@ export const th: DesktopStrings = {
     },
     settings: {
       heading: "มาสคอต",
-      lede: "มาสคอตลอยอยู่ที่มุมหน้าต่าง คลิกเพื่อถาม ลากเพื่อย้าย",
+      lede: "Thoth อยู่ในปุ่มผู้ช่วยที่ด้านล่างของแถบข้าง เมื่อคุณถาม Thoth จะออกมาบนหน้า ลากเพื่อย้ายได้", // REVIEW
       show: "แสดงมาสคอต",
+      showHint: "ปิด: กล่องถามจะเปิดขึ้นโดยที่ Thoth ไม่ออกมา", // REVIEW
+      doze: "งีบเมื่อเงียบ", // REVIEW
+      dozeHint: "หลังจากคุณไม่ได้ใช้งาน 30 วินาที", // REVIEW
       size: "ขนาด",
       sizes: { compact: "เล็ก", full: "เต็มตัว", auto: "อัตโนมัติ" },
       sizeHint: "อัตโนมัติจะแสดงเต็มตัว และย่อเล็กลงขณะที่คุณพิมพ์ในหน้าหรือเมื่อหน้าต่างแคบ",

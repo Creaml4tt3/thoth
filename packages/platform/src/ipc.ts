@@ -347,8 +347,10 @@ export interface Commands {
   /** Download was clicked: the model, and the program too if it is missing or older. Progress comes as `module.progress` (meaning: `module.meaning.progress`). */
   "module.install": { args: { model?: OcrModel; module?: ModuleName }; result: ModuleStatus };
   "module.cancel": { args: { module?: ModuleName }; result: ModuleStatus };
-  /** Removes a model (a read going is stopped first); the program goes with the last one. */
+  /** Removes a model (a read going is stopped first); the program goes with the last one. OCR's are held for Undo a few seconds. */
   "module.remove": { args: { model?: OcrModel; module?: ModuleName }; result: ModuleStatus };
+  /** Undo of an OCR model's Remove: puts its files back, installed, with no download. `OCR_NOT_HELD` once it can't. */
+  "module.restore": { args: { model: OcrModel }; result: ModuleStatus };
   /** "Update OCR models automatically" (off by default); meaning search has its own switch. */
   "module.settings": { args: { autoUpdate: boolean; module?: ModuleName }; result: ModuleStatus };
   /**
@@ -530,6 +532,8 @@ export interface ModuleModel {
   size: number;
   /** False when no version in the list runs on this app: Download is refused until Thoth is updated. */
   offered: boolean;
+  /** Just removed, and Undo (`module.restore`) can still put it back. Absent: false. */
+  restorable?: boolean;
 }
 
 export type ModuleJob =

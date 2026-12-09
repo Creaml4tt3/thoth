@@ -170,7 +170,10 @@ export interface Modules {
   status(options?: { refresh?: boolean }): Promise<ModuleStatus>;
   install(model: OcrModel): Promise<ModuleStatus>;
   cancel(): Promise<ModuleStatus>;
+  /** Its files are held for a few seconds so `restore` (Undo) can put them back. */
   remove(model: OcrModel): Promise<ModuleStatus>;
+  /** Undo of the last Remove of `model`, while its status says `restorable`; rejects with `OCR_NOT_HELD` once it can't. */
+  restore(model: OcrModel): Promise<ModuleStatus>;
   setAutoUpdate(on: boolean): Promise<ModuleStatus>;
   /** The text of an image or a PDF, page by page. Rejects with `OCR_*` codes. */
   /** `total`: a PDF's page count (more than the pages read past 50). */
