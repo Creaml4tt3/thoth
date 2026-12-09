@@ -118,6 +118,19 @@ describe("Settings → Modules", () => {
     expect(modules.calls).toContain("cancel");
   });
 
+  it("the check and a download with no size yet show the filling moon, and the buttons are 32px (0.15)", async () => {
+    await open();
+    // Not small: Settings rows take the 32px button (--thoth-control), not the 28px chrome size.
+    expect(within(row("Fast (recommended)")).getByRole("button", { name: /Download/ }).classList.contains("btn-sm")).toBe(false);
+    modules.job({ state: "downloading", model: "fast", received: 0, total: null });
+    expect((await within(row("Fast (recommended)")).findByText("Downloading…")).querySelector("svg.working-moon")).not.toBeNull();
+    modules.job({ state: "checking", model: "fast" });
+    const status = await within(row("Fast (recommended)")).findByRole("status");
+    expect(status.querySelector("svg.working-moon")).not.toBeNull();
+    modules.job({ state: "idle" });
+    await waitFor(() => expect(row("Fast (recommended)").querySelector("svg.working-moon")).toBeNull());
+  });
+
   it("each failure reason has its own words", async () => {
     await open();
     const seen = new Set<string>();

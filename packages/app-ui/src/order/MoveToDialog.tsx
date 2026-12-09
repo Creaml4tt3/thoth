@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useStrings } from "../strings/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Modal } from "../ui/Modal.tsx";
+import { WorkingMoon } from "../ui/WorkingMoon.tsx";
 import { Select } from "../ui/Select.tsx";
 import { shellRoot } from "./ContextMenu.tsx";
 
@@ -72,7 +73,18 @@ export function MoveToDialog({ name, destinations, initial, onMove, onClose, as 
             {t.moveDialog.cancel}
           </Button>
           <Button variant="primary" type="submit" disabled={busy || (!as && value === initial)}>
-            {as ? (busy ? as.busy : as.action) : t.moveDialog.move}
+            {as ? (
+              busy ? (
+                <>
+                  <WorkingMoon />
+                  {as.busy}
+                </>
+              ) : (
+                as.action
+              )
+            ) : (
+              t.moveDialog.move
+            )}
           </Button>
         </div>
       </form>

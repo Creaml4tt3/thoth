@@ -6,6 +6,7 @@ import { shellRoot } from "../order/ContextMenu.tsx";
 import { useStrings } from "../strings/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Modal } from "../ui/Modal.tsx";
+import { WorkingMoon } from "../ui/WorkingMoon.tsx";
 import { copyText } from "../ui/clipboard.ts";
 import type { ServerEntry } from "../workspace/directory.ts";
 
@@ -148,7 +149,7 @@ export function FeedbackDialog({ target, context, mail: mailKind = "link", diagn
         <span>
           {t.orEmail}: <span className="mono">{FEEDBACK_EMAIL}</span>
         </span>
-        <Button variant="ghost" small onClick={() => void copyText(FEEDBACK_EMAIL).then(() => live.current && setCopied(true), () => undefined)}>
+        <Button variant="ghost" onClick={() => void copyText(FEEDBACK_EMAIL).then(() => live.current && setCopied(true), () => undefined)}>
           {t.copyEmail}
         </Button>
         <span role="status">{copied ? t.copied : ""}</span>
@@ -158,7 +159,12 @@ export function FeedbackDialog({ target, context, mail: mailKind = "link", diagn
 
   return createPortal(
     <Modal title={t.title} onClose={onClose}>
-      {phase.state === "looking" && <p className="share-intro">{t.looking}</p>}
+      {phase.state === "looking" && (
+        <p className="share-intro">
+          <WorkingMoon />
+          {t.looking}
+        </p>
+      )}
       {phase.state === "none" && (
         <>
           <p className="share-intro">{t.noServer}</p>
@@ -310,7 +316,14 @@ export function FeedbackDialog({ target, context, mail: mailKind = "link", diagn
               {t.cancel}
             </Button>
             <Button variant="primary" type="submit" disabled={busy || (withLog && log.state === "loading")}>
-              {busy ? t.sending : t.send}
+              {busy ? (
+                <>
+                  <WorkingMoon />
+                  {t.sending}
+                </>
+              ) : (
+                t.send
+              )}
             </Button>
           </div>
         </form>

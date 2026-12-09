@@ -198,7 +198,8 @@ The ten rules (ADR-0063):
 6. Press feedback is sized to the control (above), for the pointer only.
 7. Hover shows at once and fades out (120ms).
 8. Loading shows a skeleton in the shape of the real rows, only after 200ms, for at least 400ms. Working is a small
-   moon that fills once over the expected wait. Nothing spins or loops.
+   moon that fills once over the expected wait (`--thoth-dur-working`, 2 s; `ui/WorkingMoon.tsx`), then stays full,
+   beside the words that say what is going on. Nothing spins or loops. Under reduced motion it is a still half moon.
 9. One signal per event. An agent's request shows the card and adds 1 to the bell. Nothing else moves.
 10. Reduced motion: every animation and transition is off, and nothing depends on motion to be understood.
 

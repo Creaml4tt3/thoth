@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ModuleModel, Modules } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
+import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { createModuleService } from "./service.ts";
 import { MeaningCard } from "./MeaningCard.tsx";
@@ -71,30 +72,35 @@ function ModelRow({ model, status, service }: { model: ModuleModel; status: NonN
       {mine && job.state === "downloading" && (
         <div className="update-progress-row">
           <progress className="update-progress" aria-label={t.progressLabel} {...(job.total ? { max: job.total, value: job.received } : {})} />
-          <span className="update-progress-text">{job.received > 0 ? t.progress(job.received, job.total) : t.downloading}</span>
+          <span className="update-progress-text">{job.received > 0 ? t.progress(job.received, job.total) : <><WorkingMoon />{t.downloading}</>}</span>
         </div>
       )}
-      {mine && job.state === "checking" && <p role="status">{t.checking}</p>}
+      {mine && job.state === "checking" && (
+        <p role="status">
+          <WorkingMoon />
+          {t.checking}
+        </p>
+      )}
       <div className="set-actions">
         {mine && job.state === "downloading" ? (
-          <Button variant="ghost" small onClick={() => void service.cancel()}>
+          <Button variant="ghost" onClick={() => void service.cancel()}>
             {t.cancel}
           </Button>
         ) : (
           <>
             {!model.installed && !model.offered && <p className="muted">{t.needsUpdate}</p>}
             {!model.installed && model.offered && (
-              <Button variant="primary" small disabled={busy} onClick={() => void service.install(model.id)}>
+              <Button variant="primary" disabled={busy} onClick={() => void service.install(model.id)}>
                 {t.download(t.mb(model.downloadSize))}
               </Button>
             )}
             {model.update && (
-              <Button variant="primary" small disabled={busy} onClick={() => void service.install(model.id)}>
+              <Button variant="primary" disabled={busy} onClick={() => void service.install(model.id)}>
                 {t.update}
               </Button>
             )}
             {model.installed && (
-              <Button variant="ghost" small disabled={busy} onClick={() => void service.remove(model.id)}>
+              <Button variant="ghost" disabled={busy} onClick={() => void service.remove(model.id)}>
                 {t.remove}
               </Button>
             )}

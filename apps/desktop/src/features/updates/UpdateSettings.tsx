@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { UpdateSettings as HostUpdateSettings } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
+import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { InstallPanel } from "./InstallPanel.tsx";
@@ -79,15 +80,16 @@ function Section({ host, service }: { host: NonNullable<ReturnType<typeof useSes
       )}
       <p className="muted">{t.current(settings.current)}</p>
       <div className="set-actions">
-        <Button variant="ghost" small disabled={!settings.notify || status === "checking"} onClick={() => void service.checkNow()}>
+        <Button variant="ghost" disabled={!settings.notify || status === "checking"} onClick={() => void service.checkNow()}>
           {t.checkNow}
         </Button>
         {status === "available" && latest?.inApp && settings.install !== false && install.phase === "idle" && (
-          <Button variant="primary" small onClick={() => void service.update()}>
+          <Button variant="primary" onClick={() => void service.update()}>
             {t.update}
           </Button>
         )}
         <span role="status" className="muted" data-testid="update-check-status">
+          {status === "checking" && <WorkingMoon />}
           {message}
         </span>
       </div>

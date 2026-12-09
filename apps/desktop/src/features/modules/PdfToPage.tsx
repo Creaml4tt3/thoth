@@ -11,6 +11,7 @@ import { ConflictError } from "@thoth/local-store";
 import type { Modules } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
+import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { targetFolder } from "../shell/target-folder.ts";
@@ -123,7 +124,14 @@ export function PdfToPage({ modules, onClose }: { modules: Modules; onClose(): v
       {state.step === "reading" ? (
         <>
           <p role="status" aria-live="polite">
-            {state.pages > 0 ? t.progress(state.page, state.pages) : t.reading}
+            {state.pages > 0 ? (
+              t.progress(state.page, state.pages)
+            ) : (
+              <>
+                <WorkingMoon />
+                {t.reading}
+              </>
+            )}
           </p>
           {state.pages > 0 && <progress max={state.pages} value={state.page} aria-label={t.title} />}
           <p className="muted small">{t.limit}</p>

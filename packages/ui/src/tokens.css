@@ -196,6 +196,7 @@
   --thoth-dur-swap: 120ms;   /* a skeleton giving way to the content it stood for */
   --thoth-dur-arrive: 300ms;  /* a waiting card arriving at the bottom of the page (spec 5.8), from --thoth-space-3 lower */
   --thoth-arrive-scale: 0.98; /* and from this size */
+  --thoth-dur-working: 2000ms; /* a working moon filling once (ui/WorkingMoon.tsx), then staying full until the work is done */
 
   color-scheme: light;
 }
@@ -370,6 +371,7 @@
  *   page 100ms    a page switch by pointer (none by key)
  *   swap 120ms    a skeleton crossfading to the content (only after one was shown)
  *   arrive 300ms  a waiting card arriving (once; paging and the next card do not move)
+ *   working 2000ms  a working moon filling once (read by ui/WorkingMoon.tsx; still at half when 0)
  */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
@@ -395,6 +397,7 @@
     --thoth-dur-swap: 0ms;
     --thoth-dur-arrive: 0ms;
     --thoth-arrive-scale: 1;
+    --thoth-dur-working: 0ms;
     --thoth-press-icon: 1;
     --thoth-press-pill: 1;
     --thoth-press-wide: 1;
