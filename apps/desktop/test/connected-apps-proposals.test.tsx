@@ -61,8 +61,13 @@ const bell = () => screen.getByRole("button", { name: /^Notifications/ });
 
 async function review(app: Harness) {
   await waitFor(() => expect(bell().getAttribute("aria-label")).toMatch(/unread/));
+  // The bell's entry is the waiting item (spec 5.9): it brings up the card, whose main button opens the review.
   await app.user.click(bell());
-  await app.user.click(await screen.findByRole("button", { name: /proposed changes? to review/ }));
+  const [entry] = await within(screen.getByRole("dialog", { name: "Notifications" })).findAllByRole("button", { name: /proposes changes/ });
+  await app.user.click(entry!);
+  const card = await screen.findByRole("group", { name: /proposes changes/ });
+  await waitFor(() => expect(card.contains(document.activeElement)).toBe(true));
+  await app.user.click(within(card).getByRole("button", { name: "Review changes" }));
   return within(await screen.findByRole("dialog", { name: "Proposed changes" }));
 }
 

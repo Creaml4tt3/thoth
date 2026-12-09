@@ -2,11 +2,12 @@
  * Notifications in the real desktop UI (ADR-0018; Chromium, the real Rust host through the dev bridge, the FAKE Claude
  * Code CLI). A run ends in review while the window is not focused: the system notification is shown (the notification
  * plugin is stood in for by a spy through `window.__THOTH_NOTIFICATION_PLUGIN__`, the same functions the app calls on
- * Tauri's plugin), the bell shows 1 unread, and its entry opens the review. axe checks the bell's list and Settings →
- * Notifications.
+ * Tauri's plugin), the bell shows 1 unread (the run is its waiting item, listed first, spec 5.9), and its entry brings
+ * up the card, whose Review changes opens the review. ⌘K offers "Show what is waiting for you" with the count (spec
+ * 5.10) and opens with no animation. axe checks the bell's list, the palette and Settings → Notifications.
  *
- * It also saves pictures of the bell, its list, the mascot's message and the settings section, light and dark, under
- * tests/.tmp/notifications/ (git-ignored).
+ * It also saves pictures of the bell, its list, the palette, the mascot's message and the settings section, light and
+ * dark, and the list and the palette in Thai, under tests/.tmp/notifications/ (git-ignored).
  */
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -18,6 +19,7 @@ import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
 import { axe, bubble, mascot, openBubble, pickOnly, writeAndStart } from "./assistant.ts";
 import { pickSpace } from "./pick-space.ts";
+import { choose } from "./select.ts";
 
 const SHOTS = join(REPO, "tests", ".tmp", "notifications");
 const PLAN = "# Plan\n\nWe have a cat.\n";
@@ -79,7 +81,7 @@ const bell = (page: Page) => page.getByRole("button", { name: /^Notifications/ }
 const list = (page: Page) => page.getByRole("dialog", { name: "Notifications" });
 const theme = (page: Page, dark: boolean) => page.evaluate((night) => document.documentElement.setAttribute("data-theme", night ? "night" : "light"), dark);
 
-test("a run ends in review while the window is in the background: a system notification, 1 unread, and the entry opens the review", async ({ page }) => {
+test("a run ends in review while the window is in the background: a system notification, 1 unread, and the entry brings up its card", async ({ page }) => {
   // Nothing is asked of the system at start.
   expect(await calls(page)).toEqual([]);
 
@@ -112,11 +114,13 @@ test("a run ends in review while the window is in the background: a system notif
   }
   await page.mouse.move(0, 0);
 
-  // The bell's list: keyboard reachable, Esc returns focus, then the entry opens the review.
+  // The bell's list: keyboard reachable, the run listed once (as what waits, first), Esc returns focus.
   await bell(page).focus();
   await page.keyboard.press("Enter");
   await expect(list(page)).toBeVisible();
+  await expect(list(page).locator(".notif-item")).toHaveCount(1);
   const entry = list(page).getByRole("button", { name: /Changes ready for review/ });
+  await expect(entry).toHaveAttribute("data-kind", "pinned");
   await expect(entry).toBeFocused();
   for (const dark of [false, true]) {
     await theme(page, dark);
@@ -130,13 +134,50 @@ test("a run ends in review while the window is in the background: a system notif
   await page.keyboard.press("Escape");
   await expect(list(page)).toBeHidden();
   await expect(bell(page)).toBeFocused();
-  await page.keyboard.press("Enter");
+
+  // ⌘K: "Show what is waiting for you" with its count, and no animation on the way in.
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: "Search" });
+  await expect(palette).toBeVisible();
+  expect(await palette.evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el.parentElement!, "::before").animationName])).toEqual(["none", "none"]);
+  await page.keyboard.type("> waiting");
+  const waiting = palette.getByRole("option", { name: /^Show what is waiting for you/ });
+  await expect(waiting.locator(".command-count")).toHaveText(", 1");
+  for (const dark of [false, true]) {
+    await theme(page, dark);
+    await page.screenshot({ path: join(SHOTS, `palette-${dark ? "dark" : "light"}.png`), clip: { x: 200, y: 40, width: 800, height: 360 } });
+  }
+  await theme(page, false);
+  await axe(page, ".modal-palette");
+  await page.keyboard.press("Escape");
+  await expect(palette).toBeHidden();
+
+  // The bell's entry brings up the card, focus on its main button; Review changes opens the review.
+  await bell(page).click();
   await entry.click();
+  const card = page.getByRole("region", { name: "Waiting for you" }).getByRole("group", { name: "Changes ready for review" });
+  await expect(card.getByRole("button", { name: "Review changes" })).toBeFocused();
+  await card.getByRole("button", { name: "Review changes" }).click();
   const review = page.getByRole("region", { name: "Review the changes" });
   await expect(review).toBeVisible();
-  await expect(bell(page)).toHaveAccessibleName("Notifications");
+  // It still waits for an answer, so the bell still counts it.
+  await expect(bell(page)).toHaveAccessibleName("Notifications, 1 unread");
   // Nothing was applied: the notification only opened the review.
   expect(await readFile(join(vault, "Notes/Plan.md"), "utf8")).toBe(PLAN);
+
+  // In Thai (spec 3.8): the list and the palette, for the owner's look.
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Appearance" }).click();
+  await choose(page.getByRole("combobox", { name: "Language" }), /ไทย/);
+  await expect(page.locator("html")).toHaveAttribute("lang", "th");
+  await page.getByRole("button", { name: /^การแจ้งเตือน/ }).click();
+  await expect(page.getByRole("dialog", { name: "การแจ้งเตือน" })).toBeVisible();
+  await page.screenshot({ path: join(SHOTS, "list-th.png"), clip: { x: 0, y: 360, width: 560, height: 440 } });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("> รอ");
+  await expect(page.getByRole("option", { name: /^แสดงสิ่งที่รอคุณอยู่/ })).toBeVisible();
+  await page.screenshot({ path: join(SHOTS, "palette-th.png"), clip: { x: 200, y: 40, width: 800, height: 360 } });
 });
 
 test("Settings → Notifications: switches that are kept, and pass axe in light and dark", async ({ page }) => {

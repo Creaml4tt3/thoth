@@ -326,6 +326,15 @@ describe("what animates, and how", () => {
     expect(Object.values(FILES).join("\n")).not.toContain("data-theme-changing");
   });
 
+  it("opens and closes the ⌘K palette with no animation, its scrim neither (motion rule 1, spec 5.10)", () => {
+    const off = motionDeclarations.filter((d) => d.prop === "animation" && d.value === "none" && d.rule.selector.includes(".modal-scrim-palette"));
+    const selectors = off.flatMap((d) => d.rule.selector.split(",").map((x) => x.trim()));
+    expect(selectors).toEqual(expect.arrayContaining([".modal-scrim-palette::before", ".modal-scrim-palette .modal", '.modal-scrim-palette[data-state="closing"]::before', '.modal-scrim-palette[data-state="closing"] .modal']));
+    // Later in the file than the dialog's own motion, at the same weight or more, so it wins.
+    const dialog = rules.findIndex((r) => r.selector === '.modal-scrim[data-state="closing"] .modal');
+    expect(rules.indexOf(off[0]!.rule)).toBeGreaterThan(dialog);
+  });
+
   it("keeps dialogs and menus short: nothing uses the slow duration but the first-run screens", () => {
     const slow = motionDeclarations.filter((d) => d.value.includes("--thoth-dur-slow")).map((d) => d.rule.selector).sort();
     expect(slow).toEqual([".first-copy", ".first-ibis", ".first-stage", ".onboarding-inner", ".signin-card"]); // the first screen's three parts arrive together (2026-11-16)

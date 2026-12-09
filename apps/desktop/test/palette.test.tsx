@@ -4,7 +4,8 @@ import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, editorBox, openApp, screen, waitFor, within, type Harness } from "./support/render.tsx";
-import { tempDirs } from "./support/node-platform.ts";
+import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
+import { FakeConnectedApps } from "./support/connected-apps.ts";
 import { ALPHA, BETA, seed } from "./support/fixtures.ts";
 import { setDefaultEditorMode } from "@thoth/app-ui/editor/mode.ts";
 import { setLangPreference } from "../src/strings/index.ts";
@@ -59,6 +60,38 @@ async function run(app: Harness, what: string) {
   await app.user.keyboard("{Enter}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
 }
+
+describe("Show what is waiting for you (spec 5.10)", () => {
+  it("is offered only while something waits, with the card's count, and brings the card up with focus on it", async () => {
+    const apps = new FakeConnectedApps();
+    apps.state = { ...apps.state, enabled: true, listening: true };
+    const app = await openApp(root, {}, createNodePlatform({ vault: root, connectedApps: apps }));
+    await waitFor(() => expect(current()).toBe("Alpha"));
+    await editorBox();
+    const ids = (dialog: HTMLElement) => options(dialog).filter((o) => o?.startsWith("Show what is waiting"));
+    let dialog = await palette(app, "show");
+    expect(ids(dialog)).toEqual([]);
+    expect(options(dialog)).toContain("Show notifications");
+    await app.user.keyboard("{Escape}");
+
+    // Two apps ask: two cards, so the count is 2. The card arrives without taking focus.
+    apps.connect("Claude Desktop");
+    apps.connect("Cursor");
+    const card = await screen.findByRole("region", { name: "Waiting for you" });
+    await within(card).findByText("1 of 2");
+    expect(card.contains(document.activeElement)).toBe(false);
+    // Folded with Later, then brought back from ⌘K.
+    await app.user.click(within(card).getByRole("button", { name: "Later" }));
+    dialog = await palette(app, "waiting");
+    const option = within(dialog).getByRole("option", { name: /^Show what is waiting for you/ });
+    expect(option.querySelector(".command-count")?.textContent).toBe(", 2");
+    await app.user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+    const asked = await screen.findByRole("group", { name: "Let “Claude Desktop” read your notes?" });
+    // The safe button: a permission is answered only by its own click.
+    await waitFor(() => expect(document.activeElement).toBe(within(asked).getByRole("button", { name: "Don’t allow" })));
+  });
+});
 
 describe("the palette", () => {
   it("says how to reach commands, and lists them for a bare >", async () => {

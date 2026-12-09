@@ -37,6 +37,8 @@ interface Base {
   title: string;
   /** A short line under the title (the agent or app). */
   meta?: string;
+  /** Thoth's own run this is: its notification is this item while it waits, so the bell lists and counts it once. */
+  runId?: string;
 }
 
 export interface ChangesItem extends Base {
@@ -65,7 +67,6 @@ const sources = new Map<string, readonly WaitingItem[]>();
  * source offers something else under that id (it dropped it, or the same app proposed again).
  */
 const held = new Map<string, WaitingItem | null>();
-let heldSnapshot: ReadonlySet<string> = new Set();
 /** When each item was first offered: the card's order, kept while it waits. */
 const since = new Map<string, number>();
 let order = 0;
@@ -78,7 +79,6 @@ function publish(): void {
   for (const id of since.keys()) if (!ids.has(id)) since.delete(id);
   for (const item of all) if (!since.has(item.id)) since.set(item.id, ++order);
   for (const [id, sent] of held) if (sent && !all.includes(sent)) held.delete(id);
-  heldSnapshot = new Set(held.keys());
   snapshot = all.filter((i) => !held.has(i.id)).sort((a, b) => since.get(a.id)! - since.get(b.id)!);
   for (const listener of listeners) listener();
 }
@@ -108,9 +108,20 @@ export function useWaiting(): readonly WaitingItem[] {
   return useSyncExternalStore(subscribe, () => snapshot);
 }
 
-/** The ids of declined items kept off the card (useProposalsEntry leaves them out of the bell's count). */
-export function useHeld(): ReadonlySet<string> {
-  return useSyncExternalStore(subscribe, () => heldSnapshot);
+const showing = new Set<(id: string | undefined) => void>();
+
+/**
+ * Brings the card up, unfolded, at `id` (else the one it shows), with focus on its safe button: the bell's waiting
+ * entries and ⌘K's "Show what is waiting for you" (spec 5.9, 5.10), where the person asked for it.
+ */
+export function showWaiting(id?: string): void {
+  for (const show of showing) show(id);
+}
+
+/** The card listens here (WaitingCard.tsx). */
+export function onShowWaiting(show: (id: string | undefined) => void): () => void {
+  showing.add(show);
+  return () => void showing.delete(show);
 }
 
 export interface UndoLabels {

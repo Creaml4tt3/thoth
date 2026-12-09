@@ -91,8 +91,10 @@ h1, h2, h3, p { margin: 0; }
 .modal-scrim-palette::before { background: rgb(var(--thoth-ink) / 0.18); }
 [data-theme="night"] .modal-scrim-palette::before { background: rgb(0 0 0 / 0.45); }
 @media (prefers-color-scheme: dark) { [data-theme="system"] .modal-scrim-palette::before { background: rgb(0 0 0 / 0.45); } }
-.modal-palette { width: min(640px, 100%); padding: 0 0 8px; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg); border: 1px solid var(--thoth-border); gap: 0; }
-.palette-input { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--thoth-border); color: var(--thoth-ink-tertiary); }
+/* Raised paper like the menus. It opens and closes with no animation: ⌘K is used all day (motion rule 1, spec 5.10). */
+.modal-palette { width: min(var(--thoth-palette-width), 100%); padding: 0 0 8px; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); gap: 0; }
+.modal-scrim-palette::before, .modal-scrim-palette .modal, .modal-scrim-palette[data-state="closing"]::before, .modal-scrim-palette[data-state="closing"] .modal { animation: none; }
+.palette-input { display: flex; align-items: center; gap: 10px; height: var(--thoth-space-12); padding: 0 16px; border-bottom: 1px solid var(--thoth-border); color: var(--thoth-ink-tertiary); }
 .palette-input .input { flex: 1; height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: 16px; color: var(--thoth-ink-primary); outline: none; }
 /* The input has no box, so the focus ring sits on the whole input row (DESIGN.md §6: 2px Moon). */
 .palette-input:has(.input:focus-visible) { box-shadow: inset 0 -2px 0 var(--thoth-accent); }

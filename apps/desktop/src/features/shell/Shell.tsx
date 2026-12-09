@@ -77,6 +77,7 @@ import { openBoardFromPage } from "../board/from-page.ts";
 import { hasOverlayTitleBar } from "../../platform/window-glass.ts";
 import { SkyLine } from "./SkyLine.tsx";
 import { WaitingCard } from "./WaitingCard.tsx";
+import { showWaiting, useWaiting } from "./waiting.ts";
 import { usePageFade } from "./page-fade.ts";
 
 const noSubscribe = () => () => undefined;
@@ -149,6 +150,7 @@ export function Shell() {
   const [daily, setDaily] = useState<DailySettings>(DEFAULT_DAILY);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const waiting = useWaiting();
   const directory = useSyncExternalStore(servers.subscribe, servers.getState);
   const target = tabs.active.target;
   const path = target.kind === "page" ? target.path : null;
@@ -395,6 +397,8 @@ export function Shell() {
     showShortcuts: () => setDialog({ kind: "shortcuts" }),
     sendFeedback: () => setDialog({ kind: "feedback" }),
     openNotifications: () => setNotificationsOpen(true),
+    // The same list the card and the bell show, so the three never disagree (spec 5.10).
+    showWaiting: { count: waiting.length, run: () => showWaiting() },
     leaveSpace: leave,
     // The Daily note switch off (O3) hides the app's own ways in; agents still add to today's page.
     ...(daily.on ? { openToday: () => openToday() } : {}),

@@ -20,6 +20,8 @@ export interface Command {
   shortcut?: string;
   /** More words that find it (not shown). */
   keywords?: string;
+  /** How many it is about, shown at its end ("Show what is waiting for you", spec 5.10). */
+  count?: number;
   run(): void;
 }
 
@@ -74,6 +76,8 @@ export interface CommandActions {
   openAssistantSettings?(): void;
   /** Opens the notification list (the bell in the sidebar). */
   openNotifications?(): void;
+  /** What waits for an answer (the desktop's waiting card, spec 5.10): offered only while something waits. */
+  showWaiting?: { count: number; run(): void };
   /** Home (ADR-0029): recent pages and favorites (the web). */
   goHome?(): void;
   /** Today's page in the Private Space (the desktop only, ADR-0051 rule 13). */
@@ -164,6 +168,7 @@ export function buildCommands(a: CommandActions, strings: Strings, client: Clien
   if (a.toggleAssistantSize) add("assistant.size", t.assistantSize, a.toggleAssistantSize, { ...key("assistant.size"), keywords: "mascot compact full small big" });
   if (a.openAssistantSettings) add("assistant.settings", t.assistantSettings, a.openAssistantSettings, { keywords: "agent hub ai claude codex history usage permissions mascot preferences" });
   if (a.openNotifications) add("notifications.open", t.notifications, a.openNotifications, { keywords: "bell notification unread alerts done failed" });
+  if (a.showWaiting && a.showWaiting.count > 0) add("waiting.show", t.showWaiting, a.showWaiting.run, { count: a.showWaiting.count, keywords: "waiting approve approval review allow apply decline card changes permission" });
   if (a.goHome) add("home.open", t.goHome, a.goHome, { ...key("home.open"), keywords: "home start recent favorites dashboard" });
   if (a.openToday) add("today.open", t.openToday, a.openToday, { ...key("today.open"), keywords: "today daily journal note date diary" });
   if (a.openTimeline) add("timeline.open", t.openTimeline, a.openTimeline, { keywords: "timeline date dates day days journal history recent edited tags calendar" });

@@ -12,8 +12,9 @@ interface Props {
   /** Opens what an entry is about (a run, a page, a folder). */
   onOpenTarget(target: NotificationTarget): void;
   /**
-   * Something waiting for the person, shown first in the list for as long as it waits and counted in the badge (the
-   * desktop's proposed changes from connected apps, ADR-0048). Not a notification: "Mark all read" and "Clear" leave it.
+   * What waits for the person (spec 5.9): shown first in the list for as long as it waits and counted in the badge (the
+   * desktop's waiting card items, ADR-0048, and agents' team memories). Not a notification: "Mark all read" and
+   * "Clear" leave it.
    */
   pinned?: Pinned | null | readonly (Pinned | null)[];
 }
@@ -27,11 +28,13 @@ const MARGIN = 8;
  * the list is a non-modal dialog right after the bell in the focus order. Arrows move between entries, Esc closes
  * and returns focus to the bell, a click elsewhere or focus leaving closes it.
  */
-interface Pinned {
+export interface Pinned {
   count: number;
   title: string;
   body: string;
   onOpen(): void;
+  /** The notifications that are this same thing (a run's "ready for review"): left out while it waits, so it is listed once. */
+  covers?: (entry: NotificationEntry) => boolean;
 }
 
 export function NotificationBell({ center, open, onOpenChange, onOpenTarget, pinned }: Props) {
@@ -108,7 +111,9 @@ export function NotificationBell({ center, open, onOpenChange, onOpenTarget, pin
   const time = new Intl.DateTimeFormat(strings.lang, { hour: "numeric", minute: "2-digit" });
   const waitingList = (Array.isArray(pinned) ? pinned : [pinned]).filter((p): p is Pinned => p !== null && p !== undefined && p.count > 0);
   const waiting = waitingList.length > 0 ? waitingList : null;
-  const count = state.unread + waitingList.reduce((n, p) => n + p.count, 0);
+  const entries = state.entries.filter((e) => !waitingList.some((w) => w.covers?.(e)));
+  const unread = entries.filter((e) => !e.read).length;
+  const count = unread + waitingList.reduce((n, p) => n + p.count, 0);
   const label = count > 0 ? t.bellUnread(count) : t.bell;
 
   return (
@@ -150,7 +155,7 @@ export function NotificationBell({ center, open, onOpenChange, onOpenTarget, pin
           <div className="notif-head">
             <h2 id={headingId}>{t.heading}</h2>
             <span className="notif-actions">
-              <Button variant="quiet" small disabled={state.unread === 0} onClick={() => center.markAllRead()}>
+              <Button variant="quiet" small disabled={unread === 0} onClick={() => center.markAllRead()}>
                 {t.markAllRead}
               </Button>
               <Button variant="quiet" small disabled={state.entries.length === 0} onClick={clear}>
@@ -160,8 +165,8 @@ export function NotificationBell({ center, open, onOpenChange, onOpenTarget, pin
           </div>
           {waiting && (
             <ul className="notif-list notif-pinned">
-              {waiting.map((w) => (
-                <li key={w.title}>
+              {waiting.map((w, i) => (
+                <li key={`${i}\n${w.title}`}>
                   <button
                     type="button"
                     className="notif-item"
@@ -179,11 +184,11 @@ export function NotificationBell({ center, open, onOpenChange, onOpenTarget, pin
               ))}
             </ul>
           )}
-          {state.entries.length === 0 ? (
+          {entries.length === 0 ? (
             !waiting && <p className="notif-empty muted">{t.empty}</p>
           ) : (
             <ul className="notif-list">
-              {state.entries.map((entry) => {
+              {entries.map((entry) => {
                 const text = describeNotification(entry.event, t);
                 return (
                   <li key={entry.id}>

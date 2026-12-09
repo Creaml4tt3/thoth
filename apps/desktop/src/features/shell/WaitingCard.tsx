@@ -19,7 +19,7 @@ import { toast } from "@thoth/app-ui/ui/toast.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { useRunWaiting } from "../agents/waiting.ts";
 import { headArt } from "../mascot/MascotArt.tsx";
-import { useWaiting, type WaitingItem, type WaitingWho } from "./waiting.ts";
+import { onShowWaiting, useWaiting, type WaitingItem, type WaitingWho } from "./waiting.ts";
 
 /** How long the next card ignores clicks after an answer (DECISIONS.md, Agent cards). */
 export const NEXT_CARD_MS = 600;
@@ -87,6 +87,19 @@ export function WaitingCard({ here }: { here: string }) {
     coolTimer.current = setTimeout(() => setCooling(false), NEXT_CARD_MS);
   }, [item?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- only a change of the card on screen counts
   useEffect(() => () => clearTimeout(coolTimer.current), []);
+
+  // The bell's entry or ⌘K asked for it: that item, unfolded, with focus on its safe button.
+  const [, setAsked] = useState(0);
+  useEffect(
+    () =>
+      onShowWaiting((id) => {
+        if (id) setCurrentId(id);
+        focusTo.current = "card";
+        setFolded(false);
+        setAsked((n) => n + 1);
+      }),
+    [],
+  );
 
   // Room under the writing: the page's scroll area grows by the card's height (shell.css adds the 16 px).
   const shown = item !== undefined;

@@ -66,13 +66,20 @@ export function useCommandMode(query: string, commands: readonly Command[], onRu
 
 /** The list of matching commands, each with its shortcut. */
 export function CommandOptions({ mode }: { mode: CommandMode }) {
-  const t = useStrings().keyboard.palette;
+  const { keyboard, lang } = useStrings();
+  const t = keyboard.palette;
   return (
     <>
       <ul id={mode.listId} role="listbox" aria-label={t.commands} className="results">
         {mode.items.map((command, i) => (
           <li key={command.id} id={`${mode.listId}-${i}`} role="option" aria-selected={i === mode.active} className="result result-command" onMouseEnter={() => mode.setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => mode.run(command)}>
             <span>{command.title}</span>
+            {command.count !== undefined && (
+              <span className="command-count">
+                <span className="sr-only">, </span>
+                {command.count.toLocaleString(lang)}
+              </span>
+            )}
             {command.shortcut && <kbd className="shortcut">{command.shortcut}</kbd>}
           </li>
         ))}

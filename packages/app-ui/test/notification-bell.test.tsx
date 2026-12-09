@@ -5,26 +5,26 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { en } from "../src/strings/index.ts";
 import { createNotificationCenter, type NotificationCenter, type NotificationTarget } from "../src/notifications/core.ts";
-import { NotificationBell } from "../src/notifications/NotificationBell.tsx";
+import { NotificationBell, type Pinned } from "../src/notifications/NotificationBell.tsx";
 
 afterEach(cleanup);
 
-function Harness({ center, onOpen }: { center: NotificationCenter; onOpen(target: NotificationTarget): void }) {
+function Harness({ center, onOpen, pinned }: { center: NotificationCenter; onOpen(target: NotificationTarget): void; pinned?: readonly Pinned[] }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="shell">
       <button type="button">Before</button>
-      <NotificationBell center={center} open={open} onOpenChange={setOpen} onOpenTarget={onOpen} />
+      <NotificationBell center={center} open={open} onOpenChange={setOpen} onOpenTarget={onOpen} {...(pinned ? { pinned } : {})} />
       <button type="button">After</button>
     </div>
   );
 }
 
-function setup() {
+function setup(pinned?: readonly Pinned[]) {
   const center = createNotificationCenter({ strings: () => en.notifications, now: () => Date.UTC(2026, 9, 25, 9, 30) });
   const onOpen = vi.fn();
   const user = userEvent.setup();
-  render(<Harness center={center} onOpen={onOpen} />);
+  render(<Harness center={center} onOpen={onOpen} {...(pinned ? { pinned } : {})} />);
   return { center, onOpen, user };
 }
 
@@ -127,5 +127,51 @@ describe("the notification bell", () => {
     const time = panel().querySelector("time")!;
     expect(time.getAttribute("datetime")).toBe("2026-10-25T09:30:00.000Z");
     expect(time.textContent).toBe(new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }).format(Date.UTC(2026, 9, 25, 9, 30)));
+  });
+
+  it("lists what waits first and counts it in the badge; Mark all read and Clear leave it (spec 5.9)", async () => {
+    const opened = vi.fn();
+    const { center, user } = setup([
+      { count: 1, title: "Claude proposes changes", body: "In Notes", onOpen: opened },
+      { count: 1, title: "Changes ready for review", body: "Claude Code", onOpen: () => undefined },
+    ]);
+    act(() => void center.push({ kind: "importDone", jobId: "j1", folder: "Imported", pages: 2 }));
+    expect(bell().getAttribute("aria-label")).toBe("Notifications, 3 unread");
+    expect(screen.getByTestId("notification-badge").textContent).toBe("3");
+    await user.click(bell());
+    const titles = () => [...panel().querySelectorAll(".notif-title")].map((e) => e.textContent);
+    expect(titles()).toEqual(["Claude proposes changes", "Changes ready for review", "Import complete"]);
+    await user.click(within(panel()).getByRole("button", { name: "Mark all read" }));
+    expect(bell().getAttribute("aria-label")).toBe("Notifications, 2 unread");
+    await user.click(within(panel()).getByRole("button", { name: "Clear" }));
+    expect(titles()).toEqual(["Claude proposes changes", "Changes ready for review"]);
+    await user.click(within(panel()).getByRole("button", { name: /Claude proposes changes/ }));
+    expect(opened).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull();
+  });
+
+  it("leaves out a notification a waiting item covers, so one event is listed and counted once", async () => {
+    const { center, user } = setup([{ count: 1, title: "Changes ready for review", body: "Claude Code", onOpen: () => undefined, covers: (e) => e.event.kind === "agentReview" }]);
+    act(() => {
+      center.push({ kind: "agentReview", runId: "run_1", agent: "Claude Code", pages: ["Plan"] });
+      center.push({ kind: "importDone", jobId: "j1", folder: "Imported", pages: 2 });
+    });
+    expect(bell().getAttribute("aria-label")).toBe("Notifications, 2 unread");
+    await user.click(bell());
+    expect([...panel().querySelectorAll(".notif-title")].map((e) => e.textContent)).toEqual(["Changes ready for review", "Import complete"]);
+  });
+});
+
+describe("the notification centre", () => {
+  it("adds an entry already counted elsewhere as read, and a repeat keeps an entry's read state", () => {
+    const center = createNotificationCenter({ strings: () => en.notifications, now: () => 0 });
+    const entry = center.push({ kind: "agentReview", runId: "run_1", agent: "Claude Code", pages: [] }, { read: true });
+    expect(entry.read).toBe(true);
+    expect(center.getState().unread).toBe(0);
+    expect(center.getState().latest?.id).toBe(entry.id);
+    center.push({ kind: "importDone", jobId: "j1", folder: "Imported", pages: 2 });
+    center.markRead(center.getState().entries[0]!.id);
+    expect(center.push({ kind: "importDone", jobId: "j1", folder: "Imported", pages: 2 }).read).toBe(true);
+    expect(center.getState().unread).toBe(0);
   });
 });

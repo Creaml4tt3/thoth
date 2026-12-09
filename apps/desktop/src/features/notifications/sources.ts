@@ -55,7 +55,8 @@ export function watchAgentRuns(agents: AgentsService, center: NotificationCenter
     if (!RUNNING.has(before) || RUNNING.has(state.phase) || !state.record) return;
     if (state.phase !== "review" && state.phase !== "finished") return;
     const event = runEvent(state.record);
-    if (event) center.push(event);
+    // Changes to review wait on the card (agents/waiting.ts) and the bell counts that once (spec 5.9): the entry is history.
+    if (event) center.push(event, { read: state.phase === "review" && (state.changes?.length ?? 0) > 0 });
   });
 }
 

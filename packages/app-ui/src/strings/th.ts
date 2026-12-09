@@ -657,10 +657,11 @@ export const th: Strings = {
       deleteWorkspace: (workspace) => `ลบเวิร์กสเปซ ${workspace}…`,
       theme: (name) => `เปลี่ยนธีม: ${name}`,
       settings: "เปิดการตั้งค่า",
-      ask: "ถาม Thoth",
+      ask: "ถามผู้ช่วย", // REVIEW
       assistantSize: "ย่อหรือขยายผู้ช่วย",
       assistantSettings: "เปิดการตั้งค่าผู้ช่วย",
       notifications: "แสดงการแจ้งเตือน",
+      showWaiting: "แสดงสิ่งที่รอคุณอยู่", // REVIEW
       openToday: "เปิดหน้าของวันนี้", // REVIEW
       goHome: "ไปหน้าแรก", // REVIEW
       openTimeline: "เปิดไทม์ไลน์", // REVIEW
