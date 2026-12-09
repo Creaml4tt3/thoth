@@ -29,6 +29,7 @@
   --thoth-tracking-display: -0.035em;
   --thoth-tracking-heading: -0.015em;
   --thoth-tracking-h1: -0.022em;                                      /* the page title (--thoth-text-h1) */
+  --thoth-tracking-h2: -0.012em;                                      /* a page's H2 (--thoth-text-doc-h2), both editors */
   --thoth-tracking-label: 0.06em;
   --thoth-label-case: uppercase;
 
@@ -161,6 +162,8 @@
   /* The bottom stack of the page panel: the toast sits this far above the card (spec 5.8), and its icon's circle. */
   --thoth-stack-gap: 10px;
   --thoth-badge: 20px;
+  /* A to-do box in a page (both editors), drawn inside a 24px target. */
+  --thoth-check: 20px;
 
   /* Motion — calm, quick, purposeful (see the "Motion" note at the end of this file).
      Durations: instant for dense list hovers, fast for popovers, tab and tree changes and colour changes, base for

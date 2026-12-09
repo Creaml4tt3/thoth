@@ -87,7 +87,7 @@ Verified rendering: 256 / 96 / 48 / 24 / 16px on Night and Paper. Not yet done:
 |---|---|
 | display | 600, 40–72px, 1.02 (onboarding's headline: 700, 44–76px, like the site) |
 | h1 / h2 / h3 | 40 / 28 / 20px, weight 600 (interface and the page title); the page title tracks −0.022em (`--thoth-tracking-h1`) |
-| doc-h1 / doc-h2 | 32px 700 / 22px 600: headings inside a page, in both editors; H3–H6 17px 600 |
+| doc-h1 / doc-h2 | 32px 700 / 22px 600: headings inside a page, in both editors; H3–H6 17px 600. An H2 tracks −0.012em (`--thoth-tracking-h2`) with 32px above and 8px below in Blocks |
 | body | 16px / 1.7, both editors |
 | UI | 450 14px / 20px: Settings rows, dialogs, forms |
 | chrome | 450 13px / 20px: the sidebar, the tab bar, menus, the ⌘K list, cards |
@@ -96,6 +96,11 @@ Verified rendering: 256 / 96 / 48 / 24 / 16px on Night and Paper. Not yet done:
 
 Thai at 13px: Noto Sans Thai has stacked marks above and below, so chrome rows are 28px and Thai text in them is
 never clipped; `:lang(th)` keeps its looser line height (`apps/desktop/src/fonts/fonts.css`).
+
+In Blocks the page's first `# ` heading is its title, in the h1 style. Paragraphs and lists have 12px below them. A
+to-do box is 20px (`--thoth-check`) in a 24px target, and its tick pops in on the spring. A quote sits on a soft panel
+(the hover wash, 8px corners, 12px by 16px inside). The crumb and the page's dates share one quiet line above the
+title. Plain keeps the body sans and its line height.
 
 Tables in a page have row lines only, with grey header text.
 

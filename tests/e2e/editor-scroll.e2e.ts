@@ -15,7 +15,7 @@ import { pickSpace } from "./pick-space.ts";
 
 const line = (i: number) => `Line ${i} of a long page, with enough words to read like a sentence.`;
 // A divider half way down: ArrowDown selects it as a block, the next one leaves it.
-const PAGE = `# Long\n\n${Array.from({ length: 80 }, (_, i) => (i === 40 ? `---\n\n${line(i + 1)}` : line(i + 1))).join("\n\n")}\n`;
+const PAGE = `# Long\n\n${Array.from({ length: 80 }, (_, i) => (i === 40 ? `---\n\n${line(i + 1)}` : i === 10 ? `## A heading\n\n${line(i + 1)}` : line(i + 1))).join("\n\n")}\n`;
 
 let built: { dist: string; bridgeDir: string; binary: string };
 let scratch: string;
@@ -32,6 +32,7 @@ test.beforeEach(async ({ page }) => {
   const vault = join(scratch, "Vault");
   await mkdir(vault, { recursive: true });
   await writeFile(join(vault, "Long.md"), PAGE);
+  await writeFile(join(vault, "Other.md"), "# Other\n\nAnother page.\n");
   bridge = await startBridge({ dist: built.dist, bridgeDir: built.bridgeDir, host: { binary: built.binary, pickVault: vault, dataDir: join(scratch, "data") } });
   await page.addInitScript(bridge.initScript);
   await page.goto(bridge.url);
@@ -179,4 +180,51 @@ test("Plain mode moves a line at a time too", async ({ page }) => {
   }
   expectSteps(start, tops, 1);
   expect(tops.at(-1)!).toBeGreaterThan(start);
+});
+
+test("the 0.15 type (spec 3.2, 7): body 16/1.7 in both modes, the title 40/600 at -0.022em, 32px above an H2 and 8 below", async ({ page }) => {
+  const box = await openLong(page);
+  const look = (selector: string) =>
+    page.locator(selector).first().evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { size: s.fontSize, line: s.lineHeight, weight: s.fontWeight, tracking: s.letterSpacing, above: s.marginTop, below: s.marginBottom };
+    });
+  expect(await look(".prose > h1:first-child")).toMatchObject({ size: "40px", weight: "600", tracking: "-0.88px" });
+  expect(await look(".prose > p")).toMatchObject({ size: "16px", line: "27.2px" });
+  expect(await look(".prose > h2")).toMatchObject({ above: "32px", below: "8px" });
+  await expect(box).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+E");
+  await expect(page.locator(".cm-content")).toBeFocused();
+  expect(await look(".plain-editor .cm-editor")).toMatchObject({ size: "16px", line: "27.2px" });
+});
+
+test("a page fading in never moves the caret put in it while it fades", async ({ page }) => {
+  const box = await openLong(page);
+  // A second tab, then back to Long with the pointer: Long fades in, and the caret is put while it does.
+  await page.getByRole("tree", { name: "Pages in this Private Space" }).getByRole("treeitem", { name: "Other", exact: true }).click({ modifiers: ["ControlOrMeta"] });
+  await page.getByRole("tab", { name: /Other/ }).click();
+  await expect(page.getByRole("textbox", { name: /page content/i })).toContainText("Another page.");
+  await settled(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __fade: boolean };
+    w.__fade = false;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      const made = animate.apply(this, args);
+      if (made.id === "thoth-page-fade") w.__fade = true;
+      return made;
+    };
+  });
+  await page.getByRole("tab", { name: /Long/ }).click();
+  await box.getByText("Line 6 of a long page").click();
+  expect(await page.evaluate(() => (window as unknown as { __fade: boolean }).__fade)).toBe(true);
+  const caret = () => page.evaluate(() => ({ line: getSelection()?.focusNode?.parentElement?.closest("p")?.textContent, at: getSelection()?.focusOffset }));
+  const before = await caret();
+  const top = await scrollTop(page);
+  await settled(page);
+  await frames(page);
+  expect(await caret()).toEqual(before);
+  expect(before.line).toMatch(/^Line 6 of a long page/);
+  expect(await scrollTop(page)).toBe(top);
+  await expect(box).toBeFocused();
 });

@@ -74,7 +74,7 @@ function useNarrow(el: RefObject<HTMLElement | null>, below: number): boolean {
   return narrow;
 }
 
-function Breadcrumbs({ badge, parts, onCrumb, onBadge, status, announce, onHistory, children }: PageFrameProps["crumbs"] & { status: SaveStatus; announce: string; onHistory?: (() => void) | undefined; children?: ReactNode }) {
+function Breadcrumbs({ badge, parts, onCrumb, onBadge, info, status, announce, onHistory, children }: PageFrameProps["crumbs"] & { info?: ReactNode; status: SaveStatus; announce: string; onHistory?: (() => void) | undefined; children?: ReactNode }) {
   const t = useStrings().editor;
   const header = useRef<HTMLElement>(null);
   const compact = useNarrow(header, HEADER_COMPACT_BELOW);
@@ -144,6 +144,8 @@ function Breadcrumbs({ badge, parts, onCrumb, onBadge, status, announce, onHisto
           })}
         </ol>
       </nav>
+      {/* The dates share the crumb's line (spec 5.7); they give way first when the line is short. */}
+      {info && <p className="page-info">{info}</p>}
       <div className="crumb-tools">
         {/* Not a live region: autosave would announce on every pause in typing. Failures are spoken by the alert below. */}
         <span className="save-status" data-state={status}>
@@ -282,7 +284,7 @@ function PageFrameReady(props: PageFrameProps) {
   useHistoryRequest(history ? modeKey.page : null, (select) => setHistoryOpen(select === undefined ? {} : { select }));
   const historySource = useMemo(() => (history && session ? history.source(session) : null), [history, session]);
 
-  // "Created … · Edited … by …" under the breadcrumbs, outside the page's text.
+  // "Created … · Edited … by …" on the breadcrumbs' line, outside the page's text.
   const nameOf = props.nameOf;
   const infoText = useMemo(() => pageInfoText(state.dates, t.pageInfo, strings.lang, nameOf), [state.dates, t.pageInfo, strings.lang, nameOf]);
 
@@ -414,22 +416,27 @@ function PageFrameReady(props: PageFrameProps) {
 
   return (
     <section className="page-view" aria-label={props.label}>
-      <Breadcrumbs {...props.crumbs} status={state.save} announce={announce} onHistory={history ? () => setHistoryOpen({}) : undefined}>
+      <Breadcrumbs
+        {...props.crumbs}
+        info={
+          state.phase === "ready" && infoText ? (
+            // On a workspace page the dates open its History (ADR-0059): who edited it, and what they changed.
+            history && store.kind === "workspace" ? (
+              <button type="button" className="page-info-link" onClick={() => setHistoryOpen({})}>
+                {infoText}
+              </button>
+            ) : (
+              infoText
+            )
+          ) : null
+        }
+        status={state.save}
+        announce={announce}
+        onHistory={history ? () => setHistoryOpen({}) : undefined}
+      >
         {props.actions}
         <ModeSwitch mode={mode} disabled={!canSwitch} onChange={switchMode} />
       </Breadcrumbs>
-      {state.phase === "ready" && infoText && (
-        <p className="page-info">
-          {/* On a workspace page the line opens its History (ADR-0059): who edited it, and what they changed. */}
-          {history && store.kind === "workspace" ? (
-            <button type="button" className="page-info-link" onClick={() => setHistoryOpen({})}>
-              {infoText}
-            </button>
-          ) : (
-            infoText
-          )}
-        </p>
-      )}
       <div className="page-scroll">
         <div className="page-col">
           {state.phase === "missing" && (
