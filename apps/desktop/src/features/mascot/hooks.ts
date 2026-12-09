@@ -82,6 +82,50 @@ export function useMascotState(agents: AgentsService, bubbleOpen: boolean, now: 
   return state;
 }
 
+/**
+ * True once nothing happened in the window (pointer, keys, wheel) for `ms` while `enabled`; any of those resets it.
+ * The doze's clock (spec 5.11): it is started again whenever `enabled` turns on.
+ */
+export function useQuiet(ms: number, enabled: boolean): boolean {
+  const [quiet, setQuiet] = useState(false);
+  useEffect(() => {
+    setQuiet(false);
+    if (!enabled) return;
+    let timer = setTimeout(() => setQuiet(true), ms);
+    const wake = () => {
+      clearTimeout(timer);
+      setQuiet(false);
+      timer = setTimeout(() => setQuiet(true), ms);
+    };
+    const events = ["pointerdown", "pointermove", "keydown", "wheel"] as const;
+    for (const e of events) window.addEventListener(e, wake, { capture: true, passive: true });
+    return () => {
+      clearTimeout(timer);
+      for (const e of events) window.removeEventListener(e, wake, true);
+    };
+  }, [ms, enabled]);
+  return quiet;
+}
+
+/** The window is visible and focused (it goes to sleep in place otherwise). */
+export function useWindowActive(): boolean {
+  const [active, setActive] = useState(() => typeof document === "undefined" || document.visibilityState !== "hidden");
+  useEffect(() => {
+    const visibility = () => setActive(document.visibilityState !== "hidden" && (typeof document.hasFocus !== "function" || document.hasFocus()));
+    const focus = () => setActive(document.visibilityState !== "hidden");
+    const blur = () => setActive(false);
+    window.addEventListener("focus", focus);
+    window.addEventListener("blur", blur);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("blur", blur);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
+  return active;
+}
+
 /** The window's inner size, live. */
 export function useWindowSize(): { width: number; height: number } {
   const [size, setSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));

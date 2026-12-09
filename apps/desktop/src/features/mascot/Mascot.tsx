@@ -13,6 +13,13 @@
  *   while you type in a page or when the window is narrow. Both versions are one drawing (MascotArt), so they show the
  *   same state and the switch is a morph.
  * - It faces the middle of the window: the beak points right on the left half, left on the right half.
+ *
+ * Since 0.15.0 (spec 5.11) Thoth lives in the sidebar footer's Assistant button (AssistantButton.tsx) and is out on
+ * the page only after an Ask: the first pointer open of a session flies it out (at most --thoth-dur-flight), later
+ * pointer opens fade it in, a key shows it at once. The Ask box never waits for any of that. Out and idle it blinks
+ * every 4 to 8 s; with Doze when quiet on, 30 s without the person (the box closed, nothing working) closes its eyes,
+ * and 1.4 s later it fades home. In the background it sleeps in place, as before. Reduced motion and Motion Off: no
+ * flight, no blink, no fade.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
@@ -23,10 +30,10 @@ import { describeNotification, notificationTarget, type NotificationEntry } from
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import type { AgentsService } from "../agents/service.ts";
-import type { AssistantController } from "./controller.ts";
-import { COMPACT_BOX, MascotArt, STAGE, type MascotState, type MascotVersion } from "./MascotArt.tsx";
+import type { AssistantController, OpenedBy } from "./controller.ts";
+import { COMPACT_BOX, MascotArt, STAGE, headArt, type MascotState, type MascotVersion } from "./MascotArt.tsx";
 import { Bubble, editorSelection } from "./Bubble.tsx";
-import { useEditorTyping, useMascotState, useReducedMotion, useWindowSize, waitingReviews } from "./hooks.ts";
+import { useEditorTyping, useMascotState, useQuiet, useReducedMotion, useWindowActive, useWindowSize, waitingReviews } from "./hooks.ts";
 import {
   DEFAULT_POSITION,
   DRAG_THRESHOLD,
@@ -51,6 +58,23 @@ import "../notifications/notifications.css";
 export const KEY_SNAP_MS = 600;
 /** How long the settle after a drop animates (the slow motion token). */
 const SETTLE_MS = 300;
+/** Doze when quiet (owner decision O3): this long without the person, Thoth closes its eyes… */
+export const DOZE_AFTER_MS = 30_000;
+/** …and this long after, it goes home to the footer. */
+export const DOZE_HOME_MS = 1400;
+/** A blink: the eyes stay closed this long, every 4 to 8 s while out and idle. */
+export const BLINK_MS = 140;
+const BLINK_EVERY_MS = [4000, 8000] as const;
+
+/** A motion token in milliseconds (0 when it is not defined, as in tests, or under reduced motion). */
+function tokenMs(name: string): number {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const n = Number.parseFloat(value);
+  if (!Number.isFinite(n)) return 0;
+  return value.endsWith("ms") ? n : n * 1000;
+}
+/** The footer button's head, when the sidebar is on screen: where the flight starts. */
+const footerFace = () => document.querySelector<HTMLElement>(".sidebar:not([inert]) [data-assistant-button] .assistant-face");
 
 /** The bottom of the tab strip, so the mascot stays below it. */
 function topInset(): number {
@@ -81,6 +105,10 @@ function Layer({ agents, assistant }: { agents: AgentsService; assistant: Assist
   const agentState = useSyncExternalStore(agents.subscribe, agents.getState);
   const state = useMascotState(agents, view.bubble);
   const reduced = useReducedMotion();
+  const windowActive = useWindowActive();
+  const layerRef = useRef<HTMLDivElement>(null);
+  // Out on the page: after an Ask, and only with "Show the mascot" on.
+  const visible = view.out && prefs.show;
   const win = useWindowSize();
   const typing = useEditorTyping(prefs.size === "auto");
   const button = useRef<HTMLButtonElement>(null);
@@ -111,6 +139,102 @@ function Layer({ agents, assistant }: { agents: AgentsService; assistant: Assist
   const facing = facingFor(position);
   const review = state === "review";
 
+  // The flight (the first pointer Ask of a session): a copy of Thoth's head travels on a small arc from the footer
+  // button to where it sits on the page, while the Ask box is already open and focused. Later pointer Asks fade it in
+  // (CSS, data-entrance); a key shows it at once.
+  const [flying, setFlying] = useState(false);
+  const wasVisible = useRef(false);
+  useLayoutEffect(() => {
+    const arrived = visible && !wasVisible.current;
+    wasVisible.current = visible;
+    if (!arrived || view.entrance !== "fly" || motion === "off") return;
+    const from = footerFace()?.getBoundingClientRect();
+    const ms = tokenMs("--thoth-dur-flight");
+    if (!from || from.width === 0 || ms <= 0 || typeof document.body.animate !== "function") return;
+    const head = Math.round((version === "compact" ? 48 : 34) * (prefs.scale / 100));
+    const to = { left: point.left + box / 2 - head / 2, top: version === "compact" ? point.top + box - head : point.top + 2 };
+    const flyer = document.createElement("img");
+    flyer.className = "mascot-flyer";
+    flyer.alt = "";
+    flyer.src = headArt(state);
+    flyer.style.width = flyer.style.height = `${from.width}px`;
+    document.body.append(flyer);
+    const k = head / from.width;
+    const mid = { left: (from.left + to.left) / 2, top: Math.min(from.top, to.top) - 56 };
+    const easing = getComputedStyle(document.documentElement).getPropertyValue("--thoth-ease-in-out").trim() || "ease-in-out";
+    setFlying(true);
+    const flight = flyer.animate(
+      [
+        { transform: `translate(${from.left}px, ${from.top}px) scale(1)` },
+        { transform: `translate(${mid.left}px, ${mid.top}px) scale(${Math.max(1, k) * 1.06})`, offset: 0.5 },
+        { transform: `translate(${to.left}px, ${to.top}px) scale(${k})` },
+      ],
+      { duration: ms, easing, fill: "forwards" },
+    );
+    const landed = () => {
+      flyer.remove();
+      setFlying(false);
+    };
+    flight.onfinish = landed;
+    flight.oncancel = landed;
+    return () => flight.cancel();
+    // Once per arrival: the place and the state at take-off are enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
+
+  // Doze when quiet: 30 s without the person while Thoth is out, its box closed and nothing working. The eyes close in
+  // place, then it fades home. Something waiting for review goes home at once (its face in the footer says it). Never
+  // while it has focus, so a doze never moves focus.
+  const dozeable = visible && !view.bubble && !drag && !flying && prefs.doze && windowActive && state !== "working";
+  const quiet = useQuiet(DOZE_AFTER_MS, dozeable);
+  const [nap, setNap] = useState<"awake" | "dozing" | "leaving">("awake");
+  useEffect(() => {
+    if (!quiet) {
+      setNap((n) => (n === "dozing" ? "awake" : n));
+      return;
+    }
+    if (layerRef.current?.contains(document.activeElement)) return;
+    if (state === "review") return void setNap("leaving");
+    setNap("dozing");
+    const timer = setTimeout(() => setNap("leaving"), DOZE_HOME_MS);
+    return () => clearTimeout(timer);
+    // The doze starts when the quiet does; a state change during it does not restart it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quiet]);
+  useEffect(() => {
+    if (nap !== "leaving") return;
+    if (view.bubble || !view.out) return void setNap("awake");
+    const timer = setTimeout(() => {
+      setNap("awake");
+      assistant.goHome();
+    }, motion === "off" ? 0 : tokenMs("--thoth-dur-home"));
+    return () => clearTimeout(timer);
+  }, [nap, view.bubble, view.out, motion, assistant]);
+  const napping = nap !== "awake" && state !== "review";
+
+  // A blink every 4 to 8 s while out and idle (never under reduced motion or Motion Off).
+  const [blink, setBlink] = useState(false);
+  const canBlink = visible && state === "idle" && motion !== "off" && !napping && !drag;
+  useEffect(() => {
+    if (!canBlink) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const next = () => {
+      timer = setTimeout(() => {
+        setBlink(true);
+        timer = setTimeout(() => {
+          setBlink(false);
+          next();
+        }, BLINK_MS);
+      }, BLINK_EVERY_MS[0] + Math.random() * (BLINK_EVERY_MS[1] - BLINK_EVERY_MS[0]));
+    };
+    next();
+    return () => {
+      clearTimeout(timer);
+      setBlink(false);
+    };
+  }, [canBlink]);
+  const shownState: MascotState = napping ? "idle" : state;
+
   // The state, said politely when it changes (not when the person opened the bubble: they know).
   const [announced, setAnnounced] = useState("");
   const lastState = useRef<MascotState>(state);
@@ -119,6 +243,8 @@ function Layer({ agents, assistant }: { agents: AgentsService; assistant: Assist
     lastState.current = state;
     if (state !== "listening") setAnnounced(t.announce[state]);
   }, [state, t]);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
 
   // A short message after a run ended by itself (ADR-0018). The state and its announcement say it to everyone; this
   // is the line to see and click. It takes no focus, waits while the pointer or focus is on it, then goes.
@@ -132,7 +258,8 @@ function Layer({ agents, assistant }: { agents: AgentsService; assistant: Assist
         if (!latest || latest.seq === seen.current) return;
         seen.current = latest.seq;
         const entry = entries.find((e) => e.id === latest.id);
-        if (entry && entry.event.kind.startsWith("agent") && !assistant.get().bubble) {
+        // Only beside Thoth on the page: at home, its face in the footer and the waiting card say it.
+        if (entry && entry.event.kind.startsWith("agent") && !assistant.get().bubble && visibleRef.current) {
           setHeld(false);
           setMessage(entry);
         }
@@ -157,7 +284,7 @@ function Layer({ agents, assistant }: { agents: AgentsService; assistant: Assist
   // The text selected in the editor when the mascot was pressed (a press can collapse it before the click).
   const pressedSelection = useRef<{ text: string | null; at: number } | null>(null);
   const [excerpt, setExcerpt] = useState<string | null>(null);
-  const activate = useCallback(() => {
+  const activate = useCallback((by: OpenedBy) => {
     const s = agents.getState();
     if (s.phase === "review" || s.phase === "applying") {
       assistant.closeBubble();
@@ -169,15 +296,16 @@ function Layer({ agents, assistant }: { agents: AgentsService; assistant: Assist
       assistant.closeBubble();
       void agents.reopenReview(waiting[0]!).then(() => {
         if (agents.getState().phase === "review") openAgentReview();
-        else assistant.openBubble(); // it could not be opened again: the bubble says so, next to the mascot that was clicked
+        else assistant.openBubble(by); // it could not be opened again: the bubble says so, next to the mascot that was clicked
       });
       return;
     }
-    if (assistant.get().bubble) return assistant.closeBubble();
+    // A second ask closes it, as its close button does (which sends Thoth home when it does not doze).
+    if (assistant.get().bubble) return assistant.closeBubble(!assistant.prefs.get().doze);
     const pressed = pressedSelection.current;
     setExcerpt(pressed && Date.now() - pressed.at < 2000 ? pressed.text : editorSelection());
     pressedSelection.current = null;
-    assistant.openBubble();
+    assistant.openBubble(by);
   }, [agents, assistant, openAgentReview]);
 
   const shownRef = useRef(version);
@@ -247,12 +375,12 @@ function Layer({ agents, assistant }: { agents: AgentsService; assistant: Assist
     [],
   );
 
-  const onClick = () => {
+  const onClick = (event: { detail: number }) => {
     if (suppressClick.current) {
       suppressClick.current = false;
       return;
     }
-    activate();
+    activate(event.detail === 0 ? "keyboard" : "pointer");
   };
 
   // The stage is the full drawing's box; in the compact version it hangs off the button so the badge sits in the
@@ -267,54 +395,64 @@ function Layer({ agents, assistant }: { agents: AgentsService; assistant: Assist
 
   return (
     <>
-      <div
-        className="mascot-layer"
-        data-version={version}
-        data-h={position.h}
-        data-v={position.v}
-        data-dragging={drag ? "" : undefined}
-        data-settling={settling && motion !== "off" ? "" : undefined}
-        data-motion={motion}
-        data-testid="mascot"
-        data-state={state}
-        style={{ transform: `translate3d(${point.left}px, ${point.top}px, 0)`, width: box, height: box }}
-      >
-        <button
-          ref={button}
-          type="button"
-          className="mascot"
-          aria-label={name}
-          aria-haspopup={review ? undefined : "dialog"}
-          aria-expanded={review ? undefined : view.bubble}
-          aria-controls={view.bubble ? "mascot-bubble" : undefined}
-          {...(askKeys ? { "aria-keyshortcuts": askKeys.aria } : {})}
-          {...tip(t.name, askKeys?.keys, review ? t.reviewHint : t.hint)}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={(e) => endDrag(e, false)}
-          onPointerCancel={(e) => endDrag(e, true)}
-          onKeyDown={onKeyDown}
-          onClick={onClick}
+      {visible && (
+        <div
+          ref={layerRef}
+          className="mascot-layer"
+          data-version={version}
+          data-h={position.h}
+          data-v={position.v}
+          data-dragging={drag ? "" : undefined}
+          data-settling={settling && motion !== "off" ? "" : undefined}
+          data-motion={motion}
+          data-entrance={view.entrance}
+          data-flying={flying ? "" : undefined}
+          data-dozing={napping ? "" : undefined}
+          data-leaving={nap === "leaving" ? "" : undefined}
+          data-testid="mascot"
+          data-state={state}
+          style={{ transform: `translate3d(${point.left}px, ${point.top}px, 0)`, width: box, height: box }}
         >
-          <span className="mascot-stage" style={{ width: stage, height: stage, left: stageLeft, top: stageTop }}>
-            <MascotArt state={state} version={version} facing={facing} vertical={position.v} motion={motion} />
-          </span>
-        </button>
-        <button
-          type="button"
-          className="icon-btn mascot-size"
-          aria-label={sizeLabel}
-          {...(sizeKeys ? { "aria-keyshortcuts": sizeKeys.aria } : {})}
-          {...tip(sizeLabel, sizeKeys?.keys)}
-          onClick={() => assistant.toggleSize()}
-        >
-          <Icon name={version === "full" ? "shrink" : "expand"} size={14} />
-        </button>
+          <button
+            ref={button}
+            type="button"
+            className="mascot"
+            aria-label={name}
+            aria-haspopup={review ? undefined : "dialog"}
+            aria-expanded={review ? undefined : view.bubble}
+            aria-controls={view.bubble ? "mascot-bubble" : undefined}
+            {...(askKeys ? { "aria-keyshortcuts": askKeys.aria } : {})}
+            {...tip(t.name, askKeys?.keys, review ? t.reviewHint : t.hint)}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={(e) => endDrag(e, false)}
+            onPointerCancel={(e) => endDrag(e, true)}
+            onKeyDown={onKeyDown}
+            onClick={onClick}
+          >
+            <span className="mascot-stage" style={{ width: stage, height: stage, left: stageLeft, top: stageTop }}>
+              <MascotArt state={shownState} version={version} facing={facing} vertical={position.v} motion={motion} eyes={blink || napping ? "closed" : "open"} />
+            </span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn mascot-size"
+            aria-label={sizeLabel}
+            {...(sizeKeys ? { "aria-keyshortcuts": sizeKeys.aria } : {})}
+            {...tip(sizeLabel, sizeKeys?.keys)}
+            onClick={() => assistant.toggleSize()}
+          >
+            <Icon name={version === "full" ? "shrink" : "expand"} size={14} />
+          </button>
+        </div>
+      )}
+      {/* With the mascot switched off, the bell says these instead (VaultHost's announcedElsewhere). */}
+      {prefs.show && (
         <span className="sr-only" aria-live="polite" data-testid="mascot-live">
           {announced}
         </span>
-      </div>
-      {message && !view.bubble && (
+      )}
+      {message && !view.bubble && visible && (
         <div
           className="mascot-message"
           data-testid="mascot-message"
@@ -339,13 +477,22 @@ function Layer({ agents, assistant }: { agents: AgentsService; assistant: Assist
         <Bubble
           agents={agents}
           state={agentState}
-          anchor={{ left: point.left, top: point.top, size: box, h: position.h, v: position.v }}
+          // At home (the mascot switched off), the box sits in Thoth's corner without its tail.
+          anchor={
+            visible
+              ? { left: point.left, top: point.top, size: box, h: position.h, v: position.v }
+              : { left: position.h === "right" ? point.left + box : point.left, top: position.v === "bottom" ? point.top + box : point.top, size: 0, h: position.h, v: position.v, tail: false }
+          }
           view={win}
           insets={insets}
           focusNonce={view.focusNonce}
-          onClose={(refocus) => {
-            assistant.closeBubble();
-            if (refocus) button.current?.focus();
+          onClose={(explicit) => {
+            // Its close button and Esc send Thoth home when it does not doze ("it stays out until you close it").
+            const home = explicit && !prefs.doze;
+            assistant.closeBubble(home);
+            if (!explicit) return;
+            if (visible && !home) button.current?.focus();
+            else footerFace()?.closest<HTMLElement>("[data-assistant-button]")?.focus();
           }}
           mascot={button}
           excerpt={excerpt}

@@ -25,6 +25,7 @@ import { FAVORITES_SECTION, PRIVATE_SECTION } from "./sections.ts";
 import { FavoritesList } from "@thoth/app-ui/favorites/FavoritesList.tsx";
 import type { FavoritesController } from "../favorites/useFavoritesController.ts";
 import { useAgentsSection } from "../agents/AgentsSidebar.tsx";
+import { AssistantButton } from "../mascot/AssistantButton.tsx";
 import { useProposalsEntry } from "../connected-apps/useProposalsEntry.tsx";
 import { useTeamMemoryEntry } from "../connected-apps/TeamMemory.tsx";
 import { pendingCleanups } from "../transfer/service.ts";
@@ -391,8 +392,10 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
         {proposalsReview}
         {teamMemories.dialog}
         <IconButton icon="gear" label={t.settings} shortcut="settings.open" onClick={() => openSettings()} />
-        {/* The Assistant's button goes here (spec 5.11, Task 13). */}
-        <span className="side-assistant" data-assistant-slot="" />
+        {/* The Assistant's button (spec 5.11): empty only where agents cannot run. */}
+        <span className="side-assistant" data-assistant-slot="">
+          <AssistantButton />
+        </span>
       </div>
     </aside>
   );

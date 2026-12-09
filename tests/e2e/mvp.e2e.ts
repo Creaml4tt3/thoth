@@ -25,7 +25,7 @@ import { isStableId, newStableId, sha256Hex } from "@thoth/domain";
 import { openNodeVault } from "@thoth/local-store/node";
 import { REPO } from "../ports/harness.ts";
 import { FAKE_CLAUDE_DIR, fakeRecord } from "../helpers/agent.ts";
-import { mascot, openBubble, openReview, picker, pickOnly, writeAndStart } from "./assistant.ts";
+import { assistantButton, mascot, openBubble, openReview, picker, pickOnly, writeAndStart } from "./assistant.ts";
 import { snapshotTree } from "../helpers/fs.ts";
 import { dirEntries, writeZip } from "../helpers/zip.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
@@ -576,7 +576,7 @@ test.describe.serial("the MVP, end to end (spec §14)", () => {
     // The desktop app runs with its bridge: the only way to the host, and only for a page that holds its token.
     await openApp(vaults.mine);
     await expect(page.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible();
-    await expect(mascot(page)).toBeVisible();
+    await expect(assistantButton(page)).toBeVisible();
     const userFiles = async () => Object.fromEntries(Object.entries(await snapshotTree(vaults.mine)).filter(([path]) => !path.startsWith(".thoth")));
     const filesBefore = await userFiles();
 
