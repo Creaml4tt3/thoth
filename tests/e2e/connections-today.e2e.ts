@@ -136,7 +136,7 @@ test("Alt+Shift+T opens today's page from anywhere, where Settings → Today put
   expect(await axe(page, "#set-today")).toEqual([]);
   await section.getByRole("button", { name: "Save" }).click();
   await expect(section.getByRole("status")).toHaveText("Saved.");
-  expect(JSON.parse(await read(".thoth/daily.json"))).toEqual({ version: 1, folder: "Journal", pattern: "[Day] YYYY-MM-DD", template: "Templates/Daily.md" });
+  expect(JSON.parse(await read(".thoth/daily.json"))).toEqual({ version: 1, folder: "Journal", pattern: "[Day] YYYY-MM-DD", template: "Templates/Daily.md", on: true });
 
   await page.keyboard.press("Alt+Shift+T");
   await expect(current(page)).toHaveText(`Day ${d.year}-${d.month}-${d.day}`);
@@ -152,7 +152,7 @@ test("a folder with Obsidian's daily notes is asked about, and Use it follows Ob
   expect(await axe(page, ".modal")).toEqual([]);
   await dialog.getByRole("button", { name: "Use it" }).click();
   await expect(dialog).toBeHidden();
-  expect(JSON.parse(await read(".thoth/daily.json"))).toEqual({ version: 1, folder: "Journal", pattern: "YYYY/MM-DD", template: "Journal/Daily template.md" });
+  expect(JSON.parse(await read(".thoth/daily.json"))).toEqual({ version: 1, folder: "Journal", pattern: "YYYY/MM-DD", template: "Journal/Daily template.md", on: true });
   // Obsidian's file is only read.
   expect(await read(".obsidian/daily-notes.json")).toBe(OBSIDIAN_DAILY);
 
