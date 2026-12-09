@@ -100,14 +100,27 @@ const fades = (page: Page) => page.evaluate(() => (window as unknown as { __fade
 test.describe("with motion", () => {
   test("a dialog rises in, and leaves on an inert copy: focus is back at once and the keyboard is not blocked", async ({ page }) => {
     await openVault(page);
-    await newPage(page, "Plan");
+    await newPage(page, "Archive/Plan");
     await settled(page);
 
+    // ⌘K is used all day, so it opens and closes with no animation (spec 5.10), and focus goes back to its opener.
     const opener = page.locator(".search-trigger");
     await opener.focus();
     await page.keyboard.press("Enter");
     const palette = page.getByRole("dialog", { name: "Search" });
     await expect(palette).toBeVisible();
+    expect(await running(page, ".modal")).toEqual([]);
+    expect(await backdrop(page, "in")).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+    await expect(opener).toBeFocused();
+    await expect(page.locator('.modal-scrim[data-state="closing"]')).toHaveCount(0);
+
+    // Any other dialog rises in.
+    await folderRow(page, "Archive").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Color…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Color for “Archive”" });
+    await expect(dialog).toBeVisible();
     expect(await running(page, ".modal")).toContain("thoth-modal-in");
     expect(await backdrop(page, "in")).toContain("thoth-fade-in");
     await settled(page);
@@ -115,8 +128,7 @@ test.describe("with motion", () => {
 
     await page.keyboard.press("Escape");
     // The dialog is gone for the keyboard and for assistive technology in the same moment ...
-    await expect(palette).toBeHidden();
-    await expect(opener).toBeFocused();
+    await expect(dialog).toBeHidden();
     // ... while a picture of it plays the exit.
     const ghost = page.locator('.modal-scrim[data-state="closing"]');
     expect(await ghost.count()).toBeLessThanOrEqual(1);

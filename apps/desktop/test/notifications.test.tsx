@@ -121,11 +121,41 @@ describe("agent runs", () => {
     expect(document.body.textContent).not.toContain("SECRET-OUTPUT");
     expect(JSON.stringify(shown)).not.toContain("SECRET");
 
-    // Clicking the message opens the review, and the entry is read.
+    // Clicking the message opens the review. The bell counts the run while it waits for an answer (spec 5.9).
     setForeground();
     await app.user.click(message);
-    await screen.findByRole("region", { name: "Review the changes" });
-    expect(bell().getAttribute("aria-label")).toBe("Notifications");
+    const review = await screen.findByRole("region", { name: "Review the changes" });
+    expect(bell().getAttribute("aria-label")).toBe("Notifications, 1 unread");
+    await app.user.click(within(review).getByRole("button", { name: "Discard all" }));
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notifications"));
+  });
+
+  it("one run ready for review adds exactly 1 to the bell, lists it first, and changes nothing else in the footer (spec 5.9)", async () => {
+    const app = await openAgents();
+    const footer = () => document.querySelector<HTMLElement>(".side-actions")!;
+    // The footer without the bell's own count: what else is there, and what it says.
+    const rest = () => {
+      const copy = footer().cloneNode(true) as HTMLElement;
+      copy.querySelector(".notif")?.remove();
+      return copy.innerHTML;
+    };
+    const before = rest();
+    await start(app, "@replace Notes/Plan.md :: cat => dog\n");
+    setForeground();
+    await waitFor(() => expect(screen.getByRole("group", { name: "Changes ready for review" })).toBeTruthy(), { timeout: 15_000 });
+    expect(bell().getAttribute("aria-label")).toBe("Notifications, 1 unread");
+    expect(screen.getByTestId("notification-badge").textContent).toBe("1");
+    expect(rest()).toBe(before);
+    // Listed once, as the waiting item: its "ready for review" notification is that same thing.
+    const list = await openList(app);
+    const items = [...list.querySelectorAll<HTMLElement>(".notif-item")];
+    expect(items.map((i) => i.dataset["kind"])).toEqual(["pinned"]);
+    expect(items[0]!.textContent).toContain("Changes ready for review");
+    expect(items[0]!.textContent).toContain("Claude Code");
+    // The entry brings the card up, with focus on its main button.
+    await app.user.click(items[0]!);
+    const card = screen.getByRole("group", { name: "Changes ready for review" });
+    await waitFor(() => expect(document.activeElement).toBe(within(card).getByRole("button", { name: "Review changes" })));
   });
 
   it("the mascot's message closes by itself", async () => {
@@ -133,9 +163,12 @@ describe("agent runs", () => {
     await start(app, "@replace Notes/Plan.md :: cat => dog\n");
     await screen.findByTestId("mascot-message", {}, { timeout: 15_000 });
     await waitFor(() => expect(screen.queryByTestId("mascot-message")).toBeNull(), { timeout: 3000 });
-    // The entry stays in the list, and opens the review from there.
+    // The run stays in the list while it waits: its entry brings up the card, whose main button opens the review.
     const list = await openList(app);
     await app.user.click(within(list).getByRole("button", { name: /Changes ready for review/ }));
+    const card = screen.getByRole("group", { name: "Changes ready for review" });
+    await waitFor(() => expect(card.contains(document.activeElement)).toBe(true));
+    await app.user.click(within(card).getByRole("button", { name: "Review changes" }));
     await screen.findByRole("region", { name: "Review the changes" });
   });
 
@@ -156,7 +189,9 @@ describe("agent runs", () => {
     const app = await openAgents();
     await start(app, "@replace Notes/Plan.md :: cat => dog\n@budget\n");
     await waitFor(() => expect(shown).toEqual([{ title: "The run stopped at its spending limit", body: "Claude Code · Plan · its work so far can be reviewed" }]), { timeout: 15_000 });
-    expect(await entryTitles(app)).toEqual(["The run stopped at its spending limit"]);
+    // Its work waits on the card and under the bell; the stop stays listed, read, for what it says.
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notifications, 1 unread"));
+    expect(await entryTitles(app)).toEqual(["Changes ready for review", "The run stopped at its spending limit"]);
   });
 
   it("in the foreground: the entry and the mascot, no system notification", async () => {

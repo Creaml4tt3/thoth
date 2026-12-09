@@ -156,6 +156,8 @@
      whichever is less, then the bar scrolls. */
   --thoth-tab-max-width: 190px;
   --thoth-tab-min-width: 96px;
+  /* The ⌘K palette (spec 5.10). */
+  --thoth-palette-width: 560px;
   /* The bottom stack of the page panel: the toast sits this far above the card (spec 5.8), and its icon's circle. */
   --thoth-stack-gap: 10px;
   --thoth-badge: 20px;

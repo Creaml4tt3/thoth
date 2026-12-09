@@ -726,10 +726,12 @@ export const en = {
       theme: (name: string) => `Change theme: ${name}`,
       settings: "Open Settings",
       /** Desktop only: the mascot's prompt bubble, its size, and the assistant's settings. */
-      ask: "Ask Thoth",
+      ask: "Ask the Assistant",
       assistantSize: "Shrink or expand the assistant",
       assistantSettings: "Open the assistant settings",
       notifications: "Show notifications",
+      /** Desktop only: brings up the waiting card (spec 5.10), offered with its count while something waits. */
+      showWaiting: "Show what is waiting for you",
       openToday: "Open today's page",
       goHome: "Go home",
       /** Timeline (ADR-0051). */

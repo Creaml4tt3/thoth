@@ -3,6 +3,7 @@ import type { PageSummary } from "@thoth/domain";
 import { emptyOrder, readOrder, type OrderRecord } from "@thoth/local-store";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { NotificationBell } from "@thoth/app-ui/notifications/NotificationBell.tsx";
+import type { NotificationEntry } from "@thoth/app-ui/notifications/core.ts";
 import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
 import { IconButton } from "@thoth/app-ui/ui/IconButton.tsx";
 import { Mark } from "@thoth/app-ui/ui/Mark.tsx";
@@ -27,6 +28,7 @@ import { useAgentsSection } from "../agents/AgentsSidebar.tsx";
 import { useProposalsEntry } from "../connected-apps/useProposalsEntry.tsx";
 import { useTeamMemoryEntry } from "../connected-apps/TeamMemory.tsx";
 import { pendingCleanups } from "../transfer/service.ts";
+import { showWaiting, useWaiting } from "./waiting.ts";
 import type { WorkspacePageRef } from "@thoth/app-ui/workspace/directory.ts";
 import type { TransferTarget } from "../transfer/TransferDialog.tsx";
 import type { SidebarHidden } from "@thoth/app-ui/ui/sidebar-hidden.ts";
@@ -155,8 +157,24 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
   const tt = useDesktopStrings().transfer;
   const ta = useDesktopStrings().agents;
   const pdfLabel = useDesktopStrings().pdfToPage.command;
-  const proposals = useProposalsEntry();
+  const proposalsReview = useProposalsEntry();
   const teamMemories = useTeamMemoryEntry();
+  const tw = useDesktopStrings().waiting;
+  // The bell lists what waits on the card first, one entry each, and counts it once (spec 5.9): an agent's review is
+  // its waiting item, not a second unread notification. An entry brings that item up on the card.
+  const waiting = useWaiting();
+  const waitingEntries = useMemo(
+    () =>
+      waiting.map((item) => ({
+        count: 1,
+        title: item.title,
+        body: item.kind === "permission" ? (item.body[0] ?? "") : [item.meta, tw.inSpace(item.space.name)].filter(Boolean).join(" · "),
+        onOpen: () => showWaiting(item.id),
+        // Its "ready for review" is this item; a stop at a limit stays listed (read) for what it adds.
+        ...(item.runId ? { covers: (entry: NotificationEntry) => entry.event.kind === "agentReview" && entry.event.runId === item.runId } : {}),
+      })),
+    [waiting, tw],
+  );
   const hideLabel = useStrings().sidebar.hide;
   const homeLabel = useStrings().home.title;
   const timelineLabel = useStrings().timeline.title;
@@ -369,8 +387,8 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
       </nav>
       <PendingTransfers />
       <div className="side-actions">
-        <NotificationBell center={notifications} open={notificationsOpen} onOpenChange={onNotificationsOpen} onOpenTarget={openNotification} pinned={[proposals.pinned, teamMemories.pinned]} />
-        {proposals.dialog}
+        <NotificationBell center={notifications} open={notificationsOpen} onOpenChange={onNotificationsOpen} onOpenTarget={openNotification} pinned={[...waitingEntries, teamMemories.pinned]} />
+        {proposalsReview}
         {teamMemories.dialog}
         <IconButton icon="gear" label={t.settings} shortcut="settings.open" onClick={() => openSettings()} />
         {/* The Assistant's button goes here (spec 5.11, Task 13). */}

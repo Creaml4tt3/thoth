@@ -307,8 +307,11 @@ export interface NotificationCenterOptions {
 export interface NotificationCenter {
   subscribe(listener: () => void): () => void;
   getState(): NotificationState;
-  /** Adds an event (or joins it to its earlier entry) and shows a system notification when the rules allow. */
-  push(event: NotificationEvent): NotificationEntry;
+  /**
+   * Adds an event (or joins it to its earlier entry) and shows a system notification when the rules allow. `read`: it
+   * is already counted elsewhere (a run waiting on the card is the bell's waiting item, spec 5.9), so it is not unread.
+   */
+  push(event: NotificationEvent, options?: { read?: boolean }): NotificationEntry;
   markRead(id: string): void;
   markAllRead(): void;
   clear(): void;
@@ -347,17 +350,18 @@ export function createNotificationCenter(options: NotificationCenterOptions): No
       return () => void listeners.delete(listener);
     },
     getState: () => state,
-    push(raw) {
+    push(raw, how) {
+      const read = how?.read === true;
       const event = normalizeEvent(raw);
       const key = keyOf(event);
       const at = now();
       const earlier = state.entries.find((e) => e.key === key);
       if (earlier && at - earlier.at <= REPEAT_MS) {
-        const joined = { ...earlier, event, at, repeats: earlier.repeats + 1 };
+        const joined = { ...earlier, event, at, repeats: earlier.repeats + 1, read: earlier.read || read };
         set(state.entries.map((e) => (e === earlier ? joined : e)));
         return joined;
       }
-      const entry: NotificationEntry = { id: earlier?.id ?? `n${++seq}`, key, event, at, read: false, repeats: (earlier?.repeats ?? 0) + 1 };
+      const entry: NotificationEntry = { id: earlier?.id ?? `n${++seq}`, key, event, at, read, repeats: (earlier?.repeats ?? 0) + 1 };
       const text = describeNotification(event, options.strings());
       const say = options.announcedElsewhere?.(event) ? state.announcement : { text: `${text.title}. ${text.body}`, seq: ++announced };
       set([entry, ...state.entries.filter((e) => e !== earlier)].slice(0, MAX_NOTIFICATIONS), say, { id: entry.id, seq: (state.latest?.seq ?? 0) + 1 });

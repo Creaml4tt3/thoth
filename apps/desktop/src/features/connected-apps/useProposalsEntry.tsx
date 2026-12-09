@@ -1,23 +1,22 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
-import { answered, countLines, declineLater, undoChanges, useHeld, useWaitingSource, type WaitingItem } from "../shell/waiting.ts";
+import { answered, countLines, declineLater, undoChanges, useWaitingSource, type WaitingItem } from "../shell/waiting.ts";
 import { applyProposal, currentPage } from "./apply.ts";
 import type { AppliedEdit } from "./undo.ts";
 import { folderName } from "./names.ts";
 import { load, ProposalsReview, type Item } from "./ProposalsReview.tsx";
 
 /**
- * The bell's entry for proposed changes from connected apps (ADR-0048), for this window's Private Space: how many wait
- * (pending or conflicted), kept up to date by the host's `mcp.proposals` event, and the review it opens. Each app's
- * proposals are also one waiting card (spec 5.8): Review changes opens the same review, Apply all applies each pending
+ * Proposed changes from connected apps (ADR-0048), for this window's Private Space: those that wait (pending or
+ * conflicted), kept up to date by the host's `mcp.proposals` event, and the review. Each app's proposals are one waiting
+ * item (spec 5.8), on the card and under the bell: Review changes opens the review, Apply all applies each pending
  * one with compare-and-swap (a page that changed stays, conflicted, for the review), Decline declines them all. Each
  * answer's toast has Undo: after Apply all it takes the added lines back by text, after Decline the card comes back.
  */
-export function useProposalsEntry(): { pinned: { count: number; title: string; body: string; onOpen(): void } | null; dialog: ReactNode } {
+export function useProposalsEntry(): ReactNode {
   const { platform, connection, vault, flushAll, refresh: refreshViews } = useSession();
   const apps = platform.connectedApps;
-  const t = useDesktopStrings().connectedApps.proposals;
   const tw = useDesktopStrings().waiting;
   const [open, setOpen] = useState<Item[]>([]);
   const [reviewing, setReviewing] = useState(false);
@@ -78,13 +77,6 @@ export function useProposalsEntry(): { pinned: { count: number; title: string; b
     });
   }, [apps, open, connection.root, vault, tw, flushAll, refreshViews]);
   useWaitingSource("proposals", cards);
-  const held = useHeld();
 
-  if (!apps) return { pinned: null, dialog: null };
-  // A Decline held back for its Undo already counts as answered.
-  const count = open.filter((i) => !held.has(`proposals:${i.proposal.app}`)).length;
-  return {
-    pinned: count > 0 ? { count, title: t.entry(count), body: t.entryBody, onOpen: () => setReviewing(true) } : null,
-    dialog: reviewing ? <ProposalsReview connectedApps={apps} onClose={() => setReviewing(false)} /> : null,
-  };
+  return apps && reviewing ? <ProposalsReview connectedApps={apps} onClose={() => setReviewing(false)} /> : null;
 }

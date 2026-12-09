@@ -67,6 +67,30 @@ describe("Show notifications", () => {
   });
 });
 
+describe("Show what is waiting for you", () => {
+  it("is offered only while something waits, with its count, in English and Thai (spec 5.10)", () => {
+    const { actions, log } = spies();
+    expect(find(buildCommands({ ...actions, showWaiting: { count: 0, run: () => undefined } }, en, "desktop", "mac"), "waiting.show")).toBeUndefined();
+    const list = buildCommands({ ...actions, showWaiting: { count: 2, run: vi.fn(() => void log.push("waiting")) } }, en, "desktop", "mac");
+    expect(find(list, "waiting.show")).toMatchObject({ title: "Show what is waiting for you", count: 2 });
+    expect(find(list, "waiting.show")?.shortcut).toBeUndefined();
+    expect(filterCommands("> waiting", list).map((c) => c.id)).toEqual(["waiting.show"]);
+    expect(filterCommands("> approve", list).map((c) => c.id)).toEqual(["waiting.show"]);
+    find(list, "waiting.show")!.run();
+    expect(log).toEqual(["waiting"]);
+    expect(titles(buildCommands({ ...actions, showWaiting: { count: 1, run: () => undefined } }, th, "desktop", "mac"))).toContain("แสดงสิ่งที่รอคุณอยู่");
+  });
+
+  it("sits beside Ask the Assistant, which runs the app's own Ask", () => {
+    const { actions, log } = spies();
+    const list = buildCommands({ ...actions, askAssistant: vi.fn(() => void log.push("ask")) }, en, "desktop", "mac");
+    expect(find(list, "assistant.ask")?.title).toBe("Ask the Assistant");
+    find(list, "assistant.ask")!.run();
+    expect(log).toEqual(["ask"]);
+    expect(titles(buildCommands({ ...actions, askAssistant: () => undefined }, th, "desktop", "mac"))).toContain("ถามผู้ช่วย");
+  });
+});
+
 describe("moving tabs (ADR-0019)", () => {
   it("offers Move tab left and right with their keys, only where the tab can go, and Move tab to new window where there is one", () => {
     const { actions, log } = spies();

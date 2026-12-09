@@ -35,6 +35,7 @@ export function useRunWaiting(): void {
       {
         kind: "changes",
         id: `run:${record.id}`,
+        runId: record.id,
         who: { thoth: true },
         // Not the task: the person's own words show only in the sidebar's Assistant section (notifications.test.tsx).
         title: tn.agentReview,

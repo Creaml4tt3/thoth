@@ -715,8 +715,6 @@ export const en = {
       body: "It wants to propose changes to your pages. Each one waits for your review under the bell, as a difference you can apply or decline. Nothing is written until you apply it.",
     },
     proposals: {
-      entry: (n: number) => (n === 1 ? "1 proposed change to review" : `${n} proposed changes to review`),
-      entryBody: "From connected apps. Nothing is written until you apply it.",
       title: "Proposed changes",
       lede: "Connected apps proposed these changes. Nothing is written until you apply one, and each is checked against the page as it is now.",
       none: "No proposed changes wait for review.",
