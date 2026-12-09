@@ -38,9 +38,10 @@ afterEach(async () => {
   await dirs.cleanup();
 });
 
-const MASCOT = /^Thoth assistant/;
+// Thoth lives in the sidebar footer's Assistant button (spec 5.11): it opens the Ask box and says the state.
+const MASCOT = /^Assistant, /;
 const mascot = () => screen.getByRole("button", { name: MASCOT });
-const mascotState = () => screen.getByTestId("mascot").dataset["state"];
+const mascotState = () => screen.getByTestId("assistant").dataset["state"];
 const bubble = () => screen.getByRole("dialog", { name: "Ask Thoth" });
 const agentSelect = () => screen.getByRole("combobox", { name: "Agent" });
 const NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
@@ -265,7 +266,7 @@ describe("the assistant's runs", () => {
     await startTask(app, ["Plan"], "@replace Notes/Plan.md :: cat => dog\n@hang\n");
     const cancel = await within(bubble()).findByRole("button", { name: "Cancel" }, { timeout: 15_000 });
     expect(mascotState()).toBe("working");
-    expect(mascot().getAttribute("aria-label")).toBe("Thoth assistant, working");
+    expect(mascot().getAttribute("aria-label")).toBe("Assistant, working");
     await waitFor(async () => expect((await fakeRecord(await workDir())).grandchild).not.toBeNull());
     await waitFor(() => expect(cancel).toHaveProperty("disabled", false));
     await app.user.click(cancel);
@@ -312,7 +313,7 @@ describe("the assistant's runs", () => {
     setLangPreference("th");
     const app = await openApp(root, {}, createNodePlatform({ vault: root, agents: { dataDir: data, searchDirs: [FAKE_CLAUDE_DIR] } }));
     await screen.findByRole("tree", { name: "หน้าใน Private Space นี้" });
-    await app.user.click(screen.getByRole("button", { name: /^ผู้ช่วย Thoth, / }));
+    await app.user.click(screen.getByRole("button", { name: /^ผู้ช่วย, / }));
     const dialog = await screen.findByRole("dialog", { name: "ถาม Thoth" });
     await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "เอเจนต์" }).textContent).toMatch(/ · พร้อม /));
     expect(within(dialog).getByRole("button", { name: "เริ่ม" })).toBeTruthy();
@@ -686,7 +687,7 @@ describe("the assistant's runs: history", () => {
     app = await openApp(root, {}, createNodePlatform({ vault: root, agents: { dataDir: data, searchDirs: [FAKE_CLAUDE_DIR] } }));
     await screen.findByRole("tree", { name: "Pages in this Private Space" });
     await waitFor(() => expect(mascotState()).toBe("review"));
-    expect(mascot().getAttribute("aria-label")).toBe("Thoth assistant, changes ready for review");
+    expect(mascot().getAttribute("aria-label")).toBe("Assistant, changes ready for review");
     await openAssistantSettings(app);
     expect(await screen.findByTestId("agent-awaiting")).toHaveProperty("textContent", "1 run is waiting for your review. Open it under Earlier runs, or click the mascot.");
     const history = screen.getByRole("region", { name: "Earlier runs" });
@@ -763,7 +764,7 @@ describe("the assistant's runs: Thai", () => {
     const { servers } = teamServers();
     const app = await openApp(root, {}, createNodePlatform({ vault: root, servers, agents: { dataDir: data, searchDirs: [FAKE_CLAUDE_DIR] } }));
     await screen.findByRole("tree", { name: "หน้าใน Private Space นี้" });
-    await app.user.click(screen.getByRole("button", { name: /^ผู้ช่วย Thoth, / }));
+    await app.user.click(screen.getByRole("button", { name: /^ผู้ช่วย, / }));
     const dialog = await screen.findByRole("dialog", { name: "ถาม Thoth" });
     await app.user.click(within(dialog).getByRole("button", { name: "เพิ่มบริบท" }));
     expect(screen.getByRole("checkbox", { name: "ทั้ง Private Space" })).toBeTruthy();
@@ -850,7 +851,7 @@ describe("the assistant's runs: Codex", () => {
     localStorage.setItem(AGENT_SETTINGS_KEY, JSON.stringify({ provider: "codex" }));
     const app = await openApp(root, {}, createNodePlatform({ vault: root, agents: { dataDir: data, searchDirs: [FAKE_CODEX_DIR] } }));
     await screen.findByRole("tree", { name: "หน้าใน Private Space นี้" });
-    await app.user.click(screen.getByRole("button", { name: /^ผู้ช่วย Thoth, / }));
+    await app.user.click(screen.getByRole("button", { name: /^ผู้ช่วย, / }));
     const dialog = await screen.findByRole("dialog", { name: "ถาม Thoth" });
     const pick = within(dialog).getByRole("combobox", { name: "เอเจนต์" });
     await waitFor(() => expect(selectLabels(pick)).toContain("Codex · พร้อม 0.164.0"));

@@ -54,8 +54,9 @@ function setForeground() {
 
 const bell = () => screen.getByRole("button", { name: /^Notifications/ });
 const panel = () => screen.getByRole("dialog", { name: "Notifications" });
-const MASCOT = /^Thoth assistant/;
-const mascotState = () => screen.getByTestId("mascot").dataset["state"];
+// Thoth lives in the sidebar footer's Assistant button (spec 5.11): it opens the Ask box and says the state.
+const MASCOT = /^Assistant, /;
+const mascotState = () => screen.getByTestId("assistant").dataset["state"];
 const bubble = () => screen.getByRole("dialog", { name: "Ask Thoth" });
 
 async function openList(app: Harness): Promise<HTMLElement> {
@@ -137,6 +138,8 @@ describe("agent runs", () => {
     const rest = () => {
       const copy = footer().cloneNode(true) as HTMLElement;
       copy.querySelector(".notif")?.remove();
+      // Thoth's own face says its own run's state, as the mascot does (spec 5.11): not a second signal of the event.
+      copy.querySelector("[data-assistant-button]")?.remove();
       return copy.innerHTML;
     };
     const before = rest();

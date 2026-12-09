@@ -17,6 +17,7 @@ const FILES: Record<string, string> = {
   "apps/desktop/src/features/import/import.css": read("../../../apps/desktop/src/features/import/import.css"),
   "packages/app-ui/src/transfer/transfer.css": read("../src/transfer/transfer.css"),
   "apps/desktop/src/features/agents/agents.css": read("../../../apps/desktop/src/features/agents/agents.css"),
+  "apps/desktop/src/features/mascot/assistant.css": read("../../../apps/desktop/src/features/mascot/assistant.css"),
   "apps/desktop/src/features/onboarding/onboarding.css": read("../../../apps/desktop/src/features/onboarding/onboarding.css"),
   "apps/desktop/src/features/updates/updates.css": read("../../../apps/desktop/src/features/updates/updates.css"),
   "apps/web/src/web.css": read("../../../apps/web/src/web.css"),

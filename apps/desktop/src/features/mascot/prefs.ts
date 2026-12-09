@@ -1,5 +1,5 @@
 /**
- * The mascot's preferences: whether it shows, its size (Compact, Full, or Auto: full, compact while typing in the
+ * The mascot's preferences: whether it comes out on the page, whether it dozes home when quiet, its size (Compact, Full, or Auto: full, compact while typing in the
  * editor or in a narrow window), its scale, its motion, whether it snaps to the edges, and where it was put.
  *
  * Kept per user, not per Private Space, with the other desktop preferences in the webview's localStorage (like the
@@ -31,12 +31,14 @@ export interface MascotPrefs {
   scale: number;
   motion: MascotMotionPref;
   snap: boolean;
+  /** Doze when quiet (owner decision O3): after 30 s without you it closes its eyes and goes home to the footer. */
+  doze: boolean;
   /** Null: the default place, bottom-right. */
   position: MascotPosition | null;
 }
 
 export const MASCOT_PREFS_KEY = "thoth.desktop.mascot";
-export const DEFAULT_MASCOT_PREFS: MascotPrefs = { show: true, size: "auto", scale: 100, motion: "full", snap: true, position: null };
+export const DEFAULT_MASCOT_PREFS: MascotPrefs = { show: true, size: "auto", scale: 100, motion: "full", snap: true, doze: true, position: null };
 
 /** A scale within the bounds, on a step. */
 export function clampScale(value: unknown): number {
@@ -70,6 +72,7 @@ export function parseMascotPrefs(raw: string | null | undefined): MascotPrefs {
     scale: "scale" in o ? clampScale(o["scale"]) : d.scale,
     motion: (MASCOT_MOTIONS as readonly unknown[]).includes(o["motion"]) ? (o["motion"] as MascotMotionPref) : d.motion,
     snap: typeof o["snap"] === "boolean" ? o["snap"] : d.snap,
+    doze: typeof o["doze"] === "boolean" ? o["doze"] : d.doze,
     position: parsePosition(o["position"]),
   };
 }

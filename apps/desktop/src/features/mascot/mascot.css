@@ -40,6 +40,9 @@
 .mascot-art .m-paper-only { display: var(--m-show-paper); }
 .mascot-art .m-cue-engaged { fill: var(--m-moon); }
 .mascot-art .m-cue-ring { fill: var(--thoth-bg, var(--m-paper)); }
+/* The idle pose's closed eyes (a blink, a doze), drawn over the open ones; switched at once, never faded. */
+.mascot-art .m-blink { opacity: 0; }
+.mascot-art[data-eyes="closed"] .m-blink { opacity: 1; }
 
 /* ---------------------------------------------------------------- the stage: facing, corner, versions */
 
@@ -116,6 +119,16 @@
 .mascot:active .mascot-stage { transform: scale(0.97); }
 .mascot-layer[data-dragging] .mascot-stage { transform: scale(1.03); }
 
+/* Coming out (spec 5.11). A later pointer Ask fades Thoth in from a little smaller; the first one of a session hides it
+   while its head flies in from the footer (Mascot.tsx), then shows it. A key shows it at once. Going home after a doze
+   is a fade over --thoth-dur-home while it shrinks a little toward its place. Motion Off and reduced motion: none. */
+@keyframes m-appear { from { opacity: 0; transform: scale(var(--thoth-appear-scale)); } }
+.mascot-layer[data-entrance="fade"] .mascot { animation: m-appear var(--thoth-dur-appear) var(--thoth-ease-out) both; }
+.mascot-layer[data-flying] .mascot-stage { opacity: 0; }
+.mascot-layer[data-leaving] .mascot { opacity: 0; transform: scale(0.6); transition: opacity var(--thoth-dur-home) var(--thoth-ease-in), transform var(--thoth-dur-home) var(--thoth-ease-in); }
+.mascot-layer[data-leaving] .mascot-size { visibility: hidden; }
+.mascot-flyer { position: fixed; z-index: 31; left: 0; top: 0; border-radius: 50%; transform-origin: 0 0; pointer-events: none; }
+
 /* Shrink / expand: a small chip just outside the mascot, on the side toward the window's middle and at the edge it
    is docked to, so it never covers the drawing or its props. Shown on hover and keyboard focus. */
 .mascot-size.icon-btn { position: absolute; bottom: 0; width: 22px; height: 22px; border-radius: var(--thoth-radius-pill); background: var(--thoth-bg); color: var(--thoth-ink-secondary); box-shadow: var(--thoth-shadow-pop); opacity: 0; transform: scale(0.9); transition: opacity var(--thoth-dur-fast) var(--thoth-ease-out), transform var(--thoth-dur-fast) var(--thoth-ease-out), background-color var(--thoth-dur-fast) var(--thoth-ease-out); }
@@ -133,7 +146,10 @@
 .mascot-bubble[data-side="above"]::after { bottom: -7px; border-top: 0; border-left: 0; }
 .mascot-bubble[data-side="below"]::after { top: -7px; border-bottom: 0; border-right: 0; }
 .bubble-head { display: flex; align-items: center; justify-content: space-between; gap: var(--thoth-space-2); padding: 10px 10px 4px 16px; }
-.bubble-head h2 { margin: 0; font: 600 14px / 20px var(--thoth-font-sans); letter-spacing: var(--thoth-tracking-heading); }
+.bubble-head h2 { display: flex; align-items: center; gap: var(--thoth-space-2); margin: 0; font: 600 14px / 20px var(--thoth-font-sans); letter-spacing: var(--thoth-tracking-heading); }
+.bubble-head h2 .mark { flex: none; color: var(--thoth-accent); }
+/* At home (the mascot switched off): no tail, nothing to point at. */
+.mascot-bubble[data-tail="none"]::after { display: none; }
 /* Only ever scrolls down: a long word or link wraps rather than widening the body, which would scroll it sideways and cut
    the start of every line off (WebKit scrolls a focused button into view along both axes). */
 .bubble-body { overflow: hidden auto; padding: 4px 16px 16px; min-height: 0; min-width: 0; }

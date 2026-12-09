@@ -25,7 +25,7 @@ import { EDITOR_TOKEN, LOCKED_WORKSPACE, MAIN_WORKSPACE, startTestServer, type T
 import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
 import { REPO } from "../ports/harness.ts";
-import { axe, bubble, mascot, openAssistantSettings, openBubble, openReview, picker, pickOnly, writeAndStart } from "./assistant.ts";
+import { assistantButton, axe, bubble, mascot, openAssistantSettings, openBubble, openReview, picker, pickOnly, writeAndStart } from "./assistant.ts";
 import { pickSpace } from "./pick-space.ts";
 import { choose } from "./select.ts";
 
@@ -400,8 +400,8 @@ test("a review that was waiting when the app closed comes back after a real rest
   await pickSpace(again);
   await expect(again.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible();
 
-  // The mascot asks for the waiting review.
-  await expect(mascot(again)).toHaveAccessibleName("Thoth assistant, changes ready for review", { timeout: 15_000 });
+  // Thoth asks for the waiting review, from its home in the sidebar footer.
+  await expect(assistantButton(again)).toHaveAccessibleName("Assistant, changes ready for review", { timeout: 15_000 });
   await openAssistantSettings(again);
   await expect(again.getByTestId("agent-awaiting")).toHaveText("1 run is waiting for your review. Open it under Earlier runs, or click the mascot.");
   const history = again.getByRole("region", { name: "Earlier runs" });
