@@ -48,10 +48,10 @@ async function onPicker() {
   await waitFor(() => expect(document.activeElement).toBe(choose));
 }
 
-/** All Private Spaces from the space button's menu (the tab bar's house is gone, spec 5.2). */
+/** Browse Private Spaces from the space button's menu (the tab bar's house is gone, spec 5.2). */
 async function leave(app: Harness) {
   await app.user.click(within(screen.getByRole("complementary", { name: "Sidebar" })).getByRole("button", { name: /, Private Space: switch spaces$/ }));
-  await app.user.click(within(await screen.findByRole("menu", { name: "Switch space" })).getByRole("menuitem", { name: /^All Private Spaces/ }));
+  await app.user.click(within(await screen.findByRole("menu", { name: "Switch space" })).getByRole("menuitem", { name: /^Browse Private Spaces/ }));
 }
 
 async function editAlpha(app: Harness) {
@@ -64,13 +64,13 @@ async function editAlpha(app: Harness) {
 }
 
 describe("Back to Private Spaces", () => {
-  it("All Private Spaces in the logo's menu closes this Private Space and shows the picker, with it first in Recent", async () => {
+  it("Browse Private Spaces in the logo's menu closes this Private Space and shows the picker, with it first in Recent", async () => {
     // The host lists another Private Space first (opened later in another window): the one just left still leads.
     const app = await openApp(root, {}, createNodePlatform({ vault: root, recent: ["/elsewhere/Other", root] }));
     await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
     const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
     await app.user.click(within(sidebar).getByRole("button", { name: /, Private Space: switch spaces$/ }));
-    await app.user.click(within(await screen.findByRole("menu", { name: "Switch space" })).getByRole("menuitem", { name: /^All Private Spaces/ }));
+    await app.user.click(within(await screen.findByRole("menu", { name: "Switch space" })).getByRole("menuitem", { name: /^Browse Private Spaces/ }));
     await onPicker();
     expect((await recentSpaces()).map((b) => b.querySelector("b")!.textContent)).toEqual([leaf(), "Other"]);
   });

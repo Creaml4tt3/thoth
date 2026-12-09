@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
+import { settled } from "./settled.ts";
 import { START, pickSpace } from "./pick-space.ts";
 import { choose } from "./select.ts";
 
@@ -110,7 +111,7 @@ test("Settings shows the folder shortened with the full path as a tooltip, and S
   await expect.poll(() => revealed).toEqual([{ root: vault }]);
 });
 
-test("Thai at 13px fits the sidebar's rows: a tree row with stacked marks, the Pages label, the view switch and the space button (spec 3.8)", async ({ page }) => {
+test("Thai at 13px fits the sidebar's rows: a tree row with stacked marks, the Pages label, the view switch, the space button and its menu (spec 3.8, 5.4)", async ({ page }) => {
   await page.getByRole("button", { name: "เริ่ม Private Space ใหม่" }).click();
   await page.getByRole("button", { name: "เริ่มเขียน" }).click();
   await page.getByRole("button", { name: "หน้าใหม่", exact: true }).click();
@@ -142,4 +143,25 @@ test("Thai at 13px fits the sidebar's rows: a tree row with stacked marks, the P
   expect(label[0]).toBe("none");
   expect(label[1]).toMatch(/^(normal|0px)$/);
   if (process.env["SHOTS"]) await page.screenshot({ path: join(process.env["SHOTS"], "sidebar-thai.png"), clip: { x: 0, y: 0, width: 420, height: 720 } });
+
+  // The space switcher (spec 5.4): its rows and group label fit, and the Thai group label is not uppercased or tracked.
+  await side.getByRole("button", { name: /, Private Space: สลับพื้นที่$/ }).click();
+  const menu = page.getByRole("menu", { name: "สลับพื้นที่" });
+  await expect(menu.getByRole("menuitemradio", { checked: true })).toBeFocused();
+  await expect(menu).toContainText("พิมพ์เพื่อค้นหา");
+  await settled(page); // the pop-in fades it
+  const menuOverflow = await menu.evaluate((root) =>
+    [...root.querySelectorAll<HTMLElement>(".ctx-text, .ctx-sub, .ctx-label-name, .ctx-note")]
+      .filter((el) => el.getClientRects().length > 0)
+      .map((el) => {
+        const box = el.getBoundingClientRect();
+        const row = (el.closest(".ctx-item, .ctx-label") ?? el).getBoundingClientRect();
+        return { text: el.textContent, clipped: el.scrollHeight > el.clientHeight + 1, outside: box.top < row.top - 0.5 || box.bottom > row.bottom + 0.5 || box.right > row.right + 0.5 };
+      })
+      .filter((r) => r.clipped || r.outside),
+  );
+  expect(menuOverflow).toEqual([]);
+  expect(await menu.locator(".ctx-label").first().evaluate((el) => [getComputedStyle(el).textTransform, getComputedStyle(el).letterSpacing])).toEqual(["none", expect.stringMatching(/^(normal|0px)$/)]);
+  if (process.env["SHOTS"]) await page.screenshot({ path: join(process.env["SHOTS"], "switcher-thai.png"), clip: { x: 0, y: 0, width: 420, height: 400 } });
+  await page.keyboard.press("Escape");
 });

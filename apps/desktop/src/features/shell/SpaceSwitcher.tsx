@@ -1,41 +1,61 @@
-import { useRef, useState, useSyncExternalStore } from "react";
-import { ContextMenu, type MenuItem } from "@thoth/app-ui/order/ContextMenu.tsx";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ContextMenu, type MenuEntry } from "@thoth/app-ui/order/ContextMenu.tsx";
 import { focusTreeItemSoon } from "@thoth/app-ui/order/tree-keys.ts";
 import { Mark } from "@thoth/app-ui/ui/Mark.tsx";
+import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
 import { tip } from "@thoth/app-ui/ui/Tooltip.tsx";
 import { useShortcutHint } from "@thoth/app-ui/keyboard/hints.ts";
-import { workspaceKey } from "@thoth/app-ui/workspace/directory.ts";
-import { requestShowSidebar } from "@thoth/app-ui/ui/sidebar-hidden.ts";
+import { workspaceKey, type ServerEntry } from "@thoth/app-ui/workspace/directory.ts";
+import { isStarter } from "@thoth/app-ui/workspace/starter.ts";
+import { requestShowSidebar, type SidebarHidden } from "@thoth/app-ui/ui/sidebar-hidden.ts";
 import { useSession } from "../../app/context.ts";
 import { loadSidebarLayout, saveSectionCollapsed } from "../../app/sidebar-store.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { serverSection } from "./sections.ts";
 import { useFolderPicker } from "../onboarding/FolderNote.tsx";
+import { currentOs, displayPath } from "../settings/path.ts";
 
 const leaf = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 /** How many recent Private Spaces the menu lists; the picker has them all. */
 const SHOWN = 6;
+/** The menu opens this far under its button (spec 5.4). */
+const GAP = 4;
+
+const tile = (name: string) => <span className="ctx-tile">{[...name][0]?.toLocaleUpperCase() ?? ""}</span>;
 
 /**
  * The space button (0.2.6, spec 5.2): the Moon Ibis mark, the space's name with "Private Space" under it, and an up-down
- * chevron. It opens one short menu to move between spaces: the recent
- * Private Spaces (this one checked), Open a folder you already use…, the workspaces (their section opens and the row takes focus), and
- * All Private Spaces, the full picker that the logo used to open (ADR-0029, amendment of 2026-10-29).
+ * chevron. Its menu (spec 5.4) opens 4 px under it on the checked row, with Type to find: "On this Mac", the recent
+ * Private Spaces with their folders (this one checked); each server as a group with its state and its workspaces (their
+ * section opens and the row takes focus); then Browse Private Spaces (the full picker, ADR-0029), Add a Private Space
+ * (a folder you already use) and Connect to a server (Settings › Servers). Tab moves on through the button, and the menu
+ * closes when the sidebar hides. Choosing a workspace does not swap the sidebar yet (Task 7, 0.16.0).
  */
-export function SpaceSwitcher({ onHome, onSwitch }: { onHome(): void; onSwitch(root: string): void }) {
-  const { platform, connection, servers } = useSession();
+export function SpaceSwitcher({ onHome, onSwitch, sidebar }: { onHome(): void; onSwitch(root: string): void; sidebar: SidebarHidden }) {
+  const { platform, connection, servers, openSettings, options } = useSession();
   const t = useDesktopStrings().shell;
   const homeKeys = useShortcutHint("home.open");
   const directory = useSyncExternalStore(servers.subscribe, servers.getState);
   const button = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState<{ at: { x: number; y: number }; recent: string[] } | null>(null);
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; width: number; recent: string[] } | null>(null);
   const picker = useFolderPicker(platform, (root) => root !== connection.root && onSwitch(root));
 
   const open = async () => {
     const r = button.current!.getBoundingClientRect();
+    const row = (button.current!.parentElement ?? button.current!).getBoundingClientRect();
     const recent = await platform.recentVaults().catch(() => [] as string[]);
-    setMenu({ at: { x: r.left, y: r.bottom + 4 }, recent: [connection.root, ...recent.filter((root) => root !== connection.root)].slice(0, SHOWN) });
+    // As wide as the button's row (the button and Hide sidebar); the window's edge margin keeps it from going further out.
+    setMenu({ at: { x: r.left, y: r.bottom + GAP }, width: row.right - r.left, recent: [connection.root, ...recent.filter((root) => root !== connection.root)].slice(0, SHOWN) });
   };
+
+  // It closes when the sidebar hides (⌘\ works inside it); focus in it goes where hiding sends the sidebar's own.
+  const isOpen = menu !== null;
+  useEffect(() => {
+    if (!sidebar.hidden || !isOpen) return;
+    const had = document.activeElement?.closest(".space-menu") != null;
+    setMenu(null);
+    if (had) sidebar.showRef.current?.focus();
+  }, [sidebar.hidden, isOpen, sidebar.showRef]);
 
   /** Shows a workspace in the sidebar: its server's section and the workspace open, focus on its row. */
   const goTo = (server: string, workspace: string) => {
@@ -47,19 +67,27 @@ export function SpaceSwitcher({ onHome, onSwitch }: { onHome(): void; onSwitch(r
     focusTreeItemSoon(`${workspaceKey(server, workspace)}\n`);
   };
 
-  const items = (recent: readonly string[]): MenuItem[] => {
-    const workspaces = directory.servers.flatMap((s) => (s.workspaces ?? []).map((w) => ({ server: s.info.id, serverLabel: s.info.label, workspace: w })));
-    const many = new Set(workspaces.map((w) => w.server)).size > 1;
+  const state = (entry: ServerEntry): { note: string; live: boolean } =>
+    entry.workspaces !== null ? { note: t.switcher.connected, live: true } : entry.info.auth === "signed-out" ? { note: t.switcher.signedOut, live: false } : entry.error !== null ? { note: t.switcher.unreachable, live: false } : { note: t.switcher.connecting, live: false };
+
+  const items = (recent: readonly string[]): MenuEntry[] => {
+    const demo = options.starterServer && !directory.servers.some((s) => isStarter(options.starterServer, s.info.url));
     return [
-      ...recent.map((root) => ({ id: `space:${root}`, label: leaf(root), checked: root === connection.root, onSelect: () => root !== connection.root && onSwitch(root) })),
-      { id: "open-folder", label: t.switcher.openFolder, onSelect: () => void picker.pick() },
-      ...workspaces.map((w, i) => ({
-        id: `ws:${w.server}:${w.workspace.id}`,
-        label: many ? t.switcher.workspaceOn(w.workspace.name, w.serverLabel) : w.workspace.name,
-        ...(i === 0 ? { separator: true } : {}),
-        onSelect: () => goTo(w.server, w.workspace.id),
+      {
+        id: "here",
+        label: currentOs() === "mac" ? t.switcher.onThisMac : t.switcher.onThisComputer,
+        items: recent.map((root) => ({ id: `space:${root}`, label: leaf(root), sub: displayPath(root), icon: <Icon name="folder" />, checked: root === connection.root, onSelect: () => root !== connection.root && onSwitch(root) })),
+      },
+      ...directory.servers.map((entry) => ({
+        id: `server:${entry.info.id}`,
+        label: entry.info.label,
+        separator: true,
+        ...state(entry),
+        items: (entry.workspaces ?? []).map((w) => ({ id: `ws:${entry.info.id}:${w.id}`, label: w.name, sub: t.switcher.members(w.memberCount), icon: tile(w.name), onSelect: () => goTo(entry.info.id, w.id) })),
       })),
-      { id: "all", label: t.switcher.all, separator: true, ...(homeKeys ? { hint: homeKeys.keys } : {}), onSelect: onHome },
+      { id: "all", label: t.switcher.all, icon: <Mark size={16} />, separator: true, ...(homeKeys ? { hint: homeKeys.keys } : {}), onSelect: onHome },
+      { id: "add", label: t.switcher.add, icon: <Icon name="plus" />, onSelect: () => void picker.pick() },
+      { id: "connect", label: t.switcher.connect, ...(demo ? { sub: t.switcher.demo } : {}), icon: <Icon name="server" />, onSelect: () => openSettings("servers") },
     ];
   };
 
@@ -90,7 +118,11 @@ export function SpaceSwitcher({ onHome, onSwitch }: { onHome(): void; onSwitch(r
       {menu && (
         <ContextMenu
           label={t.switcher.menu}
+          className="space-menu"
           at={menu.at}
+          width={menu.width}
+          find={t.switcher.find}
+          tabMovesOn
           items={items(menu.recent)}
           onClose={(restore) => {
             setMenu(null);

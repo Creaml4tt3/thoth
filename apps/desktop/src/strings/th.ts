@@ -59,9 +59,18 @@ export const th: DesktopStrings = {
       label: (space) => `${space}, Private Space: สลับพื้นที่`, // REVIEW
       tip: "สลับ Private Space หรือเวิร์กสเปซ", // REVIEW
       menu: "สลับพื้นที่", // REVIEW
-      openFolder: "เปิดโฟลเดอร์ที่คุณใช้อยู่…", // REVIEW
-      workspaceOn: (workspace, server) => `${workspace} · ${server}`,
-      all: "Private Space ทั้งหมด", // REVIEW
+      find: "พิมพ์เพื่อค้นหา", // REVIEW
+      onThisMac: "ในเครื่อง Mac นี้", // REVIEW
+      onThisComputer: "ในคอมพิวเตอร์นี้", // REVIEW
+      connected: "เชื่อมต่อแล้ว", // REVIEW
+      signedOut: "ออกจากระบบแล้ว", // REVIEW
+      unreachable: "เชื่อมต่อไม่ได้", // REVIEW
+      connecting: "กำลังเชื่อมต่อ…", // REVIEW
+      members: (n) => `เวิร์กสเปซ · ${n.toLocaleString()} คน`, // REVIEW
+      all: "ดู Private Space ทั้งหมด", // REVIEW
+      add: "เพิ่ม Private Space", // REVIEW
+      connect: "เชื่อมต่อกับเซิร์ฟเวอร์", // REVIEW
+      demo: "หรือลองใช้เซิร์ฟเวอร์ทดลองฟรี", // REVIEW
     },
     leaveFailed: "ยังบันทึกการแก้ไขไม่ได้ จึงยังเปิด Private Space นี้ไว้ ตรวจสอบหน้าที่เปิดอยู่ แล้วลองอีกครั้ง", // REVIEW
     discardAndClose: "ทิ้งการแก้ไขแล้วปิด",

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ContextMenu, type MenuItem } from "../src/order/ContextMenu.tsx";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ContextMenu, TYPE_RESET_MS, type MenuEntry, type MenuItem } from "../src/order/ContextMenu.tsx";
 
 const items: MenuItem[] = [
   { id: "a", label: "Rename", onSelect() {} },
@@ -57,5 +57,61 @@ describe("ContextMenu placement", () => {
     expect(el.style.maxHeight).toBe("584px"); // 600 - 2 × 8
     expect(el.style.overflowY).toBe("auto");
     expect(el.style.top).toBe("8px");
+  });
+});
+
+describe("ContextMenu type to find (opt-in, the space switcher)", () => {
+  const spaces: MenuEntry[] = [
+    { id: "here", label: "On this Mac", items: [
+      { id: "notes", label: "notes", sub: "~/Documents/notes", checked: false, onSelect() {} },
+      { id: "work", label: "Work", sub: "~/Work/wiki", checked: true, onSelect() {} },
+    ] },
+    { id: "team", label: "Studio team", note: "Connected", live: true, separator: true, items: [{ id: "design", label: "Design", onSelect() {} }] },
+  ];
+  afterEach(() => vi.useRealTimers());
+
+  it("is off unless asked: letters move nothing and there is no find line", () => {
+    render(<ContextMenu label="Page" at={{ x: 0, y: 0 }} items={items} onClose={() => {}} />);
+    const first = screen.getByRole("menuitem", { name: "Rename" });
+    expect(document.activeElement).toBe(first);
+    expect(fireEvent.keyDown(first, { key: "d" })).toBe(true);
+    expect(document.activeElement).toBe(first);
+    expect(document.querySelector(".ctx-find")).toBeNull();
+  });
+
+  it("opens on the checked row; typed letters pick the first row starting with them and reset after 500 ms", () => {
+    vi.useFakeTimers();
+    render(<ContextMenu label="Switch space" at={{ x: 0, y: 0 }} items={spaces} find="Type to find" onClose={() => {}} />);
+    const menu = screen.getByRole("menu", { name: "Switch space" });
+    expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: /^Work / }));
+    expect(screen.getByRole("group", { name: "Studio team Connected" })).toBeTruthy();
+    const typed = () => menu.querySelector(".ctx-typed")?.textContent ?? "";
+    const key = (k: string) => act(() => void fireEvent.keyDown(document.activeElement!, { key: k }));
+    key("d");
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Design" }));
+    key("n"); // "dn" matches nothing: focus stays
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Design" }));
+    expect(typed()).toBe("dn");
+    act(() => void vi.advanceTimersByTime(TYPE_RESET_MS - 1));
+    expect(typed()).toBe("dn");
+    act(() => void vi.advanceTimersByTime(1));
+    expect(typed()).toBe("");
+    key("n");
+    expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: /^notes / }));
+    // Modified keys are shortcuts, not letters.
+    act(() => void vi.advanceTimersByTime(TYPE_RESET_MS));
+    key("w");
+    act(() => void fireEvent.keyDown(document.activeElement!, { key: "d", metaKey: true }));
+    expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: /^Work / }));
+  });
+
+  it("Tab is not stopped when asked to move on (focus goes back to the opener first); otherwise it stays", () => {
+    const closed: boolean[] = [];
+    const { unmount } = render(<ContextMenu label="Switch space" at={{ x: 0, y: 0 }} items={spaces} tabMovesOn onClose={(r) => closed.push(r)} />);
+    expect(fireEvent.keyDown(document.activeElement!, { key: "Tab" })).toBe(true);
+    unmount();
+    render(<ContextMenu label="Page" at={{ x: 0, y: 0 }} items={items} onClose={(r) => closed.push(r)} />);
+    expect(fireEvent.keyDown(document.activeElement!, { key: "Tab" })).toBe(false);
+    expect(closed).toEqual([true, true]);
   });
 });

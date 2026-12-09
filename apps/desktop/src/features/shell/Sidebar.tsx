@@ -365,7 +365,7 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
   return (
     <aside ref={hidden.sidebarRef} className="sidebar" aria-label={t.sidebar} inert={hidden.hidden} aria-hidden={hidden.hidden || undefined}>
       <div className="ws">
-        <SpaceSwitcher onHome={onHome} onSwitch={onSwitch} />
+        <SpaceSwitcher onHome={onHome} onSwitch={onSwitch} sidebar={hidden} />
         <IconButton ref={hidden.hideRef} icon="sidebar" label={hideLabel} shortcut="sidebar.toggle" onClick={() => hidden.setHidden(true)} />
       </div>
       {/* No aria-label: the name is the visible text, so speech users can say what they see (WCAG 2.5.3). */}

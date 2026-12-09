@@ -85,9 +85,21 @@ export const en = {
       label: (space: string) => `${space}, Private Space: switch spaces`, // starts with the visible words (WCAG 2.5.3)
       tip: "Switch Private Space or workspace",
       menu: "Switch space",
-      openFolder: "Open a folder you already use…",
-      workspaceOn: (workspace: string, server: string) => `${workspace} · ${server}`,
-      all: "All Private Spaces",
+      /** The menu's top line (spec 5.4): letters typed while it is open pick the first row starting with them. */
+      find: "Type to find",
+      /** The group of Private Spaces, each with its folder under its name. */
+      onThisMac: "On this Mac",
+      onThisComputer: "On this computer",
+      /** A server's state beside its name. */
+      connected: "Connected",
+      signedOut: "Signed out",
+      unreachable: "Can’t connect",
+      connecting: "Connecting…",
+      members: (n: number) => `Workspace · ${n.toLocaleString()} ${n === 1 ? "person" : "people"}`,
+      all: "Browse Private Spaces",
+      add: "Add a Private Space",
+      connect: "Connect to a server",
+      demo: "Or try the free demo server",
     },
     leaveFailed: "Your edits could not be saved yet, so this Private Space stays open. Check the open page, then try again.",
     discardAndClose: "Discard edits and close",

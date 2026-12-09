@@ -95,7 +95,7 @@ describe("the sidebar's buttons (spec 5.2)", () => {
     // Browse Private Spaces: the space button's menu with its shortcut, ⌘K, and Alt/Option+Shift+H.
     await app.user.click(within(side()).getByRole("button", { name: /, Private Space: switch spaces$/ }));
     const switcher = await screen.findByRole("menu", { name: "Switch space" });
-    expect(within(switcher).getByRole("menuitem", { name: /^All Private Spaces/ }).textContent).toMatch(/(⌥⇧H|Alt\+Shift\+H)$/);
+    expect(within(switcher).getByRole("menuitem", { name: /^Browse Private Spaces/ }).textContent).toMatch(/(⌥⇧H|Alt\+Shift\+H)$/);
     await app.user.keyboard("{Escape}");
     expect(await paletteOptions(app, "> back to private")).toContainEqual(expect.stringMatching(/^Back to Private Spaces/));
     await app.user.keyboard("{Alt>}{Shift>}H{/Shift}{/Alt}");

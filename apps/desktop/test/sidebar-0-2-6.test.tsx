@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 0.2.6: New page and New folder from a section's and a folder's right-click menu, Open in new tab, the folder New
-// page and New folder go into (the last one clicked), folder label colors, and the space switcher on the logo row.
+// page and New folder go into (the last one clicked), folder label colors, and the space switcher on the logo row
+// (its menu: spec 5.4, 0.15.0 Task 6).
 import { fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { folderMarkdown, folderColorOf } from "@thoth/app-ui/workspace/folders.ts";
@@ -9,6 +10,9 @@ import { FakeServers, type FakeServerConfig } from "../../../tests/helpers/fake-
 import { cleanup, openApp, screen, waitFor, within } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { ALPHA, BETA, seed } from "./support/fixtures.ts";
+import { join } from "node:path";
+import { STARTER_SERVER } from "@thoth/app-ui/workspace/starter.ts";
+import { displayPath } from "../src/features/settings/path.ts";
 
 const dirs = tempDirs();
 let root: string;
@@ -114,34 +118,109 @@ describe("folder colors", () => {
 });
 
 describe("the space switcher", () => {
-  it("names this Private Space, lists the recent ones (this one checked) and the workspaces, and opens another in place", async () => {
+  const spaceButton = () => within(screen.getByRole("complementary", { name: "Sidebar" })).getByRole("button", { name: /, Private Space: switch spaces$/ });
+  const sub = (el: HTMLElement) => el.querySelector(".ctx-sub")?.textContent;
+
+  it("opens on the checked row: this computer's Private Spaces with their folders, each server as a group with its state, then Browse, Add and Connect", async () => {
     const other = await dirs.dir();
     await seed(other, { "Elsewhere.md": "# Elsewhere\n" });
     const servers = new FakeServers();
     const server = servers.connect(LOCAL);
     servers.addWorkspace(server, { name: "Design" });
+    servers.connect({ url: "http://127.0.0.1:8081", name: "Studio", tokens: [] }, { signedIn: false });
     const app = await openApp(root, {}, createNodePlatform({ vault: root, servers, recent: [other, root] }));
     await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
-    const button = within(screen.getByRole("complementary", { name: "Sidebar" })).getByRole("button", { name: /, Private Space: switch spaces$/ });
+    await screen.findByRole("tree", { name: "Workspaces on Team server" });
+    const button = spaceButton();
     expect(button.getAttribute("aria-haspopup")).toBe("menu");
     // The space button (spec 5.2): the name with its kind under it, and its name starts with those words (WCAG 2.5.3).
     expect(button.textContent).toBe(`${root.split("/").pop()} Private Space`);
     expect(button.getAttribute("aria-label")).toBe(`${root.split("/").pop()}, Private Space: switch spaces`);
+    // Closed, there is no menu to reach at all.
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(button.getAttribute("aria-expanded")).toBe("false");
     await app.user.click(button);
     const menu = await screen.findByRole("menu", { name: "Switch space" });
-    const spaces = within(menu).getAllByRole("menuitemradio");
-    expect(spaces.map((s) => [s.textContent, s.getAttribute("aria-checked")])).toEqual([
-      [root.split("/").pop(), "true"],
-      [other.split("/").pop(), "false"],
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(menu.textContent).toMatch(/^Type to find/);
+
+    const here = within(menu).getByRole("group", { name: "On this computer" });
+    const spaces = within(here).getAllByRole("menuitemradio");
+    expect(spaces.map((s) => [s.querySelector(".ctx-text")!.textContent, s.getAttribute("aria-checked"), sub(s)])).toEqual([
+      [root.split("/").pop(), "true", displayPath(root)],
+      [other.split("/").pop(), "false", displayPath(other)],
     ]);
-    expect(within(menu).getByRole("menuitem", { name: "Design" })).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: "Open a folder you already use…" })).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: /^All Private Spaces/ })).toBeTruthy();
+    expect(document.activeElement).toBe(spaces[0]);
+
+    // Each server is its own group, announced with its state.
+    const team = within(menu).getByRole("group", { name: "Team server Connected" });
+    // The second line is visible, so it is part of the row's name (WCAG 2.5.3).
+    expect(within(team).getByRole("menuitem", { name: "Design Workspace · 1 person" })).toBeTruthy();
+    expect(within(within(menu).getByRole("group", { name: "Studio Signed out" })).queryAllByRole("menuitem")).toEqual([]);
+
+    expect(within(menu).getByRole("menuitem", { name: /^Browse Private Spaces/ })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Add a Private Space" })).toBeTruthy();
+    const connect = within(menu).getByRole("menuitem", { name: "Connect to a server" });
+    expect(sub(connect)).toBeUndefined(); // no demo server is offered in tests (TEST_OPTIONS)
     expect(await axeViolations(menu)).toEqual([]);
 
     await app.user.click(spaces[1]!);
     await waitFor(() => expect(within(screen.getByRole("tree", { name: "Pages in this Private Space" })).getByRole("treeitem", { name: "Elsewhere" })).toBeTruthy());
     expect(screen.queryByRole("button", { name: /start a new private space/i })).toBeNull();
+  });
+
+  it("offers the free demo server under Connect, which opens Settings › Servers", async () => {
+    const app = await openApp(root, { starterServer: STARTER_SERVER });
+    await tree();
+    await app.user.click(spaceButton());
+    const connect = within(await screen.findByRole("menu", { name: "Switch space" })).getByRole("menuitem", { name: "Connect to a server Or try the free demo server" });
+    await app.user.click(connect);
+    expect(await screen.findByRole("tabpanel", { name: "Servers" })).toBeTruthy();
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("type to find: typed letters pick the first row starting with them and are gone after 500 ms", async () => {
+    const work = join(await dirs.dir(), "Work");
+    await seed(work, { "W.md": "# W\n" });
+    const servers = new FakeServers();
+    servers.addWorkspace(servers.connect(LOCAL), { name: "Design" });
+    const app = await openApp(root, {}, createNodePlatform({ vault: root, servers, recent: [work, root] }));
+    await screen.findByRole("tree", { name: "Workspaces on Team server" });
+    await app.user.click(spaceButton());
+    const menu = await screen.findByRole("menu", { name: "Switch space" });
+    // The top line shows the typed letters in place of its hint.
+    const shown = () => [...menu.querySelectorAll<HTMLElement>(".ctx-find span")].filter((el) => !el.hidden).map((el) => el.textContent);
+    expect(shown()).toEqual(["Type to find"]);
+    await app.user.keyboard("wo");
+    expect(document.activeElement).toBe(within(menu).getByRole("menuitemradio", { name: /^Work / }));
+    expect(shown()).toEqual(["wo"]);
+    await waitFor(() => expect(shown()).toEqual(["Type to find"]), { timeout: 2000 });
+    // A new word, not "wod".
+    await app.user.keyboard("d");
+    expect(document.activeElement).toBe(within(menu).getByRole("menuitem", { name: /^Design / }));
+  });
+
+  it("Tab leaves through the button, Escape goes back to it, and hiding the sidebar closes it", async () => {
+    const app = await openApp(root);
+    await tree();
+    const button = spaceButton();
+    await app.user.click(button);
+    let menu = await screen.findByRole("menu", { name: "Switch space" });
+    // Not prevented: focus is on the button first, so the browser's Tab moves on from there (the e2e checks the move).
+    expect(fireEvent.keyDown(document.activeElement!, { key: "Tab" })).toBe(true);
+    expect(document.activeElement).toBe(button);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await app.user.click(button);
+    menu = await screen.findByRole("menu", { name: "Switch space" });
+    await app.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(document.activeElement).toBe(button);
+    await app.user.click(button);
+    menu = await screen.findByRole("menu", { name: "Switch space" });
+    expect(menu.contains(document.activeElement)).toBe(true);
+    await app.user.keyboard("{Control>}\\{/Control}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show sidebar" }));
   });
 
   it("a workspace in the menu opens it in the sidebar and puts focus on its row", async () => {
@@ -152,7 +231,7 @@ describe("the space switcher", () => {
     const app = await openApp(root, {}, createNodePlatform({ vault: root, servers }));
     await screen.findByRole("tree", { name: "Workspaces on Team server" });
     await app.user.click(within(screen.getByRole("complementary", { name: "Sidebar" })).getByRole("button", { name: /, Private Space: switch spaces$/ }));
-    await app.user.click(within(await screen.findByRole("menu", { name: "Switch space" })).getByRole("menuitem", { name: "Design" }));
+    await app.user.click(within(await screen.findByRole("menu", { name: "Switch space" })).getByRole("menuitem", { name: /^Design / }));
     const row = within(screen.getByRole("tree", { name: "Workspaces on Team server" })).getByRole("treeitem", { name: /^Design/ });
     await waitFor(() => expect(document.activeElement).toBe(row));
     await waitFor(() => expect(row.getAttribute("aria-expanded")).toBe("true"));
