@@ -146,6 +146,10 @@
   --thoth-bar: 44px;
   --thoth-indent: 24px;
   --thoth-edge: 16px;
+  /* Tabs (spec 5.3): as wide as the title, up to the max. With many open each shrinks to its title or the min,
+     whichever is less, then the bar scrolls. */
+  --thoth-tab-max-width: 190px;
+  --thoth-tab-min-width: 96px;
   /* The bottom stack of the page panel: the toast sits this far above the card (spec 5.8), and its icon's circle. */
   --thoth-stack-gap: 10px;
   --thoth-badge: 20px;

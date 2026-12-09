@@ -81,6 +81,22 @@ async function at(tab: Locator, fraction = 0.5): Promise<{ x: number; y: number 
 /** Where each tab is shown now (its box includes the drag's transform), left edge rounded, by name. */
 const places = (page: Page) =>
   page.locator(".tablist > .tab").evaluateAll((els) => Object.fromEntries(els.map((el) => [el.querySelector(".tab-text")?.textContent ?? "", Math.round(el.getBoundingClientRect().left)])));
+/** Each tab's width and the list's gap, by name: a tab is as wide as its title (spec 5.3), so places add up. */
+const sizes = (page: Page) =>
+  page.locator(".tablist").first().evaluate((list) => ({
+    gap: Number.parseFloat(getComputedStyle(list).columnGap) || 0,
+    width: Object.fromEntries([...list.querySelectorAll(":scope > .tab")].map((el) => [el.querySelector(".tab-text")?.textContent ?? "", el.getBoundingClientRect().width])),
+  }));
+/** Where each tab starts when they stand in `order` from `left` (rounded, as `places`). */
+function lined(size: { gap: number; width: Record<string, number> }, order: readonly string[], left: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  let x = left;
+  for (const name of order) {
+    out[name] = Math.round(x);
+    x += size.width[name]! + size.gap;
+  }
+  return out;
+}
 /** Within 2px, each: the tabs slide there over a short transition. */
 async function expectPlaces(page: Page, expected: Record<string, number>) {
   await expect
@@ -94,13 +110,16 @@ async function expectPlaces(page: Page, expected: Record<string, number>) {
 test("tabs are dragged to a new place with a real pointer, and come back in that order after a restart", async ({ page }) => {
   await threeTabs(page);
   const start0 = await places(page);
+  const size = await sizes(page);
+  const line = (...order: string[]) => lined(size, order, start0["Alpha"]!);
 
   // Alpha past Gamma: Alpha lifts and follows the pointer, Beta and Gamma slide back to open the gap at the end.
   let drag = await startDrag(page, tabBox(page, "Alpha"));
   const end = await at(tabBox(page, "Gamma"), 0.9);
   await drag.moveTo(end.x, end.y);
   await expect(tabBox(page, "Alpha")).toHaveAttribute("data-dragging", "");
-  await expectPlaces(page, { Beta: start0["Alpha"]!, Gamma: start0["Beta"]! });
+  const { Beta: b1, Gamma: g1 } = line("Beta", "Gamma", "Alpha");
+  await expectPlaces(page, { Beta: b1!, Gamma: g1! });
   expect((await places(page))["Alpha"]).toBeGreaterThan(start0["Beta"]!); // under the pointer, over where Gamma was
   await expect(page.locator(".tab[data-drop]")).toHaveCount(0); // no line: the gap is the preview
   await expect(page.locator(".tab-drag-image")).toHaveCount(0);
@@ -114,7 +133,7 @@ test("tabs are dragged to a new place with a real pointer, and come back in that
   await expect.poll(() => tabNames(page)).toEqual(["Beta", "Gamma", "Alpha"]);
   await expect(current(page)).toHaveText("Gamma"); // the same tab stays current
   // It lands in the gap it was shown: where Gamma was, and the others stay where they had slid to.
-  await expectPlaces(page, { Beta: start0["Alpha"]!, Gamma: start0["Beta"]!, Alpha: start0["Gamma"]! });
+  await expectPlaces(page, line("Beta", "Gamma", "Alpha"));
   await settled(page);
   expect(await tabBox(page, "Beta").evaluate((el) => getComputedStyle(el).transform)).toBe("none");
 
@@ -122,18 +141,19 @@ test("tabs are dragged to a new place with a real pointer, and come back in that
   drag = await startDrag(page, tabBox(page, "Gamma"));
   const begin = await at(tabBox(page, "Beta"), 0.1);
   await drag.moveTo(begin.x, begin.y);
-  await expectPlaces(page, { Beta: start0["Beta"]! });
+  await expectPlaces(page, { Beta: line("Gamma", "Beta", "Alpha")["Beta"]! });
   await drag.drop();
   await expect.poll(() => tabNames(page)).toEqual(["Gamma", "Beta", "Alpha"]);
   await settled(page);
   drag = await startDrag(page, tabBox(page, "Beta"));
   const far = await at(tabBox(page, "Alpha"), 0.9);
   await drag.moveTo(far.x, far.y);
-  await expectPlaces(page, { Gamma: start0["Alpha"]!, Alpha: start0["Beta"]! });
+  const { Gamma: g3, Alpha: a3 } = line("Gamma", "Alpha", "Beta");
+  await expectPlaces(page, { Gamma: g3!, Alpha: a3! });
   await drag.cancel();
   await expect.poll(() => tabNames(page)).toEqual(["Gamma", "Beta", "Alpha"]);
   await expect(current(page)).toHaveText("Gamma"); // a cancelled drag of Beta does not open it
-  await expectPlaces(page, { Gamma: start0["Alpha"]!, Beta: start0["Beta"]!, Alpha: start0["Gamma"]! });
+  await expectPlaces(page, line("Gamma", "Beta", "Alpha"));
 
   // The keyboard way: Option/Alt+Shift+Right on the focused tab.
   await page.getByRole("tab", { name: "Gamma" }).focus();
@@ -237,6 +257,81 @@ test("the tab's menu moves a tab to a new window from the keyboard, and focus st
   await expect(current(second)).toHaveText("Alpha");
   await expect.poll(() => tabNames(page)).toEqual(["Beta", "Gamma"]);
   await expect(page.getByRole("tab", { name: "Gamma" })).toBeFocused();
+});
+
+/** What a press at a page point lands on in the tab bar: "close" for a close button, else the tab's name. */
+const hitAt = (page: Page, point: { x: number; y: number }) =>
+  page.evaluate(({ x, y }) => {
+    const el = document.elementFromPoint(x, y);
+    return el?.closest(".tab-close") ? "close" : (el?.closest("[role=tab]")?.textContent ?? null);
+  }, point);
+const closeOf = (page: Page, name: string) => tabBox(page, name).locator(".tab-close");
+const style = (target: Locator, prop: "opacity" | "pointerEvents") => target.evaluate((el, p) => getComputedStyle(el)[p], prop);
+
+test("a hidden close button takes no click; the current tab's and a hovered tab's close; a pinned tab has none (spec 5.3)", async ({ page }) => {
+  await threeTabs(page); // Gamma current
+  // Each tab is as wide as its title, at most 190px, 28px tall.
+  for (const name of ["Alpha", "Beta", "Gamma"]) {
+    const box = (await tabBox(page, name).boundingBox())!;
+    expect(box.height).toBe(28);
+    expect(box.width).toBeLessThan(190);
+  }
+
+  // The pointer away from the bar: a tab that is not current hides its close button, and it takes no pointer, so a
+  // press at the tab's end lands on the tab.
+  await page.mouse.move(700, 500);
+  await expect.poll(() => style(closeOf(page, "Alpha"), "opacity")).toBe("0");
+  expect(await style(closeOf(page, "Alpha"), "pointerEvents")).toBe("none");
+  const end = await at(tabBox(page, "Alpha"), 0.9);
+  expect(await hitAt(page, end)).toBe("Alpha");
+  // The current tab always shows its own, and there it closes.
+  expect(await style(closeOf(page, "Gamma"), "opacity")).toBe("1");
+  expect(await hitAt(page, await at(tabBox(page, "Gamma"), 0.9))).toBe("close");
+
+  // Under the pointer the close button shows at once (no fade in), and a click on it closes that tab.
+  await page.mouse.move(end.x, end.y);
+  expect(await style(closeOf(page, "Alpha"), "opacity")).toBe("1");
+  expect(await hitAt(page, end)).toBe("close");
+  // The middle of the shortest tab is still the tab.
+  expect(await hitAt(page, await at(tabBox(page, "Beta"), 0.5))).toBe("Beta");
+  await closeOf(page, "Gamma").click();
+  await expect.poll(() => tabNames(page)).toEqual(["Alpha", "Beta"]);
+  await expect(current(page)).toHaveText("Beta");
+
+  // A pinned tab, even the current one, has no close button; Cmd/Ctrl+W leaves it open and says why.
+  await page.getByRole("tab", { name: "Beta", exact: true }).click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: /^Pin tab/ }).click();
+  await expect(page.getByRole("tab", { name: "Beta, pinned" })).toHaveAttribute("aria-selected", "true");
+  expect(await tabNames(page)).toEqual(["", "Alpha"]); // a pinned tab shows its initials, drawn by CSS
+  await expect(closeOf(page, "Beta, pinned")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+w");
+  await expect(page.locator(".tab-note")).toHaveText("Pinned tab: unpin it to close it");
+  expect(await tabNames(page)).toEqual(["", "Alpha"]);
+  for (const dark of [false, true]) {
+    await theme(page, dark);
+    await page.mouse.move(end.x, end.y);
+    await settled(page);
+    await page.screenshot({ path: join(SHOTS, `close-${dark ? "dark" : "light"}.png`), clip: { x: 260, y: 0, width: 940, height: 60 } });
+  }
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true });
+
+  test("a tap at the end of a tab that is not current opens it and closes nothing (spec 5.3)", async ({ page }) => {
+    await threeTabs(page); // Gamma current
+    const end = await at(tabBox(page, "Alpha"), 0.9);
+    expect(await hitAt(page, end)).toBe("Alpha"); // nothing hovered yet: the close button is not there to press
+    // Chromium sends the tap's click to the close button its hover has just shown: it still opens the tab.
+    await page.touchscreen.tap(end.x, end.y);
+    await expect(current(page)).toHaveText("Alpha");
+    expect(await tabNames(page)).toEqual(["Alpha", "Beta", "Gamma"]);
+    // Now it is current, its close button shows, and a tap on it closes it.
+    await expect.poll(() => style(closeOf(page, "Alpha"), "opacity")).toBe("1");
+    const close = (await closeOf(page, "Alpha").boundingBox())!;
+    await page.touchscreen.tap(close.x + close.width / 2, close.y + close.height / 2);
+    await expect.poll(() => tabNames(page)).toEqual(["Beta", "Gamma"]);
+  });
 });
 
 test("records the drag", async ({ browser }) => {

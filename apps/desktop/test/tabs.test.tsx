@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // Tabs (ADR-0016 rule 5, Phase 3b AC 7) in the desktop app.
+import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -242,15 +243,71 @@ describe("accessibility", () => {
     await waitFor(() => expect(document.activeElement).toBe(tabs()[0]));
   });
 
-  it("closes a tab with its close button", async () => {
+  it("closes the current tab with its close button", async () => {
     const app = await start();
     await app.user.keyboard("{Control>}");
     await app.user.click(await row("Beta"));
     await app.user.keyboard("{/Control}");
-    await waitFor(() => expect(tabs()).toHaveLength(2));
-    expect(closeButton("Alpha").getAttribute("aria-hidden")).toBe("true");
+    await waitFor(() => expect(current()).toBe("Beta"));
+    expect(closeButton("Beta").getAttribute("aria-hidden")).toBe("true");
+    await app.user.click(closeButton("Beta"));
+    await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
+  });
+
+  it("a click at the end of a tab that is not current opens it and never closes it: its hidden close button takes no pointer (spec 5.3)", async () => {
+    // The real tab bar styles (jsdom matches no :hover, so this is a tab with no pointer over it).
+    const sheet = document.createElement("style");
+    sheet.textContent = readFileSync(join(import.meta.dirname, "../../../packages/app-ui/src/shell.css"), "utf8");
+    document.head.append(sheet);
+    try {
+      const app = await start();
+      await app.user.keyboard("{Control>}");
+      await app.user.click(await row("Beta"));
+      await app.user.keyboard("{/Control}");
+      await waitFor(() => expect(current()).toBe("Beta"));
+      expect(getComputedStyle(closeButton("Alpha")).pointerEvents).toBe("none");
+      expect(getComputedStyle(closeButton("Alpha")).opacity).toBe("0");
+      expect(getComputedStyle(closeButton("Beta")).pointerEvents).toBe("auto"); // the current tab's is there to use
+      // Like a browser, user-event will not press what takes no pointer: the press at the tab's end lands on the tab.
+      await expect(app.user.click(closeButton("Alpha"))).rejects.toThrow(/pointer-events/);
+      expect(tabNames()).toEqual(["Alpha", "Beta"]);
+      await app.user.click(tabs()[0]!);
+      await waitFor(() => expect(current()).toBe("Alpha"));
+      expect(tabNames()).toEqual(["Alpha", "Beta"]);
+      expect(getComputedStyle(closeButton("Alpha")).pointerEvents).toBe("auto");
+      expect(getComputedStyle(closeButton("Beta")).pointerEvents).toBe("none");
+    } finally {
+      sheet.remove();
+    }
+  });
+
+  it("a tap that began on a tab's name opens it, even when its click lands on the close button the tap's hover showed", async () => {
+    const app = await start();
+    await app.user.keyboard("{Control>}");
+    await app.user.click(await row("Beta"));
+    await app.user.keyboard("{/Control}");
+    await waitFor(() => expect(current()).toBe("Beta"));
+    // Chromium on a touch screen: the press is on the name, then the click goes to what the hover just showed.
+    fireEvent.pointerDown(tabs()[0]!, { pointerType: "touch", button: 0 });
+    fireEvent.click(closeButton("Alpha"));
+    await waitFor(() => expect(current()).toBe("Alpha"));
+    expect(tabNames()).toEqual(["Alpha", "Beta"]);
+    // A press on the close button itself still closes.
     await app.user.click(closeButton("Alpha"));
     await waitFor(() => expect(tabNames()).toEqual(["Beta"]));
+  });
+
+  it("a pinned tab has no close button, even when current, and Cmd/Ctrl+W leaves it open with a note", async () => {
+    const app = await start();
+    fireEvent.contextMenu(tabs()[0]!, { clientX: 10, clientY: 10 });
+    await app.user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Pin tab/ }));
+    await waitFor(() => expect(tabNames()).toEqual([""])); // a pinned tab shows its initials, drawn by CSS
+    const pinned = screen.getByRole("tab", { name: "Alpha, pinned" });
+    expect(pinned.getAttribute("aria-selected")).toBe("true");
+    expect(pinned.parentElement!.querySelector(".tab-close")).toBeNull();
+    await app.user.keyboard("{Control>}w{/Control}");
+    expect((await screen.findByText("Pinned tab: unpin it to close it", { selector: ".tab-note" })).getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Alpha, pinned" })).toBeTruthy();
   });
 
   it("closes a tab with a middle-click", async () => {

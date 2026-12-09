@@ -127,19 +127,26 @@ describe("the tab bar and dialogs", () => {
     expect(close.getAttribute("data-tip-keys")).toBe("Ctrl+W");
   });
 
-  it("opens each tab at 202px (three quarters of the 270px before), at most 248px, and lets many tabs shrink to 96px, all from tokens", () => {
-    const strip = rule(css("shell.css"), ".tabstrip");
-    expect(strip).toMatch(/--thoth-tab-width: 202px/);
-    expect(strip).toMatch(/--thoth-tab-min-width: 96px/);
-    expect(strip).toMatch(/--thoth-tab-max-width: 248px/);
+  it("sizes each tab to its title, at most 190px, and lets many shrink to their title or 96px, all from tokens (spec 5.3)", () => {
+    const tokens = readFileSync(fileURLToPath(import.meta.url).replace(/app-ui[\\/]test[\\/][^\\/]+$/, "ui/src/tokens.css"), "utf8");
+    expect(tokens).toMatch(/--thoth-tab-max-width: 190px;/);
+    expect(tokens).toMatch(/--thoth-tab-min-width: 96px;/);
+    expect(css("shell.css")).not.toMatch(/--thoth-tab-width/);
     const tab = rule(css("shell.css"), ".tab");
-    expect(tab).toMatch(/flex: 0 1 var\(--thoth-tab-width\)/);
-    expect(tab).toMatch(/[^-]width: var\(--thoth-tab-width\)/);
-    expect(tab).toMatch(/min-width: var\(--thoth-tab-min-width\)/);
+    expect(tab).toMatch(/flex: 0 1 auto/);
     expect(tab).toMatch(/max-width: var\(--thoth-tab-max-width\)/);
-    // The enter and leave animations open to, and close from, the same width.
-    for (const name of ["thoth-tab-in", "thoth-tab-out"]) expect(css("shell.css")).toMatch(new RegExp(`@keyframes ${name} \\{[^\\n]*flex-basis: var\\(--thoth-tab-width\\)`));
-    expect(rule(css("shell.css"), ".tab-close")).toMatch(/width: 28px/);
+    // The narrowest a tab gets is its title or the minimum, whichever is less: a hidden copy of the title capped at it.
+    expect(rule(css("shell.css"), ".tab[data-label]:not([data-pinned])::before")).toMatch(/max-width: var\(--thoth-tab-min-width\)/);
+    // The enter and leave animations open to, and close from, a tab's width.
+    expect(css("shell.css")).toMatch(/@keyframes thoth-tab-in \{[^\n]*max-width: var\(--thoth-tab-max-width\)/);
+    expect(css("shell.css")).toMatch(/@keyframes thoth-tab-out \{[^\n]*max-width: var\(--tab-from, var\(--thoth-tab-max-width\)\)/);
+    // The close button: 20px to see over the tab's end, 28px to hit, and no pointer while it is hidden.
+    const close = rule(css("shell.css"), ".tab-close");
+    expect(close).toMatch(/position: absolute/);
+    expect(close).toMatch(/width: calc\(var\(--thoth-row\) - var\(--thoth-space-2\)\)/);
+    expect(close).toMatch(/opacity: 0; pointer-events: none/);
+    expect(rule(css("shell.css"), ".tab-close::after")).toMatch(/inset: calc\(-1 \* var\(--thoth-space-1\)\)/);
+    expect(rule(css("shell.css"), ".tab:hover .tab-close, .tab[data-selected] .tab-close")).toMatch(/pointer-events: auto/);
   });
 
   it("a dialog's Close is an icon button with the Escape key in its tooltip", () => {

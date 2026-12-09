@@ -266,39 +266,60 @@ div.tree-empty > p { margin: 0 0 6px; }
 .ws-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 8px 4px 28px; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
 .ws-footer .sec-link { min-height: 24px; display: inline-flex; align-items: center; }
 
-/* Tabs (ADR-0016 rule 5, amended by ADR-0063): the current tab is a raised paper chip (--thoth-tab-active-*), primary ink on paper.
-   A tab is --thoth-tab-width wide when there is room (202px, three quarters of the 270px before it; `width` too, because
-   a flex-basis alone does not size the strip around it and a short title would shrink the tab), and shrinks toward
-   --thoth-tab-min-width as more are open; then the strip scrolls. The enter and leave animations use the same tokens.
+/* Tabs (ADR-0016 rule 5, amended by ADR-0063; spec 5.3): the current tab is a raised paper chip (--thoth-tab-active-*),
+   primary ink on paper; the others are plain ink. A tab is as wide as its title, up to --thoth-tab-max-width, 28px
+   tall. With many open they shrink, each down to its own title or --thoth-tab-min-width, whichever is less; then the
+   list scrolls. Two hidden copies of the title (data-label) size it: ::before is capped at the minimum, ::after may
+   break anywhere, so the tab's narrowest is min(title, minimum) and its widest the whole title; the label itself
+   (contain: inline-size) only fills what they give it. A tab without data-label is simply as wide as its title.
+   `clip`, not `hidden`, wherever a tab's own width matters: a scroll container gives up its narrowest width (a flex
+   or grid item's automatic minimum).
    The top padding is on the list, not the strip, so a lifted tab's shadow (while dragged) is not clipped by it. */
-.tabstrip { position: relative; --thoth-tab-width: 202px; --thoth-tab-min-width: 96px; --thoth-tab-max-width: 248px; flex: none; display: flex; align-items: flex-end; gap: 2px; min-width: 0; padding: 0 8px; background: var(--thoth-bg-sidebar); border-bottom: 1px solid var(--thoth-border); }
-.tablist { display: flex; align-items: flex-end; gap: 2px; min-width: 0; padding-top: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
-.tab { position: relative; display: flex; align-items: center; flex: 0 1 var(--thoth-tab-width); width: var(--thoth-tab-width); min-width: var(--thoth-tab-min-width); max-width: var(--thoth-tab-max-width); margin-bottom: -1px; border: 1px solid transparent; border-bottom: 0; border-top: 2px solid transparent; border-radius: var(--thoth-radius-md) var(--thoth-radius-md) 0 0; color: var(--thoth-ink-secondary); transition: background-color var(--thoth-dur-fast) var(--thoth-ease-out), color var(--thoth-dur-fast) var(--thoth-ease-out), border-color var(--thoth-dur-fast) var(--thoth-ease-out); }
-/* A tab the user opened enters by widening and fading in; one that closes narrows and fades out (TabBar.tsx keeps it for
-   that long, inert). The strip is a few elements wide, so width is the one layout property animated here. Tabs that
-   were there at start do not animate. The current tab's line fades in and out, since the tab itself changes colour. */
-@keyframes thoth-tab-in { from { opacity: 0; flex-basis: 0; min-width: 0; max-width: 0; } to { opacity: 1; flex-basis: var(--thoth-tab-width); min-width: var(--thoth-tab-min-width); max-width: var(--thoth-tab-max-width); } }
-@keyframes thoth-tab-out { from { opacity: 1; flex-basis: var(--thoth-tab-width); min-width: var(--thoth-tab-min-width); max-width: var(--thoth-tab-max-width); } to { opacity: 0; flex-basis: 0; min-width: 0; max-width: 0; margin-right: -2px; } }
-.tab[data-enter] { animation: thoth-tab-in var(--thoth-dur-fast) var(--thoth-ease-out); overflow: hidden; }
+.tabstrip { position: relative; --tab-paper: var(--thoth-bg-sidebar); flex: none; display: flex; align-items: flex-end; gap: 2px; min-width: 0; padding: 0 8px; background: var(--thoth-bg-sidebar); border-bottom: 1px solid var(--thoth-border); }
+.tablist { display: flex; align-items: flex-end; gap: var(--thoth-space-1); min-width: 0; padding-top: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.tab { position: relative; display: grid; flex: 0 1 auto; max-width: var(--thoth-tab-max-width); margin-bottom: -1px; border: 1px solid transparent; border-bottom: 0; border-top: 2px solid transparent; border-radius: var(--thoth-radius-md) var(--thoth-radius-md) 0 0; color: var(--thoth-ink-secondary); font: var(--thoth-text-chrome); transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), color var(--thoth-dur-hover) var(--thoth-ease-out), border-color var(--thoth-dur-fast) var(--thoth-ease-out); }
+.tab > * { grid-area: 1 / 1; }
+.tab[data-label]:not([data-pinned])::before, .tab[data-label]:not([data-pinned])::after { content: attr(data-label); grid-area: 1 / 1; box-sizing: border-box; height: 0; overflow: clip; visibility: hidden; padding: 0 var(--thoth-space-3); }
+.tab[data-label]:not([data-pinned])::before { max-width: var(--thoth-tab-min-width); white-space: nowrap; }
+.tab[data-label]:not([data-pinned])::after { word-break: break-all; }
+/* Never under 64px, so the close button's 28px over the end never reaches a tab's middle: a click there opens it. (On
+   the label: a min-width on a copy would stand in for its title's width.) */
+.tab[data-label] .tab-label { contain: inline-size; min-width: var(--thoth-space-16); }
+/* Home's house on the web: the icon and its gap. */
+.tab[data-icon]::before, .tab[data-icon]::after { padding-inline-start: calc(var(--thoth-space-3) + 20px); }
+/* A tab the user opened enters by widening and fading in; one that closes narrows from its own width (--tab-from, set
+   by TabBar.tsx, which keeps it that long, inert) and fades out. The strip is a few elements wide, so width is the one
+   layout property animated here (the motion rules' exception). Tabs that were there at start do not animate. */
+@keyframes thoth-tab-in { from { opacity: 0; min-width: 0; max-width: 0; } to { opacity: 1; min-width: 0; max-width: var(--thoth-tab-max-width); } }
+@keyframes thoth-tab-out { from { opacity: 1; min-width: 0; max-width: var(--tab-from, var(--thoth-tab-max-width)); } to { opacity: 0; min-width: 0; max-width: 0; margin-right: calc(-1 * var(--thoth-space-1)); } }
+.tab[data-enter] { animation: thoth-tab-in var(--thoth-dur-fast) var(--thoth-ease-out); overflow: clip; }
 .tab[data-leaving] { overflow: hidden; pointer-events: none; animation: thoth-tab-out var(--thoth-dur-fast) var(--thoth-ease-in) both; }
-.tab:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
-.tab[data-selected] { background: var(--thoth-tab-active-bg); color: var(--thoth-tab-active-ink); border-color: var(--thoth-border); border-top-color: var(--thoth-tab-active-line); border-bottom: 1px solid var(--thoth-tab-active-bg); }
-.tab-label { all: unset; box-sizing: border-box; flex: 1; min-width: 0; padding: 7px 4px 7px 12px; font: var(--thoth-text-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tab-label:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; border-radius: var(--thoth-radius-sm); }
+/* A hover shows at once and fades out over --thoth-dur-hover. */
+.tab:hover { --tab-tint: var(--thoth-bg-hover); background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); transition: border-color var(--thoth-dur-fast) var(--thoth-ease-out); }
+.tab[data-selected] { --tab-paper: var(--thoth-tab-active-bg); --tab-tint: transparent; background: var(--thoth-tab-active-bg); color: var(--thoth-tab-active-ink); border-color: var(--thoth-border); border-top-color: var(--thoth-tab-active-line); border-bottom: 1px solid var(--thoth-tab-active-bg); }
+.tab-label { all: unset; box-sizing: border-box; display: flex; align-items: center; min-width: 0; min-height: var(--thoth-row); padding: 0 var(--thoth-space-3); white-space: nowrap; overflow: hidden; }
+/* The current tab keeps room for its close button (4px, 20px, 4px); no other tab does. */
+.tab[data-selected]:not([data-pinned]) .tab-label, .tab[data-label][data-selected]:not([data-pinned])::before, .tab[data-label][data-selected]:not([data-pinned])::after { padding-inline-end: var(--thoth-row); }
+.tab-label:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; border-radius: var(--thoth-radius-md); }
 /* On the paper chip the accent ring and the close button's hover read as on any tab. */
 .tab[data-selected] .tab-close { color: inherit; }
-.tab-text { overflow: hidden; text-overflow: ellipsis; }
+.tab-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab-initials::before { content: attr(data-initials); }
-.tab-close { all: unset; box-sizing: border-box; flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; margin-right: 3px; border-radius: var(--thoth-radius-sm); color: var(--thoth-ink-secondary); opacity: 0; transition: background-color var(--thoth-dur-fast) var(--thoth-ease-out), opacity var(--thoth-dur-fast) var(--thoth-ease-out); }
+/* The close button (spec 5.3): 20px to see and 28px to hit (::after), over the tab's end, on a short fade of the tab's
+   own colour (::before) so the title runs under it. Hidden, it takes no pointer: a click at the end of a tab that is
+   not current opens it and never closes it. It shows at once while the pointer is over the tab, and always on the
+   current tab; it fades out over --thoth-dur-hover. Keys close with Delete and Cmd/Ctrl+W. */
+.tab-close { all: unset; box-sizing: border-box; position: absolute; top: 50%; inset-inline-end: var(--thoth-space-1); display: grid; place-items: center; width: calc(var(--thoth-row) - var(--thoth-space-2)); height: calc(var(--thoth-row) - var(--thoth-space-2)); translate: 0 -50%; border-radius: var(--thoth-radius-sm); color: var(--thoth-ink-secondary); background: linear-gradient(var(--tab-tint, transparent), var(--tab-tint, transparent)), var(--tab-paper); opacity: 0; pointer-events: none; transition: opacity var(--thoth-dur-hover) var(--thoth-ease-out); }
+.tab-close::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; width: var(--thoth-space-2); background: linear-gradient(to right, transparent, var(--tab-tint, transparent)), linear-gradient(to right, transparent, var(--tab-paper)); pointer-events: none; }
+.tab-close::after { content: ""; position: absolute; inset: calc(-1 * var(--thoth-space-1)); }
 .tab-close svg { pointer-events: none; }
-.tab:hover .tab-close, .tab[data-selected] .tab-close { opacity: 1; }
-@media (hover: none) { .tab-close { opacity: 1; } }
-.tab-close:hover { background: var(--thoth-bg-active); color: var(--thoth-ink-primary); }
+.tab:hover .tab-close, .tab[data-selected] .tab-close { opacity: 1; pointer-events: auto; transition: none; }
+.tab-close:hover { background: linear-gradient(var(--thoth-bg-active), var(--thoth-bg-active)), linear-gradient(var(--tab-tint, transparent), var(--tab-tint, transparent)), var(--tab-paper); color: var(--thoth-ink-primary); }
 .tab-new { margin: 0 0 3px 4px; }
 /* Pinned tabs (ADR-0027): compact at the start of the bar, the first letters in place of the name, no close button.
    44px wide keeps the target well over 28px; a line after the last one marks where the others begin. */
 .tab[data-pinned] { flex: none; width: 44px; min-width: 44px; max-width: 44px; }
-.tab[data-pinned] .tab-label { padding: 7px 0; text-align: center; font-weight: 600; letter-spacing: 0.02em; }
+.tab[data-pinned] .tab-label { padding: 0; justify-content: center; font-weight: 600; letter-spacing: 0.02em; }
 .tab[data-pinned]:has(+ .tab:not([data-pinned]))::after { content: ""; position: absolute; right: -2px; top: 25%; bottom: 25%; width: 1px; background: var(--thoth-border); }
 .tab-note { position: absolute; z-index: 40; top: calc(100% + 4px); left: 8px; max-width: min(360px, 80vw); padding: 6px 10px; border-radius: var(--thoth-radius-sm); background: var(--thoth-bg); color: var(--thoth-ink-primary); border: 1px solid var(--thoth-border-strong); box-shadow: var(--thoth-shadow-pop); font: var(--thoth-text-small); pointer-events: none; animation: thoth-fade-in var(--thoth-dur-fast) var(--thoth-ease-out); }
 /* Dragging a tab (ADR-0019 amended, tabs/drag.ts): a live preview. The dragged tab lifts (raised, a shadow) and follows the
@@ -555,13 +576,14 @@ html[data-os-effect] .shell:not([data-frame]) > .sidebar { background-color: var
   .shell[data-frame] > .main { margin: 0 var(--thoth-space-2) var(--thoth-space-2); }
   .shell[data-frame][data-sidebar-hidden] > .main { margin-top: var(--thoth-space-2); }
 }
-.shell[data-frame] .tabstrip { min-height: var(--thoth-bar); align-items: center; background: none; border-bottom: 0; }
+.shell[data-frame] .tabstrip { --tab-paper: var(--thoth-bg); min-height: var(--thoth-bar); align-items: center; background: none; border-bottom: 0; }
 .shell[data-frame] .tablist { align-items: center; padding-top: 0; }
 .shell[data-frame] .tab-start { align-self: center; margin: 0 4px 0 0; }
 .shell[data-frame] .tab-new { margin: 0 0 0 4px; }
-/* The tabs stand in the bar instead of hanging from its bottom line; the current one is raised (Task 5 sizes them). */
-.shell[data-frame] .tab { margin-bottom: 0; border: 1px solid transparent; border-radius: var(--thoth-radius-md); }
-.shell[data-frame] .tab[data-selected] { border-color: transparent; box-shadow: var(--thoth-selected-shadow); }
+/* The tabs stand in the bar instead of hanging from its bottom line: 28px chips with 8px corners, the current one
+   raised (spec 5.3). */
+.shell[data-frame] .tab { margin-bottom: 0; border: 0; border-radius: var(--thoth-radius-md); }
+.shell[data-frame] .tab[data-selected] { box-shadow: var(--thoth-selected-shadow); }
 /* The bar's empty space after the new-tab button: the window's drag region on macOS (TabBar.tsx), never under a tab. */
 .tab-fill { flex: 1 0 var(--thoth-space-6); align-self: stretch; }
 /* The bottom of the panel: the card, and the toasts 10px above it (spec 5.8 and 5.12, ui.css). Empty until something

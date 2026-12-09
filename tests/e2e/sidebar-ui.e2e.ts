@@ -321,34 +321,70 @@ test("a tooltip never gets in the way of a drag", async ({ page }) => {
   await page.mouse.up();
 });
 
-test("tabs open at 202px (three quarters of the old 270px), shrink when there are many, and still close", async ({ page }) => {
+test("tabs are as wide as their title up to 190px, shrink to their title or 96px when there are many, then scroll, and still close (spec 5.3)", async ({ page }) => {
   await page.getByRole("treeitem", { name: "Alpha", exact: true }).click();
-  const tab = page.getByRole("tab", { name: "Alpha" });
   await settled(page);
   const width = async (name: string | RegExp) => Math.round((await page.getByRole("tab", { name }).locator("xpath=..").boundingBox())!.width);
-  expect(await width("Alpha")).toBe(202);
-  expect(await tab.evaluate((el) => getComputedStyle(el.parentElement!).maxWidth)).toBe("248px");
-
-  // Many tabs: they give way down to the minimum, then the strip scrolls.
-  for (const name of ["Beta", "Gamma", LONG]) await page.getByRole("treeitem", { name, exact: true }).click({ modifiers: ["ControlOrMeta"] });
-  await page.getByRole("treeitem", { name: "Docs", exact: true }).click();
-  await page.getByRole("treeitem", { name: "One", exact: true }).click({ modifiers: ["ControlOrMeta"] });
-  await page.getByRole("treeitem", { name: "Two", exact: true }).click({ modifiers: ["ControlOrMeta"] });
+  const alpha = await width("Alpha");
+  expect(alpha).toBeGreaterThanOrEqual(64); // never under 64px
+  expect(alpha).toBeLessThan(120);
+  for (const name of ["Beta", LONG]) await page.getByRole("treeitem", { name, exact: true }).click({ modifiers: ["ControlOrMeta"] });
   await settled(page);
-  const many = await width("Beta");
-  expect(many).toBeLessThan(202);
-  expect(many).toBeGreaterThanOrEqual(96);
+  expect(await width(LONG)).toBe(190); // a long title stops at the most
+  expect(await page.getByRole("tab", { name: LONG }).evaluate((el) => getComputedStyle(el.parentElement!).maxWidth)).toBe("190px");
+  const beta = await width("Beta");
 
-  // The close button is there on hover and closes the tab.
-  const beta = page.getByRole("tab", { name: "Beta" }).locator("xpath=..");
-  await beta.hover();
-  const close = beta.locator(".tab-close");
+  // Many tabs in a narrow window: the long one gives way down to 96px, a short one keeps its title; then the list scrolls.
+  await page.getByRole("treeitem", { name: "Gamma", exact: true }).click({ modifiers: ["ControlOrMeta"] });
+  await page.getByRole("treeitem", { name: "Docs", exact: true }).click();
+  for (const name of ["One", "Two"]) await page.getByRole("treeitem", { name, exact: true }).click({ modifiers: ["ControlOrMeta"] });
+  await page.setViewportSize({ width: 820, height: 800 });
+  await settled(page);
+  const shrunk = await width(LONG);
+  expect(shrunk).toBeLessThan(190);
+  expect(shrunk).toBeGreaterThanOrEqual(96);
+  expect(await width("Beta")).toBe(beta);
+  await page.setViewportSize({ width: 640, height: 800 });
+  await settled(page);
+  expect(await width(LONG)).toBe(96);
+  expect(await width("Beta")).toBe(beta);
+  expect(await page.locator(".tablist").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1200, height: 800 });
+
+  // The close button is there on hover, 20px to see and 28px to hit, and closes the tab.
+  const box = page.getByRole("tab", { name: "Beta" }).locator("xpath=..");
+  await box.hover();
+  const close = box.locator(".tab-close");
   const c = (await close.boundingBox())!;
-  expect(c.width).toBeGreaterThanOrEqual(28);
+  expect([c.width, c.height]).toEqual([20, 20]);
+  expect(await close.evaluate((el) => { const s = getComputedStyle(el, "::after"); return [s.top, s.left]; })).toEqual(["-4px", "-4px"]);
   await close.hover();
   await expect(tip(page)).toContainText("Close tab");
   await close.click();
   await expect(page.getByRole("tab", { name: "Beta" })).toHaveCount(0);
+});
+
+test("in Thai at 13px a tab's marks are not clipped, and the close button sits over its end (spec 3.8, 5.3)", async ({ page }) => {
+  await put("ผักสวนครัวที่ปลูกง่าย.md", "# ผักสวนครัวที่ปลูกง่าย\n");
+  await page.evaluate(() => localStorage.setItem("thoth.desktop.lang", "th"));
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "th");
+  const tree = page.locator(".sidebar [role=tree]");
+  await expect(tree).toBeVisible({ timeout: 20_000 });
+  await tree.getByRole("treeitem", { name: "Alpha", exact: true }).click();
+  await tree.getByRole("treeitem", { name: "ผักสวนครัวที่ปลูกง่าย", exact: true }).click({ modifiers: ["ControlOrMeta"] });
+  await page.keyboard.press("ControlOrMeta+t");
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("แท็บใหม่");
+  await settled(page);
+  // Each label is one line inside its 28px tab: nothing above or below is cut.
+  const labels = await page.locator(".tablist .tab-label").evaluateAll((els) => els.map((el) => ({ fits: el.scrollHeight <= el.clientHeight, height: Math.round(el.getBoundingClientRect().height) })));
+  expect(labels).toEqual(labels.map(() => ({ fits: true, height: 28 })));
+  await page.getByRole("tab", { name: "ผักสวนครัวที่ปลูกง่าย" }).hover();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await settled(page);
+    await page.screenshot({ path: join(SHOTS, `tabbar-th-${scheme}.png`), clip: { x: 260, y: 0, width: 940, height: 60 } });
+  }
 });
 
 for (const scheme of ["light", "dark"] as const) {

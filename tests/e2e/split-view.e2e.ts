@@ -89,6 +89,15 @@ test("a tab dragged to the right edge splits; one page in both panes is typed in
   await page.mouse.up();
   await expect.poll(() => names(page, "Open pages, right")).toEqual(["Beta"]);
   expect(await names(page, "Open pages, left")).toEqual(["Alpha"]);
+  // Each pane's bar has its own tabs as wide as their titles, and each current tab shows its close button (spec 5.3).
+  await page.mouse.move(10, 700);
+  for (const [bar, name] of [["Open pages, left", "Alpha"], ["Open pages, right", "Beta"]] as const) {
+    const box = tabIn(page, bar, name).locator("xpath=..");
+    const size = (await box.boundingBox())!;
+    expect(size.height).toBe(28);
+    expect(size.width).toBeLessThan(190);
+    await expect.poll(() => box.locator(".tab-close").evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  }
 
   // Beta in the left pane too: two editors on one page.
   await tabIn(page, "Open pages, left", "Alpha").click();

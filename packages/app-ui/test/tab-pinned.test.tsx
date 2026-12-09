@@ -103,6 +103,16 @@ describe("pinned tabs in the bar", () => {
     expect(names()).toEqual(["Alpha, pinned", "Gamma"]);
   });
 
+  it("a pinned tab stays compact: not sized by its title, and no close button even when it is the current tab", () => {
+    setup(["Alpha"]); // Alpha is current
+    const alpha = screen.getByRole("tab", { name: "Alpha, pinned" });
+    expect(alpha.getAttribute("aria-selected")).toBe("true");
+    const box = alpha.closest(".tab") as HTMLElement;
+    expect(box.hasAttribute("data-label")).toBe(false); // the title copies that size other tabs (shell.css)
+    expect(box.querySelector(".tab-close")).toBeNull();
+    expect((screen.getByRole("tab", { name: "Beta" }).closest(".tab") as HTMLElement).dataset["label"]).toBe("Beta");
+  });
+
   it("middle-click and Delete do not close a pinned tab, and say how to", () => {
     setup(["Alpha"]);
     const alpha = screen.getByRole("tab", { name: "Alpha, pinned" });
