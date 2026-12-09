@@ -200,6 +200,9 @@ B1. A tab is 202px wide when there is room (three quarters of the 270px before),
     96px as more open (96px kept: below it the close button leaves almost no text). The three values are tokens on the
     strip, `--thoth-tab-width`, `--thoth-tab-max-width` and `--thoth-tab-min-width`, used by `.tab` and by the enter and
     leave keyframes.
+    *Amended by ADR-0063 (0.15.0, spec 5.3):* a tab is as wide as its title, at most 190px (`--thoth-tab-max-width`,
+    now in tokens.css), and with many open shrinks to its title or 96px, whichever is less; the close button lies over
+    its end, so no width is kept for it except on the current tab. `--thoth-tab-width` is gone.
 
 ### C. Reorderable sidebar sections (desktop)
 

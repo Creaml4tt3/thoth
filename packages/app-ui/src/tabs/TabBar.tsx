@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import { HintContext, useShortcutHint } from "../keyboard/hints.ts";
 import { ariaKeyShortcut, chordsFor, currentPlatform, formatChordShort, shortcutById } from "../keyboard/shortcuts.ts";
 import { ContextMenu, type MenuItem } from "../order/ContextMenu.tsx";
@@ -92,6 +92,8 @@ interface Leaving {
   /** The nearest tab before it that is still open; null when it was first. */
   after: string | null;
   selected: boolean;
+  /** Its width when it closed (px), which it narrows from. */
+  width: number | undefined;
 }
 
 type Row = ({ ghost: false; item: TabItem } | ({ ghost: true } & Leaving));
@@ -112,6 +114,8 @@ function slideTiming(el: Element): { duration: number; easing: string } {
  * Browser-like tabs above the page (WAI-ARIA tabs, manual activation). Left and Right move between tabs and Home
  * and End jump to the ends, with one tab in the Tab order (roving); Enter or Space opens the tab that has focus,
  * Delete closes it. Middle-click and the × on the tab close it with a pointer. The current tab is a raised paper chip, from the tokens `--thoth-tab-active-*`.
+ * A tab is as wide as its title (up to `--thoth-tab-max-width`); the × lies over its end and shows only on the current
+ * tab and under the pointer, and while hidden it takes no click (spec 5.3).
  *
  * Order (ADR-0019, amended 2026-10-26): a tab is dragged along the bar to reorder it. It lifts and follows the
  * pointer, and the other tabs slide aside to open the gap where it would land (a live preview, as in a browser). On
@@ -141,6 +145,12 @@ export function TabBar({ tabs, active, onActivate, onClose, onNew, onMove, onDet
   const [menu, setMenu] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   /** Where each tab was shown just before a pointer drag ended, so they can slide from there to their places (FLIP). */
   const flip = useRef<Map<string, number> | null>(null);
+  /**
+   * The tab whose name (not its close button) the last press began on. On a touch screen Chromium sends the click of a
+   * tap to what the tap's hover just showed, the close button, though the press landed on the tab: that click opens the
+   * tab instead (spec 5.3: a hidden close button takes no click).
+   */
+  const pressedName = useRef<string | null>(null);
   /** A tab sent to a new window from the keyboard or the menu: focus goes to the current tab once it has left. */
   const refocus = useRef<string | null>(null);
   useEffect(() => setStop(active), [active]);
@@ -172,7 +182,8 @@ export function TabBar({ tabs, active, onActivate, onClose, onNew, onMove, onDet
       ? seen.tabs.flatMap((item, i) => {
           if (open.has(item.id)) return [];
           const prior = seen.tabs.slice(0, i).reverse().find((tab) => open.has(tab.id));
-          return [{ item, after: prior?.id ?? null, selected: item.id === seen.active }];
+          // Read before React removes it: the closed tab narrows from its own width, not from the widest a tab can be.
+          return [{ item, after: prior?.id ?? null, selected: item.id === seen.active, width: boxes.current.get(item.id)?.getBoundingClientRect().width }];
         })
       : [];
     setSeen({
@@ -394,7 +405,17 @@ export function TabBar({ tabs, active, onActivate, onClose, onNew, onMove, onDet
           if (row.ghost) {
             // A tab on its way out: only a picture of it. Nothing in it can be focused or announced.
             return (
-              <div key={`leaving-${row.item.id}`} role="none" className="tab" data-selected={row.selected || undefined} data-leaving="" inert aria-hidden="true">
+              <div
+                key={`leaving-${row.item.id}`}
+                role="none"
+                className="tab"
+                data-label={row.item.label}
+                data-selected={row.selected || undefined}
+                data-leaving=""
+                inert
+                aria-hidden="true"
+                style={row.width ? ({ "--tab-from": `${row.width}px` } as CSSProperties) : undefined}
+              >
                 <span className="tab-label">
                   <span className="tab-text">{row.item.label}</span>
                 </span>
@@ -415,6 +436,8 @@ export function TabBar({ tabs, active, onActivate, onClose, onNew, onMove, onDet
               }}
               role="none"
               className="tab"
+              data-label={pinned ? undefined : tab.label}
+              data-icon={tab.icon && !pinned ? "" : undefined}
               data-selected={selected || undefined}
               data-pinned={pinned ? "" : undefined}
               data-enter={fresh.includes(tab.id) || undefined}
@@ -437,7 +460,9 @@ export function TabBar({ tabs, active, onActivate, onClose, onNew, onMove, onDet
                 tabIndex={tab.id === stop ? 0 : -1}
                 className="tab-label"
                 {...(pinned ? { "aria-label": t.pinnedName(tab.label), ...tip(tab.label, undefined, tab.title) } : { ...(tab.title ? { title: tab.title } : {}), ...tipIfClipped(tab.label) })}
+                onPointerDown={() => (pressedName.current = tab.id)}
                 onClick={() => {
+                  pressedName.current = null;
                   if (swallowClick.current) return;
                   onActivate(tab.id);
                 }}
@@ -464,9 +489,20 @@ export function TabBar({ tabs, active, onActivate, onClose, onNew, onMove, onDet
                 {!(pinned && tab.icon) &&
                   (pinned ? <span className="tab-text tab-initials" data-initials={tabInitials(tab.label)} /> : <span className="tab-text">{tab.label}</span>)}
               </button>
-              {/* A mouse and touch affordance only: a tablist may own tabs and nothing else, so it is not a button. Delete, Cmd/Ctrl+W and middle-click close for everyone else. A pinned tab has none (ADR-0027). */}
+              {/* A mouse and touch affordance only: a tablist may own tabs and nothing else, so it is not a button. Delete, Cmd/Ctrl+W and middle-click close for everyone else. A pinned tab has none (ADR-0027). Hidden (not current, not under the pointer) it takes no pointer (shell.css), so a click there opens the tab. */}
               {!pinned && (
-                <span className="tab-close" aria-hidden="true" {...tip(t.close, closeHint?.keys)} onClick={() => onClose(tab.id)}>
+                <span
+                  className="tab-close"
+                  aria-hidden="true"
+                  {...tip(t.close, closeHint?.keys)}
+                  onPointerDown={() => (pressedName.current = null)}
+                  onClick={() => {
+                    const pressedTab = pressedName.current === tab.id;
+                    pressedName.current = null;
+                    if (pressedTab) onActivate(tab.id);
+                    else onClose(tab.id);
+                  }}
+                >
                   <Icon name="close" size={12} />
                 </span>
               )}

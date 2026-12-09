@@ -17,8 +17,8 @@ function box(left: number, top: number, width: number, height: number): DOMRect 
 /** How far a tab is moved by its inline `transform: translateX(…)` (what a browser's box includes); 0 for none. */
 const shiftOf = (el: HTMLElement): number => Number(/translateX\((-?[\d.]+)px\)/.exec(el.style.transform)?.[1] ?? 0);
 
-/** Right to left (the tabs run from the right edge), and how far the list has scrolled (it moves every tab). */
-const view = { rtl: false, scroll: 0 };
+/** Right to left (the tabs run from the right edge), how far the list has scrolled (it moves every tab), and each tab's width by name when they differ (a tab is as wide as its title, spec 5.3). */
+const view: { rtl: boolean; scroll: number; widths: Record<string, number> | null } = { rtl: false, scroll: 0, widths: null };
 
 /**
  * Lays the bar out: tabs in DOM order, 100px each, from the left (or the right, right to left), the strip and the
@@ -27,9 +27,12 @@ const view = { rtl: false, scroll: 0 };
 function layout(): void {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     if (this.classList.contains("tab")) {
-      const i = [...document.querySelectorAll(".tablist > .tab")].indexOf(this);
-      const left = view.rtl ? 1000 - (i + 1) * WIDTH : i * WIDTH;
-      return box(left - view.scroll + shiftOf(this), 0, WIDTH, HEIGHT);
+      const all = [...document.querySelectorAll<HTMLElement>(".tablist > .tab")];
+      const i = all.indexOf(this);
+      const widthOf = (el: HTMLElement) => view.widths?.[el.textContent ?? ""] ?? WIDTH;
+      const before = all.slice(0, i).reduce((sum, el) => sum + widthOf(el), 0);
+      const left = view.rtl ? 1000 - before - widthOf(this) : before;
+      return box(left - view.scroll + shiftOf(this), 0, widthOf(this), HEIGHT);
     }
     if (this.classList.contains("tablist") || this.classList.contains("tabstrip")) return box(0, 0, 1000, HEIGHT);
     return box(0, 0, 0, 0);
@@ -55,6 +58,7 @@ beforeEach(() => {
   reduced = false;
   view.rtl = false;
   view.scroll = 0;
+  view.widths = null;
   layout();
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: reduced && query.includes("reduce"), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
   animate.mockReset();
@@ -162,6 +166,29 @@ describe("dragging a tab along the bar", () => {
     expect(shifts()).toEqual({ A: 0, B: 0, C: 0, D: 0 });
     expect(tabEl("A").dataset["dragging"]).toBeUndefined();
     expect(spies.onActivate).not.toHaveBeenCalled(); // a drag is not a click
+  });
+
+  it("works with tabs of different widths: the others slide by the dragged tab's own width, and it lands past their middles", () => {
+    view.widths = { A: 60, B: 140, C: 90, D: 190 }; // A 0–60, B 60–200 (middle 130), C 200–290 (middle 245), D 290–480
+    const spies = setup();
+    const drag = press("A"); // at 50
+    drag.move(drag.from + 8);
+    drag.move(160); // A's middle at 140: past B's only
+    expect(shifts()).toEqual({ A: 110, B: -60, C: 0, D: 0 });
+    drag.move(260); // A's middle at 240: not yet past C's
+    expect(shifts()).toEqual({ A: 210, B: -60, C: 0, D: 0 });
+    drag.move(270); // at 250: past C's too
+    expect(shifts()).toEqual({ A: 220, B: -60, C: -60, D: 0 });
+    drag.up(270);
+    expect(spies.onMove).toHaveBeenCalledWith("A", 2);
+    expect(tabNames()).toEqual(["B", "C", "A", "D"]);
+    // And back the other way: D (190px) to the start pushes each tab on by D's width.
+    const back = press("D"); // now B 0–140, C 140–230, A 230–290, D 290–480; pressed at 340
+    back.move(back.from - 10);
+    back.move(60); // D's middle at 105: back past A's (260) and C's (185) middles, not B's (70)
+    expect(shifts()).toEqual({ B: 0, C: 190, A: 190, D: -280 });
+    back.up(60);
+    expect(tabNames()).toEqual(["B", "D", "C", "A"]);
   });
 
   it("drags to the very start and the very end, and the tab stays within the bar", () => {
@@ -433,6 +460,15 @@ describe("motion", () => {
     for (const [frames] of animate.mock.calls as [Keyframe[]][]) {
       for (const frame of frames) expect(Object.keys(frame).filter((k) => k !== "offset" && k !== "easing")).toEqual(["transform"]);
     }
+  });
+
+  it("a closed tab narrows from its own width, not from the widest a tab can be", () => {
+    view.widths = { A: 100, B: 64, C: 100, D: 100 };
+    setup();
+    fireEvent.click(tabEl("B").querySelector(".tab-close")!);
+    const ghost = document.querySelector<HTMLElement>(".tab[data-leaving]")!;
+    expect(ghost.getAttribute("aria-hidden")).toBe("true");
+    expect(ghost.style.getPropertyValue("--tab-from")).toBe("64px");
   });
 
   it("does not move at all with reduced motion", () => {
