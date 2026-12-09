@@ -129,6 +129,8 @@ export interface DeletedPage {
 export interface BackupStatus {
   /** The folder backups go to; null: backups are off. */
   folder: string | null;
+  /** While backups are off after "Stop backing up": the folder they went to, for "Turn back on". */
+  stoppedFolder?: string | null;
   /** The last run, good or not; `reason` says why one failed. */
   last: { at: number; ok: boolean; reason?: "missing" | "full" | "denied" | "failed" } | null;
   lastGood: { at: number; file: string; files: number; bytes: number } | null;
@@ -455,6 +457,8 @@ export interface Commands {
   "backup.status": { args: { vault: string }; result: BackupStatus };
   "backup.choose": { args: { vault: string }; result: BackupStatus | null };
   "backup.stop": { args: { vault: string }; result: BackupStatus };
+  /** "Turn back on": backs up again to `stoppedFolder`; ENOENT when that folder is gone. */
+  "backup.resume": { args: { vault: string }; result: BackupStatus };
   "backup.run": { args: { vault: string; auto: boolean }; result: BackupStatus };
   "backup.reveal": { args: { vault: string }; result: null };
   /** Asks for a backup, then a folder to put it in (the host's dialogs); unpacks it into a new folder there. Null: cancelled. */

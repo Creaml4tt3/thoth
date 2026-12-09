@@ -162,6 +162,8 @@ export const th: DesktopStrings = {
     choose: "เลือกโฟลเดอร์…",
     change: "เปลี่ยนโฟลเดอร์…",
     stop: "หยุดสำรองข้อมูล",
+    stopped: (path) => `ปิดการสำรองข้อมูลอยู่ ไฟล์สำรองของคุณยังอยู่ที่ ${path}`, // REVIEW
+    resume: "เปิดการสำรองข้อมูลอีกครั้ง", // REVIEW
     goesTo: (path) => `ไฟล์สำรองจะอยู่ที่ ${path}`,
     cloud: "ถ้าโฟลเดอร์นี้อยู่ใน iCloud Drive, Google Drive หรือบริการคล้ายกัน บริการนั้นจะอัปโหลดไฟล์สำรองของคุณ",
     last: (when, files, size) => `สำรองล่าสุด: ${when} ${count(files)} ไฟล์ ${size}`,

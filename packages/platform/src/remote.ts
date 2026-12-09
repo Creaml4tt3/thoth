@@ -299,6 +299,7 @@ export async function openRemoteVault(transport: Transport, root: string, events
       status: () => transport.call("backup.status", { vault }),
       choose: () => transport.call("backup.choose", { vault }),
       stop: () => transport.call("backup.stop", { vault }),
+      resume: () => transport.call("backup.resume", { vault }),
       run: (auto) => transport.call("backup.run", { vault, auto }),
       reveal: async () => void (await transport.call("backup.reveal", { vault })),
       restore: () => transport.call("backup.restore", { vault }),
