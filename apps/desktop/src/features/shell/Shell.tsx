@@ -458,14 +458,14 @@ export function Shell() {
 
   const shownRecent = recent.slice(0, RECENT_SHOWN);
   const pending = strings.tabs.loading;
-  const homeRecent: HomeRow[] = shownRecent.map(({ ref }) => {
+  const homeRecent: HomeRow[] = shownRecent.map(({ ref, at }) => {
     const how = (o: { newTab: boolean }) => (o.newTab ? { newTab: true } : undefined);
     if (ref.kind === "private") {
       const folder = folderOf(ref.path);
-      return { id: `p:${ref.path}`, title: pages?.find((p) => p.path === ref.path)?.title ?? stripExtension(basename(ref.path)), space: t.local, local: true, ...(folder ? { folder } : {}), open: (o) => openPage(ref.path, how(o)) };
+      return { id: `p:${ref.path}`, title: pages?.find((p) => p.path === ref.path)?.title ?? stripExtension(basename(ref.path)), space: t.local, local: true, ...(folder ? { folder } : {}), at, open: (o) => openPage(ref.path, how(o)) };
     }
     const target = { server: ref.server, workspace: ref.workspace, page: ref.page };
-    return { id: `w:${ref.server}\n${ref.workspace}\n${ref.page}`, ...workspaceRow(directory, target, { untitled: tt.untitled, pending }), open: (o) => openWorkspacePage(target, how(o)) };
+    return { id: `w:${ref.server}\n${ref.workspace}\n${ref.page}`, ...workspaceRow(directory, target, { untitled: tt.untitled, pending }), at, open: (o) => openWorkspacePage(target, how(o)) };
   });
   const homeFavorites: HomeRow[] = favorites.items.map((item) => {
     const ref = workspaceRefOf(item.key);
@@ -603,7 +603,7 @@ export function Shell() {
     ) : shown.kind === "board" ? (
       <BoardTab key={`${id}\n${shown.path ?? ""}`} tabId={id} path={shown.path} />
     ) : (
-      <HomeView recent={homeRecent} favorites={homeFavorites} today={homeToday} onTimeline={openTimeline} />
+      <HomeView recent={homeRecent} favorites={homeFavorites} today={homeToday} onTimeline={openTimeline} now={now} />
     );
 
   // Unsaved edits are written first, so the transfer sends (and hashes) what is on screen.

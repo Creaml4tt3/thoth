@@ -4,11 +4,15 @@
  * Cmd/Ctrl+click, middle-click or Cmd/Ctrl+Enter in a new tab). Edited / Dated and the tags are labelled groups of
  * toggle buttons; after a change the number of pages shown is said politely. The desktop app (Private Space and
  * workspaces) and the web client (workspaces) give it their spaces as `sources`; it never reads a page.
+ *
+ * Loading (spec 5.6, motion rule 8): nothing for the first 200ms, then a skeleton in the rows' shape, kept at least
+ * 400ms (`useDelayed`), then the list fades in over --thoth-dur-swap. A quick load and every filter change show the
+ * list at once.
  */
 import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { PageIcon } from "../order/icons.tsx";
 import { useStrings } from "../strings/index.ts";
 import { clickOpens, isMiddleClick, isOpenInNewTabKey } from "../tabs/open-keys.ts";
+import { useDelayed } from "../ui/delayed.ts";
 import { Select } from "../ui/Select.tsx";
 import { tipIfClipped } from "../ui/Tooltip.tsx";
 import { dayLabel, groupTimeline, tagsOf, timeLabel, type TimelineItem, type TimelineMode } from "./timeline.ts";
@@ -29,6 +33,12 @@ export interface TimelineSource {
 }
 
 const MODES: TimelineMode[] = ["edited", "dated"];
+/** The skeleton: rows per day, and each title's width, like a short list. */
+const SKELETON = [
+  [44, 58],
+  [52, 36],
+  [48],
+];
 
 export function TimelineView({ sources, now = new Date() }: { sources: readonly TimelineSource[]; now?: Date }) {
   const strings = useStrings();
@@ -43,6 +53,17 @@ export function TimelineView({ sources, now = new Date() }: { sources: readonly 
   const [changed, setChanged] = useState(0);
   // Another space has other tags: start again from all its pages.
   useEffect(() => setWanted([]), [shown?.id]);
+
+  const loading = !shown?.error && shown?.items === null;
+  const skeleton = useDelayed(loading);
+  // The list fades in only where a skeleton stood: `data-swap` is set as the skeleton goes, and cleared when one comes
+  // again. The body stays mounted, so a filter change later (by key or pointer) never runs the fade again.
+  const [swap, setSwap] = useState(false);
+  const [hadSkeleton, setHadSkeleton] = useState(false);
+  if (skeleton !== hadSkeleton) {
+    setHadSkeleton(skeleton);
+    setSwap(!skeleton);
+  }
 
   const tagged = shown?.tags === true;
   const effectiveMode: TimelineMode = tagged ? mode : "edited";
@@ -128,36 +149,66 @@ export function TimelineView({ sources, now = new Date() }: { sources: readonly 
         <p className="sr-only" role="status" aria-live="polite">
           {said}
         </p>
-        {shown?.error ? (
-          <p className="home-empty" role="alert">
-            {shown.error}
-          </p>
-        ) : items === null ? (
-          <p className="muted home-empty">{t.loading}</p>
-        ) : total === 0 ? (
-          <p className="muted home-empty">{active.length > 0 ? t.emptyFiltered : t.empty}</p>
-        ) : (
-          // Feed-like (rule 17): one list of page links per day, named by its h2. Not role="feed", which wants articles.
-          <div className="timeline-days">
-            {days.map((day) => {
-              const heading = dayLabel(day.day, now, strings.lang, { today: t.today, yesterday: t.yesterday });
-              const id = `timeline-day-${day.day}`;
-              return (
-                <div key={day.day} className="home-section timeline-day">
-                  <h2 id={id}>{heading}</h2>
-                  <ul className="home-list" aria-labelledby={id}>
-                    {day.rows.map(({ item, timed }) => (
-                      <li key={item.id}>
-                        <Row item={item} time={timed ? timeLabel(item.editedMs, strings.lang) : null} topLevel={t.topLevel} open={(o) => shown!.open(item, o)} />
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-        )}
+        <div className="timeline-body" aria-busy={loading || undefined} data-swap={swap || undefined}>
+          {skeleton ? (
+            <Skeleton loading={t.loading} />
+          ) : shown?.error ? (
+            <p className="home-empty" role="alert">
+              {shown.error}
+            </p>
+          ) : items === null ? (
+            // The first 200ms: no skeleton yet (a quick load never shows one), but a screen reader hears it.
+            <p className="sr-only">{t.loading}</p>
+          ) : total === 0 ? (
+            <div className="timeline-empty">
+              <h2>{active.length > 0 ? t.emptyFiltered : t.empty}</h2>
+              <p>{active.length > 0 ? t.emptyFilteredLead : t.emptyLead}</p>
+            </div>
+          ) : (
+            // Feed-like (rule 17): one list of page links per day, named by its h2. Not role="feed", which wants articles.
+            <div className="timeline-days">
+              {days.map((day) => {
+                const heading = dayLabel(day.day, now, strings.lang, { today: t.today, yesterday: t.yesterday });
+                const id = `timeline-day-${day.day}`;
+                return (
+                  <div key={day.day} className="home-section timeline-day">
+                    <h2 id={id}>{heading}</h2>
+                    <ul className="home-list" aria-labelledby={id}>
+                      {day.rows.map(({ item, timed }) => (
+                        <li key={item.id}>
+                          <Row item={item} time={timed ? timeLabel(item.editedMs, strings.lang) : null} topLevel={t.topLevel} open={(o) => shown!.open(item, o)} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
+    </div>
+  );
+}
+
+/** Day labels and rows in the real ones' shape (52px time column, one title line), with nothing to read but "Loading". */
+function Skeleton({ loading }: { loading: string }) {
+  return (
+    <div className="timeline-days timeline-skeleton" data-testid="timeline-skeleton">
+      <p className="sr-only">{loading}</p>
+      {SKELETON.map((rows, day) => (
+        <div key={day} className="home-section timeline-day" aria-hidden="true">
+          <i className="timeline-skeleton-day" />
+          <div className="home-list">
+            {rows.map((width, row) => (
+              <div key={row} className="timeline-row timeline-skeleton-row">
+                <i />
+                <i style={{ width: `${width}%` }} />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -183,17 +234,17 @@ function Row({ item, time, topLevel, open }: { item: TimelineItem; time: string 
         open({ newTab: true });
       }}
     >
-      <PageIcon />
       <span className="timeline-main">
         <span className="home-row-title" {...tipIfClipped(item.title)}>
           {item.title}
         </span>
+        <span className="home-folder">· {item.folder ?? topLevel}</span>
         {item.tags.length > 0 && <span className="timeline-row-tags">{item.tags.map((tag) => `#${tag}`).join(" ")}</span>}
       </span>
-      <span className="home-row-meta">
-        <span className="home-folder">{item.folder ?? topLevel}</span>
-        {time && <span className="timeline-time">{time}</span>}
-      </span>
+      {/* After the title, so a row's name starts with it; the grid shows it in the first column. */}
+      <time className="home-time" dateTime={time ? new Date(item.editedMs).toISOString() : undefined}>
+        {time ?? ""}
+      </time>
     </button>
   );
 }

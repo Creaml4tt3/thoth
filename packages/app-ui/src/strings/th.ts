@@ -761,6 +761,17 @@ export const th: Strings = {
     todayNoTemplate: "เริ่มด้วยวันที่เป็นชื่อหน้า เลือกแม่แบบได้ที่ การตั้งค่า → วันนี้", // REVIEW
     todayFailed: (reason) => `สร้างหน้าของวันนี้ไม่ได้: ${reason}`, // REVIEW
     timeline: "ไทม์ไลน์", // REVIEW
+    tonight: (phase) => `คืนนี้${phase}`, // REVIEW
+    moonPhases: {
+      new: "จันทร์ดับ", // REVIEW
+      waxingCrescent: "จันทร์เสี้ยวข้างขึ้น", // REVIEW
+      firstQuarter: "จันทร์ครึ่งดวงข้างขึ้น", // REVIEW
+      waxingGibbous: "จันทร์ค่อนดวงข้างขึ้น", // REVIEW
+      full: "จันทร์เต็มดวง", // REVIEW
+      waningGibbous: "จันทร์ค่อนดวงข้างแรม", // REVIEW
+      lastQuarter: "จันทร์ครึ่งดวงข้างแรม", // REVIEW
+      waningCrescent: "จันทร์เสี้ยวข้างแรม", // REVIEW
+    },
   },
 
   timeline: {
@@ -781,7 +792,9 @@ export const th: Strings = {
     topLevel: "ระดับบนสุด", // REVIEW
     count: (n) => `แสดง ${count(n)} หน้า`, // REVIEW
     empty: "ยังไม่มีหน้า", // REVIEW
+    emptyLead: "หน้าที่คุณเขียนจะแสดงที่นี่", // REVIEW
     emptyFiltered: "ไม่มีหน้าที่มีแท็กที่เลือกครบทุกแท็ก", // REVIEW
+    emptyFilteredLead: "ปิดแท็กสักอันเพื่อดูหน้าเพิ่ม", // REVIEW
     loading: "กำลังโหลดหน้า…", // REVIEW
     noTags: "เซิร์ฟเวอร์นี้ไม่ได้ส่งแท็กหรือวันที่มา จึงเรียงหน้าตามเวลาที่แก้ไข เจ้าของเซิร์ฟเวอร์อัปเดตเป็น Thoth 0.7.0 ขึ้นไปได้", // REVIEW
     space: "พื้นที่", // REVIEW

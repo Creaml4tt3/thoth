@@ -25,6 +25,7 @@
   --thoth-text-chrome: 450 13px / 20px var(--thoth-font-sans);        /* the sidebar, tab bar, menus, the ⌘K list, cards */
   --thoth-text-small: 450 12px / 16px var(--thoth-font-sans);
   --thoth-text-label: 600 11px / 1 var(--thoth-font-sans);            /* group labels, uppercase with --thoth-tracking-label */
+  --thoth-text-empty: 650 18px / 1.3 var(--thoth-font-sans);          /* an empty state's title (Board, Timeline, History) */
   --thoth-tracking-display: -0.035em;
   --thoth-tracking-heading: -0.015em;
   --thoth-tracking-h1: -0.022em;                                      /* the page title (--thoth-text-h1) */
@@ -174,6 +175,7 @@
   --thoth-press-pill: 0.97;  /* pills and chips */
   --thoth-press-wide: 0.985; /* Search, the space button, tree rows, tabs, Timeline rows, Board notes, Settings sections */
   --thoth-dur-hover: 120ms;  /* a hover fading out; it shows at once */
+  --thoth-dur-swap: 120ms;   /* a skeleton giving way to the content it stood for */
 
   color-scheme: light;
 }
@@ -346,6 +348,7 @@
  *   base 200ms    dialogs, banners        slow 280ms  first-run screens only
  *   press 100ms   a control pressed       release 160ms  and let go
  *   page 100ms    a page switch by pointer (none by key)
+ *   swap 120ms    a skeleton crossfading to the content (only after one was shown)
  */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
@@ -368,6 +371,7 @@
     --thoth-dur-release: 0ms;
     --thoth-dur-page: 0ms;
     --thoth-dur-hover: 0ms;
+    --thoth-dur-swap: 0ms;
     --thoth-press-icon: 1;
     --thoth-press-pill: 1;
     --thoth-press-wide: 1;
