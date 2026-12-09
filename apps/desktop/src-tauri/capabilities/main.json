@@ -129,6 +129,7 @@
     "allow-backup-status",
     "allow-backup-choose",
     "allow-backup-stop",
+    "allow-backup-resume",
     "allow-backup-run",
     "allow-backup-reveal",
     "allow-backup-restore"

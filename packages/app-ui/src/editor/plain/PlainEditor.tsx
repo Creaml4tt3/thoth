@@ -115,7 +115,33 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         view.current?.dispatch({ effects: access.current.reconfigure(accessExtensions(on)) });
       },
       focus() {
-        view.current?.focus();
+        const current = view.current;
+        if (!current) return;
+        current.focus();
+        // As in Blocks: the caret is shown (a mode switch put it where it was there).
+        current.dispatch({ effects: EditorView.scrollIntoView(current.state.selection.main.head, { y: "nearest" }) });
+      },
+      caret() {
+        const current = view.current;
+        if (!current) return { anchor: 0, head: 0 };
+        // The page's Markdown has the BOM, and each line break is the file's (two characters for CRLF, one in CodeMirror).
+        const extra = current.state.lineBreak.length - 1;
+        const offset = (pos: number) => bom.current.length + pos + extra * (current.state.doc.lineAt(pos).number - 1);
+        const { anchor, head } = current.state.selection.main;
+        return { anchor: offset(anchor), head: offset(head) };
+      },
+      restore(caret, focus) {
+        const current = view.current;
+        if (!current) return;
+        const { doc, lineBreak } = current.state;
+        const text = current.state.sliceDoc();
+        const pos = (offset: number) => {
+          const at = Math.max(0, Math.min(offset - bom.current.length, text.length));
+          const breaks = lineBreak.length > 1 ? text.slice(0, at).split(lineBreak).length - 1 : 0;
+          return Math.min(at - breaks, doc.length);
+        };
+        current.dispatch({ selection: EditorSelection.single(pos(caret.anchor), pos(caret.head)) });
+        if (focus) current.focus();
       },
       focusUnder(heading) {
         const current = view.current;

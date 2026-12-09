@@ -2,15 +2,20 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import { docToMarkdown, markdownToDoc } from "@thoth/editor";
 import type { JSONContent } from "@tiptap/core";
-import { EditorState, Selection } from "@tiptap/pm/state";
+import { EditorState, Selection, TextSelection } from "@tiptap/pm/state";
 import type { FormatCommand } from "../keyboard/editor-actions.ts";
 import type { EditorBridge } from "./page-session.ts";
 import { canFormat, formatSelection } from "./format.ts";
 import { createEditorExtensions } from "./extensions.ts";
 import type { EditorContext } from "./context.ts";
+import { docPosition, markdownOffset, type Caret } from "./caret.ts";
 
 export interface PageEditorHandle extends EditorBridge {
   focus(): void;
+  /** Where the selection is, in `markdown()`'s text. */
+  caret(): Caret;
+  /** Puts the selection back where `caret` was in the loaded text, without scrolling; then takes focus, also without scrolling, when `focus`. */
+  restore(caret: Caret, focus: boolean): void;
   /** Focuses the line under the first heading that reads `heading` (an empty one when there is none); false when no heading does. */
   focusUnder?(heading: string): boolean;
   /** Blocks mode only: text is selected that can be styled. */
@@ -60,19 +65,21 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
     },
   });
 
+  const markdown = (): string => {
+    if (!editor) return "";
+    // An autosave asks twice (before and after the write) and a split view asks again; serializing a long page is slow.
+    const doc = editor.state.doc;
+    const last = lastText.current;
+    if (last && last.doc === doc && last.frontmatter === frontmatter.current) return last.text;
+    const text = docToMarkdown(doc.toJSON() as JSONContent, { frontmatter: frontmatter.current });
+    lastText.current = { doc, frontmatter: frontmatter.current, text };
+    return text;
+  };
+
   useImperativeHandle(
     handleRef,
     (): PageEditorHandle => ({
-      markdown() {
-        if (!editor) return "";
-        // An autosave asks twice (before and after the write) and a split view asks again; serializing a long page is slow.
-        const doc = editor.state.doc;
-        const last = lastText.current;
-        if (last && last.doc === doc && last.frontmatter === frontmatter.current) return last.text;
-        const text = docToMarkdown(doc.toJSON() as JSONContent, { frontmatter: frontmatter.current });
-        lastText.current = { doc, frontmatter: frontmatter.current, text };
-        return text;
-      },
+      markdown,
       load(source) {
         if (!editor) return;
         const { doc: json, frontmatter: fm } = markdownToDoc(source);
@@ -97,6 +104,36 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
       },
       focus() {
         editor?.commands.focus();
+      },
+      caret() {
+        if (!editor) return { anchor: 0, head: 0 };
+        const { doc, selection } = editor.state;
+        const text = markdown();
+        const head = markdownOffset(doc, selection.head, text, frontmatter.current);
+        const anchor = selection.empty ? head : markdownOffset(doc, selection.anchor, text, frontmatter.current);
+        return { anchor, head, pm: selection.toJSON() };
+      },
+      restore(caret, focus) {
+        if (!editor) return;
+        const { doc } = editor.state;
+        let selection: Selection | null = null;
+        // Its own selection when it made the caret (a tab come back to: the same text); else the Markdown's offsets (Plain's).
+        if (caret.pm !== undefined) {
+          try {
+            selection = Selection.fromJSON(doc, caret.pm);
+          } catch {
+            selection = null; // the text changed while the page was away
+          }
+        }
+        if (!selection) {
+          const text = markdown();
+          const head = docPosition(doc, caret.head, text, frontmatter.current);
+          const anchor = caret.anchor === caret.head ? head : docPosition(doc, caret.anchor, text, frontmatter.current);
+          selection = TextSelection.between(doc.resolve(anchor), doc.resolve(head));
+        }
+        editor.view.dispatch(editor.state.tr.setSelection(selection));
+        // The view's own focus, now and without scrolling: Tiptap's waits a frame, and could take focus from where it went since.
+        if (focus) editor.view.focus();
       },
       focusUnder(heading) {
         if (!editor) return false;
