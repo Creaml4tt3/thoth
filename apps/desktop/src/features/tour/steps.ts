@@ -25,8 +25,10 @@ export const TOUR_STEPS: readonly TourStep[] = [
   // ring and the description go on the editor's frame, never inside the text: the editor owns those nodes.
   { id: "editor", anchors: [".main .tab-panel .editor-surface:has(.prose > :first-child)"], placeAt: ".prose > :first-child", sides: ["bottom", "top", "right", "left"] },
   { id: "tabs", anchors: [".main .tabstrip .tablist"], sides: ["bottom", "top", "right", "left"] },
-  { id: "home", anchors: [".sidebar .ws-home"], sides: ["right", "bottom", "top", "left"] },
-  { id: "assistant", anchors: [".mascot-layer .mascot"], sides: ["top", "left", "bottom", "right"] },
+  // The Home / Timeline / Board switch (spec 5.2).
+  { id: "home", anchors: [".sidebar .views"], sides: ["right", "bottom", "top", "left"] },
+  // The Assistant button in the sidebar footer (spec 5.11), once Task 13 fills its slot; until then the mascot, if out.
+  { id: "assistant", anchors: [".sidebar [data-assistant-slot]:not(:empty)", ".mascot-layer .mascot"], sides: ["top", "right", "left", "bottom"] },
 ];
 
 /** On screen: not inside something hidden or inert, with a size, and at least partly inside the window. */

@@ -10,6 +10,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { REPO } from "../ports/harness.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
@@ -20,9 +21,21 @@ let scratch: string;
 let vault: string;
 let bridge: Bridge;
 
+const SHOTS = process.env.THOTH_SHOTS ?? join(REPO, "tests", ".tmp", "templates");
+
 test.beforeAll(async () => {
   built = await buildAll();
+  await mkdir(SHOTS, { recursive: true });
 });
+
+async function shoot(page: Page, name: string) {
+  for (const dark of [false, true]) {
+    await page.evaluate((night) => document.documentElement.setAttribute("data-theme", night ? "night" : "light"), dark);
+    await settled(page);
+    await page.screenshot({ path: join(SHOTS, `${name}-${dark ? "dark" : "light"}.png`) });
+  }
+  await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+}
 
 async function open(page: Page, lang?: "th") {
   scratch = await realpath(await mkdtemp(join(tmpdir(), "thoth-e2e-templates-")));
@@ -95,6 +108,9 @@ test("a page just made starts from a starter, Undo puts it back, and the blank p
   await expect(row).toBeVisible();
   await expect(row.getByRole("button")).toHaveText(["Meeting notes", "Daily note", "Project brief", "More templates…"]);
   expect(await axe(page, ".template-row")).toEqual([]);
+  // The row's buttons are the shared small button (28px, --thoth-row), spaced on the 4px grid.
+  for (const button of await row.getByRole("button").all()) expect((await button.boundingBox())!.height).toBe(28);
+  await shoot(page, "row");
   await expect.poll(() => read("Design sync.md").catch(() => "")).toMatch(/# Design sync\n$/);
   const before = await read("Design sync.md");
 
@@ -121,6 +137,7 @@ test("New page from template with the keyboard only, and Edit opens the template
   const picker = page.getByRole("dialog", { name: "Choose a template" });
   await expect(picker).toBeVisible();
   expect(await axe(page, ".modal")).toEqual([]);
+  await shoot(page, "picker");
   await page.keyboard.type("weekly");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");

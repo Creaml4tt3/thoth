@@ -2,7 +2,8 @@
  * First run (ADR-0032), on the real Rust host in Chromium: a new, empty Private Space gets the Welcome pages (three
  * pages, one in a folder) and opens the Welcome page, which renders every block it has (no "Image not found", no
  * Markdown left over as text); then the tour, by keyboard to Done and by Skip tour, and again from Settings. Light and
- * dark screenshots of the Welcome page and of every step go to tests/.tmp/first-run/ (or $THOTH_SHOTS).
+ * dark screenshots of the first screen, Start writing, the Welcome page and every step go to tests/.tmp/first-run/
+ * (or $THOTH_SHOTS).
  */
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
@@ -14,6 +15,7 @@ import { startBridge, type Bridge } from "./bridge.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
 import { pickSpace } from "./pick-space.ts";
+import { TOUR_STEPS } from "../../apps/desktop/src/features/tour/steps.ts";
 
 const SHOTS = process.env.THOTH_SHOTS ?? join(REPO, "tests", ".tmp", "first-run");
 const WELCOME = join(REPO, "apps", "desktop", "src", "features", "onboarding", "welcome");
@@ -38,7 +40,17 @@ test.beforeEach(async ({ page, context }) => {
   await context.route((url) => !url.href.startsWith(bridge.url) && !url.href.startsWith("blob:") && !url.href.startsWith("data:"), (route) => route.abort());
   await page.addInitScript(bridge.initScript);
   await page.goto(bridge.url);
+  // The first screen and the empty space's Start writing screen, light and dark, once.
+  const shots = test.info().title.startsWith("a new Private Space");
+  if (shots) {
+    await expect(page.getByRole("button", { name: /start a new private space/i })).toBeVisible({ timeout: 20_000 });
+    await shoot(page, "first-screen");
+  }
   await pickSpace(page);
+  if (shots) {
+    await expect(page.getByRole("button", { name: /start writing/i })).toBeVisible({ timeout: 20_000 });
+    await shoot(page, "start-writing");
+  }
   await page.getByRole("button", { name: /start writing/i }).click();
 });
 
@@ -134,6 +146,10 @@ test("the tour, by keyboard from the first step to Done, light and dark; then it
     await expect(tour(page).getByRole("button", { name: step === total ? "Done" : "Next" })).toBeFocused();
     const anchor = page.locator("[data-tour-anchor]");
     await expect(anchor).toHaveCount(1);
+    // The ring is on this step's own control in the new frame (steps.ts), not on whatever matched first.
+    const id = await tour(page).getAttribute("data-step");
+    const own = TOUR_STEPS.find((s) => s.id === id)!;
+    await expect(page.locator(own.anchors.map((a) => `${a}[data-tour-anchor]`).join(", ")), id!).toHaveCount(1);
     expect((await anchor.getAttribute("aria-describedby"))!.split(" ")).toContain(await tour(page).locator(".tour-body").getAttribute("id"));
     const box = (await tour(page).boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
@@ -144,7 +160,7 @@ test("the tour, by keyboard from the first step to Done, light and dark; then it
     await shoot(page, `tour-${step}`);
     await page.keyboard.press("Enter");
   }
-  expect(titles.slice(0, 6)).toEqual(["Your pages", "New pages and folders", "Search and commands", "Write in blocks", "Tabs", "Private Spaces"]);
+  expect(titles.slice(0, 6)).toEqual(["Your pages", "New pages and folders", "Search and commands", "Write in blocks", "Tabs", "Home, Timeline and Board"]);
   await expect(tour(page)).toHaveCount(0);
   await expect(page.locator("[data-tour-anchor]")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("thoth.desktop.tour"))).toBe("finished");

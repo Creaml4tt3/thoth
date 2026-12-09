@@ -9,7 +9,7 @@
   background: var(--thoth-bg-container);
   color: var(--thoth-ink-primary);
   border: 1px solid var(--thoth-border-strong);
-  border-radius: var(--thoth-radius-md);
+  border-radius: var(--thoth-radius-lg);
   box-shadow: var(--thoth-shadow-pop);
   --pop-y: calc(var(--thoth-shift) * -1);
   animation: thoth-pop-in var(--thoth-dur-fast) var(--thoth-ease-out);
@@ -20,6 +20,7 @@
 .tour-body { margin: 0; font: var(--thoth-text-ui); color: var(--thoth-ink-secondary); overflow-wrap: anywhere; }
 .tour-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); flex-wrap: wrap; }
 .tour-nav { display: flex; gap: var(--thoth-space-2); margin-inline-start: auto; }
-.tour .btn { min-height: 32px; }
+/* The small buttons, at the 32px button height (spec 3.3). */
+.tour .btn { min-height: var(--thoth-control); }
 /* The control the step is about. */
-[data-tour-anchor] { outline: 2px solid var(--thoth-accent); outline-offset: 2px; border-radius: var(--thoth-radius-sm); }
+[data-tour-anchor] { outline: 2px solid var(--thoth-accent); outline-offset: 2px; border-radius: var(--thoth-radius-md); }
