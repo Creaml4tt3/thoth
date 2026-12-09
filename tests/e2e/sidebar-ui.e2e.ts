@@ -61,6 +61,8 @@ test.afterEach(async ({ page }) => {
 });
 
 const isMac = (page: Page) => page.evaluate(() => /Mac OS X|Macintosh/.test(navigator.userAgent));
+/** The key that moves focus to the next control. WebKit on macOS, like Safari, skips buttons on Tab unless Option is held. */
+const nextKey = async (page: Page, browserName: string) => (browserName === "webkit" && (await isMac(page)) ? "Alt+Tab" : "Tab");
 const handle = (page: Page) => page.getByRole("separator", { name: "Resize sidebar" });
 const sidebarWidth = (page: Page) => page.locator(".sidebar").evaluate((el) => Math.round(el.getBoundingClientRect().width));
 const tip = (page: Page) => page.getByRole("tooltip");
@@ -143,7 +145,7 @@ test("a window that gets smaller keeps the sidebar under 40% of it, and gives th
   await expect(handle(page)).toHaveAttribute("aria-valuenow", "480");
 });
 
-test("icon buttons are named, show their name and shortcut in a tooltip, and have a focus ring and a 28 to 32px target", async ({ page }) => {
+test("icon buttons are named, show their name and shortcut in a tooltip, and have a focus ring and a 28 to 32px target", async ({ page, browserName }) => {
   const mac = await isMac(page);
   const keys = (mac: boolean, symbol: string, text: string) => (mac ? symbol : text);
   const cases: { name: string; shortcut: string | null }[] = [
@@ -168,8 +170,9 @@ test("icon buttons are named, show their name and shortcut in a tooltip, and hav
 
   // Keyboard focus shows it at once, with a visible ring; Escape hides it and it stays hidden.
   await page.getByRole("button", { name: "New page", exact: true }).focus();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab");
+  const tab = await nextKey(page, browserName);
+  await page.keyboard.press(`Shift+${tab}`);
+  await page.keyboard.press(tab);
   const newPage = page.getByRole("button", { name: "New page", exact: true });
   await expect(newPage).toBeFocused();
   await expect(tip(page)).toBeVisible();
@@ -607,6 +610,7 @@ test("Settings: one section at a time, chosen from its tab by pointer or arrow k
   await page.keyboard.press("Home");
   await expect(list.getByRole("tab", { name: "Appearance" })).toBeFocused();
   await expect(page.getByRole("tabpanel", { name: "Appearance" })).toBeVisible();
+  await settled(page); // the section fades in; axe reads colours mid-fade as too faint
   expect((await new AxeBuilder({ page }).include(".settings-layout").analyze()).violations.map((v) => v.id)).toEqual([]);
 });
 
@@ -628,6 +632,7 @@ test("Settings: the search box filters the page to the matching settings, in bot
     await page.screenshot({ path: join(SHOTS, `settings-search-${scheme}.png`) });
   }
   await page.emulateMedia({ colorScheme: "light" });
+  await settled(page); // the section fades in; axe reads colours mid-fade as too faint
   expect((await new AxeBuilder({ page }).include(".settings-layout").analyze()).violations.map((v) => v.id)).toEqual([]);
   await search.fill("qqqq");
   await expect(page.getByText("No setting matches “qqqq”")).toBeVisible();
@@ -638,7 +643,7 @@ test("Settings: the search box filters the page to the matching settings, in bot
   await expect(page.getByRole("button", { name: "Switch Private Space" })).toBeHidden();
 });
 
-test("a section's drag grip is hidden and takes no room until the pointer is over its header; the name does not move", async ({ page }) => {
+test("a section's drag grip is hidden and takes no room until the pointer is over its header; the name does not move", async ({ page, browserName }) => {
   const section = page.locator('.side-section[data-section="private"]');
   const header = section.locator(":scope > .sec");
   const grip = section.getByRole("button", { name: /^Section options: / });
@@ -659,7 +664,7 @@ test("a section's drag grip is hidden and takes no room until the pointer is ove
   await section.locator(".sec-toggle").click();
   // The keyboard still reaches it: Tab from the name shows it, and its menu opens.
   await section.locator(".sec-toggle").focus();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(await nextKey(page, browserName));
   await expect(grip).toBeFocused();
   await expect.poll(width).toBe(24);
   await page.keyboard.press("Enter");
