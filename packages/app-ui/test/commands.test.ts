@@ -78,7 +78,7 @@ describe("Show what is waiting for you", () => {
     expect(filterCommands("> approve", list).map((c) => c.id)).toEqual(["waiting.show"]);
     find(list, "waiting.show")!.run();
     expect(log).toEqual(["waiting"]);
-    expect(titles(buildCommands({ ...actions, showWaiting: { count: 1, run: () => undefined } }, th, "desktop", "mac"))).toContain("แสดงสิ่งที่รอคุณอยู่");
+    expect(titles(buildCommands({ ...actions, showWaiting: { count: 1, run: () => undefined } }, th, "desktop", "mac"))).toContain("ดูรายการที่รอให้คุณจัดการ");
   });
 
   it("sits beside Ask the Assistant, which runs the app's own Ask", () => {

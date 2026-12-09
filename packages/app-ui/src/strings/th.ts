@@ -661,7 +661,7 @@ export const th: Strings = {
       assistantSize: "ย่อหรือขยายผู้ช่วย",
       assistantSettings: "เปิดการตั้งค่าผู้ช่วย",
       notifications: "แสดงการแจ้งเตือน",
-      showWaiting: "แสดงสิ่งที่รอคุณอยู่", // REVIEW
+      showWaiting: "ดูรายการที่รอให้คุณจัดการ",
       openToday: "เปิดหน้าของวันนี้", // REVIEW
       goHome: "ไปหน้าแรก", // REVIEW
       openTimeline: "เปิดไทม์ไลน์", // REVIEW
@@ -795,7 +795,7 @@ export const th: Strings = {
     empty: "ยังไม่มีหน้า", // REVIEW
     emptyLead: "หน้าที่คุณเขียนจะแสดงที่นี่", // REVIEW
     emptyFiltered: "ไม่มีหน้าที่มีแท็กที่เลือกครบทุกแท็ก", // REVIEW
-    emptyFilteredLead: "ปิดแท็กสักอันเพื่อดูหน้าเพิ่ม", // REVIEW
+    emptyFilteredLead: "ปิดแท็กสักอันเพื่อดูหน้าเพิ่ม",
     loading: "กำลังโหลดหน้า…", // REVIEW
     noTags: "เซิร์ฟเวอร์นี้ไม่ได้ส่งแท็กหรือวันที่มา จึงเรียงหน้าตามเวลาที่แก้ไข เจ้าของเซิร์ฟเวอร์อัปเดตเป็น Thoth 0.7.0 ขึ้นไปได้", // REVIEW
     space: "พื้นที่", // REVIEW
@@ -1225,11 +1225,11 @@ export const th: Strings = {
     memory: {
       kind: { profile: "โปรไฟล์", preference: "ความชอบ", work: "งาน", people: "คน", reference: "อ้างอิง", note: "โน้ต" }, // REVIEW
       cardLabel: (kind, title, agent, days, stale, past) =>
-        [`ความจำประเภท${kind}: ${title}`, `จาก ${agent}`, days < 1 ? "วันนี้" : `${count(days)} วันก่อน`, ...(past === "replaced" ? ["ถูกแทนที่"] : past === "ended" ? ["สิ้นสุดแล้ว"] : stale ? ["เกินเวลาที่ควรตรวจแล้ว"] : [])].join(", "), // REVIEW
+        [`ความจำประเภท ${kind}: ${title}`, `จาก ${agent}`, days < 1 ? "วันนี้" : `${count(days)} วันก่อน`, ...(past === "replaced" ? ["ถูกแทนที่"] : past === "ended" ? ["สิ้นสุดแล้ว"] : stale ? ["เกินเวลาที่ควรตรวจแล้ว"] : [])].join(", "),
       stated: "บอกเอง", // REVIEW
       check: "ควรตรวจ", // REVIEW
       replaced: "ถูกแทนที่", // REVIEW
-      ended: "สิ้นสุดแล้ว", // REVIEW
+      ended: "สิ้นสุดแล้ว",
       mentions: (memory, page) => `${memory} พูดถึง ${page} แต่ยังไม่ได้ลิงก์`, // REVIEW
       link: "ลิงก์", // REVIEW
       linkMention: (page) => `ลิงก์ ${page}`, // REVIEW
@@ -1241,7 +1241,7 @@ export const th: Strings = {
       turnIntoPage: "ทำเป็นหน้า", // REVIEW
       turnIntoPageOf: (area) => `ทำเป็นหน้า: ${area}`, // REVIEW
       group: "ความจำ", // REVIEW
-      groupOf: (kind) => `ความจำประเภท${kind}`, // REVIEW
+      groupOf: (kind) => `ความจำประเภท ${kind}`, // REVIEW
       mentionsOf: (title) => `หน้าที่ ${title} พูดถึง`, // REVIEW
       saved: (agent, title) => `${agent} บันทึกความจำ: ${title}`, // REVIEW
       savedMany: (n) => `เอเจนต์บันทึกความจำ ${count(n)} รายการ`, // REVIEW

@@ -176,7 +176,7 @@ test("a run ends in review while the window is in the background: a system notif
   await page.keyboard.press("Escape");
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("> รอ");
-  await expect(page.getByRole("option", { name: /^แสดงสิ่งที่รอคุณอยู่/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /^ดูรายการที่รอให้คุณจัดการ/ })).toBeVisible();
   await page.screenshot({ path: join(SHOTS, "palette-th.png"), clip: { x: 200, y: 40, width: 800, height: 360 } });
 });
 
