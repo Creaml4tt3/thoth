@@ -93,6 +93,9 @@ class FakeModules implements Modules {
   async remove(): Promise<ModuleStatus> {
     return this.status();
   }
+  async restore(): Promise<ModuleStatus> {
+    return this.status();
+  }
   async setAutoUpdate(): Promise<ModuleStatus> {
     return this.status();
   }

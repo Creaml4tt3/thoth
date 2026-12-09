@@ -412,6 +412,10 @@ export const th: DesktopStrings = {
     mb: (bytes) => `${(bytes / 1_048_576).toFixed(1)} MB`,
     download: (size) => `ดาวน์โหลด (${size})`, // REVIEW
     remove: "ลบ", // REVIEW
+    removed: (name, size) => `ลบ ${name} แล้ว ได้พื้นที่คืน ${size}`, // REVIEW
+    undo: "เลิกทำ", // REVIEW
+    restored: (name) => `${name} กลับมาแล้ว`, // REVIEW
+    undoGone: "นำกลับมาไม่ได้แล้ว ดาวน์โหลดใหม่อีกครั้ง", // REVIEW
     cancel: "ยกเลิก", // REVIEW
     needsUpdate: "โมเดลนี้ต้องใช้ Thoth เวอร์ชันใหม่กว่านี้ อัปเดต Thoth ก่อน แล้วจึงดาวน์โหลด",
     update: "อัปเดต", // REVIEW

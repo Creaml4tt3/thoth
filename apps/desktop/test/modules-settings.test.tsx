@@ -48,9 +48,25 @@ class FakeModules implements Modules {
     this.calls.push("cancel");
     return this.state;
   }
+  /** The removed rows, as the host holds them for Undo. */
+  held = new Map<OcrModel, ModuleStatus["models"][number]>();
+  /** Set: Undo is refused with this code. */
+  refuse: string | null = null;
   async remove(model: OcrModel) {
     this.calls.push(`remove:${model}`);
+    const row = this.state.models.find((m) => m.id === model)!;
+    this.held.set(model, row);
+    this.setRow({ ...row, installed: null, size: 0, restorable: true });
     return this.state;
+  }
+  async restore(model: OcrModel) {
+    this.calls.push(`restore:${model}`);
+    if (this.refuse) throw Object.assign(new Error("The host's own words"), { code: this.refuse });
+    this.setRow({ ...this.held.get(model)!, restorable: false });
+    return this.state;
+  }
+  setRow(row: ModuleStatus["models"][number]) {
+    this.state = { ...this.state, models: this.state.models.map((m) => (m.id === row.id ? row : m)) };
   }
   async setAutoUpdate(on: boolean) {
     this.calls.push(`auto:${on}`);
@@ -158,10 +174,81 @@ describe("Settings → Modules", () => {
     const fast = row("Fast (recommended)");
     expect(within(fast).getByText("A better model is ready (6.0 MB)")).toBeTruthy();
     expect(within(fast).getByText("Uses 7.0 MB")).toBeTruthy();
-    await app.user.click(within(fast).getByRole("button", { name: "Remove" }));
-    expect(modules.calls).toContain("remove:fast");
     await app.user.click(within(fast).getByRole("button", { name: "Update" }));
     expect(modules.calls).toContain("install:fast");
+  });
+
+  describe("Remove with Undo", () => {
+    beforeEach(() => {
+      modules.state.runtime = "0.1.0";
+      modules.state.models[0] = { id: "fast", installed: "openthai-2.1", update: null, downloadSize: 6 * MB, size: 7 * MB, offered: true };
+    });
+    const toasts = () => [...document.querySelectorAll(".toast")];
+
+    it("is instant, says what it freed with an Undo, and moves focus to Download", async () => {
+      const app = await open();
+      await app.user.click(within(row("Fast (recommended)")).getByRole("button", { name: "Remove" }));
+      expect(modules.calls).toContain("remove:fast");
+      const said = await screen.findByText("Removed Fast (recommended). 7.0 MB freed.");
+      // Said in the polite live region, with an Undo reachable from the keyboard.
+      expect(said.closest("[aria-live='polite']")).not.toBeNull();
+      const download = within(row("Fast (recommended)")).getByRole("button", { name: "Download (6.0 MB)" });
+      await waitFor(() => expect(document.activeElement).toBe(download));
+      const undo = within(said.closest(".toast") as HTMLElement).getByRole("button", { name: "Undo" });
+      // A real button: it takes focus and Enter runs it.
+      undo.focus();
+      await app.user.keyboard("{Enter}");
+      await waitFor(() => expect(modules.calls).toContain("restore:fast"));
+    });
+
+    it("Undo puts the model back, says so, and focus goes to its Remove", async () => {
+      const app = await open();
+      await app.user.click(within(row("Fast (recommended)")).getByRole("button", { name: "Remove" }));
+      const said = await screen.findByText(/^Removed Fast/);
+      await app.user.click(within(said.closest(".toast") as HTMLElement).getByRole("button", { name: "Undo" }));
+      expect(modules.calls).toContain("restore:fast");
+      expect(await screen.findByText("Fast (recommended) is back.")).toBeTruthy();
+      const remove = within(row("Fast (recommended)")).getByRole("button", { name: "Remove" });
+      expect(within(row("Fast (recommended)")).getByText("Uses 7.0 MB")).toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(remove));
+    });
+
+    it("says plainly when it can't be put back", async () => {
+      const app = await open();
+      modules.refuse = "OCR_NOT_HELD";
+      await app.user.click(within(row("Fast (recommended)")).getByRole("button", { name: "Remove" }));
+      const said = await screen.findByText(/^Removed Fast/);
+      await app.user.click(within(said.closest(".toast") as HTMLElement).getByRole("button", { name: "Undo" }));
+      expect(await screen.findByText("It couldn't be put back. Download it again.")).toBeTruthy();
+      expect(within(row("Fast (recommended)")).getByRole("button", { name: "Download (6.0 MB)" })).toBeTruthy();
+      // Any other refusal: the host's words.
+      modules.refuse = "OCR_FAILED";
+      modules.setRow({ ...modules.state.models[0]!, installed: "openthai-2.1", size: 7 * MB, restorable: false });
+      modules.emit({});
+      await app.user.click(await within(row("Fast (recommended)")).findByRole("button", { name: "Remove" }));
+      await app.user.click(within((await screen.findByText(/^Removed Fast/)).closest(".toast") as HTMLElement).getByRole("button", { name: "Undo" }));
+      expect(await screen.findByText("The host's own words")).toBeTruthy();
+    });
+
+    it("a second Remove of the same model updates its one toast", async () => {
+      const app = await open();
+      await app.user.click(within(row("Fast (recommended)")).getByRole("button", { name: "Remove" }));
+      await app.user.click(within((await screen.findByText(/^Removed Fast/)).closest(".toast") as HTMLElement).getByRole("button", { name: "Undo" }));
+      await screen.findByText("Fast (recommended) is back.");
+      await app.user.click(within(row("Fast (recommended)")).getByRole("button", { name: "Remove" }));
+      await screen.findByText(/^Removed Fast/);
+      expect(toasts().filter((t) => !t.classList.contains("is-leaving"))).toHaveLength(1);
+    });
+
+    it("the toast goes when the host's time for Undo ends, even while the pointer holds it", async () => {
+      const app = await open();
+      await app.user.click(within(row("Fast (recommended)")).getByRole("button", { name: "Remove" }));
+      const said = await screen.findByText(/^Removed Fast/);
+      await app.user.hover(said);
+      modules.setRow({ ...modules.state.models[0]!, restorable: false });
+      modules.emit({});
+      await waitFor(() => expect(screen.queryByText(/^Removed Fast/)).toBeNull());
+    });
   });
 
   it("the auto-update switch calls module.settings", async () => {

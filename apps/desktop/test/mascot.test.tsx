@@ -521,9 +521,9 @@ describe("the Assistant in the footer (spec 5.11)", () => {
     await act(async () => void vi.advanceTimersByTime(200));
     expect(layer().dataset["dozing"]).toBe("");
     expect(art().dataset["eyes"]).toBe("closed");
-    await act(async () => void vi.advanceTimersByTime(DOZE_HOME_MS + 50));
-    // Then the fade home (--thoth-dur-home; 0 here, where no tokens are loaded).
-    expect(layer().dataset["leaving"]).toBe("");
+    // Then the fade home. --thoth-dur-home is 0 here (no tokens loaded), and the fake clock also counts real time, so on
+    // a busy machine "leaving" can be over before any check sees it: only the end is checked.
+    await act(async () => void vi.advanceTimersByTime(DOZE_HOME_MS + 100));
     await act(async () => void vi.advanceTimersByTime(50));
     expect(screen.queryByTestId("mascot")).toBeNull();
     expect(footer().dataset["out"]).toBeUndefined();

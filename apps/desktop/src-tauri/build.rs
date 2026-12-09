@@ -28,7 +28,7 @@ pub const TAURI_COMMANDS: &[&str] = &[
     "update_install", "update_cancel", "update_status", "update_restart",
     // The OCR module (ADR-0055): the host downloads, checks and runs it; the webview gets these commands and progress
     // events. `ocr_read` carries the image or PDF bytes to the host, which gives them to the program on stdin only.
-    "module_status", "module_install", "module_cancel", "module_remove", "module_settings", "ocr_read", "ocr_cancel",
+    "module_status", "module_install", "module_cancel", "module_remove", "module_restore", "module_settings", "ocr_read", "ocr_cancel",
     // Meaning search in recall (Phase 2): the host embeds memory text with its own thoth-embed; the webview gets
     // similarities, never the program or the vectors.
     "meaning_status", "meaning_similar", "meaning_fill",
