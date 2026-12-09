@@ -151,6 +151,31 @@ describe("Undo on toasts (DECISIONS.md, Settings)", () => {
     expect(undo).not.toHaveBeenCalled();
   });
 
+  it("says once when its Undo can no longer run: on leaving, on close, or when a newer choice takes its id", () => {
+    const retired = vi.fn();
+    toast("Declined", { id: "a", kind: "success", actions: [{ label: "Undo", undo: true, onClick() {} }], onRetire: () => retired("timed out") });
+    wait(7999);
+    expect(retired).not.toHaveBeenCalled();
+    // Paused while the pointer is on it: still not.
+    fireEvent.mouseEnter(shown()[0]!);
+    wait(60_000);
+    expect(retired).not.toHaveBeenCalled();
+    fireEvent.mouseLeave(shown()[0]!);
+    wait(1);
+    expect(retired).toHaveBeenCalledTimes(1);
+
+    toast("Declined", { id: "b", kind: "success", actions: [{ label: "Undo", undo: true, onClick() {} }], onRetire: () => retired("closed") });
+    within(shown().at(-1)!).getByRole("button", { name: "Close" }).click();
+    expect(retired).toHaveBeenLastCalledWith("closed");
+
+    toast("Declined", { id: "c", kind: "success", actions: [{ label: "Undo", undo: true, onClick() {} }], onRetire: () => retired("replaced") });
+    toast("Declined again", { id: "c", kind: "success" });
+    expect(retired).toHaveBeenLastCalledWith("replaced");
+    expect(retired).toHaveBeenCalledTimes(3);
+    dismissAllToasts();
+    expect(retired).toHaveBeenCalledTimes(3);
+  });
+
   it("an info toast keeps a button that is not an Undo", () => {
     const retry = vi.fn();
     toast("No text found in this image", { kind: "info", actions: [{ label: "Try the other model", onClick: retry }] });

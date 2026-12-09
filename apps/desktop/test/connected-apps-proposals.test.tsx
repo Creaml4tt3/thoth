@@ -203,9 +203,11 @@ describe("Proposed changes, on the waiting card", () => {
     const { app, shown } = await open();
     const made = proposeEdit(shown, "# Plan\n\nThe budget is large.\n");
     await app.user.click((await proposed()).getByRole("button", { name: "Decline" }));
+    const said = (await screen.findByText("Declined Claude’s changes. Nothing was written.")).closest<HTMLElement>(".toast")!;
+    // Sent once its Undo can no longer run (answer-undo.test.ts): here, the toast is closed.
+    await app.user.click(within(said).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(apps.calls).toContainEqual(["settle", made, "declined"]));
     expect(await onDisk("Plan.md")).toBe(PLAN);
-    expect(await screen.findByText("Declined Claude’s changes. Nothing was written.")).toBeTruthy();
   });
 
   it("Review changes opens the review; the card folds and stays until answered", async () => {

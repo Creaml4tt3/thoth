@@ -3,9 +3,17 @@
  * permission. Each source offers its items here (`useWaitingSource`); the card in the panel's bottom slot
  * (WaitingCard.tsx) shows them, oldest first. An item stays until its source drops it, after the answer. A source
  * that leaves takes its items with it.
+ *
+ * Every answer says so on a toast with Undo (spec 5.8), under one id per item (`waiting:<id>`), so a newer choice about
+ * it retires the older Undo. A Decline is held back while its Undo can run: the card leaves at once, the decline is sent
+ * when the toast goes, and Undo brings the card back. A window that closes meanwhile sent nothing: the card waits again.
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { lineDiff } from "@thoth/app-ui/editor/ConflictDialog.tsx";
+import { toast } from "@thoth/app-ui/ui/toast.ts";
+import type { Vault } from "@thoth/local-store";
+import type { DesktopStrings } from "../../strings/index.ts";
+import { undoEdits, type AppliedEdit } from "../connected-apps/undo.ts";
 
 /** Who asks: a connected app (its tile and the "App" badge) or Thoth's own assistant (Thoth's face). */
 export type WaitingWho = { app: string } | { thoth: true };
@@ -52,6 +60,12 @@ export interface PermissionItem extends Base {
 export type WaitingItem = ChangesItem | PermissionItem;
 
 const sources = new Map<string, readonly WaitingItem[]>();
+/**
+ * Declined items kept off the card: null while Undo can bring them back; once sent, the item as it was then, until its
+ * source offers something else under that id (it dropped it, or the same app proposed again).
+ */
+const held = new Map<string, WaitingItem | null>();
+let heldSnapshot: ReadonlySet<string> = new Set();
 /** When each item was first offered: the card's order, kept while it waits. */
 const since = new Map<string, number>();
 let order = 0;
@@ -63,7 +77,9 @@ function publish(): void {
   const ids = new Set(all.map((i) => i.id));
   for (const id of since.keys()) if (!ids.has(id)) since.delete(id);
   for (const item of all) if (!since.has(item.id)) since.set(item.id, ++order);
-  snapshot = all.sort((a, b) => since.get(a.id)! - since.get(b.id)!);
+  for (const [id, sent] of held) if (sent && !all.includes(sent)) held.delete(id);
+  heldSnapshot = new Set(held.keys());
+  snapshot = all.filter((i) => !held.has(i.id)).sort((a, b) => since.get(a.id)! - since.get(b.id)!);
   for (const listener of listeners) listener();
 }
 
@@ -90,4 +106,96 @@ export function useWaitingSource(key: string, items: readonly WaitingItem[]): vo
 /** Everything waiting, oldest first. */
 export function useWaiting(): readonly WaitingItem[] {
   return useSyncExternalStore(subscribe, () => snapshot);
+}
+
+/** The ids of declined items kept off the card (useProposalsEntry leaves them out of the bell's count). */
+export function useHeld(): ReadonlySet<string> {
+  return useSyncExternalStore(subscribe, () => heldSnapshot);
+}
+
+export interface UndoLabels {
+  undo: string;
+  failed(message: string): string;
+}
+
+/** What to say after an Undo ran; `error` keeps the toast until closed. */
+export type Said = { message: string; error?: boolean };
+
+const failure = (labels: UndoLabels, error: unknown) => labels.failed(error instanceof Error ? error.message : String(error));
+
+/** The toast after an answer, with Undo when `undo` is given; what Undo says replaces it. */
+export function answered(id: string, message: string, labels: UndoLabels, undo?: () => Promise<Said>): void {
+  const tid = `waiting:${id}`;
+  const actions = undo
+    ? [
+        {
+          label: labels.undo,
+          undo: true,
+          onClick: () =>
+            void undo().then(
+              (said) => toast(said.message, { kind: said.error ? "error" : "success", id: tid }),
+              (error: unknown) => toast(failure(labels, error), { kind: "error", id: tid }),
+            ),
+        },
+      ]
+    : [];
+  toast(message, { kind: "success", id: tid, actions });
+}
+
+/** Decline with Undo: the card leaves now; `send` runs once the toast can no longer take it back. */
+export function declineLater(id: string, message: string, labels: UndoLabels, send: () => Promise<void>): void {
+  const tid = `waiting:${id}`;
+  held.set(id, null);
+  publish();
+  let undone = false;
+  toast(message, {
+    kind: "success",
+    id: tid,
+    actions: [
+      {
+        label: labels.undo,
+        undo: true,
+        onClick: () => {
+          undone = true;
+          held.delete(id);
+          publish();
+        },
+      },
+    ],
+    onRetire: () => {
+      if (undone) return;
+      held.set(id, [...sources.values()].flat().find((i) => i.id === id) ?? null);
+      if (held.get(id) === null) held.delete(id);
+      void send().catch((error: unknown) => {
+        // Not declined after all: it waits on the card again, with why.
+        held.delete(id);
+        publish();
+        toast(failure(labels, error), { kind: "error", id: tid });
+      });
+    },
+  });
+}
+
+/**
+ * Undo for applied changes. What the editor holds is saved first, so Undo reads the person's latest typing and never
+ * writes under an unsaved edit; then the changes are taken back by text (undo.ts) and the views are told.
+ */
+export function undoChanges(
+  session: { vault: Vault; flushAll(): Promise<boolean>; refresh(changed?: readonly string[]): Promise<void> },
+  edits: readonly AppliedEdit[],
+  t: DesktopStrings["waiting"],
+  notPages = 0,
+): () => Promise<Said> {
+  return async () => {
+    if (!(await session.flushAll())) return { message: t.unsaved, error: true };
+    const outcome = await undoEdits(session.vault, edits);
+    if (outcome.undone.length > 0) await session.refresh(outcome.undone).catch(() => undefined);
+    const said = [
+      outcome.undone.length > 0 || outcome.refused.length === 0 ? t.undone : null,
+      outcome.kept > 0 ? t.kept(outcome.kept) : null,
+      outcome.refused.length > 0 ? t.refused(outcome.refused.length) : null,
+      notPages > 0 ? t.notPages(notPages) : null,
+    ];
+    return { message: said.filter(Boolean).join(" "), error: outcome.refused.length > 0 };
+  };
 }

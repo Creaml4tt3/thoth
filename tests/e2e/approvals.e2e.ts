@@ -4,7 +4,8 @@
  * proposes a change (Apply all writes it) and another (Decline writes nothing). Each answer is given on the card at the
  * bottom of the page, says so on a toast, and the bell's count goes down. The card never takes focus, ⌘↩ on it never
  * allows, it goes full width under 860 px, the page keeps room for it, and reduced motion leaves it still. axe checks
- * it. The Undo on each toast comes with plan Task 11.
+ * it. Each toast's Undo takes the answer back (plan Task 11): Allow is revoked, the applied lines go, a declined card
+ * comes back, and the decline is sent only once the toast goes.
  *
  * It saves pictures of the cards, light and dark, under tests/.tmp/approvals/ (git-ignored).
  */
@@ -114,9 +115,19 @@ test("an app asks, proposes, and each answer is given on the card at the bottom 
     await page.keyboard.press("Control+Enter");
     await expect(asked).toBeVisible();
     await asked.getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(page.getByText("Claude Desktop may read your notes. Change this in Settings › Connected apps.")).toBeVisible();
+    const allowed = page.locator(".toast", { hasText: "Claude Desktop may read your notes. Change this in Settings › Connected apps." });
+    await expect(allowed).toBeVisible();
     await expect(asked).toBeHidden();
     expect(result(await searching).isError).toBeFalsy();
+
+    // Undo after Allow: the app is no longer allowed (Settings offers Allow again), and its next read is refused.
+    await allowed.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByText("Claude Desktop may not read your notes. Change this in Settings › Connected apps.")).toBeVisible();
+    const row = section.getByRole("listitem", { name: "Claude Desktop" });
+    await expect(row.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
+    expect(result(await client.request(5, "tools/call", { name: "search", arguments: { query: "garden" } })).isError).toBe(true);
+    await row.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(row.getByRole("button", { name: "Revoke" })).toBeVisible();
 
     // The first proposal asks whether the app may propose at all.
     const proposing = client.request(2, "tools/call", { name: "propose_edit_page", arguments: { path: "Plan.md", replacements: [{ find: "a quieter inbox", replace: "a quieter inbox and a dog" }] } });
@@ -153,19 +164,37 @@ test("an app asks, proposes, and each answer is given on the card at the bottom 
     await page.setViewportSize({ width: 1200, height: 900 });
 
     await proposed.getByRole("button", { name: "Apply all" }).click();
-    await expect(page.getByText("Applied 1 change.")).toBeVisible();
+    const applied = page.locator(".toast", { hasText: "Applied 1 change." });
+    await expect(applied).toBeVisible();
     await expect.poll(() => readFile(join(vault, "Plan.md"), "utf8")).toContain("a quieter inbox and a dog");
     await expect(proposed).toBeHidden();
     await expect(bellBadge).toHaveCount(0);
+
+    // Undo after Apply: the app's line goes and the page is as it was.
+    await applied.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByText("Took the changes back.")).toBeVisible();
+    await expect.poll(() => readFile(join(vault, "Plan.md"), "utf8")).toBe(PLAN);
 
     // Decline: nothing is written, the toast says so, the bell's count goes down.
     expect(result(await client.request(3, "tools/call", { name: "propose_edit_page", arguments: { path: "Plan.md", replacements: [{ find: "A garden", replace: "A big garden" }] } })).isError).toBeFalsy();
     await expect(proposed).toBeVisible({ timeout: 10_000 });
     await expect(bellBadge).toHaveText("1");
     await proposed.getByRole("button", { name: "Decline" }).click();
-    await expect(page.getByText("Declined Claude Desktop’s changes. Nothing was written.")).toBeVisible();
+    const declined = page.locator(".toast", { hasText: "Declined Claude Desktop’s changes. Nothing was written." });
+    await expect(declined).toBeVisible();
     await expect(proposed).toBeHidden();
     await expect(bellBadge).toHaveCount(0);
+    // Undo after Decline: the card comes back, still waiting.
+    await declined.getByRole("button", { name: "Undo" }).click();
+    await expect(proposed).toBeVisible();
+    await expect(bellBadge).toHaveText("1");
+    // Declined again; closing the toast sends it, and the host's count goes down.
+    await proposed.getByRole("button", { name: "Decline" }).click();
+    await declined.getByRole("button", { name: "Close" }).click();
+    await expect(proposed).toBeHidden();
+    await expect(bellBadge).toHaveCount(0);
+    let ask = 100;
+    await expect.poll(async () => result(await client.request(ask++, "tools/call", { name: "list_proposals", arguments: { status: "declined" } })).content[0]!.text).toContain("Plan.md");
     expect(await readFile(join(vault, "Plan.md"), "utf8")).not.toContain("A big garden");
 
     // In Thai (spec 3.8: the card's marks are not clipped): the reload reopens this Private Space.

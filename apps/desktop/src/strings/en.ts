@@ -1487,6 +1487,12 @@ export const en = {
     mayPropose: (app: string) => `${app} may propose changes. Change this in Settings › Connected apps.`,
     mayNotPropose: (app: string) => `${app} may not propose changes. Change this in Settings › Connected apps.`,
     failed: (message: string) => `Could not do that: ${message}`,
+    undo: "Undo",
+    undone: "Took the changes back.",
+    kept: (n: number) => (n === 1 ? "Kept 1 line you edited since." : `Kept ${n.toLocaleString("en")} lines you edited since.`),
+    refused: (n: number) => (n === 1 ? "1 page changed while Undo ran, so it was left as it is." : `${n.toLocaleString("en")} pages changed while Undo ran, so they were left as they are.`),
+    notPages: (n: number) => (n === 1 ? "1 file that is not a page stays as applied." : `${n.toLocaleString("en")} files that are not pages stay as applied.`),
+    unsaved: "A page has edits that are not saved yet, so Undo did nothing. Try again in a moment.",
   },
   /** Page templates (ADR-0060): the row on a page just made and what applying one says. */
   templates: {
