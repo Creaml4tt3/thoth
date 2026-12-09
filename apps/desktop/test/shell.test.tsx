@@ -197,6 +197,55 @@ describe("shell", () => {
   });
 });
 
+describe("the frame (ADR-0063, spec 5.1)", () => {
+  afterEach(() => document.documentElement.removeAttribute("data-titlebar"));
+
+  it("shows the page as one panel with its top bar of tabs, keeps an empty bottom slot, and the sidebar still hides and shows", async () => {
+    const app = await openApp(root);
+    await screen.findByRole("tree");
+    const shell = document.querySelector<HTMLElement>(".shell")!;
+    expect(shell.hasAttribute("data-frame")).toBe(true);
+    const panel = shell.querySelector<HTMLElement>(":scope > main.main")!;
+    expect(panel.querySelector(".tabstrip [role='tablist']")).toBeTruthy();
+    expect(panel.querySelector(".tab-panel")).toBeTruthy();
+    // The bottom slot is the panel's own and empty until a card or a toast waits there (plan Tasks 9 and 10).
+    const slot = panel.querySelector<HTMLElement>(":scope > [data-panel-stack]")!;
+    expect(slot).toBeTruthy();
+    expect(slot.childElementCount).toBe(0);
+    // The sky line sits on the ground, hidden from assistive technology; with no overlay title bar nothing drags the window.
+    expect(shell.querySelector(".frame-top[aria-hidden='true'] .sky-line")).toBeTruthy();
+    expect(document.querySelector("[data-tauri-drag-region]")).toBeNull();
+
+    await app.user.click(screen.getByRole("button", { name: "Hide sidebar" }));
+    await waitFor(() => expect(shell.hasAttribute("data-sidebar-hidden")).toBe(true));
+    await app.user.click(within(panel).getByRole("button", { name: "Show sidebar" }));
+    await waitFor(() => expect(shell.hasAttribute("data-sidebar-hidden")).toBe(false));
+    expect(within(panel).queryByRole("button", { name: "Show sidebar" })).toBeNull();
+  });
+
+  it("with the macOS overlay title bar, only empty ground and bar space move the window: never a tab, a button or the tab list", async () => {
+    document.documentElement.setAttribute("data-titlebar", "overlay");
+    const app = await openApp(root);
+    const tree = await screen.findByRole("tree");
+    await app.user.click(within(tree).getByRole("treeitem", { name: "Alpha" }));
+    await app.user.click(screen.getByRole("button", { name: "New tab" }));
+    await waitFor(() => expect(screen.getAllByRole("tab").length).toBeGreaterThanOrEqual(2));
+    const regions = [...document.querySelectorAll<HTMLElement>("[data-tauri-drag-region]")];
+    // The window ground, the sidebar's top (the window buttons' row), each bar and its space after the new-tab button.
+    expect(regions.map((el) => el.className.split(" ")[0])).toEqual(["shell", "frame-top", "tabstrip", "tab-fill"]);
+    for (const el of regions) {
+      // Bare: Tauri then starts a window drag only for a press right on this element, not on anything inside it.
+      expect(el.getAttribute("data-tauri-drag-region"), el.className).toBe("");
+      expect(el.matches("button, a, input, [role], [tabindex]") && !el.matches("[role='none']"), el.className).toBe(false);
+      expect(el.closest("[role='tablist'], [role='tab'], button"), el.className).toBeNull();
+    }
+    // Nothing a person can press or drag carries it, and none of the empty regions holds anything to focus.
+    for (const control of document.querySelectorAll(".shell button, .shell [role='tab'], .shell [role='tablist'], .shell .tab")) expect(control.hasAttribute("data-tauri-drag-region")).toBe(false);
+    expect(document.querySelector(".frame-top")!.querySelector("button, [tabindex]")).toBeNull();
+    expect(document.querySelector(".tab-fill")!.childElementCount).toBe(0);
+  });
+});
+
 describe("settings", () => {
   it("shows the vault location and rebuilds the index", async () => {
     const app = await openApp(root);

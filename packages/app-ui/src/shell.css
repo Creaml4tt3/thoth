@@ -348,8 +348,8 @@ div.tree-empty > p { margin: 0 0 6px; }
 .shortcut-groups:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
 .shortcut-row[data-differs] dd .shortcut { border-color: var(--thoth-accent); }
 
-/* Switching tabs or pages: the content fades in, nothing slides, and the editor is never waiting for it. */
-.tab-panel > * { animation: thoth-fade-in var(--thoth-dur-fast) var(--thoth-ease-out); }
+/* Switching tabs or pages: nothing slides. On the desktop a switch made with the pointer fades the new page in over
+   --thoth-dur-page, and one made with a key does not (apps/desktop/src/features/shell/page-fade.ts). */
 
 /* Notifications (notifications/NotificationBell.tsx): the bell with its unread badge, and the list above it. */
 .notif { position: relative; display: inline-flex; }
@@ -452,33 +452,86 @@ div.tree-empty > p { margin: 0 0 6px; }
 .sidebar-link:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
 .home-timeline { min-height: 24px; }
 
-/* Paper (ADR-0053 amendment 2026-11-16). A static grain tile under the shell, sidebar and tab strip: ink pigment at
-   2.5% on paper, 1.2% on black (the alpha is in the PNG, so nothing else multiplies it). Its darkest pixel keeps the
-   faintest text, tertiary ink, at 5.2:1 on paper and 5.0:1 on the sidebar (its darkest pixel is 4.7% ink), and 6.8:1
-   on black. Behind content only: menus, dialogs and the
-   text's own boxes stay flat. 256px tiles at 128 CSS px, sharp at 2×. */
-.shell, .sidebar, .tabstrip { background-image: url("./textures/grain-paper.png"); background-size: 128px 128px; }
-[data-theme="night"] :is(.shell, .sidebar, .tabstrip) { background-image: url("./textures/grain-night.png"); }
-@media (prefers-color-scheme: dark) { [data-theme="system"] :is(.shell, .sidebar, .tabstrip) { background-image: url("./textures/grain-night.png"); } }
+/* Paper (ADR-0053 amendment 2026-11-16, moved by ADR-0063 to the sidebar ground only). A static grain tile: ink pigment
+   on paper, at most 4.7% (2.5% on average), and warm white on black, at most 0.8% (0.4% on average). The alpha is in the
+   PNG, so nothing else multiplies it, and no pixel is stronger than the strength packages/app-ui/test/contrast.test.ts
+   allows (tertiary ink at 4.5:1 or more at 13px on the worst pixel; apps/desktop/test/window-glass.test.ts reads the
+   tiles). The ground is the sidebar, or with the frame (below) the window ground the page floats on, never the page,
+   the tab bar, menus or dialogs. 256px tiles at 128 CSS px, sharp at 2×. The night glow (--thoth-glow) sits behind the
+   space mark on the frame's ground. */
+.sidebar { background-image: url("./textures/grain-paper.png"); background-size: 128px 128px; }
+.shell[data-frame] { background-image: var(--thoth-glow), url("./textures/grain-paper.png"); background-size: auto, 128px 128px; background-repeat: no-repeat, repeat; }
+[data-theme="night"] .sidebar { background-image: url("./textures/grain-night.png"); }
+[data-theme="night"] .shell[data-frame] { background-image: var(--thoth-glow), url("./textures/grain-night.png"); }
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] .sidebar { background-image: url("./textures/grain-night.png"); }
+  [data-theme="system"] .shell[data-frame] { background-image: var(--thoth-glow), url("./textures/grain-night.png"); }
+}
+/* With the frame the sidebar is clear: the grain under it is the ground's, once. */
+.shell[data-frame] > .sidebar { background-image: none; }
 
 /* Translucent sidebar, on macOS only (main.tsx sets data-os-effect when the window has the native Sidebar material,
-   tauri.macos.conf.json). The page and everything around it turn clear so the material shows through the sidebar
-   alone; the writing area stays opaque paper. The faintest sidebar text is lifted (0.66 to 0.78) because the material
-   behind it can be darker than paper. */
+   tauri.macos.conf.json). The window ground (the sidebar and the gap around the page) is the glass; the page panel stays
+   opaque paper floating on it. The faintest sidebar text is lifted (0.66 to 0.78) because the material behind it can
+   be darker than paper. */
 :root { --thoth-sidebar-glass: rgb(248 240 226 / 0.88); }
 [data-theme="night"] { --thoth-sidebar-glass: rgb(23 21 20 / 0.9); }
 @media (prefers-color-scheme: dark) { [data-theme="system"] { --thoth-sidebar-glass: rgb(23 21 20 / 0.9); } }
 html[data-os-effect], html[data-os-effect] :is(body, #root), html[data-os-effect] .shell { background-color: transparent; }
-html[data-os-effect] .main { background-color: var(--thoth-bg); background-image: inherit; background-size: 128px 128px; }
-html[data-os-effect] .sidebar { background-color: var(--thoth-sidebar-glass); --thoth-ink-tertiary: rgb(var(--thoth-ink) / 0.78); }
+html[data-os-effect] .shell[data-frame] { background-color: var(--thoth-sidebar-glass); }
+html[data-os-effect] .main { background-color: var(--thoth-bg); }
+html[data-os-effect] .sidebar { --thoth-ink-tertiary: rgb(var(--thoth-ink) / 0.78); }
+html[data-os-effect] .shell:not([data-frame]) > .sidebar { background-color: var(--thoth-sidebar-glass); }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   html[data-os-effect] :is(body, #root) { background-color: var(--thoth-bg); }
-  html[data-os-effect] .sidebar { background-color: var(--thoth-bg-sidebar); }
+  html[data-os-effect] .shell[data-frame], html[data-os-effect] .shell:not([data-frame]) > .sidebar { background-color: var(--thoth-bg-sidebar); }
   :is(.shell, .sidebar, .tabstrip, .main) { background-image: none !important; }
+  .sky-line > i { box-shadow: 0 0 0 2px var(--thoth-bg-sidebar) !important; }
 }
 /* !important: the night and system-dark grain rules above are more specific than these opt-outs. */
-@media (forced-colors: active), print { :is(.shell, .sidebar, .tabstrip, .main) { background-image: none !important; } }
+@media (forced-colors: active), print { :is(.shell, .sidebar, .tabstrip, .main) { background-image: none !important; } .sky-line { display: none; } }
+
+/* The frame (ADR-0063, spec 5.1; the desktop shell sets data-frame). The page is one 12px panel floating on the sidebar
+   ground, 8px from the window's top, right and bottom edges, with no hairline between it and the sidebar. Its top bar is
+   one 44px row: the tabs (a bar per pane in a split), the new-tab button and empty space. With the sidebar hidden the
+   panel keeps its 8px on the left too. Narrow (the sidebar above the page, 200% zoom) it keeps 8px on each side. */
+.shell[data-frame] { background-color: var(--thoth-bg-sidebar); }
+.shell[data-frame] > .sidebar { background-color: transparent; border-right: 0; padding-top: var(--thoth-space-4); }
+.shell[data-frame] > .main { position: relative; margin: var(--thoth-space-2) var(--thoth-space-2) var(--thoth-space-2) 0; border-radius: var(--thoth-radius-lg); background-color: var(--thoth-bg); box-shadow: var(--thoth-shadow-panel); }
+.shell[data-frame][data-sidebar-hidden] > .main { margin-left: var(--thoth-space-2); }
+@media (max-width: 600px) {
+  .shell[data-frame] > .sidebar { border-bottom: 0; }
+  .shell[data-frame] > .main { margin: 0 var(--thoth-space-2) var(--thoth-space-2); }
+  .shell[data-frame][data-sidebar-hidden] > .main { margin-top: var(--thoth-space-2); }
+}
+.shell[data-frame] .tabstrip { min-height: var(--thoth-bar); align-items: center; background: none; border-bottom: 0; }
+.shell[data-frame] .tablist { align-items: center; padding-top: 0; }
+.shell[data-frame] .tab-start { align-self: center; margin: 0 4px 0 0; }
+.shell[data-frame] .tab-new { margin: 0 0 0 4px; }
+/* The tabs stand in the bar instead of hanging from its bottom line; the current one is raised (Task 5 sizes them). */
+.shell[data-frame] .tab { margin-bottom: 0; border: 1px solid transparent; border-radius: var(--thoth-radius-md); }
+.shell[data-frame] .tab[data-selected] { border-color: transparent; box-shadow: var(--thoth-selected-shadow); }
+/* The bar's empty space after the new-tab button: the window's drag region on macOS (TabBar.tsx), never under a tab. */
+.tab-fill { flex: 1 0 var(--thoth-space-6); align-self: stretch; }
+/* The bottom of the panel, kept for the card and toast stack (spec 5.8 and 5.12). Empty until something waits there. */
+.panel-stack { position: absolute; z-index: 20; left: 50%; bottom: var(--thoth-space-4); width: min(540px, calc(100% - var(--thoth-space-8))); translate: -50% 0; pointer-events: none; }
+
+/* The top of the sidebar ground: the sky line, and on macOS the row of the window buttons (the overlay title bar), which
+   is the window's drag region. Over the sidebar's own top padding, so it covers none of its controls; under the
+   sidebar's drag handle. Hidden with the sidebar. */
+.frame-top { position: absolute; z-index: 4; top: 0; left: 0; width: var(--thoth-sidebar-width); height: var(--thoth-space-4); pointer-events: none; }
+.shell[data-sidebar-hidden] > .frame-top { visibility: hidden; }
+.sky-line { position: absolute; top: var(--thoth-space-2); left: var(--thoth-edge); right: var(--thoth-edge); height: 2px; border-radius: 1px; opacity: 0.85; }
+.sky-line > i { position: absolute; top: 50%; left: var(--sky-now, 50%); width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--thoth-sky-sun); box-shadow: 0 0 0 2px var(--thoth-bg-sidebar), 0 0 8px var(--thoth-sky-sun); }
+.sky-line[data-dot="moon"] > i { background: var(--thoth-accent); box-shadow: 0 0 0 2px var(--thoth-bg-sidebar), 0 0 8px var(--thoth-accent); }
+@media (max-width: 600px) { .sky-line { display: none; } }
+/* macOS: the window buttons sit on the sidebar ground at the 16px edge, centred on the top bar (tauri.macos.conf.json);
+   the sidebar starts under them and the sky line, and with the sidebar hidden the first bar keeps their room. */
+html[data-titlebar="overlay"] .frame-top { height: calc(var(--thoth-space-2) + var(--thoth-bar)); pointer-events: auto; }
+html[data-titlebar="overlay"] .sky-line { top: calc(var(--thoth-bar) + var(--thoth-space-1)); }
+html[data-titlebar="overlay"] .shell[data-frame] > .sidebar { padding-top: calc(var(--thoth-space-4) + var(--thoth-bar)); }
+html[data-titlebar="overlay"] .shell[data-frame][data-sidebar-hidden] .pane[data-pane="0"] .tabstrip { padding-left: 84px; }
 
 /* While pages are dragged in the sidebar, the places that take them (0.12.4). No transition: it just appears. */
 [data-drop-ready="yes"] { outline: 2px dashed var(--thoth-drop-indicator); outline-offset: -2px; }

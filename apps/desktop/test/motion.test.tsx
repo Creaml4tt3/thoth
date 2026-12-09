@@ -6,6 +6,7 @@ import { TabBar, type TabItem } from "@thoth/app-ui/tabs/TabBar.tsx";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
 import { leaveAsGhost, motionMs, motionOff, usePresence, whenSettled } from "@thoth/app-ui/ui/presence.ts";
 import { createThemeStore } from "@thoth/app-ui/ui/theme.ts";
+import { fadeIn, fromPointer, shownKey } from "../src/features/shell/page-fade.ts";
 
 /**
  * Exit motion (packages/app-ui/src/ui/presence.ts) in a DOM with no layout engine: `matchMedia` and `getComputedStyle` are stood in for, so a
@@ -466,5 +467,54 @@ describe("theme change", () => {
     createThemeStore(storage, { setAttribute: (_name, value) => void attributes.push(value) }).set("dark");
     expect(attributes).toEqual(["light", "night"]);
     expect(start).not.toHaveBeenCalled();
+  });
+});
+
+describe("page fade (spec 3.5: 100ms by pointer, none by key)", () => {
+  const page = () => {
+    const el = document.createElement("div");
+    el.style.setProperty("--thoth-dur-page", "100ms");
+    el.style.setProperty("--thoth-ease-out", "cubic-bezier(0.2, 0.8, 0.2, 1)");
+    document.body.append(el);
+    const animate = vi.fn(() => ({}) as Animation);
+    (el as unknown as { animate: unknown }).animate = animate;
+    return { el, animate };
+  };
+
+  it("fades a page in over the token's 100ms, opacity only, ease-out", () => {
+    withMotion(140);
+    const { el, animate } = page();
+    fadeIn(el);
+    expect(animate).toHaveBeenCalledWith([{ opacity: 0 }, { opacity: 1 }], { duration: 100, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", id: "thoth-page-fade" });
+    // The built CSS writes it in seconds.
+    el.style.setProperty("--thoth-dur-page", ".1s");
+    fadeIn(el);
+    expect(animate).toHaveBeenLastCalledWith([{ opacity: 0 }, { opacity: 1 }], expect.objectContaining({ duration: 100 }));
+  });
+
+  it("does not fade under reduced motion, where the token is 0, or with no way to ask", () => {
+    const { el, animate } = page();
+    fadeIn(el); // no matchMedia: motion is off
+    withMotion(140);
+    reduced = true;
+    fadeIn(el);
+    reduced = false;
+    el.style.setProperty("--thoth-dur-page", "0ms");
+    fadeIn(el);
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("counts a switch as the pointer's only right after a press, and never after a key", () => {
+    expect(fromPointer({ kind: "pointer", at: 1000 }, 1200)).toBe(true);
+    expect(fromPointer({ kind: "pointer", at: 1000 }, 2500)).toBe(false); // a page that opened later, after a load
+    expect(fromPointer({ kind: "key", at: 1000 }, 1010)).toBe(false);
+    expect(fromPointer({ kind: null, at: 0 }, 10)).toBe(false);
+  });
+
+  it("tells a page switch from a re-render: the tab and its page count, a Settings section does not", () => {
+    const tab = (target: object) => ({ id: "t1", target }) as Parameters<typeof shownKey>[0];
+    expect(shownKey(tab({ kind: "page", path: "A.md" }))).not.toBe(shownKey(tab({ kind: "page", path: "B.md" })));
+    expect(shownKey(tab({ kind: "settings" }))).toBe(shownKey(tab({ kind: "settings", section: "agents" })));
+    expect(shownKey({ id: "t2", target: { kind: "page", path: "A.md" } })).not.toBe(shownKey(tab({ kind: "page", path: "A.md" })));
   });
 });

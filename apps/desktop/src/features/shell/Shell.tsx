@@ -74,6 +74,9 @@ import { RECENT_SHOWN } from "@thoth/app-ui/home/recent.ts";
 import { folderOf, workspaceRow } from "@thoth/app-ui/home/rows.ts";
 import { BoardTab } from "../board/BoardTab.tsx";
 import { openBoardFromPage } from "../board/from-page.ts";
+import { hasOverlayTitleBar } from "../../platform/window-glass.ts";
+import { SkyLine } from "./SkyLine.tsx";
+import { usePageFade } from "./page-fade.ts";
 
 const noSubscribe = () => () => undefined;
 
@@ -109,7 +112,12 @@ export const NETWORK_NOTICE_KEY_PREFIX = "thoth.desktop.networkNotice.";
 const AgentSessionView = lazy(() => import("../agents/AgentSessionView.tsx").then((m) => ({ default: m.AgentSessionView })));
 const TransferDialog = lazy(() => import("../transfer/TransferDialog.tsx").then((m) => ({ default: m.TransferDialog })));
 
-/** The Paper shell: sidebar on the left; tabs, and the page or settings of the current tab, on the right. */
+/**
+ * The Paper shell, in the frame (ADR-0063, spec 5.1): the sidebar on the window ground on the left; on the right the page
+ * as one floating panel, its 44px top bar of tabs over the page or settings of the current tab, and a bottom slot kept
+ * for the card and toast stack. On macOS the window buttons sit on the sidebar ground over the sky line, and only empty
+ * ground and bar space move the window (`data-tauri-drag-region`, never on a tab or a button).
+ */
 export function Shell() {
   const { platform: host, vault, connection, revision, refresh, watchError, openPage, openSettings, openWorkspacePage, flushAll, tabs, servers, assistant, agents, windowId, switchVault, recent: recentStore } = useSession();
   const t = useDesktopStrings().shell;
@@ -196,6 +204,11 @@ export function Shell() {
   const sidebar = useSidebarWidth({ initial: () => loadSidebarWidth(connection.root), save: (width) => saveSidebarWidth(connection.root, width) });
   // The whole sidebar hidden or shown, remembered per Private Space too.
   const side = useSidebarHidden({ initial: () => loadSidebarLayout(connection.root).hidden, save: (hidden) => saveSidebarHidden(connection.root, hidden) });
+  // The window's title bar is drawn over the page (macOS): the empty ground and bar space move the window.
+  const [overlay] = useState(() => hasOverlayTitleBar());
+  const dragRegion = overlay ? { "data-tauri-drag-region": "" } : {};
+  // A page switch made with the pointer fades the new page in; one made with a key does not.
+  usePageFade(tabs.layout, shell);
 
   const label = (tab: TabTarget): TabItem["label"] => {
     switch (tab.kind) {
@@ -610,7 +623,10 @@ export function Shell() {
   return (
     <HintContext value={hints}>
     <FavoritesContext value={favorites.api}>
-    <div className="shell" ref={shell} style={sidebar.style} data-sidebar-hidden={side.hidden ? "" : undefined} data-sidebar-moving={side.moving ? "" : undefined}>
+    <div className="shell" ref={shell} style={sidebar.style} data-frame="" data-sidebar-hidden={side.hidden ? "" : undefined} data-sidebar-moving={side.moving ? "" : undefined} {...dragRegion}>
+      <div className="frame-top" aria-hidden="true" {...dragRegion}>
+        <SkyLine />
+      </div>
       <Sidebar hidden={side} favorites={favorites} pages={pages ?? []} current={path} currentRemote={remote} currentRun={target.kind === "agent-run" ? target.run : null} onSearch={() => setDialog({ kind: "search" })} onNewPage={() => requestNewPage()} onNewFolder={() => requestNewFolder()} onPageFromPdf={host.modules ? () => setDialog({ kind: "pdf" }) : undefined} onTransfer={transfer} notificationsOpen={notificationsOpen} onNotificationsOpen={setNotificationsOpen} onHome={leave} onSwitch={switchTo} onTimeline={openTimeline} timelineOpen={target.kind === "timeline"} onBoard={openBoard} boardOpen={target.kind === "board"} />
       <main className="main">
         <Panes
@@ -636,6 +652,7 @@ export function Shell() {
               {...(pane.index === 0 ? { onHome: leave, homeLabel: t.leave } : {})}
               {...(pane.index === 0 && side.hidden ? { onShowSidebar: () => side.setHidden(false), showSidebarRef: side.showRef } : {})}
               {...(windows ? { onDetach: moveToWindow } : {})}
+              dragRegion={overlay}
             />
           )}
           notices={
@@ -674,6 +691,8 @@ export function Shell() {
           }
           content={(tab) => paneContent(tab)}
         />
+        {/* The bottom of the panel, kept for the card and toast stack (spec 5.8, 5.12). */}
+        <div className="panel-stack" data-panel-stack="" />
       </main>
       {!side.hidden && <SidebarResizer sidebar={sidebar} shell={shell} />}
       <MascotLayer />

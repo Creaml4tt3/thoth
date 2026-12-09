@@ -67,6 +67,12 @@ interface BarProps {
   windowTabs?: number;
   /** Pane drop zones while a tab is dragged (ADR-0030): the other pane, or a new one on the right. */
   paneDrop?: PaneDrop;
+  /**
+   * The bar is the top of a window whose title bar is drawn over the page (the macOS desktop, ADR-0063): its empty space
+   * moves the window. Only the bar itself and the space after the new-tab button carry `data-tauri-drag-region`, bare,
+   * which Tauri reads as "a press right on this element": a tab, a button or the tab list is never a drag region.
+   */
+  dragRegion?: boolean;
 }
 
 /** Where a dragged tab may go besides its own bar: other panes (ADR-0030). Zones are the shell's opaque names. */
@@ -119,7 +125,7 @@ function slideTiming(el: Element): { duration: number; easing: string } {
  * others are already there after a drop, so only the dropped tab settles). Tabs present at the start, moves made with
  * the keyboard, and everything under reduced motion (the tabs jump to their places), skip it.
  */
-export function TabBar({ tabs, active, onActivate, onClose, onNew, onMove, onDetach, onPin, onCloseOthers, menuExtras, notice, onHome, homeLabel, onShowSidebar, showSidebarRef, label, windowTabs, paneDrop }: BarProps) {
+export function TabBar({ tabs, active, onActivate, onClose, onNew, onMove, onDetach, onPin, onCloseOthers, menuExtras, notice, onHome, homeLabel, onShowSidebar, showSidebarRef, label, windowTabs, paneDrop, dragRegion }: BarProps) {
   const strings = useStrings();
   const t = strings.tabs;
   const closeHint = useShortcutHint("tab.close");
@@ -376,7 +382,7 @@ export function TabBar({ tabs, active, onActivate, onClose, onNew, onMove, onDet
   };
 
   return (
-    <div className="tabstrip" data-tab-dragging={drag ? "" : undefined}>
+    <div className="tabstrip" data-tab-dragging={drag ? "" : undefined} {...(dragRegion ? { "data-tauri-drag-region": "" } : {})}>
       {(onShowSidebar || onHome) && (
         <span className="tab-start">
           {onShowSidebar && <IconButton {...(showSidebarRef ? { ref: showSidebarRef } : {})} icon="sidebar" label={strings.sidebar.show} shortcut="sidebar.toggle" className="tab-show-sidebar" onClick={onShowSidebar} />}
@@ -469,6 +475,7 @@ export function TabBar({ tabs, active, onActivate, onClose, onNew, onMove, onDet
         })}
       </div>
       <IconButton icon="plus" label={t.new} shortcut="tab.new" className="tab-new" onClick={onNew} />
+      {dragRegion && <span className="tab-fill" aria-hidden="true" data-tauri-drag-region="" />}
       {(drag?.detach || drag?.zone) && (
         // Out of the bar, a picture of the tab follows the pointer and says what letting go will do. The list clips
         // anything outside it, so this is fixed to the window.

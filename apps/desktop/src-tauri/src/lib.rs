@@ -648,7 +648,15 @@ fn new_window(args: &Value, recent: &[String], open: usize) -> HostResult<NewWin
 
 /// Makes one of Thoth's windows on the app's own page `page`, focused, near `at` when given: the Space windows of
 /// `window_open` and the windows `open_paths` makes for files the system handed over.
-fn build_window<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, page: String, at: Option<(f64, f64)>) -> tauri::Result<tauri::WebviewWindow<R>> {
+/// `overlay`: the title bar is drawn over the page, as in the main window (a Space window); a window on one file keeps
+/// the native one (ADR-0063, macOS only).
+fn build_window<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    label: &str,
+    page: String,
+    at: Option<(f64, f64)>,
+    overlay: bool,
+) -> tauri::Result<tauri::WebviewWindow<R>> {
     let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
         .title("Thoth")
         .inner_size(1200.0, 800.0)
@@ -668,7 +676,14 @@ fn build_window<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, page: String
             state: Some(EffectState::FollowsWindowActiveState),
             ..Default::default()
         });
+        // The window buttons on the sidebar ground, on the one 16px left edge and centred on the 44px top bar
+        // (tauri.macos.conf.json for the main window). The page marks its empty bar space as the drag region.
+        if overlay {
+            builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true).traffic_light_position(tauri::LogicalPosition::new(16.0, 24.0));
+        }
     }
+    #[cfg(not(target_os = "macos"))]
+    let _ = overlay;
     // The tab was let go here: the new window's tab bar starts under the pointer.
     if let Some((x, y)) = at {
         builder = builder.position((x - 140.0).max(0.0), (y - 20.0).max(0.0));
@@ -679,7 +694,7 @@ fn build_window<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, page: String
 /// A new window on the Private Space at `root`, opening its page `page` as a tab.
 fn space_window<R: tauri::Runtime>(app: &AppHandle<R>, root: &str, page: &str) -> tauri::Result<()> {
     let label = new_label("space-");
-    build_window(app, &label, format!("index.html?window={label}&root={}&page={}", query_escape(root), query_escape(page)), None).map(|_| ())
+    build_window(app, &label, format!("index.html?window={label}&root={}&page={}", query_escape(root), query_escape(page)), None, true).map(|_| ())
 }
 
 /// A new window id after `prefix`: 16 random lowercase hex digits.
@@ -738,7 +753,7 @@ fn open_paths<R: tauri::Runtime>(app: &AppHandle<R>, paths: Vec<PathBuf>) {
                 let label = new_label("file-");
                 let token = host.grant_file(&label, path);
                 let page = format!("index.html?window={label}&file={}", query_escape(&token));
-                build_window(app, &label, page, None).map(|_| ()).inspect_err(|_| host.forget_files(&label))
+                build_window(app, &label, page, None, false).map(|_| ()).inspect_err(|_| host.forget_files(&label))
             }
         };
         if let Err(e) = made {
@@ -764,7 +779,7 @@ fn handle_shell(host: &'static OnceLock<Arc<Host>>, invoke: Invoke) -> bool {
                 if app.get_webview_window(&window.label).is_some() {
                     return Err(InvokeError::from(HostError::bad_argument("That window is open already")));
                 }
-                build_window(&app, &window.label, window.page, window.at)
+                build_window(&app, &window.label, window.page, window.at, true)
                     .map_err(|e| InvokeError::from(HostError::internal(format!("The window could not be opened: {e}"))))?;
                 Ok(InvokeResponseBody::Json("null".to_owned()))
             }
@@ -1955,6 +1970,10 @@ mod tests {
                     // The window's light or dark appearance, so the macOS sidebar material follows Thoth's theme
                     // (ADR-0053): nothing else of core:window.
                     || p == "core:window:allow-set-theme"
+                    // The macOS overlay title bar (ADR-0063): the empty top bar moves the window and a double click
+                    // zooms it (Tauri's data-tauri-drag-region script); nothing else of core:window.
+                    || p == "core:window:allow-start-dragging"
+                    || p == "core:window:allow-internal-toggle-maximize"
                     || NOTIFICATION.contains(&p),
                 "unexpected permission {p}"
             );
@@ -1965,8 +1984,8 @@ mod tests {
         assert_eq!(granted, NOTIFICATION);
         assert!(capability.get("remote").is_none());
         let text = include_str!("../capabilities/main.json");
-        // core:window: only set-theme, exactly once (the permissions loop above refuses any other).
-        assert_eq!(text.matches("core:window:").count(), 1, "capability grants core:window: beyond set-theme");
+        // core:window: only set-theme and the overlay title bar's drag and zoom, each once (the loop above refuses any other).
+        assert_eq!(text.matches("core:window:").count(), 3, "capability grants core:window: beyond set-theme, start-dragging and internal-toggle-maximize");
         for plugin in ["http:", "opener:", "shell:", "fs:", "notification:default", "core:webview:default", "core:webview:allow-create"] {
             assert!(!text.contains(plugin), "capability must not grant {plugin}");
         }

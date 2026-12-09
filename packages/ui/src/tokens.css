@@ -113,6 +113,17 @@
   --thoth-shadow-pop: 0 0 0 1px rgb(var(--thoth-ink) / 0.07), 0 10px 30px -8px rgb(var(--thoth-ink) / 0.22);
   --thoth-shadow-panel: 0 0 0 1px rgb(var(--thoth-ink) / 0.07), 0 1px 2px rgb(var(--thoth-ink) / 0.05), 0 8px 28px -12px rgb(var(--thoth-ink) / 0.16); /* the floating page */
   --thoth-glow: none; /* moonlight behind the space mark, at night only */
+  /* The sky line (apps/desktop/src/features/shell/SkyLine.tsx): the sky's colour at each hour of today, the same in
+     both themes, and the sun dot by day (the Moon dot by night is --thoth-accent). Decoration only: no text on it. */
+  --thoth-sky-night: #2B2F4A;
+  --thoth-sky-dawn: #C9718A;
+  --thoth-sky-sunrise: #F2B279;
+  --thoth-sky-gold: #F4DDB0;
+  --thoth-sky-noon: #CFE3EA;
+  --thoth-sky-sunset: #F29A5C;
+  --thoth-sky-dusk: #A2587A;
+  --thoth-sky-twilight: #3A3558;
+  --thoth-sky-sun: #F6C66B;
   --thoth-shadow-modal: 0 0 0 1px rgb(var(--thoth-ink) / 0.06), 0 24px 64px -12px rgb(var(--thoth-ink) / 0.28);
 
   /* Spacing (4px grid) */
@@ -158,6 +169,7 @@
   /* Press feedback, pointer only: shrink fast, come back a little slower, sized to the control. */
   --thoth-dur-press: 100ms;
   --thoth-dur-release: 160ms;
+  --thoth-dur-page: 100ms; /* a page switch made with the pointer fades in; one made with a key does not */
   --thoth-press-icon: 0.96;  /* icon buttons */
   --thoth-press-pill: 0.97;  /* pills and chips */
   --thoth-press-wide: 0.985; /* Search, the space button, tree rows, tabs, Timeline rows, Board notes, Settings sections */
@@ -333,6 +345,7 @@
  *   instant 80ms  dense list hover        fast 140ms  menus, tabs, tree, colour changes
  *   base 200ms    dialogs, banners        slow 280ms  first-run screens only
  *   press 100ms   a control pressed       release 160ms  and let go
+ *   page 100ms    a page switch by pointer (none by key)
  */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
@@ -353,6 +366,7 @@
     --thoth-exit-scale: 1;
     --thoth-dur-press: 0ms;
     --thoth-dur-release: 0ms;
+    --thoth-dur-page: 0ms;
     --thoth-dur-hover: 0ms;
     --thoth-press-icon: 1;
     --thoth-press-pill: 1;
