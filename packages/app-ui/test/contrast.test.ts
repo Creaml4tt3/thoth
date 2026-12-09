@@ -390,6 +390,21 @@ describe.each(Object.entries(themes))("0.15.0 redesign, %s theme", (name, theme)
     expect(ratio(rgb("--thoth-accent"), chip)).toBeGreaterThanOrEqual(3);
   });
 
+  // The paper toast (spec 5.12, ui.css): raised paper (the container) instead of the inverted ink pill. Its icon is
+  // accent-ink in a soft Moon circle; an icon needs 3:1, and this one keeps text contrast. Its buttons are ghost pills.
+  it("the paper toast: its text, its icon in the Moon circle, and its Undo button", () => {
+    const paper = rgb("--thoth-bg-container");
+    expect(text("--thoth-ink-primary", paper)).toBeGreaterThanOrEqual(4.5);
+    const circle = over(colour("--thoth-accent-soft"), paper);
+    expect(ratio(rgb("--thoth-accent-ink"), circle)).toBeGreaterThanOrEqual(4.5);
+    // The circle is a faint tint (1.17:1 on light paper), so the glyph must also hold on the paper itself.
+    expect(ratio(rgb("--thoth-accent-ink"), paper), "the glyph on the paper").toBeGreaterThanOrEqual(4.5);
+    const button = over(colour("--thoth-bg-active"), paper);
+    expect(ratio(over(colour("--thoth-ink-primary"), button), button)).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(rgb("--thoth-accent"), button), "focus ring on the button").toBeGreaterThanOrEqual(3);
+    expect(ratio(rgb("--thoth-accent"), paper), "focus ring on the paper").toBeGreaterThanOrEqual(3);
+  });
+
   it("hover and active rows still read as a change on the sidebar and the page", () => {
     for (const ground of ["--thoth-bg-sidebar", "--thoth-bg"]) {
       const back = rgb(ground);
