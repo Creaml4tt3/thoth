@@ -145,6 +145,8 @@ export function Shell() {
   const editor = useEditorActions();
   const { theme: themeNow, setTheme, cycle } = useTheme(desktopTheme);
   const [pages, setPages] = useState<PageSummary[] | null>(null);
+  // Declared before the commands and shortcuts, which offer Today only while the Daily note switch is on.
+  const [daily, setDaily] = useState<DailySettings>(DEFAULT_DAILY);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const directory = useSyncExternalStore(servers.subscribe, servers.getState);
@@ -394,7 +396,8 @@ export function Shell() {
     sendFeedback: () => setDialog({ kind: "feedback" }),
     openNotifications: () => setNotificationsOpen(true),
     leaveSpace: leave,
-    openToday: () => openToday(),
+    // The Daily note switch off (O3) hides the app's own ways in; agents still add to today's page.
+    ...(daily.on ? { openToday: () => openToday() } : {}),
     openTimeline: () => openTimeline(),
     openBoard,
     ...(path ? { boardFromPage: () => attempt(() => openBoardFromPage({ vault, refresh, tabs }, path)) } : {}),
@@ -405,7 +408,7 @@ export function Shell() {
 
   useShortcuts("desktop", {
     "home.open": leave,
-    "today.open": () => openToday(),
+    ...(daily.on ? { "today.open": () => openToday() } : {}),
     "sidebar.toggle": side.toggle,
     "palette.open": toggleSearch,
     "shortcuts.open": toggleShortcuts,
@@ -482,7 +485,6 @@ export function Shell() {
   }, [now]);
   const [todayError, setTodayError] = useState<string | null>(null);
   // The daily notes setting (ADR-0051), read again whenever the vault changes (Settings → Today saves, then refreshes).
-  const [daily, setDaily] = useState<DailySettings>(DEFAULT_DAILY);
   useEffect(() => {
     let live = true;
     // Read again on every vault change, but a setting equal to the one shown keeps its object: no re-render of the
@@ -604,7 +606,7 @@ export function Shell() {
     ) : shown.kind === "board" ? (
       <BoardTab key={`${id}\n${shown.path ?? ""}`} tabId={id} path={shown.path} />
     ) : (
-      <HomeView recent={homeRecent} favorites={homeFavorites} today={homeToday} onTimeline={openTimeline} now={now} />
+      <HomeView recent={homeRecent} favorites={homeFavorites} {...(daily.on ? { today: homeToday } : {})} onTimeline={openTimeline} now={now} />
     );
 
   // Unsaved edits are written first, so the transfer sends (and hashes) what is on screen.

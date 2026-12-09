@@ -80,11 +80,14 @@ export interface NotificationState {
 /** System notifications, all and per kind (the in-app list always has every event). */
 export interface NotificationSettings {
   system: boolean;
+  /** System notifications play the system's default sound (owner decision O3, off by default). */
+  sound: boolean;
   kinds: Record<NotificationKind, boolean>;
 }
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   system: true,
+  sound: false,
   kinds: Object.fromEntries(NOTIFICATION_KINDS.map((k) => [k, true])) as Record<NotificationKind, boolean>,
 };
 
@@ -100,6 +103,8 @@ export const MAX_TITLES = 3;
 export interface SystemNotification {
   title: string;
   body: string;
+  /** Play the system's default sound with it. */
+  sound?: true;
 }
 
 /** Shows a notification outside the window. Resolves whether it was shown; never rejects on purpose. */
@@ -115,14 +120,15 @@ export const NO_SYSTEM_NOTIFIER: SystemNotifier = { kind: "none", show: async ()
 export interface NotificationPlugin {
   isPermissionGranted(): Promise<boolean>;
   requestPermission(): Promise<string>;
-  sendNotification(options: { title: string; body: string }): void;
+  sendNotification(options: { title: string; body: string; sound?: string }): void;
 }
 
 /**
  * A notifier over the notification plugin. The plugin is loaded, and the OS permission asked for, only when the
  * first notification would be shown (never at start). After a refusal it is not asked again in this window.
+ * `defaultSound` is the plugin's name for the system's default sound, sent only with a notification that asks for one.
  */
-export function createPluginNotifier(load: () => Promise<NotificationPlugin>): SystemNotifier {
+export function createPluginNotifier(load: () => Promise<NotificationPlugin>, defaultSound?: string): SystemNotifier {
   let plugin: Promise<NotificationPlugin> | null = null;
   let asked = false;
   return {
@@ -137,7 +143,8 @@ export function createPluginNotifier(load: () => Promise<NotificationPlugin>): S
           granted = (await api.requestPermission()) === "granted";
         }
         if (!granted) return false;
-        api.sendNotification({ title: notification.title, body: notification.body });
+        const { title, body } = notification;
+        api.sendNotification(notification.sound && defaultSound ? { title, body, sound: defaultSound } : { title, body });
         return true;
       } catch {
         plugin = null;
@@ -331,7 +338,7 @@ export function createNotificationCenter(options: NotificationCenterOptions): No
     const settings = options.settings?.() ?? DEFAULT_NOTIFICATION_SETTINGS;
     if (!settings.system || settings.kinds[event.kind] === false) return;
     if (!(options.background?.() ?? false)) return;
-    void notifier.show(text).catch(() => false);
+    void notifier.show(settings.sound ? { ...text, sound: true } : text).catch(() => false);
   };
 
   return {
