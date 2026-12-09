@@ -15,7 +15,7 @@ import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import type { AgentsService } from "../agents/service.ts";
 import type { AssistantController } from "./controller.ts";
-import { FillingMoon } from "./FillingMoon.tsx";
+import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
 import { headArt } from "./MascotArt.tsx";
 import { useMascotState } from "./hooks.ts";
 import "./assistant.css";
@@ -51,7 +51,7 @@ function Button({ agents, assistant }: { agents: AgentsService; assistant: Assis
       <span className="assistant-face">
         <img src={headArt(state)} alt="" draggable={false} />
         {/* On the head's corner, so the label never moves when a run starts. */}
-        {state === "working" && <FillingMoon />}
+        {state === "working" && <WorkingMoon />}
       </span>
       <span className="assistant-label">{t.button}</span>
     </button>

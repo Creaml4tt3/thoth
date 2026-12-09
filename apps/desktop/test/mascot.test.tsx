@@ -599,8 +599,8 @@ describe("the Assistant in the footer (spec 5.11)", () => {
     await app.user.click(within(dialog).getByRole("button", { name: "Start" }));
     await waitFor(() => expect(footer().dataset["state"]).toBe("working"), { timeout: 15_000 });
     expect(footer().getAttribute("aria-label")).toBe("Assistant, working");
-    expect(footer().querySelector(".filling-moon")).not.toBeNull();
-    expect(dialog.querySelector(".bubble-working .filling-moon")).not.toBeNull();
+    expect(footer().querySelector(".working-moon")).not.toBeNull();
+    expect(dialog.querySelector(".bubble-working .working-moon")).not.toBeNull();
     // The mark sits in the head without changing the box's name.
     expect(dialog.querySelector(".bubble-head .mark")).not.toBeNull();
     // Working is never a doze.

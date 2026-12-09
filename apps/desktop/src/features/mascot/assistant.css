@@ -1,5 +1,5 @@
 /*
- * The Assistant button in the sidebar footer (AssistantButton.tsx, spec 5.11) and the filling moon of a working run.
+ * The Assistant button in the sidebar footer (AssistantButton.tsx, spec 5.11) and its working moon.
  * Tokens only; packages/app-ui/test/motion.test.ts checks this file with the shared rules.
  */
 
@@ -17,10 +17,8 @@
 .assistant-btn[data-out] .assistant-face img { opacity: 0; transform: scale(0.6); }
 .assistant-btn[data-out] .assistant-face::after { opacity: 1; }
 .assistant-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.assistant-face .filling-moon { position: absolute; right: calc(var(--thoth-space-1) / -2); bottom: calc(var(--thoth-space-1) / -2); box-shadow: 0 0 0 2px var(--thoth-bg-sidebar); }
+/* The working moon (ui/WorkingMoon.tsx) on the head's corner, so the label never moves when a run starts. */
+.assistant-face .working-moon { position: absolute; right: calc(var(--thoth-space-1) / -2); bottom: calc(var(--thoth-space-1) / -2); width: var(--thoth-space-3); height: var(--thoth-space-3); margin: 0; border-radius: 50%; background: var(--thoth-bg-sidebar); box-shadow: 0 0 0 2px var(--thoth-bg-sidebar); }
 
-/* The filling moon: a lit disc slides in over the dark one once, over the expected wait, and stays (rule 8). */
-.filling-moon { position: relative; flex: none; display: inline-block; width: var(--thoth-space-3); height: var(--thoth-space-3); border-radius: 50%; overflow: hidden; background: var(--thoth-accent-soft); }
-.filling-moon::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--thoth-accent); animation: thoth-moon-fill var(--thoth-dur-moon) var(--thoth-ease-out) both; }
-@keyframes thoth-moon-fill { from { transform: translateX(100%); } }
 .bubble-working { display: flex; align-items: center; gap: var(--thoth-space-2); margin: 0; }
+.bubble-working .working-moon { margin: 0; }

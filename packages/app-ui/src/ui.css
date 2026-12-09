@@ -62,6 +62,14 @@ h1, h2, h3, p { margin: 0; }
 .btn:active:not(:disabled, :focus-visible), .segment > input:active:not(:disabled, :focus-visible) + span { transform: scale(var(--thoth-press-pill)); }
 .icon-btn:active:not(:disabled, :focus-visible) { transform: scale(var(--thoth-press-icon)); }
 
+/* Working (ui/WorkingMoon.tsx, motion rule 8): a small moon, Home's colours, just before the words that say what is going on. */
+.working-moon { flex: none; width: 1em; height: 1em; vertical-align: -0.125em; margin-inline-end: var(--thoth-space-1); }
+.working-moon circle { fill: var(--thoth-accent-soft); }
+.working-moon path { fill: var(--thoth-accent); }
+/* In a busy button it takes the button's ink, so it shows on Moon too. */
+.btn .working-moon circle { fill: currentColor; opacity: 0.3; }
+.btn .working-moon path { fill: currentColor; }
+
 /* Badges */
 .badge { font: 500 10px/1 var(--thoth-font-sans); padding: 3px 7px; border-radius: var(--thoth-radius-pill); letter-spacing: 0.02em; }
 .badge-private { background: var(--thoth-bg-active); color: var(--thoth-private); }

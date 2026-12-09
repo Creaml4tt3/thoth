@@ -4,6 +4,7 @@ import type { FeedbackContext } from "@thoth/workspace-protocol";
 import { FEEDBACK_EMAIL, FeedbackDialog, pickFeedbackServer, type FeedbackTarget } from "@thoth/app-ui/feedback/FeedbackDialog.tsx";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
+import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { currentOs } from "../settings/path.ts";
@@ -88,7 +89,7 @@ export function FeedbackSettings({ children }: { children?: ReactNode }) {
       <h2 id="set-feedback">{t.title}</h2>
       <p className="muted">{t.intro}</p>
       <div className="set-actions">
-        <Button variant="primary" small onClick={() => setOpen(true)}>
+        <Button variant="primary" onClick={() => setOpen(true)}>
           {t.send}
         </Button>
         <span className="muted">{t.email(FEEDBACK_EMAIL)}</span>
@@ -111,10 +112,11 @@ export function FeedbackSettings({ children }: { children?: ReactNode }) {
       )}
       {diagnostics && saveFile && (
         <div className="set-actions">
-          <Button variant="ghost" small disabled={saved === "busy"} onClick={() => void save()}>
+          <Button variant="ghost" disabled={saved === "busy"} onClick={() => void save()}>
             {t.saveDiagnostics}
           </Button>
           <span role="status" className="muted">
+            {saved === "busy" && <WorkingMoon />}
             {saved === "saved" ? t.diagnosticsSaved : saved === "cancelled" ? t.diagnosticsNotSaved : ""}
           </span>
         </div>

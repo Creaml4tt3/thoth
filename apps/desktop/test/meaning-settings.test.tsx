@@ -306,13 +306,16 @@ describe("Settings → Modules: Meaning search", () => {
   it("downloading with no total yet says so", async () => {
     await openCard();
     act(() => card().job({ state: "downloading", received: 0, total: null }));
-    expect(await within(group()).findByText("Downloading…")).toBeTruthy();
+    // No total, nothing to measure yet: the filling moon beside the words (motion rule 8).
+    expect((await within(group()).findByText("Downloading…")).querySelector("svg.working-moon")).not.toBeNull();
   });
 
   it("checking says what it checks", async () => {
     await openCard();
     act(() => card().job({ state: "checking" }));
-    expect((await within(group()).findByRole("status")).textContent).toBe("Checking that it understands a test question…");
+    const status = await within(group()).findByRole("status");
+    expect(status.textContent).toBe("Checking that it understands a test question…");
+    expect(status.querySelector("svg.working-moon")).not.toBeNull();
     expect((within(group()).queryByRole("button", { name: /Download/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 

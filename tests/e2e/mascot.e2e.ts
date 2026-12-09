@@ -292,8 +292,8 @@ test("the Assistant in the footer: home, out, working, dozing home, and in Thai,
   await bubble(page).getByRole("button", { name: "Add context" }).click();
   await writeAndStart(page, "Tidy the plan.\n@replace Notes/Plan.md :: cat => dog\n@hang\n");
   await expect(assistantButton(page)).toHaveAccessibleName("Assistant, working");
-  await expect(assistantButton(page).locator(".filling-moon")).toBeVisible();
-  await expect(bubble(page).locator(".bubble-working .filling-moon")).toBeVisible();
+  await expect(assistantButton(page).locator(".working-moon")).toBeVisible();
+  await expect(bubble(page).locator(".bubble-working .working-moon")).toBeVisible();
   await shoot("working", { x: 0, y: 0, width: 1200, height: 800 });
   await bubble(page).getByRole("button", { name: "Cancel" }).click();
   await expect(bubble(page).getByRole("button", { name: "New task" })).toBeVisible({ timeout: 15_000 });

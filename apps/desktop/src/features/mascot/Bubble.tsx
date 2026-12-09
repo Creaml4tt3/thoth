@@ -12,7 +12,7 @@
  * a run, an "Open in a tab" icon in the head opens its session tab.
  *
  * It never covers the waiting card or a toast at the bottom of the page: where they are under it, it sits above them.
- * The head carries the Moon Ibis mark; a working run shows the filling moon.
+ * The head carries the Moon Ibis mark; a working run shows the working moon.
  *
  * Esc closes it and gives focus back to the mascot; a press outside closes it too. Everything a run does still goes
  * through the Agent service (review before apply, compare-and-swap, read-only workspace copies).
@@ -33,7 +33,7 @@ import { Answer, EventLine, Outcome, StoppedNotice, providerOf, taskTitle } from
 import { MAX_EXCERPT, PROVIDER_FEATURES, workspaceChoiceKey, type AgentsService, type AgentsState } from "../agents/service.ts";
 import { AGENT_PROVIDERS } from "../agents/settings.ts";
 import type { Insets, Size } from "./placement.ts";
-import { FillingMoon } from "./FillingMoon.tsx";
+import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
 
 const GAP = 10;
 const MARGIN = 8;
@@ -351,7 +351,7 @@ function Running({ state, agents, focusNonce }: { state: AgentsState; agents: Ag
     <div className="bubble-run" aria-busy="true">
       {state.record && <p className="bubble-prompt">{state.record.task.prompt.split("\n")[0]}</p>}
       <p role="status" className="muted small bubble-working">
-        <FillingMoon />
+        <WorkingMoon />
         <span>{state.phase === "cancelling" ? all.run.cancelling : t.working}</span>
       </p>
       <Transcript events={state.events} p={p} t={all.run} />

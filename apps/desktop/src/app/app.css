@@ -14,6 +14,6 @@
 .file-window { height: 100vh; display: grid; grid-template-rows: minmax(0, 1fr); background: var(--thoth-bg); }
 
 /* The close button or Quit found edits that could not be saved: over the window, until dismissed or closed again. */
-.close-unsaved { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 1000; max-width: min(640px, calc(100vw - 32px)); margin: 0; box-shadow: var(--thoth-shadow-pop);
+.close-unsaved { position: fixed; left: 50%; bottom: var(--thoth-space-4); transform: translateX(-50%); z-index: 1000; max-width: min(640px, calc(100vw - var(--thoth-space-8))); margin: 0; box-shadow: var(--thoth-shadow-pop);
   /* The danger tint is see-through; over the page it needs the page colour under it to be readable. */
   background: linear-gradient(color-mix(in srgb, var(--thoth-danger) 12%, transparent), color-mix(in srgb, var(--thoth-danger) 12%, transparent)), var(--thoth-bg); }

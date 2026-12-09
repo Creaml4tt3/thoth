@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OpenedFileInfo, Platform } from "@thoth/platform";
 import { PageFrame } from "@thoth/app-ui/editor/PageFrame.tsx";
+import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { PageHostContext, type PageHost } from "@thoth/app-ui/editor/host.ts";
 import { LanguageRoot } from "../../app/App.tsx";
 import { CloseUnsaved, useCloseRequests } from "../../app/close.tsx";
@@ -94,9 +95,9 @@ function FileWindowBody({ platform, token }: { platform: Platform; token: string
           missing={{ title: t.goneTitle, detail: t.goneDetail(info.name) }}
           actions={
             <span className="page-actions">
-              <button type="button" className="btn" onClick={promote}>
+              <Button variant="quiet" onClick={promote}>
                 {t.openFolder}
-              </button>
+              </Button>
             </span>
           }
           footer={

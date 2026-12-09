@@ -29,6 +29,7 @@
   --thoth-tracking-display: -0.035em;
   --thoth-tracking-heading: -0.015em;
   --thoth-tracking-h1: -0.022em;                                      /* the page title (--thoth-text-h1) */
+  --thoth-tracking-h2: -0.012em;                                      /* a page's H2 (--thoth-text-doc-h2), both editors */
   --thoth-tracking-label: 0.06em;
   --thoth-label-case: uppercase;
 
@@ -161,6 +162,8 @@
   /* The bottom stack of the page panel: the toast sits this far above the card (spec 5.8), and its icon's circle. */
   --thoth-stack-gap: 10px;
   --thoth-badge: 20px;
+  /* A to-do box in a page (both editors), drawn inside a 24px target. */
+  --thoth-check: 20px;
 
   /* Motion — calm, quick, purposeful (see the "Motion" note at the end of this file).
      Durations: instant for dense list hovers, fast for popovers, tab and tree changes and colour changes, base for
@@ -199,7 +202,7 @@
   --thoth-dur-appear: 160ms;
   --thoth-appear-scale: 0.96;
   --thoth-dur-home: 200ms;
-  --thoth-dur-moon: 30s; /* the filling moon of an assistant run: its expected wait, filled once */
+  --thoth-dur-working: 2000ms; /* a working moon filling once (ui/WorkingMoon.tsx), then staying full until the work is done */
 
   color-scheme: light;
 }
@@ -376,6 +379,7 @@
  *   arrive 300ms  a waiting card arriving (once; paging and the next card do not move)
  *   flight 360ms  Thoth flying out to the page, on the first Ask of a session by pointer (none by key)
  *   appear 160ms  Thoth coming out on a later Ask by pointer   home 200ms  Thoth fading home after a doze
+ *   working 2000ms  a working moon filling once (read by ui/WorkingMoon.tsx; still at half when 0)
  */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
@@ -405,7 +409,7 @@
     --thoth-dur-appear: 0ms;
     --thoth-appear-scale: 1;
     --thoth-dur-home: 0ms;
-    --thoth-dur-moon: 0ms;
+    --thoth-dur-working: 0ms;
     --thoth-press-icon: 1;
     --thoth-press-pill: 1;
     --thoth-press-wide: 1;

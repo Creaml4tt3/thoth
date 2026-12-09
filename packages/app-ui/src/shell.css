@@ -46,12 +46,13 @@ div.tree-empty > p { margin: 0 0 6px; }
 /* Favorites (ADR-0027): rows like the tree's, with a small hint of their space, reordered by a pointer drag with a live
    preview (transforms only, nothing under reduced motion where the duration tokens are 0). */
 .fav-row { position: relative; }
-.fav-item { padding-left: 24px; min-height: 28px; }
-.fav-item[aria-current="page"] { background: var(--thoth-bg-active); color: var(--thoth-ink-primary); }
+.fav-item { padding-left: var(--thoth-indent); }
+/* The open page's row is the raised chip (.tree-item.raised-chip), in full ink. */
+.fav-item[aria-current="page"] { color: var(--thoth-ink-primary); }
 .fav-item[data-unavailable] .tree-label { color: var(--thoth-ink-tertiary); }
-.fav-hint { flex: none; margin-left: auto; padding-left: 8px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
+.fav-hint { flex: none; margin-left: auto; padding-left: var(--thoth-space-2); max-width: 45%; overflow: hidden; text-overflow: ellipsis; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
 [data-fav-dragging] .fav-row:not([data-dragging]) { transition: transform var(--thoth-dur-fast) var(--thoth-ease-out); }
-.fav-row[data-dragging] { z-index: 2; border-radius: var(--thoth-radius-sm); background: var(--thoth-bg); box-shadow: var(--thoth-shadow-pop); }
+.fav-row[data-dragging] { z-index: 2; border-radius: var(--thoth-radius-md); background: var(--thoth-bg); box-shadow: var(--thoth-shadow-pop); }
 [data-fav-dragging], [data-fav-dragging] .fav-item { cursor: grabbing; }
 .fav-row { -webkit-user-select: none; user-select: none; }
 /* The star in a page's header: an outline, filled once the page is a favorite. */
@@ -227,20 +228,25 @@ div.tree-empty > p { margin: 0 0 6px; }
 .ctx-group { display: grid; gap: 1px; }
 .ctx-find { display: flex; align-items: center; gap: var(--thoth-space-2); min-height: var(--thoth-control); margin: calc(var(--thoth-space-1) * -1) calc(var(--thoth-space-1) * -1) var(--thoth-space-1); padding: 0 var(--thoth-space-3); border-bottom: 1px solid var(--thoth-border); font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
 .ctx-typed { font-weight: 600; color: var(--thoth-ink-primary); }
-.color-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.color-choice { all: unset; box-sizing: border-box; display: flex; gap: 8px; align-items: center; width: 100%; padding: 6px 8px; border-radius: var(--thoth-radius-sm); border: 1px solid var(--thoth-border); font: var(--thoth-text-ui); }
-.color-choice:hover { background: var(--thoth-bg-hover); }
+/* The dialogs' choices (Color…, the Share, Feedback and Transfer radios): 32px chips; the chosen one is the raised paper
+   chip (ADR-0063). Hover shows at once and fades out; a pointer press shrinks a chip, never a key (spec 3.5). */
+.color-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--thoth-space-2); }
+.color-choice { all: unset; box-sizing: border-box; display: flex; gap: var(--thoth-space-2); align-items: center; width: 100%; min-height: var(--thoth-control); padding: 0 var(--thoth-space-2); border-radius: var(--thoth-radius-md); border: 1px solid var(--thoth-border); font: var(--thoth-text-ui); }
+.color-choice:hover:not(:disabled, [aria-checked="true"]) { background: var(--thoth-bg-hover); }
 .color-choice:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 1px; }
-.color-choice[aria-checked="true"] { border-color: var(--thoth-accent); background: var(--thoth-accent-soft); color: var(--thoth-accent-ink); }
+.color-choice[aria-checked="true"], .share-choice:has(input:checked) { border-color: transparent; background: var(--thoth-bg); color: var(--thoth-ink-primary); box-shadow: var(--thoth-selected-shadow); }
+.color-choice, .share-choice { transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), box-shadow var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.color-choice:hover, .share-choice:hover { transition: transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.color-choice:active:not(:disabled, :focus-visible), .share-choice:active:not([data-disabled], :has(input:focus-visible, input:disabled)) { transform: scale(var(--thoth-press-pill)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
 .move-actions { display: flex; gap: var(--thoth-space-3); justify-content: flex-end; align-items: center; }
 
 /* "Share…" (ADR-0023): the expiry choice, the new address with its copy button, the active links. */
 .share-intro { font: var(--thoth-text-ui); color: var(--thoth-ink-secondary); }
 .share-expiry { border: 0; margin: 0; padding: 0; min-width: 0; }
-.share-expiry legend { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); padding: 0; margin-bottom: 8px; }
+.share-expiry legend { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); padding: 0; margin-bottom: var(--thoth-space-2); }
 .share-choices { display: flex; flex-wrap: wrap; gap: var(--thoth-space-2); }
-.share-choice { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--thoth-outline); border-radius: var(--thoth-radius-pill); font: var(--thoth-text-ui); }
-.share-choice:has(input:checked) { border-color: var(--thoth-accent); background: var(--thoth-accent-soft); color: var(--thoth-accent-ink); }
+.share-choice { box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--thoth-space-2); min-height: var(--thoth-control); padding: 0 var(--thoth-space-3); border: 1px solid var(--thoth-outline); border-radius: var(--thoth-radius-pill); font: var(--thoth-text-ui); }
+.share-choice:hover:not([data-disabled], :has(input:checked)) { background: var(--thoth-bg-hover); }
 .share-choice:has(input:focus-visible) { outline: 2px solid var(--thoth-accent); outline-offset: 1px; }
 .share-choice input { margin: 0; accent-color: var(--thoth-accent); }
 .share-new { display: grid; gap: 6px; padding: var(--thoth-space-3); border: 1px solid var(--thoth-border); border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-sidebar); }
@@ -488,12 +494,12 @@ div.tree-empty > p { margin: 0 0 6px; }
 .shell[data-sidebar-hidden] > .sidebar { min-width: 0; overflow: hidden; opacity: 0; transform: translateX(-16px); padding-inline: 0; border-right-width: 0; pointer-events: none; transition: opacity var(--thoth-dur-fast) var(--thoth-ease-in), transform var(--thoth-dur-fast) var(--thoth-ease-in); }
 /* Send feedback (ADR-0033). */
 .feedback-message { resize: vertical; min-height: 7.5rem; }
-.feedback-details ul { margin: 4px 0 0; padding-left: 1.1em; color: var(--thoth-ink-secondary); overflow-wrap: anywhere; }
+.feedback-details ul { margin: var(--thoth-space-1) 0 0; padding-left: 1.1em; color: var(--thoth-ink-secondary); overflow-wrap: anywhere; }
 .field-error { margin: 0; padding-inline-start: 8px; border-inline-start: 3px solid var(--thoth-danger); font: var(--thoth-text-small); color: var(--thoth-ink-primary); }
 .input[aria-invalid="true"] { border-color: var(--thoth-danger); }
-.feedback-log { margin: 4px 0 0; max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8em; color: var(--thoth-ink-secondary); }
+.feedback-log { margin: var(--thoth-space-1) 0 0; max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8em; color: var(--thoth-ink-secondary); }
 .feedback-form [role="status"]:empty { margin: 0; }
-.feedback-mail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.feedback-mail { display: flex; flex-wrap: wrap; align-items: center; gap: var(--thoth-space-1) var(--thoth-space-3); }
 
 /* Timeline (ADR-0051, spec 5.6): Home's column, the Edited / Dated switch and tag toggles above the days. A row is a 52px
    time column and the title, its folder and tags. Loading shows a skeleton of the same rows (TimelineView.tsx), and the

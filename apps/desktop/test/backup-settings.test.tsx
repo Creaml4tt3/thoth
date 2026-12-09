@@ -48,9 +48,13 @@ describe("Settings → Backups", () => {
     const { app, box } = await section();
     await app.user.click(await within(box).findByRole("button", { name: "Back up now" }));
     await waitFor(() => expect(within(box).getByRole("status").textContent).toBe("Backing up… 3 of 10 files"));
+    // Working is the filling moon beside the words (motion rule 8); the Settings buttons are 32px, not small.
+    expect(within(box).getByRole("status").querySelector("svg.working-moon")).not.toBeNull();
+    expect(within(box).getByRole("button", { name: "Back up now" }).classList.contains("btn-sm")).toBe(false);
     expect((within(box).getByRole("button", { name: "Back up now" }) as HTMLButtonElement).disabled).toBe(true);
     backups.hold!();
     await waitFor(() => expect(box.textContent).toMatch(/Last backup: .+, 42 files, 3 MB\./));
+    expect(box.querySelector("svg.working-moon")).toBeNull();
     expect(backups.runs).toContain(false);
   });
 

@@ -134,9 +134,12 @@ export function blockHandleExtension(strings: EditorStrings, ctx?: EditorContext
         if (!(dom instanceof HTMLElement)) return hideHandle();
         const box = dom.getBoundingClientRect();
         const host = handle.offsetParent instanceof HTMLElement ? handle.offsetParent.getBoundingClientRect() : view.dom.getBoundingClientRect();
-        const line = parseFloat(getComputedStyle(dom).lineHeight);
+        const style = getComputedStyle(dom);
+        const line = parseFloat(style.lineHeight);
         const first = Number.isFinite(line) ? line : 26;
-        handle.style.top = `${box.top - host.top + Math.max(0, (first - HANDLE) / 2)}px`;
+        // A block on a panel (a quote, a callout) has its first line below its padding.
+        const inset = parseFloat(style.paddingTop) || 0;
+        handle.style.top = `${box.top - host.top + inset + Math.max(0, (first - HANDLE) / 2)}px`;
         // Nested items sit further right; keep the handle in the gutter next to them.
         handle.style.left = `${box.left - host.left - HANDLE - 6}px`;
         handle.hidden = false;

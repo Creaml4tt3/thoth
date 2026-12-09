@@ -166,7 +166,7 @@ export function FavoritesList({ items, onOpen, onMove, onRemove, scroller }: Pro
             >
               <button
                 type="button"
-                className="tree-item fav-item"
+                className={item.current ? "tree-item fav-item raised-chip" : "tree-item fav-item"}
                 data-unavailable={item.unavailable || undefined}
                 aria-current={item.current ? "page" : undefined}
                 aria-keyshortcuts={KEYS}

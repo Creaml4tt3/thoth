@@ -128,6 +128,13 @@ describe("Private Space → workspace", () => {
     await app.user.click(screen.getByRole("button", { name: "Copy to workspace…" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog.contains(document.activeElement)).toBe(true);
+    // It copies or moves, never deletes: focus stays on its first field, as before 0.15.
+    expect(document.activeElement).toBe(within(dialog).getByRole("combobox", { name: "Workspace" }));
+    // The preview is on its way: the filling moon beside "Checking…" (motion rule 8).
+    expect(within(dialog).getByRole("status").querySelector("svg.working-moon")).not.toBeNull();
+    // Copy or move are the dialogs' radio chips; the chosen one is the raised chip (its CSS: shell.css).
+    const chosen = within(dialog).getByRole("radio", { checked: true }).closest("label")!;
+    expect(chosen.className).toBe("share-choice");
     await app.user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
