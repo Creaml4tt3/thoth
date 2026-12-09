@@ -54,6 +54,8 @@
   box-shadow: 0 0 0 1px rgb(var(--thoth-ink) / 0.06), 0 1px 2px rgb(var(--thoth-ink) / 0.08), 0 10px 22px -14px rgb(var(--thoth-ink) / 0.45);
   transition: box-shadow var(--thoth-dur-fast) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out), rotate var(--thoth-dur-release) var(--thoth-ease-out), opacity var(--thoth-dur-fast) var(--thoth-ease-out);
 }
+/* Forced colours drop the paper and shadow a note is drawn with: an edge keeps it a note. */
+@media (forced-colors: active) { .board-note { border: 1px solid CanvasText; } }
 .board-note:active:not([data-lifted], :focus-visible) { transform: scale(var(--thoth-press-wide)); transition-duration: var(--thoth-dur-press); }
 .board-note[data-color="gray"] { --note-paper: var(--thoth-note-gray); }
 .board-note[data-color="brown"] { --note-paper: var(--thoth-note-brown); }

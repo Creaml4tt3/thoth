@@ -388,10 +388,16 @@ test("reduced motion, reduced transparency, more contrast and forced colours: th
       await pages(page).first().click();
       await expect(card).toBeVisible();
       problems.push(...(await plain(mode)));
-      if (mode === "forced-colors") expect(await page.locator(".wait-card").first().evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
+      // Forced colours drop fills and shadows: the card, its buttons and the current tab keep an edge.
+      if (mode === "forced-colors") {
+        expect(await page.locator(".wait-card").first().evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
+        expect(await card.locator(".btn").first().evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("solid");
+        expect(await page.locator(".tab[data-selected]").first().evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
+      }
       await look("frame-card", ".shell");
       await view(page, 2).click();
       await expect(page.locator(".board")).toBeVisible();
+      if (mode === "forced-colors") expect(await page.locator(".board-note").first().evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("solid");
       await look("board", ".tab-panel:not([hidden])");
       await openSettings(page, "en", "set-backup");
       await look("settings", ".tab-panel:not([hidden])");
