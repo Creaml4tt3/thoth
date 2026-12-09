@@ -61,6 +61,8 @@ test.afterEach(async ({ page }) => {
 });
 
 async function expectAccessible(page: Page, selector: string) {
+  // After the card's arrival: axe reads colours mid-fade as too faint.
+  await page.waitForFunction((sel) => [...document.querySelectorAll(sel)].every((el) => el.getAnimations({ subtree: true }).every((a) => a.playState !== "running")), selector);
   const results = await new AxeBuilder({ page }).include(selector).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
   const bad = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);

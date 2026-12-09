@@ -8,7 +8,7 @@
  * the bytes where they matter.
  */
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,13 +66,25 @@ async function expectAccessible(page: Page, selector: string) {
   expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 }
 
+/**
+ * Keys typed into a dialog before its field has focus are lost (a busy machine opens it a moment later): wait for the
+ * focus, type, and check the field holds exactly `text` before anything presses Enter.
+ */
+async function typeWhenFocused(page: Page, field: Locator, text: string) {
+  await expect(field).toBeFocused();
+  await page.keyboard.type(text);
+  await expect(field).toHaveValue(text);
+}
+
 /** Cmd/Ctrl+K, then a command typed after `>`, then Enter. */
 async function command(page: Page, text: string) {
   await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByRole("dialog", { name: "Search" });
   await expect(palette).toBeVisible();
-  await page.keyboard.type(`> ${text}`);
-  await expect(palette.getByRole("option").first()).toBeVisible();
+  await typeWhenFocused(page, palette.getByRole("combobox"), `> ${text}`);
+  // The list filters a moment after the typing: Enter only once the top option is the command asked for.
+  const words = new RegExp(text.split(" ").map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*"), "i");
+  await expect(palette.getByRole("option").first()).toHaveText(words);
   await page.keyboard.press("Enter");
   await expect(palette).toBeHidden();
 }
@@ -145,7 +157,7 @@ test("with the keyboard only: create, rename, move, format, switch tab, change t
   await expect(current(page)).toHaveText("Old");
   // Back to Plan from the palette: the rest works on it.
   await page.keyboard.press("ControlOrMeta+k");
-  await page.keyboard.type("Plan");
+  await typeWhenFocused(page, page.getByRole("dialog", { name: "Search" }).getByRole("combobox"), "Plan");
   await expect(page.getByRole("option", { name: /^Plan/ }).first()).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(current(page)).toHaveText("Plan");
@@ -159,9 +171,10 @@ test("with the keyboard only: create, rename, move, format, switch tab, change t
   await command(page, "rename");
   const rename = page.getByRole("dialog", { name: "Rename “Plan”" });
   await expect(rename).toBeVisible();
-  await page.keyboard.type("Roadmap"); // the field starts selected
+  await typeWhenFocused(page, rename.getByRole("textbox"), "Roadmap"); // the field starts selected
   await page.keyboard.press("Enter");
-  await expect(rename).toBeHidden();
+  // The rename saves, moves the file and rereads the tree before the dialog closes: slow on a busy machine.
+  await expect(rename).toBeHidden({ timeout: 15_000 });
   await expect(current(page)).toHaveText("Roadmap");
   await expect.poll(() => exists("Roadmap.md")).toBe(true);
   expect(await exists("Plan.md")).toBe(false);
@@ -188,7 +201,9 @@ test("with the keyboard only: create, rename, move, format, switch tab, change t
   expect(await read("Archive/Roadmap.md")).toBe(renamed);
   await expect(current(page)).toHaveText("Roadmap");
 
-  // 4. And up, ahead of Old in that folder, by command (the tree's Alt+Shift+Up does the same).
+  // 4. And up, ahead of Old in that folder, by command (the tree's Alt+Shift+Up does the same). The command works on the
+  // tree as shown, so wait until the tree has the page in Archive: the file can land before the tree reads it again.
+  await expect(page.getByRole("treeitem", { name: "Roadmap" })).toHaveAttribute("aria-level", "2");
   await command(page, "move page up");
   await expect
     .poll(async () => (await exists(".thoth/order.json")) && (JSON.parse(await read(".thoth/order.json")) as { folders: Record<string, string[]> }).folders["Archive"])
@@ -210,7 +225,7 @@ test("with the keyboard only: create, rename, move, format, switch tab, change t
   await page.keyboard.press("ControlOrMeta+t");
   await expect(current(page)).toHaveText("New tab");
   await page.keyboard.press("ControlOrMeta+k");
-  await page.keyboard.type("Old");
+  await typeWhenFocused(page, page.getByRole("dialog", { name: "Search" }).getByRole("combobox"), "Old");
   const hit = page.getByRole("option", { name: /Old/ });
   await expect(hit).toBeVisible();
   await page.keyboard.press("Enter");
@@ -237,7 +252,7 @@ test("with the keyboard only: create, rename, move, format, switch tab, change t
 
   // 7. Change the theme from the palette (checked for accessibility while it lists commands), then with its shortcut.
   await page.keyboard.press("ControlOrMeta+k");
-  await page.keyboard.type(">");
+  await typeWhenFocused(page, page.getByRole("dialog", { name: "Search" }).getByRole("combobox"), ">");
   await expect(page.getByRole("option", { name: /Change theme: Dark/ })).toBeVisible();
   await expectAccessible(page, '[role="dialog"]');
   await page.keyboard.press("Escape");
