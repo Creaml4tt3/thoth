@@ -27,8 +27,9 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { id: "tabs", anchors: [".main .tabstrip .tablist"], sides: ["bottom", "top", "right", "left"] },
   // The Home / Timeline / Board switch (spec 5.2).
   { id: "home", anchors: [".sidebar .views"], sides: ["right", "bottom", "top", "left"] },
-  // The Assistant button in the sidebar footer (spec 5.11), once Task 13 fills its slot; until then the mascot, if out.
-  { id: "assistant", anchors: [".sidebar [data-assistant-slot]:not(:empty)", ".mascot-layer .mascot"], sides: ["top", "right", "left", "bottom"] },
+  // The Assistant button in the sidebar footer (spec 5.11). Its slot is empty only where agents cannot run, and then
+  // there is no mascot either, so the step is left out.
+  { id: "assistant", anchors: [".sidebar [data-assistant-slot]:not(:empty)"], sides: ["top", "right", "left", "bottom"] },
 ];
 
 /** On screen: not inside something hidden or inert, with a size, and at least partly inside the window. */

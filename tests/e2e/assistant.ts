@@ -1,18 +1,22 @@
 /**
- * Driving the Thoth assistant in the real desktop UI: the mascot, its prompt bubble, the review tab and
- * Settings → Thoth assistant. Shared by agent-hub.e2e.ts and mascot.e2e.ts.
+ * Driving the Thoth assistant in the real desktop UI: the sidebar footer's Assistant button (Thoth's home), the mascot
+ * out on the page, its prompt bubble, the review tab and Settings → Thoth assistant. Shared by agent-hub.e2e.ts and
+ * mascot.e2e.ts.
  */
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { settled } from "./settled.ts";
 
+/** The mascot out on the page (after an Ask; at home it is the footer button). */
 export const mascot = (page: Page): Locator => page.getByRole("button", { name: /^Thoth assistant/ });
+/** The Assistant button in the sidebar footer: always there where agents can run; its name says the state. */
+export const assistantButton = (page: Page): Locator => page.getByRole("button", { name: /^Assistant, / });
 export const bubble = (page: Page): Locator => page.getByRole("dialog", { name: "Ask Thoth" });
 export const layer = (page: Page): Locator => page.getByTestId("mascot");
 
 /** Opens the bubble (if it is not open) and waits until the chosen agent is detected as ready. */
 export async function openBubble(page: Page, agent: "claude" | "codex" = "claude"): Promise<Locator> {
-  if (!(await bubble(page).isVisible())) await mascot(page).click();
+  if (!(await bubble(page).isVisible())) await ((await mascot(page).isVisible()) ? mascot(page) : assistantButton(page)).click();
   await expect(bubble(page)).toBeVisible();
   // The picker shows the chosen agent as "<name> · Ready, <version>" once it is detected; another agent is picked
   // from its option, which reads the same way once ready.
@@ -20,6 +24,17 @@ export async function openBubble(page: Page, agent: "claude" | "codex" = "claude
   if (agent === "claude") await expect(select).toHaveText(/^Claude Code · Ready, /, { timeout: 15_000 });
   else await expect(select).toHaveText(/ · (Ready|Checking)/, { timeout: 15_000 });
   return bubble(page);
+}
+
+/** Brings Thoth out onto the page from the footer, and closes its Ask box again (it stays out until it dozes). */
+export async function bringOut(page: Page): Promise<void> {
+  await assistantButton(page).click();
+  await expect(bubble(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(bubble(page)).toBeHidden();
+  await expect(mascot(page)).toBeVisible();
+  // The first Ask of a session flies (at most 360 ms): wait for it to land before looking at the corner.
+  await expect(layer(page)).not.toHaveAttribute("data-flying", "");
 }
 
 /** The context picker inside the bubble ("+"). */

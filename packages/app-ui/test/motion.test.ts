@@ -17,6 +17,7 @@ const FILES: Record<string, string> = {
   "apps/desktop/src/features/import/import.css": read("../../../apps/desktop/src/features/import/import.css"),
   "packages/app-ui/src/transfer/transfer.css": read("../src/transfer/transfer.css"),
   "apps/desktop/src/features/agents/agents.css": read("../../../apps/desktop/src/features/agents/agents.css"),
+  "apps/desktop/src/features/mascot/assistant.css": read("../../../apps/desktop/src/features/mascot/assistant.css"),
   "apps/desktop/src/features/onboarding/onboarding.css": read("../../../apps/desktop/src/features/onboarding/onboarding.css"),
   "apps/web/src/web.css": read("../../../apps/web/src/web.css"),
 };
@@ -225,7 +226,8 @@ describe("exits", () => {
 });
 
 describe("what animates, and how", () => {
-  const DURATION = /^var\(--thoth-dur-(instant|fast|base|slow|press|release|hover|swap|arrive)\)$/;
+  // moon: the filling moon of a working run fills once over its expected wait (rule 8).
+  const DURATION = /^var\(--thoth-dur-(instant|fast|base|slow|press|release|hover|swap|arrive|moon)\)$/;
   const EASING = /^var\(--thoth-ease-(out|in|emphasized|in-out|spring)\)$/;
   /** Colour and opacity changes, and the two moves that cost nothing to lay out. The one layout exception is below. */
   const CHEAP = new Set(["color", "background-color", "border-color", "box-shadow", "opacity", "transform", "outline-color"]);

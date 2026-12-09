@@ -17,7 +17,7 @@ import { FAKE_CLAUDE_DIR } from "../helpers/agent.ts";
 import { REPO } from "../ports/harness.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
-import { axe, bubble, mascot, openBubble, pickOnly, writeAndStart } from "./assistant.ts";
+import { assistantButton, axe, bubble, mascot, openBubble, pickOnly, writeAndStart } from "./assistant.ts";
 import { pickSpace } from "./pick-space.ts";
 import { choose } from "./select.ts";
 
@@ -57,7 +57,7 @@ async function launch(page: Page, context: BrowserContext) {
   await page.goto(bridge.url);
   await pickSpace(page);
   await expect(page.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible();
-  await expect(mascot(page)).toBeVisible();
+  await expect(assistantButton(page)).toBeVisible();
 }
 
 test.beforeEach(async ({ page, context }) => {

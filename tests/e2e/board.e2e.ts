@@ -126,7 +126,8 @@ test("the Board shows the Overview, builds a board, draws string into a link, an
   }
   const zoomTop = (await page.getByRole("group", { name: "Zoom" }).boundingBox())!.y;
   expect(await page.locator(".panel-stack").evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(zoomTop);
-  const thoth = await page.getByTestId("mascot").locator(".mascot").boundingBox();
+  // Thoth is at home in the sidebar footer unless it was asked for; when out, it sits above the zoom bar too.
+  const thoth = (await page.getByTestId("mascot").count()) ? await page.getByTestId("mascot").locator(".mascot").boundingBox() : null;
   if (thoth) expect(thoth.y + thoth.height).toBeLessThanOrEqual(zoomTop);
   // Saved after a short pause; pinned pages only, no edges.
   await expect.poll(async () => (await canvas()).nodes.map((n) => n.file)).toEqual(["Ideas.md", "Notes.md"]);

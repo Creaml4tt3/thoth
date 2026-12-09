@@ -15,9 +15,11 @@ import { seed } from "./support/fixtures.ts";
 import { FAKE_CLAUDE_DIR } from "../../../tests/helpers/agent.ts";
 import { MASCOT_STATES, MascotArt, type MascotState } from "../src/features/mascot/MascotArt.tsx";
 import { DONE_MS, SLEEP_AFTER_MS, mascotState, nextChange, type MascotInputs } from "../src/features/mascot/state.ts";
-import { DEFAULT_MASCOT_PREFS, MASCOT_PREFS_KEY, clampScale, parseMascotPrefs } from "../src/features/mascot/prefs.ts";
+import { DEFAULT_MASCOT_PREFS, MASCOT_PREFS_KEY, clampScale, createMascotPrefsStore, parseMascotPrefs } from "../src/features/mascot/prefs.ts";
 import { CORNER_REACH, EDGE_MARGIN, boxSize, clampPoint, defaultInsets, facingFor, pointFor, positionFor, snapPoint } from "../src/features/mascot/placement.ts";
-import { KEY_SNAP_MS } from "../src/features/mascot/Mascot.tsx";
+import { BLINK_MS, DOZE_AFTER_MS, DOZE_HOME_MS, KEY_SNAP_MS } from "../src/features/mascot/Mascot.tsx";
+import { createAssistantController } from "../src/features/mascot/controller.ts";
+import { useWaitingSource } from "../src/features/shell/waiting.ts";
 import { TYPING_IDLE_MS } from "../src/features/mascot/hooks.ts";
 import { setLangPreference } from "../src/strings/index.ts";
 
@@ -80,11 +82,29 @@ describe("the two versions", () => {
   it.each(MASCOT_STATES)("paints its own pose, a Night copy and a head badge from the bundled art, nothing remote (%s)", (state: MascotState) => {
     const { container } = render(<MascotArt state={state} version="full" />);
     const hrefs = [...container.querySelectorAll("image")].map((i) => i.getAttribute("href") ?? "");
-    expect(hrefs).toHaveLength(3);
-    for (const href of hrefs) expect(href, href).toMatch(new RegExp(`${state}(-night|-head)?\\.webp`));
+    // The idle pose carries its blink too: the same three pictures with the eyes closed.
+    expect(hrefs).toHaveLength(state === "idle" ? 6 : 3);
+    for (const href of hrefs) expect(href, href).toMatch(new RegExp(`(${state}|${state === "idle" ? "blink" : state})(-night|-head)?\\.webp`));
     for (const href of hrefs) expect(href).not.toMatch(/^https?:/);
     expect(container.querySelectorAll("foreignObject").length).toBe(0);
     for (const el of container.querySelectorAll("[fill]")) expect(el.getAttribute("fill"), el.outerHTML).not.toMatch(/^#/);
+  });
+});
+
+describe("the blink", () => {
+  it("closes the idle pose's eyes in place, in both versions; other poses keep theirs", () => {
+    const view = render(<MascotArt state="idle" version="full" eyes="closed" />);
+    const svg = view.container.querySelector("svg")!;
+    expect(svg.dataset["eyes"]).toBe("closed");
+    expect(svg.querySelectorAll(".m-figure .m-blink image").length).toBe(2);
+    expect(svg.querySelectorAll(".m-badge .m-blink image").length).toBe(1);
+    view.rerender(<MascotArt state="idle" version="full" eyes="open" />);
+    expect(view.container.querySelector("svg")).toBe(svg); // the same drawing: closing the eyes never reloads it
+    expect(svg.dataset["eyes"]).toBeUndefined();
+    view.rerender(<MascotArt state="working" version="full" eyes="closed" />);
+    expect(svg.dataset["eyes"]).toBeUndefined();
+    expect(svg.querySelector(".m-blink")).toBeNull();
+    view.unmount();
   });
 });
 
@@ -92,7 +112,9 @@ describe("preferences", () => {
   it("parses what was stored, falls back to the defaults, and keeps the scale in bounds", () => {
     expect(parseMascotPrefs(null)).toEqual(DEFAULT_MASCOT_PREFS);
     expect(parseMascotPrefs("not json")).toEqual(DEFAULT_MASCOT_PREFS);
-    expect(parseMascotPrefs(JSON.stringify({ show: false, size: "compact", scale: 120, motion: "calm", snap: false, position: { h: "left", x: 30, v: "top", y: 60 } }))).toEqual({ show: false, size: "compact", scale: 120, motion: "calm", snap: false, position: { h: "left", x: 30, v: "top", y: 60 } });
+    expect(parseMascotPrefs(JSON.stringify({ show: false, size: "compact", scale: 120, motion: "calm", snap: false, doze: false, position: { h: "left", x: 30, v: "top", y: 60 } }))).toEqual({ show: false, size: "compact", scale: 120, motion: "calm", snap: false, doze: false, position: { h: "left", x: 30, v: "top", y: 60 } });
+    // Stored before 0.15.0: Doze when quiet reads as on.
+    expect(parseMascotPrefs(JSON.stringify({ show: true })).doze).toBe(true);
     expect(parseMascotPrefs(JSON.stringify({ size: "huge", motion: "wild", position: { h: "middle", x: 1, v: "top", y: 2 } }))).toMatchObject({ size: "auto", motion: "full", position: null });
     expect([clampScale(10), clampScale(500), clampScale(113), clampScale(Number.NaN), clampScale("90")]).toEqual([80, 140, 110, 100, 100]);
   });
@@ -143,12 +165,23 @@ afterEach(async () => {
   await dirs.cleanup();
 });
 
-async function openWithMascot(): Promise<Harness> {
+/** Opens the app: Thoth is at home in the sidebar footer's Assistant button. */
+async function openHome(): Promise<Harness> {
   const app = await openApp(root, {}, createNodePlatform({ vault: root, agents: { dataDir: data, searchDirs: [FAKE_CLAUDE_DIR] } }));
   await screen.findByRole("tree", { name: "Pages in this Private Space" });
+  await screen.findByRole("button", { name: /^Assistant/ });
+  return app;
+}
+/** Opens the app and brings Thoth out: an Ask from the footer, closed again with Escape (it stays out while it does not doze). */
+async function openWithMascot(): Promise<Harness> {
+  const app = await openHome();
+  await app.user.click(footer());
+  await screen.findByRole("dialog", { name: "Ask Thoth" });
+  await app.user.keyboard("{Escape}");
   await screen.findByRole("button", { name: /^Thoth assistant/ });
   return app;
 }
+const footer = () => screen.getByRole("button", { name: /^Assistant/ });
 const mascot = () => screen.getByRole("button", { name: /^Thoth assistant/ });
 const layer = () => screen.getByTestId("mascot");
 const art = () => layer().querySelector("svg")!;
@@ -169,11 +202,18 @@ describe("the mascot in the window", () => {
     expect(mascot().getAttribute("aria-haspopup")).toBe("dialog");
     expect(mascot().getAttribute("aria-keyshortcuts")).toMatch(/^(Meta|Control)\+J$/);
     expect(layer().dataset["state"]).toBe("idle");
+    // The footer button that is its home says the state the same way, after its visible label.
+    expect(footer().getAttribute("aria-label")).toBe("Assistant, ready");
+    expect(footer().textContent).toBe("Assistant");
+    expect(footer().closest("[data-assistant-slot]")).not.toBeNull();
     cleanup();
     setLangPreference("th");
     const app = await openApp(root, {}, createNodePlatform({ vault: root, agents: { dataDir: data, searchDirs: [FAKE_CLAUDE_DIR] } }));
-    void app;
-    expect((await screen.findByRole("button", { name: /^ผู้ช่วย Thoth/ })).getAttribute("aria-label")).toBe("ผู้ช่วย Thoth, พร้อม");
+    const home = await screen.findByRole("button", { name: /^ผู้ช่วย,/ });
+    expect(home.getAttribute("aria-label")).toBe("ผู้ช่วย, พร้อม");
+    await app.user.click(home);
+    await screen.findByRole("dialog", { name: "ถาม Thoth" });
+    expect((await screen.findByRole("button", { name: /^ผู้ช่วย Thoth/ })).getAttribute("aria-label")).toBe("ผู้ช่วย Thoth, กำลังฟัง");
   });
 
   it("opens the bubble on click, puts focus in the task, closes on Escape and gives focus back", async () => {
@@ -353,10 +393,18 @@ describe("the mascot's settings", () => {
 
     await app.user.click(within(again).getByRole("switch", { name: "Show the mascot" }));
     expect(screen.queryByTestId("mascot")).toBeNull();
-    // Asking for it brings it back.
+    // Asking still opens the Ask box, without Thoth coming out: it sits in Thoth's corner, with no tail.
     await app.user.keyboard("{Meta>}j{/Meta}");
-    expect(await screen.findByRole("dialog", { name: "Ask Thoth" })).toBeTruthy();
-    expect(screen.getByTestId("mascot")).toBeTruthy();
+    const cornered = await screen.findByRole("dialog", { name: "Ask Thoth" });
+    expect(cornered.dataset["tail"]).toBe("none");
+    expect(screen.queryByTestId("mascot")).toBeNull();
+    await app.user.keyboard("{Escape}");
+    // The footer button opens it too, with the task focused.
+    await app.user.click(footer());
+    const fromFooter = await screen.findByRole("dialog", { name: "Ask Thoth" });
+    await waitFor(() => expect(document.activeElement).toBe(within(fromFooter).getByRole("textbox", { name: "Task" })));
+    expect(screen.queryByTestId("mascot")).toBeNull();
+    expect(stored().show).toBe(false);
   });
 
   it("keeps still when the OS asks for reduced motion, and with Motion off", async () => {
@@ -379,5 +427,214 @@ describe("the mascot's settings", () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.mascot-art, \.mascot-art \* \{ animation: none !important; transition: none !important; \}/);
     // Every state still has its own still pose (props and eyes are opacity, set without motion).
     for (const state of MASCOT_STATES) expect(css).toContain(`[data-state="${state}"]`);
+  });
+});
+
+describe("the Assistant in the footer (spec 5.11)", () => {
+  beforeEach(() => resize(1200, 800));
+  const task = () => within(screen.getByRole("dialog", { name: "Ask Thoth" })).getByRole("textbox", { name: "Task" });
+
+  it("lives at home in the footer, and comes out when asked: the first click flies, later clicks fade, keys never animate", () => {
+    const store = createMascotPrefsStore({ ...DEFAULT_MASCOT_PREFS }, () => undefined);
+    const c = createAssistantController(store);
+    expect(c.get()).toMatchObject({ out: false, bubble: false });
+    c.openBubble("pointer");
+    expect(c.get()).toMatchObject({ out: true, bubble: true, entrance: "fly" });
+    c.goHome();
+    expect(c.get()).toMatchObject({ out: false, bubble: false });
+    c.openBubble("pointer");
+    expect(c.get().entrance).toBe("fade"); // once per session
+    c.goHome();
+    c.ask("keyboard");
+    expect(c.get()).toMatchObject({ out: true, entrance: "none" });
+    // A close keeps it out (it dozes later); a close that sends it home does both.
+    c.closeBubble();
+    expect(c.get()).toMatchObject({ out: true, bubble: false });
+    c.openBubble("keyboard");
+    c.closeBubble(true);
+    expect(c.get()).toMatchObject({ out: false, bubble: false });
+    // With the mascot switched off the box opens alone, and the switch is left as it was.
+    store.update({ show: false });
+    c.openBubble("pointer");
+    expect(c.get()).toMatchObject({ out: false, bubble: true });
+    expect(store.get().show).toBe(false);
+  });
+
+  it("opens the Ask box at once with the task focused while the flight still runs; the flight lands and goes", async () => {
+    const original = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.matches(".assistant-face") ? new DOMRect(200, 760, 24, 24) : original.call(this);
+    });
+    const flights: { onfinish: (() => void) | null; cancel(): void }[] = [];
+    const animate = vi.fn(() => {
+      const f = { onfinish: null as (() => void) | null, oncancel: null as (() => void) | null, cancel: () => f.oncancel?.() };
+      flights.push(f);
+      return f;
+    });
+    Object.defineProperty(Element.prototype, "animate", { configurable: true, value: animate });
+    document.documentElement.style.setProperty("--thoth-dur-flight", "360ms");
+    // Without the doze, closing the box sends Thoth home: three Asks in a row.
+    localStorage.setItem(MASCOT_PREFS_KEY, JSON.stringify({ ...DEFAULT_MASCOT_PREFS, doze: false }));
+    try {
+      const app = await openHome();
+      await app.user.click(footer());
+      await screen.findByRole("dialog", { name: "Ask Thoth" });
+      // Focused, and Thoth is still in the air.
+      await waitFor(() => expect(document.activeElement).toBe(task()));
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect(layer().dataset["flying"]).toBe("");
+      expect(document.querySelector(".mascot-flyer")).not.toBeNull();
+      act(() => flights[0]!.onfinish!());
+      expect(layer().dataset["flying"]).toBeUndefined();
+      expect(document.querySelector(".mascot-flyer")).toBeNull();
+      // Home and out again: no second flight, from a click or from the shortcut.
+      await app.user.click(within(screen.getByRole("dialog", { name: "Ask Thoth" })).getByRole("button", { name: "Close" }));
+      expect(screen.queryByTestId("mascot")).toBeNull();
+      await app.user.click(footer());
+      await screen.findByRole("dialog", { name: "Ask Thoth" });
+      expect(layer().dataset["entrance"]).toBe("fade");
+      await app.user.keyboard("{Escape}");
+      expect(screen.queryByTestId("mascot")).toBeNull();
+      await app.user.keyboard("{Meta>}j{/Meta}");
+      await waitFor(() => expect(document.activeElement).toBe(task()));
+      expect(layer().dataset["entrance"]).toBe("none");
+      expect(animate).toHaveBeenCalledTimes(1);
+    } finally {
+      document.documentElement.style.removeProperty("--thoth-dur-flight");
+      delete (Element.prototype as { animate?: unknown }).animate;
+    }
+  });
+
+  it("dozes after 30 quiet seconds, is home 1.4 s later, and keeps the draft", async () => {
+    const app = await openHome();
+    await app.user.click(footer());
+    await waitFor(() => expect(document.activeElement).toBe(task()));
+    await app.user.type(task(), "Tidy the plan");
+    await app.user.keyboard("{Escape}");
+    expect(footer().dataset["out"]).toBe("");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // The doze never moves focus: it waits while Thoth itself has it.
+    act(() => (document.activeElement as HTMLElement).blur());
+    fireEvent.pointerMove(document.body); // the clock starts again, on the fake timers
+    await act(async () => void vi.advanceTimersByTime(DOZE_AFTER_MS - 100));
+    expect(layer().dataset["dozing"]).toBeUndefined();
+    await act(async () => void vi.advanceTimersByTime(200));
+    expect(layer().dataset["dozing"]).toBe("");
+    expect(art().dataset["eyes"]).toBe("closed");
+    await act(async () => void vi.advanceTimersByTime(DOZE_HOME_MS + 50));
+    // Then the fade home (--thoth-dur-home; 0 here, where no tokens are loaded).
+    expect(layer().dataset["leaving"]).toBe("");
+    await act(async () => void vi.advanceTimersByTime(50));
+    expect(screen.queryByTestId("mascot")).toBeNull();
+    expect(footer().dataset["out"]).toBeUndefined();
+    vi.useRealTimers();
+    await app.user.click(footer());
+    await waitFor(() => expect((task() as HTMLTextAreaElement).value).toBe("Tidy the plan"));
+  });
+
+  it("activity wakes a doze; with Doze when quiet off it stays out until its box is closed", async () => {
+    const app = await openWithMascot();
+    act(() => (document.activeElement as HTMLElement).blur());
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.pointerMove(document.body);
+    await act(async () => void vi.advanceTimersByTime(DOZE_AFTER_MS + 100));
+    expect(layer().dataset["dozing"]).toBe("");
+    fireEvent.pointerMove(document.body);
+    expect(layer().dataset["dozing"]).toBeUndefined();
+    await act(async () => void vi.advanceTimersByTime(DOZE_HOME_MS + 100));
+    expect(screen.queryByTestId("mascot")).not.toBeNull();
+    vi.useRealTimers();
+
+    await openSettingsAt(app, "Thoth assistant");
+    const section = await screen.findByRole("region", { name: "Mascot" });
+    const doze = within(section).getByRole("switch", { name: "Doze when quiet" });
+    expect(doze.getAttribute("aria-describedby")).toBeTruthy();
+    expect(document.getElementById(doze.getAttribute("aria-describedby")!)!.textContent).toBe("After 30 seconds without you.");
+    await app.user.click(doze);
+    expect(stored().doze).toBe(false);
+    act(() => (document.activeElement as HTMLElement).blur());
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.pointerMove(document.body);
+    await act(async () => void vi.advanceTimersByTime(3 * DOZE_AFTER_MS));
+    expect(layer().dataset["dozing"]).toBeUndefined();
+    vi.useRealTimers();
+    // Closing it sends it home, and focus goes to its footer button.
+    await app.user.click(mascot());
+    await app.user.click(within(await screen.findByRole("dialog", { name: "Ask Thoth" })).getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("mascot")).toBeNull();
+    expect(document.activeElement).toBe(footer());
+  });
+
+  it("blinks every 4 to 8 s while out and idle, never with Motion off", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const app = await openWithMascot();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Its blinks start again when it is idle again: after its box was open (listening), on the fake timers.
+    await app.user.click(mascot());
+    await app.user.keyboard("{Escape}");
+    expect(art().dataset["eyes"]).toBeUndefined();
+    await act(async () => void vi.advanceTimersByTime(4000 + 5));
+    expect(art().dataset["eyes"]).toBe("closed");
+    await act(async () => void vi.advanceTimersByTime(BLINK_MS));
+    expect(art().dataset["eyes"]).toBeUndefined();
+    vi.useRealTimers();
+    cleanup();
+    localStorage.setItem(MASCOT_PREFS_KEY, JSON.stringify({ ...DEFAULT_MASCOT_PREFS, motion: "off" }));
+    await openWithMascot();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    for (let i = 0; i < 10; i++) {
+      fireEvent.pointerMove(document.body);
+      await act(async () => void vi.advanceTimersByTime(1000));
+      expect(art().dataset["eyes"]).toBeUndefined();
+    }
+  });
+
+  it("shows the filling moon while a run works, beside the footer label and in the box", async () => {
+    const app = await openHome();
+    await app.user.click(footer());
+    const dialog = await screen.findByRole("dialog", { name: "Ask Thoth" });
+    expect((task() as HTMLTextAreaElement).placeholder).toBe("Ask, or give a task…");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Start" }).hasAttribute("disabled")).toBe(false), { timeout: 15_000 });
+    await app.user.type(task(), "@sleep 1500\n@replace Diary.md :: Today => Tonight\n");
+    await app.user.click(within(dialog).getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(footer().dataset["state"]).toBe("working"), { timeout: 15_000 });
+    expect(footer().getAttribute("aria-label")).toBe("Assistant, working");
+    expect(footer().querySelector(".filling-moon")).not.toBeNull();
+    expect(dialog.querySelector(".bubble-working .filling-moon")).not.toBeNull();
+    // The mark sits in the head without changing the box's name.
+    expect(dialog.querySelector(".bubble-head .mark")).not.toBeNull();
+    // Working is never a doze.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await app.user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await act(async () => void vi.advanceTimersByTime(DOZE_AFTER_MS + DOZE_HOME_MS));
+    expect(screen.queryByTestId("mascot")).not.toBeNull();
+  });
+
+  it("never reacts to a connected app's request: the card shows it, Thoth's state and face do not change", async () => {
+    await openWithMascot();
+    const item = { id: "app:1", kind: "permission" as const, who: { app: "Claude Desktop" }, title: "Let “Claude Desktop” propose changes?", body: ["It asks."], allow: () => undefined, deny: () => undefined };
+    const items = [item];
+    function Source() {
+      useWaitingSource("test-app", items);
+      return null;
+    }
+    const extra = render(<Source />);
+    expect(await screen.findByText("Let “Claude Desktop” propose changes?")).toBeTruthy();
+    expect(layer().dataset["state"]).toBe("idle");
+    expect(footer().dataset["state"]).toBe("idle");
+    expect(screen.queryByTestId("mascot-message")).toBeNull();
+    extra.unmount();
+  });
+
+  it("keeps the Ask box above the waiting card and toasts at the bottom of the page", async () => {
+    const original = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.matches("[data-panel-stack]") ? new DOMRect(600, 560, 540, 220) : original.call(this);
+    });
+    const app = await openWithMascot();
+    await app.user.click(mascot());
+    const dialog = await screen.findByRole("dialog", { name: "Ask Thoth" });
+    // jsdom draws it 0 px tall: its bottom is its top, 10 px above the stack rather than above the mascot (688).
+    expect(dialog.style.top).toBe(`${560 - 10}px`);
   });
 });

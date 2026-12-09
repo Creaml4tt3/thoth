@@ -1,0 +1,26 @@
+/*
+ * The Assistant button in the sidebar footer (AssistantButton.tsx, spec 5.11) and the filling moon of a working run.
+ * Tokens only; packages/app-ui/test/motion.test.ts checks this file with the shared rules.
+ */
+
+/* A 28px pill: Thoth's head (24px) and "Assistant", at the footer's end. Hover shows at once and fades out; a press
+   shrinks it like a pill, for the pointer only. */
+.assistant-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--thoth-space-1); height: var(--thoth-row); padding: 0 var(--thoth-space-2) 0 calc(var(--thoth-space-1) / 2); border-radius: var(--thoth-radius-pill); color: var(--thoth-ink-secondary); font: var(--thoth-text-chrome); white-space: nowrap; transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), color var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.assistant-btn:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); transition: transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.assistant-btn:active:not(:focus-visible) { transform: scale(var(--thoth-press-pill)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
+.assistant-btn:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 1px; }
+.assistant-btn[aria-expanded="true"] { color: var(--thoth-ink-primary); }
+.assistant-face { position: relative; flex: none; width: var(--thoth-space-6); height: var(--thoth-space-6); }
+.assistant-face img { display: block; width: 100%; height: 100%; transition: opacity var(--thoth-dur-fast) var(--thoth-ease-out), transform var(--thoth-dur-fast) var(--thoth-ease-out); }
+/* While Thoth is out on the page its place here is an empty ring. */
+.assistant-face::after { content: ""; position: absolute; inset: calc(var(--thoth-space-1) - 1px); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--thoth-border-strong); opacity: 0; transition: opacity var(--thoth-dur-fast) var(--thoth-ease-out); }
+.assistant-btn[data-out] .assistant-face img { opacity: 0; transform: scale(0.6); }
+.assistant-btn[data-out] .assistant-face::after { opacity: 1; }
+.assistant-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.assistant-face .filling-moon { position: absolute; right: calc(var(--thoth-space-1) / -2); bottom: calc(var(--thoth-space-1) / -2); box-shadow: 0 0 0 2px var(--thoth-bg-sidebar); }
+
+/* The filling moon: a lit disc slides in over the dark one once, over the expected wait, and stays (rule 8). */
+.filling-moon { position: relative; flex: none; display: inline-block; width: var(--thoth-space-3); height: var(--thoth-space-3); border-radius: 50%; overflow: hidden; background: var(--thoth-accent-soft); }
+.filling-moon::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--thoth-accent); animation: thoth-moon-fill var(--thoth-dur-moon) var(--thoth-ease-out) both; }
+@keyframes thoth-moon-fill { from { transform: translateX(100%); } }
+.bubble-working { display: flex; align-items: center; gap: var(--thoth-space-2); margin: 0; }

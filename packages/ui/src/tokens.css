@@ -193,6 +193,13 @@
   --thoth-dur-swap: 120ms;   /* a skeleton giving way to the content it stood for */
   --thoth-dur-arrive: 300ms;  /* a waiting card arriving at the bottom of the page (spec 5.8), from --thoth-space-3 lower */
   --thoth-arrive-scale: 0.98; /* and from this size */
+  /* The Assistant (spec 5.11): the first open of a session flies Thoth out of the sidebar footer to the page; later
+     opens fade it in from a little smaller; a doze fades it home. Opening never waits for any of these. */
+  --thoth-dur-flight: 360ms;
+  --thoth-dur-appear: 160ms;
+  --thoth-appear-scale: 0.96;
+  --thoth-dur-home: 200ms;
+  --thoth-dur-moon: 30s; /* the filling moon of an assistant run: its expected wait, filled once */
 
   color-scheme: light;
 }
@@ -367,6 +374,8 @@
  *   page 100ms    a page switch by pointer (none by key)
  *   swap 120ms    a skeleton crossfading to the content (only after one was shown)
  *   arrive 300ms  a waiting card arriving (once; paging and the next card do not move)
+ *   flight 360ms  Thoth flying out to the page, on the first Ask of a session by pointer (none by key)
+ *   appear 160ms  Thoth coming out on a later Ask by pointer   home 200ms  Thoth fading home after a doze
  */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
@@ -392,6 +401,11 @@
     --thoth-dur-swap: 0ms;
     --thoth-dur-arrive: 0ms;
     --thoth-arrive-scale: 1;
+    --thoth-dur-flight: 0ms;
+    --thoth-dur-appear: 0ms;
+    --thoth-appear-scale: 1;
+    --thoth-dur-home: 0ms;
+    --thoth-dur-moon: 0ms;
     --thoth-press-icon: 1;
     --thoth-press-pill: 1;
     --thoth-press-wide: 1;

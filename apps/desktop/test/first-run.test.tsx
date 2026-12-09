@@ -8,7 +8,8 @@ import { WELCOME, WELCOME_RECORD } from "../src/features/onboarding/welcome.ts";
 import { cleanup, editorBox, openApp, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
 import { TOUR_KEY } from "../src/features/tour/store.ts";
 import { TOUR_STEPS, anchorOf, availableSteps } from "../src/features/tour/steps.ts";
-import { tempDirs } from "./support/node-platform.ts";
+import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
+import { FAKE_CLAUDE_DIR } from "../../../tests/helpers/agent.ts";
 import { seed } from "./support/fixtures.ts";
 
 const dirs = tempDirs();
@@ -175,9 +176,9 @@ describe("the first-run tour", () => {
   });
 
   it("has a step for the assistant only where the assistant is on screen", () => {
+    // The footer's slot counts once it holds the Assistant's button; the mascot out on the page is not a stand-in.
     document.body.innerHTML = '<aside class="sidebar"><nav class="tree-wrap"></nav></aside><div class="mascot-layer"><button class="mascot"></button></div>';
-    expect(availableSteps(TOUR_STEPS).map((s) => s.id)).toEqual(["tree", "assistant"]);
-    // The footer's slot counts once it holds the Assistant's button (Task 13); it wins over the mascot.
+    expect(availableSteps(TOUR_STEPS).map((s) => s.id)).toEqual(["tree"]);
     document.body.innerHTML = '<aside class="sidebar"><div class="side-actions"><span data-assistant-slot=""></span></div></aside>';
     expect(availableSteps(TOUR_STEPS)).toEqual([]);
     document.body.innerHTML = '<aside class="sidebar"><div class="side-actions"><span data-assistant-slot=""><button>Assistant</button></span></div></aside><div class="mascot-layer"><button class="mascot"></button></div>';
@@ -190,10 +191,10 @@ describe("the first-run tour", () => {
   it("each step finds its control in the frame: a step whose selector matches nothing fails here", async () => {
     localStorage.setItem(TOUR_KEY, "finished");
     await seed(root, { "Notes.md": "# Notes\n\nText.\n" });
-    await openApp(root);
+    // Where agents can run, the footer's slot holds the Assistant's button (spec 5.11).
+    await openApp(root, {}, createNodePlatform({ vault: root, agents: { dataDir: await dirs.dir("thoth-ui-tour-data-"), searchDirs: [FAKE_CLAUDE_DIR] } }));
     await screen.findByRole("heading", { level: 1, name: "Notes" });
-    // Task 13 puts the Assistant's button in the footer's slot; a stand-in until then.
-    document.querySelector("[data-assistant-slot]")!.append(document.createElement("button"));
+    expect(document.querySelector("[data-assistant-slot] [data-assistant-button]")).not.toBeNull();
     const missing = TOUR_STEPS.filter((step) => !document.querySelector(step.anchors[0]!)).map((step) => step.id);
     expect(missing).toEqual([]);
     for (const step of TOUR_STEPS) {

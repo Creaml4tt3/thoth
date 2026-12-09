@@ -33,7 +33,8 @@ afterEach(async () => {
   await dirs.cleanup();
 });
 
-const MASCOT = /^Thoth assistant/;
+// The sidebar footer's Assistant button, where Thoth lives (spec 5.11).
+const MASCOT = /^Assistant, /;
 const bubble = () => screen.getByRole("dialog", { name: "Ask Thoth" });
 const sidebar = () => screen.getByRole("complementary", { name: "Sidebar" });
 const section = () => within(sidebar()).findByRole("region", { name: "Assistant" });
