@@ -26,6 +26,9 @@ const FILE: &str = "backup.json";
 pub struct Settings {
     /// The folder the user picked; None: backups are off.
     pub folder: Option<String>,
+    /// The folder before "Stop backing up", for "Turn back on"; None while backups are on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_folder: Option<String>,
     pub last: Option<Last>,
     pub last_good: Option<Good>,
 }
@@ -106,7 +109,7 @@ impl Backups {
             })
         });
         let running = lock(&self.space(target.dir).running).map(|(done, total)| json!({ "done": done, "total": total }));
-        json!({ "folder": settings.folder, "last": settings.last, "lastGood": settings.last_good, "running": running, "kept": kept })
+        json!({ "folder": settings.folder, "stoppedFolder": settings.last_folder, "last": settings.last, "lastGood": settings.last_good, "running": running, "kept": kept })
     }
 
     /// Backs up to the folder the user picked: the folder must exist and be outside the Space and the data folder.
@@ -118,16 +121,28 @@ impl Backups {
         }
         let mut settings = load(target.dir);
         settings.folder = Some(folder.to_string_lossy().into_owned());
+        settings.last_folder = None;
         save(target.dir, &settings)?;
         Ok(self.status(target))
     }
 
-    /// Forgets the folder; the backups in it stay.
+    /// Turns backups off and keeps the folder as `last_folder`, for "Turn back on"; the backups in it stay.
     pub fn stop(&self, target: &Target) -> HostResult<Value> {
         let mut settings = load(target.dir);
-        settings.folder = None;
+        if let Some(folder) = settings.folder.take() {
+            settings.last_folder = Some(folder);
+        }
         save(target.dir, &settings)?;
         Ok(self.status(target))
+    }
+
+    /// "Turn back on": backs up again to the folder used before "Stop backing up", when it is still there.
+    pub fn resume(&self, target: &Target) -> HostResult<Value> {
+        let Some(folder) = load(target.dir).last_folder else { return Err(HostError::bad_argument("Choose a folder for backups first")) };
+        if !Path::new(&folder).is_dir() {
+            return Err(HostError::new("ENOENT", "The backup folder isn't there anymore (is the drive connected?). Choose a folder instead."));
+        }
+        self.choose(target, Path::new(&folder))
     }
 
     /// A backup now, or with `auto` only when backups are on and the last good one is a day old. A run already going
@@ -272,6 +287,38 @@ mod tests {
         backups.run(&s.target(), false, NOW).unwrap();
         assert_eq!(backups.stop(&s.target()).unwrap()["folder"], Value::Null);
         assert_eq!(s.zips(), 1);
+    }
+
+    #[test]
+    fn stop_keeps_the_last_folder_and_turn_back_on_restores_it() {
+        let s = space();
+        let backups = Backups::default();
+        let folder = backups.choose(&s.target(), &s.f.dest).unwrap()["folder"].clone();
+        assert_eq!(backups.status(&s.target())["stoppedFolder"], Value::Null);
+        let stopped = backups.stop(&s.target()).unwrap();
+        assert_eq!((stopped["folder"].clone(), stopped["stoppedFolder"].clone()), (Value::Null, folder.clone()));
+        // Stopped twice still knows the folder, and a stopped folder never gets a scheduled backup.
+        backups.stop(&s.target()).unwrap();
+        backups.run(&s.target(), true, NOW).unwrap();
+        assert_eq!(s.zips(), 0);
+        let on = backups.resume(&s.target()).unwrap();
+        assert_eq!((on["folder"].clone(), on["stoppedFolder"].clone()), (folder, Value::Null));
+    }
+
+    #[test]
+    fn turn_back_on_a_missing_folder_says_so_and_stays_off() {
+        let s = space();
+        let backups = Backups::default();
+        let gone = s.f.dest.join("unplugged");
+        std::fs::create_dir(&gone).unwrap();
+        backups.choose(&s.target(), &gone).unwrap();
+        backups.stop(&s.target()).unwrap();
+        std::fs::remove_dir(&gone).unwrap();
+        assert_eq!(backups.resume(&s.target()).unwrap_err().code, "ENOENT");
+        let status = backups.status(&s.target());
+        assert_eq!(status["folder"], Value::Null);
+        assert!(status["stoppedFolder"].is_string());
+        assert_eq!(backups.run(&s.target(), true, NOW).unwrap()["last"], Value::Null);
     }
 
     #[test]

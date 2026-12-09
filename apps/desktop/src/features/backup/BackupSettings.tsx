@@ -1,5 +1,5 @@
 /** Settings → Backups (ADR-0059, spec §2.4): where backups go, the last one, Back up now, and Restore from a backup. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BackupStatus, Backups, RestoreResult, Windows } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
@@ -27,6 +27,19 @@ export function BackupSettings({ backups, windows, onOpen }: { backups: Backups;
   const [busy, setBusy] = useState(false);
   const [restored, setRestored] = useState<RestoreResult | null>(null);
   const [opened, setOpened] = useState(false);
+  // After Stop or Turn back on, focus goes to whichever of the two is shown, so it is not lost with the old buttons.
+  const refocus = useRef(false);
+  const stopButton = useRef<HTMLButtonElement>(null);
+  const resumeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    refocus.current = false;
+    (stopButton.current ?? resumeButton.current)?.focus();
+  }, [busy]);
+  const toggle = (action: () => Promise<BackupStatus>) => {
+    refocus.current = true;
+    void act(action);
+  };
 
   const load = useCallback(
     () =>
@@ -87,7 +100,21 @@ export function BackupSettings({ backups, windows, onOpen }: { backups: Backups;
       <h2 id="set-backup">{t.title}</h2>
       {unavailable ? (
         <p className="muted">{t.unavailable}</p>
-      ) : !status ? null : !status.folder ? (
+      ) : !status ? null : !status.folder && status.stoppedFolder ? (
+        <>
+          <p role="status" className="set-path" title={status.stoppedFolder} data-testid="backup-stopped">
+            {t.stopped(displayPath(status.stoppedFolder))}
+          </p>
+          <div className="set-actions">
+            <Button ref={resumeButton} variant="primary" disabled={busy} onClick={() => toggle(() => backups.resume())}>
+              {t.resume}
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => void act(() => backups.choose())}>
+              {t.choose}
+            </Button>
+          </div>
+        </>
+      ) : !status.folder ? (
         <>
           <p className="muted">{t.off}</p>
           <div className="set-actions">
@@ -106,7 +133,7 @@ export function BackupSettings({ backups, windows, onOpen }: { backups: Backups;
             <Button variant="ghost" disabled={busy} onClick={() => void act(() => backups.choose())}>
               {t.change}
             </Button>
-            <Button variant="ghost" disabled={busy} onClick={() => void act(() => backups.stop())}>
+            <Button ref={stopButton} variant="ghost" disabled={busy} onClick={() => toggle(() => backups.stop())}>
               {t.stop}
             </Button>
             <Button variant="ghost" onClick={() => void backups.reveal().catch((e: unknown) => setProblem(t.problem(e instanceof Error ? e.message : String(e))))}>

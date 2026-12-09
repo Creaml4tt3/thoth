@@ -198,6 +198,8 @@ export const en = {
     choose: "Choose a folder…",
     change: "Change folder…",
     stop: "Stop backing up",
+    stopped: (path: string) => `Backups are off. Your backups are still in ${path}.`,
+    resume: "Turn back on",
     goesTo: (path: string) => `Backups go to ${path}.`,
     cloud: "If this folder is in iCloud Drive, Google Drive or a similar folder, that service uploads your backups.",
     last: (when: string, files: number, size: string) => `Last backup: ${when}, ${files.toLocaleString()} ${files === 1 ? "file" : "files"}, ${size}.`,

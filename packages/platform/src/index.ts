@@ -68,6 +68,8 @@ export interface Backups {
   /** The host's folder dialog; null when cancelled. */
   choose(): Promise<BackupStatus | null>;
   stop(): Promise<BackupStatus>;
+  /** "Turn back on" with the folder from before "Stop backing up" (`stoppedFolder`), without a dialog. */
+  resume(): Promise<BackupStatus>;
   run(auto: boolean): Promise<BackupStatus>;
   reveal(): Promise<void>;
   /** Restore from a backup: the host asks for the ZIP and a folder, and unpacks into a new folder there. Null: cancelled. */

@@ -20,10 +20,22 @@ export class FakeBackups implements Backups {
   async choose() {
     if (this.picked === null) return null;
     this.state.folder = this.picked;
+    this.state.stoppedFolder = null;
     return this.status();
   }
   async stop() {
+    this.state.stoppedFolder = this.state.folder ?? this.state.stoppedFolder ?? null;
     this.state.folder = null;
+    return this.status();
+  }
+  /** "Turn back on" finds the stopped folder gone. */
+  folderGone = false;
+  resumes = 0;
+  async resume() {
+    this.resumes++;
+    if (this.folderGone) throw Object.assign(new Error("The backup folder isn't there anymore (is the drive connected?). Choose a folder instead."), { code: "ENOENT" });
+    this.state.folder = this.state.stoppedFolder ?? null;
+    this.state.stoppedFolder = null;
     return this.status();
   }
   async run(auto: boolean) {

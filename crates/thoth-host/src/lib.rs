@@ -103,7 +103,7 @@ pub const COMMANDS: &[&str] = &[
     "mcp.spaceLabel",
     "diag.report", "diag.collect", "diag.settings",
     "history.list", "history.read", "history.deleted", "history.status", "history.clear",
-    "backup.status", "backup.choose", "backup.stop", "backup.run", "backup.reveal", "backup.restore",
+    "backup.status", "backup.choose", "backup.stop", "backup.resume", "backup.run", "backup.reveal", "backup.restore",
 ];
 
 pub const VAULT_CHANGED: &str = "vault.changed";
@@ -919,6 +919,7 @@ impl Host {
                 json(self.with_backup(&entry, |t| self.backups.choose(t, &picked))?)
             }
             "backup.stop" => json(self.with_backup(&*self.vault(args)?, |t| self.backups.stop(t))?),
+            "backup.resume" => json(self.with_backup(&*self.vault(args)?, |t| self.backups.resume(t))?),
             "backup.run" => {
                 let auto = bool_arg(args, "auto")?;
                 json(self.with_backup(&*self.vault(args)?, |t| self.backups.run(t, auto, history::sweep::now_ms()))?)

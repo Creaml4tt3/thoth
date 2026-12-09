@@ -73,6 +73,33 @@ describe("Settings → Backups", () => {
     await app.user.click(within(box).getByRole("button", { name: "Stop backing up" }));
     await waitFor(() => expect(within(box).getByRole("button", { name: "Choose a folder…" })).toBeTruthy());
   });
+
+  it("says where the backups still are after Stop, and turns back on with that folder", async () => {
+    backups.state.folder = "/Volumes/Backup Drive/Thoth";
+    const { app, box } = await section();
+    await app.user.click(await within(box).findByRole("button", { name: "Stop backing up" }));
+    const resume = await within(box).findByRole("button", { name: "Turn back on" });
+    expect(within(box).getByRole("status").textContent).toBe("Backups are off. Your backups are still in /Volumes/Backup Drive/Thoth.");
+    expect(resume.classList.contains("btn-primary")).toBe(true);
+    expect(within(box).getByRole("button", { name: "Choose a folder…" })).toBeTruthy();
+    expect(within(box).queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(resume));
+    await app.user.click(resume);
+    await waitFor(() => expect(within(box).getByTestId("backup-folder").textContent).toBe("Backups go to /Volumes/Backup Drive/Thoth."));
+    expect(backups.resumes).toBe(1);
+    await waitFor(() => expect(document.activeElement).toBe(within(box).getByRole("button", { name: "Stop backing up" })));
+  });
+
+  it("says so when the stopped folder is gone, and keeps Choose a folder", async () => {
+    backups.state.stoppedFolder = "/Volumes/Backup Drive/Thoth";
+    backups.folderGone = true;
+    const { app, box } = await section();
+    await app.user.click(await within(box).findByRole("button", { name: "Turn back on" }));
+    expect((await within(box).findByRole("alert")).textContent).toBe("Could not change backups: The backup folder isn't there anymore (is the drive connected?). Choose a folder instead.");
+    expect(backups.state.folder).toBeNull();
+    expect(within(box).getByRole("button", { name: "Choose a folder…" })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(within(box).getByRole("button", { name: "Turn back on" })));
+  });
 });
 
 describe("Restore from a backup", () => {
