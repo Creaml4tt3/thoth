@@ -36,6 +36,8 @@ export const th: DesktopStrings = {
     search: "ค้นหา",
     local: "ในเครื่อง",
     pages: "หน้า",
+    spaceKind: "Private Space",
+    views: "มุมมอง", // REVIEW
     pagesInSpace: "หน้าใน Private Space นี้",
     privateSection: (label) => `Private Space ${label}`,
     sectionOptions: (name) => `ตัวเลือกของส่วน ${name}`,
@@ -54,7 +56,7 @@ export const th: DesktopStrings = {
     windowFailed: (reason) => `ย้ายแท็บไปหน้าต่างใหม่ไม่ได้: ${reason}`,
     leave: "กลับไปที่ Private Space", // REVIEW
     switcher: {
-      label: (space) => `Thoth, ${space}: สลับพื้นที่`, // REVIEW
+      label: (space) => `${space}, Private Space: สลับพื้นที่`, // REVIEW
       tip: "สลับ Private Space หรือเวิร์กสเปซ", // REVIEW
       menu: "สลับพื้นที่", // REVIEW
       openFolder: "เปิดโฟลเดอร์ที่คุณใช้อยู่…", // REVIEW
@@ -258,11 +260,11 @@ export const th: DesktopStrings = {
     skip: "ข้ามทัวร์",
     steps: {
       tree: { title: "หน้าของคุณ", body: "ทุกหน้าและโฟลเดอร์ใน Private Space นี้ คลิกเพื่อเปิด หรือลากเพื่อจัดลำดับ" },
-      create: { title: "หน้าใหม่ โฟลเดอร์ใหม่ และการนำเข้า", body: "สร้างหน้าหรือโฟลเดอร์ได้ที่นี่ หรือนำโน้ตเข้ามาจาก Notion หรือ Obsidian" },
+      create: { title: "หน้าและโฟลเดอร์ใหม่", body: "ปุ่ม + สร้างหน้าใหม่ คลิกขวาที่ หน้า เพื่อสร้างโฟลเดอร์ใหม่ และพิมพ์ > import ในช่องค้นหาเพื่อนำโน้ตเข้ามาจาก Notion หรือ Obsidian" }, // REVIEW
       search: { title: "ค้นหาและคำสั่ง", body: (keys) => `${keys} ค้นหาหน้าใดก็ได้ พิมพ์ > ก่อนเพื่อเรียกคำสั่งด้วยชื่อ` },
       editor: { title: "เขียนเป็นบล็อก", body: "พิมพ์ / ที่บรรทัดว่างเพื่อเปิดเมนูบล็อก ที่จับทางซ้ายของบล็อกใช้ย้ายบล็อกหรือเปิดเมนูของบล็อก" },
       tabs: { title: "แท็บ", body: "ทุกหน้าเปิดในแท็บ คลิกขวาที่แท็บเพื่อปักหมุด หรือแยกไปทางขวา" },
-      home: { title: "Private Space", body: "โลโก้หรือรูปบ้านจะปิด Private Space นี้โดยบันทึกการแก้ไขไว้ เพื่อให้คุณเปิด Private Space อื่นได้" }, // REVIEW
+      home: { title: "Private Space", body: "ปุ่มพื้นที่ด้านบนสุดเปิด Private Space อื่นของคุณ โดยบันทึกการแก้ไขไว้ก่อน" }, // REVIEW
       assistant: { title: "ผู้ช่วย", body: "ถามผู้ช่วยเกี่ยวกับหน้าของคุณ ผู้ช่วยจะแสดงทุกการเปลี่ยนแปลงให้ดูก่อนเขียนลงไฟล์" },
     },
   },

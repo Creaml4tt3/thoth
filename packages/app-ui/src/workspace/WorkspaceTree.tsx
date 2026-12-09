@@ -18,6 +18,7 @@ import { currentPlatform, formatChordShort } from "../keyboard/shortcuts.ts";
 import { DownloadStatus, readWorkspaceMarkdown, useDownload, workspaceCanDownload } from "../download/DownloadButton.tsx";
 import { RenameInput } from "../order/RenameInput.tsx";
 import { TreeGroup } from "../order/TreeGroup.tsx";
+import { rowIndent } from "../order/TreeList.tsx";
 import { focusTreeItemSoon, treeKeyDown } from "../order/tree-keys.ts";
 import { useStrings } from "../strings/index.ts";
 import { requestShowSidebar } from "../ui/sidebar-hidden.ts";
@@ -110,7 +111,7 @@ function PageItem({ item, depth, index, size, ctx }: PageItemProps) {
   const expanded = ctx.open.has(item.id);
   const hasChildren = item.children.length > 0;
   const expandable = item.folder || hasChildren;
-  const indent = { paddingLeft: 8 + depth * 14 };
+  const indent = rowIndent(depth);
   const common = { "data-tree-id": item.id, "aria-level": depth + 1, "aria-posinset": index, "aria-setsize": size } as const;
 
   const label = (
@@ -152,7 +153,7 @@ function PageItem({ item, depth, index, size, ctx }: PageItemProps) {
         aria-current={selected ? "page" : undefined}
         {...(expandable ? { "aria-expanded": expanded } : {})}
         {...common}
-        className="tree-item"
+        className={selected ? "tree-item raised-chip" : "tree-item"}
         data-kind={item.folder ? "folder" : "page"}
         data-target={(item.folder && ctx.target === item.id) || undefined}
         data-dragging={ctx.dnd.dragging === item.id || undefined}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Rename, folders, drag and drop and keyboard order in the workspace tree (ADR-0016, Phase 3b AC 1, 8, 9).
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createEvent, fireEvent } from "@testing-library/react";
@@ -16,6 +16,7 @@ import { th as sharedTh } from "@thoth/app-ui/strings/index.ts";
 import { chooseOption, selectLabels } from "../../../packages/app-ui/test/support/select.ts";
 
 const dirs = tempDirs();
+const REPO = join(import.meta.dirname, "../../..");
 let root: string;
 
 const LOCAL: FakeServerConfig = { url: "http://127.0.0.1:8080", name: "Team server", tokens: ["thoth_pat_good"], account: { id: "usr_me", displayName: "Ada" } };
@@ -474,6 +475,34 @@ describe("Private Space tree", () => {
   }
   const rows = (tree: HTMLElement) => within(tree).getAllByRole("treeitem").map((i) => i.textContent);
   const orderFile = async (app: Harness) => JSON.parse(await app.read(".thoth/order.json")) as { version: 1; folders: Record<string, string[]> };
+
+  it("indents child rows one --thoth-indent (24px) per level, and the current row is the raised chip (spec 5.2)", async () => {
+    const { app, tree } = await open();
+    await waitFor(() => expect(within(tree).getByRole("treeitem", { name: "Alpha" }).getAttribute("aria-current")).toBe("page"));
+    await app.user.click(within(tree).getByRole("treeitem", { name: "Docs" }));
+    const notes = await within(tree).findByRole("treeitem", { name: "Notes" });
+    const depth = (name: string) => within(tree).getByRole("treeitem", { name }).style.getPropertyValue("--tree-depth");
+    expect([depth("Docs"), depth("Alpha"), depth("Notes")]).toEqual(["0", "0", "1"]);
+    const css = await readFile(join(REPO, "packages/app-ui/src/shell.css"), "utf8");
+    expect(css).toContain("padding-left: calc(var(--thoth-space-2) + var(--tree-depth, 0) * var(--thoth-indent))");
+    expect(await readFile(join(REPO, "packages/ui/src/tokens.css"), "utf8")).toMatch(/--thoth-indent: 24px;/);
+    // One raised chip: the current page's row, the same look as the current tab (--thoth-selected-shadow).
+    expect([...tree.querySelectorAll(".raised-chip")]).toEqual([within(tree).getByRole("treeitem", { name: "Alpha" })]);
+    expect(css).toMatch(/\.tree-item\.raised-chip \{[^}]*box-shadow: var\(--thoth-selected-shadow\)/);
+    await app.user.click(notes);
+    await waitFor(() => expect([...tree.querySelectorAll(".raised-chip")]).toEqual([notes]));
+  });
+
+  it("indents a workspace's pages the same way, with the raised chip on the open one", async () => {
+    const { app, group } = await workspace([{ title: "Plan" }, { title: "Steps", parent: "Plan" }]);
+    const plan = within(group).getByRole("treeitem", { name: /^Plan/ });
+    expect(plan.style.getPropertyValue("--tree-depth")).toBe("1");
+    await app.user.click(plan);
+    await waitFor(() => expect(plan.classList.contains("raised-chip")).toBe(true));
+    const steps = await within(group).findByRole("treeitem", { name: "Steps" });
+    expect(steps.style.getPropertyValue("--tree-depth")).toBe("2");
+    expect(steps.classList.contains("raised-chip")).toBe(false);
+  });
 
   it("lists folders first, then pages A–Z, until an order is given; empty folders show too", async () => {
     const { tree } = await open();

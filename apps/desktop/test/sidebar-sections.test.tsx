@@ -70,7 +70,7 @@ describe("sidebar sections", () => {
     await app.user.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");
     expect(sectionNames()).toEqual(["Server Team server", `Private Space ${privateName()}`]);
     await waitFor(() => expect(document.activeElement).toBe(grip(privateRegion())));
-    expect(said()).toBe(`${privateName()} moved to position 2 of 2`);
+    expect(said()).toBe("Pages moved to position 2 of 2");
     expect(loadSidebarLayout(root).order).toEqual([`server:${server}`, "private"]);
     await app.user.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}"); // already last: nothing
     expect(sectionNames()).toEqual(["Server Team server", `Private Space ${privateName()}`]);
@@ -93,7 +93,7 @@ describe("sidebar sections", () => {
     const app = await start();
     grip(privateRegion()).focus();
     await app.user.keyboard("{Shift>}{F10}{/Shift}");
-    expect(screen.getByRole("menu", { name: `Section: ${privateName()}` })).toBeTruthy();
+    expect(screen.getByRole("menu", { name: "Section: Pages" })).toBeTruthy();
   });
 
   it("comes back in the stored order when the Private Space opens again; ids that are not there are skipped", async () => {
@@ -113,7 +113,7 @@ describe("sidebar sections", () => {
 
   it("a section folds away and unfolds from its name, and that is kept", async () => {
     const app = await start();
-    const toggle = within(privateRegion()).getByRole("button", { name: privateName() });
+    const toggle = within(privateRegion()).getByRole("button", { name: "Pages" });
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     await app.user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -151,7 +151,7 @@ describe("dragging a section by its header", () => {
     expect(sectionNames()).toEqual(["Server Team server", `Private Space ${privateName()}`]);
     expect(loadSidebarLayout(root).order).toEqual([`server:${server}`, "private"]);
     expect(shift(region("Server Team server"))).toBe("");
-    expect(said()).toBe(`${privateName()} moved to position 2 of 2`);
+    expect(said()).toBe("Pages moved to position 2 of 2");
     expect(animate).not.toHaveBeenCalled(); // both are already where they are shown
   });
 
@@ -207,6 +207,6 @@ describe("dragging a section by its header", () => {
     pointer("pointerMove", window, 12);
     pointer("pointerUp", window, 12);
     fireEvent.click(g);
-    expect(screen.getByRole("menu", { name: `Section: ${privateName()}` })).toBeTruthy();
+    expect(screen.getByRole("menu", { name: "Section: Pages" })).toBeTruthy();
   });
 });

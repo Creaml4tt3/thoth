@@ -4,7 +4,7 @@
    scrollable, so a wheel or a scrollIntoView could move the sidebar and tab bar off screen. `hidden` first for WebKit
    versions without `clip`. */
 .shell { position: relative; display: grid; grid-template-columns: var(--thoth-sidebar-width) 1fr; height: 100%; overflow: hidden; overflow: clip; background: var(--thoth-bg); color: var(--thoth-ink-primary); }
-.sidebar { background: var(--thoth-bg-sidebar); border-right: 1px solid var(--thoth-border); padding: 12px 8px; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.sidebar { background: var(--thoth-bg-sidebar); border-right: 1px solid var(--thoth-border); padding: var(--thoth-space-3) var(--thoth-space-2) var(--thoth-space-2); display: flex; flex-direction: column; gap: var(--thoth-space-2); min-height: 0; font: var(--thoth-text-chrome); }
 /* Narrow, as in a desktop window zoomed to 200% (WCAG 1.4.10): the sidebar sits above the page, as on the web (web.css). */
 @media (max-width: 600px) {
   .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
@@ -23,19 +23,25 @@
 .shell[data-resizing] { cursor: col-resize; user-select: none; -webkit-user-select: none; }
 .shell[data-resizing] .sidebar, .shell[data-resizing] .main, .shell[data-resizing] .sidebar-resizer::after { transition: none; }
 .ws { display: flex; gap: 8px; align-items: center; padding: 6px 8px; font-weight: 600; letter-spacing: -0.03em; }
-.search-trigger { display: flex; justify-content: space-between; align-items: center; margin: 8px 4px 8px; padding: 6px 10px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-hover); border: 0; color: var(--thoth-ink-secondary); text-align: left; transition: background-color var(--thoth-dur-fast) var(--thoth-ease-out); }
-.search-trigger:hover { background: var(--thoth-bg-active); }
-.search-trigger kbd { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
+/* Search (spec 5.2): a 32px field-like button on the 16px edge, ⌘K at its end. */
+.search-trigger { display: flex; align-items: center; gap: var(--thoth-space-2); flex: none; min-height: var(--thoth-control); margin: 0; padding: 0 var(--thoth-space-2); border-radius: var(--thoth-radius-md); background: var(--thoth-bg-hover); border: 0; font: inherit; color: var(--thoth-ink-secondary); text-align: left; }
+.search-trigger:hover { background: var(--thoth-bg-active); color: var(--thoth-ink-primary); }
+.search-trigger kbd { margin-inline-start: auto; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
 .sec { padding: 10px 8px 4px; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .sec-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-wrap { flex: 1; min-height: 0; overflow: auto; }
 .tree-wrap ul { list-style: none; margin: 0; padding: 0; }
 .tree-empty { padding: 4px 8px; }
 div.tree-empty > p { margin: 0 0 6px; }
-.tree-item { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 4px; width: 100%; padding: 4px 8px; border-radius: var(--thoth-radius-sm); color: var(--thoth-ink-secondary); white-space: nowrap; overflow: hidden; transition: background-color var(--thoth-dur-instant) var(--thoth-ease-out), color var(--thoth-dur-fast) var(--thoth-ease-out), box-shadow var(--thoth-dur-fast) var(--thoth-ease-out), opacity var(--thoth-dur-fast) var(--thoth-ease-out); }
-.tree-item:hover { background: var(--thoth-bg-hover); }
+/* Tree rows (spec 5.2): 28px, 13px chrome text, 8px corners, one --thoth-indent (24px) per level (`rowIndent`,
+   order/TreeList.tsx). A min-height, not a height, so Thai marks above and below are never cut. The current page is a
+   raised paper chip (.raised-chip, below). Hover shows at once and fades out; a pointer press shrinks the row a little. */
+.tree-item { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 4px; width: 100%; min-height: var(--thoth-row); padding: 0 var(--thoth-space-2); padding-left: calc(var(--thoth-space-2) + var(--tree-depth, 0) * var(--thoth-indent)); border-radius: var(--thoth-radius-md); color: var(--thoth-ink-secondary); white-space: nowrap; overflow: hidden; transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), color var(--thoth-dur-hover) var(--thoth-ease-out), box-shadow var(--thoth-dur-fast) var(--thoth-ease-out), opacity var(--thoth-dur-fast) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.tree-item:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); transition: box-shadow var(--thoth-dur-fast) var(--thoth-ease-out), opacity var(--thoth-dur-fast) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.tree-item:active:not(:focus-visible, [data-dragging], .tree-renaming) { transform: scale(var(--thoth-press-wide)); transition: box-shadow var(--thoth-dur-fast) var(--thoth-ease-out), opacity var(--thoth-dur-fast) var(--thoth-ease-out), transform var(--thoth-dur-press) var(--thoth-ease-out); }
 .tree-item:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
-.tree-item[aria-selected="true"] { background: var(--thoth-bg-active); color: var(--thoth-ink-primary); font-weight: 500; }
+.tree-item[aria-selected="true"] { color: var(--thoth-ink-primary); font-weight: 550; }
+.tree-item.raised-chip { background: var(--thoth-bg); box-shadow: var(--thoth-selected-shadow); }
 .tree-label { overflow: hidden; text-overflow: ellipsis; }
 /* Favorites (ADR-0027): rows like the tree's, with a small hint of their space, reordered by a pointer drag with a live
    preview (transforms only, nothing under reduced motion where the duration tokens are 0). */
@@ -71,8 +77,9 @@ div.tree-empty > p { margin: 0 0 6px; }
 .tree-collapse { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--thoth-dur-fast) var(--thoth-ease-emphasized), opacity var(--thoth-dur-fast) var(--thoth-ease-out); }
 .tree-collapse[data-state="closed"] { grid-template-rows: 0fr; opacity: 0; transition-timing-function: var(--thoth-ease-in), var(--thoth-ease-in); }
 .tree-collapse > ul { min-height: 0; overflow: hidden; }
-.side-actions { display: flex; align-items: center; gap: 4px; padding: 8px 4px 0; border-top: 1px solid var(--thoth-border); margin-top: 4px; }
-.side-end { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+/* The footer (spec 5.2): the bell and the gear, and at the end the Assistant's place (Task 13). No hairline above. */
+.side-actions { display: flex; align-items: center; gap: var(--thoth-space-1); flex: none; }
+.side-assistant { margin-inline-start: auto; }
 /* Clipped like the shell: an element with `overflow: hidden` can still be scrolled by a script or a scrollIntoView. */
 .main { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; overflow: clip; }
 .banner { margin: 8px 16px; }
@@ -99,7 +106,7 @@ div.tree-empty > p { margin: 0 0 6px; }
 .side-sections { display: flex; flex-direction: column; }
 .side-section { position: relative; border-radius: var(--thoth-radius-md); }
 .side-section + .side-section { margin-top: 6px; }
-.side-section > .sec { justify-content: flex-start; gap: 2px; padding: 6px 4px 4px 0; -webkit-user-select: none; user-select: none; }
+.side-section > .sec { justify-content: flex-start; gap: 2px; min-height: var(--thoth-row); padding: var(--thoth-space-1) 0 var(--thoth-space-1) 0; -webkit-user-select: none; user-select: none; }
 /* The grip is hidden and takes no room until the pointer is over the header (or it has keyboard focus, or its section is
    being dragged); it sits after the name, so appearing moves nothing that is read. A mouse click on the name leaves it
    hidden. On touch screens it is always shown. */
@@ -108,7 +115,8 @@ div.tree-empty > p { margin: 0 0 6px; }
 .sec-grip:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
 .sec-grip:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
 @media (hover: none) { .sec-grip { width: 24px; opacity: 1; } }
-.sec-toggle { all: unset; box-sizing: border-box; flex: 1; min-width: 0; min-height: 24px; display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: var(--thoth-radius-sm); color: var(--thoth-ink-secondary); font: var(--thoth-text-small); transition: color var(--thoth-dur-fast) var(--thoth-ease-out); }
+/* The name is a group label (spec 3.2): "PAGES", a server's name. Thai keeps its own case and spacing (tokens.css). */
+.sec-toggle { all: unset; box-sizing: border-box; flex: 1; min-width: 0; min-height: 24px; display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: var(--thoth-radius-sm); color: var(--thoth-ink-secondary); font: var(--thoth-text-label); letter-spacing: var(--thoth-tracking-label); text-transform: var(--thoth-label-case); transition: color var(--thoth-dur-hover) var(--thoth-ease-out); }
 .sec-toggle:hover { color: var(--thoth-ink-primary); }
 .sec-toggle .sec-name { min-width: 0; }
 .sec-toggle:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
@@ -372,14 +380,18 @@ div.tree-empty > p { margin: 0 0 6px; }
 .notif-time { grid-row: 1; grid-column: 3; align-self: baseline; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .notif-empty { padding: 16px 14px 18px; font: var(--thoth-text-small); text-wrap: pretty; }
 
-/* The brand row is Home's button (ADR-0029); the hide-sidebar button sits at its end. */
-.ws { padding: 2px 4px 2px 0; }
-.ws-home { all: unset; box-sizing: border-box; flex: 1; min-width: 0; min-height: 32px; display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-radius: var(--thoth-radius-md); transition: background-color var(--thoth-dur-fast) var(--thoth-ease-out); }
-.ws-home:hover { background: var(--thoth-bg-hover); }
+/* The space button (spec 5.2; the web's brand row): the 24px Moon Ibis, the space's name with its kind under it, and an
+   up-down chevron. The hide-sidebar button sits at its end. */
+.ws { padding: 0; }
+.ws-home { all: unset; box-sizing: border-box; flex: 1; min-width: 0; min-height: var(--thoth-control); display: flex; gap: var(--thoth-space-2); align-items: center; padding: var(--thoth-space-1) var(--thoth-space-2); border-radius: var(--thoth-radius-md); transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.ws-home:hover, .ws-home[aria-expanded="true"] { background: var(--thoth-bg-hover); transition: transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.ws-home:active:not(:focus-visible) { transform: scale(var(--thoth-press-wide)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
 .ws-home:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
-.ws-home[aria-expanded="true"] { background: var(--thoth-bg-active); }
-.ws-space { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; letter-spacing: 0; color: var(--thoth-ink-secondary); }
-.ws-space::before { content: "·"; margin-right: 6px; color: var(--thoth-ink-faint); }
+.ws-home .mark { color: var(--thoth-accent); }
+.ws-text { flex: 1; min-width: 0; display: grid; }
+.ws-space, .ws-kind { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: 0; }
+.ws-space { font-weight: 600; color: var(--thoth-ink-primary); }
+.ws-kind { font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
 .ws-caret { flex: none; margin-left: auto; color: var(--thoth-ink-tertiary); }
 /* The start of the tab bar: Show sidebar (while it is hidden) and Home. */
 .tab-start { flex: none; display: flex; align-items: center; gap: 2px; margin: 0 4px 3px 0; align-self: flex-end; }
@@ -469,7 +481,21 @@ div.tree-empty > p { margin: 0 0 6px; }
 .timeline-empty { display: grid; justify-items: center; gap: var(--thoth-space-2); padding: var(--thoth-space-16) var(--thoth-space-6) var(--thoth-space-12); text-align: center; }
 .timeline-empty h2 { margin: 0; font: var(--thoth-text-empty); letter-spacing: var(--thoth-tracking-heading); color: var(--thoth-ink-primary); }
 .timeline-empty p { margin: 0; max-width: 38ch; color: var(--thoth-ink-secondary); }
-/* The sidebar's Timeline entry, under search: a row like the trees' rows, at least 24px tall (WCAG 2.5.8). */
+/* The desktop sidebar's Home / Timeline / Board switch (spec 5.2, Sidebar.tsx): three toggle buttons on a 2px inset, the
+   current one under a raised pill. The pill slides on the spring only after a pointer click (data-slide); otherwise it
+   is simply there. Home's icon is the filled Moon Ibis, Moon when Home is current. */
+.views { position: relative; flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-hover); }
+.views-pill { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 8px) / 3); border-radius: var(--thoth-radius-sm); background: var(--thoth-bg); box-shadow: var(--thoth-selected-shadow); transform: translateX(calc(var(--view, 0) * (100% + 2px))); opacity: 0; pointer-events: none; }
+.views[data-current] > .views-pill { opacity: 1; }
+.views[data-slide] > .views-pill { transition: transform var(--thoth-dur-base) var(--thoth-ease-spring); }
+.views > button { all: unset; box-sizing: border-box; position: relative; z-index: 1; min-width: 0; min-height: var(--thoth-row); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px var(--thoth-space-1); border-radius: var(--thoth-radius-sm); font: var(--thoth-text-small); color: var(--thoth-ink-secondary); text-align: center; transition: color var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.views > button > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.views > button:hover, .views > button[aria-pressed="true"] { color: var(--thoth-ink-primary); transition: transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.views > button:active:not(:focus-visible) { transform: scale(var(--thoth-press-pill)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
+.views > button:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
+.views > button[aria-pressed="true"] .mark { color: var(--thoth-accent); }
+@media (forced-colors: active) { .views > button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+/* The web sidebar's Timeline entry, under search: a row like the trees' rows, at least 24px tall (WCAG 2.5.8). */
 .sidebar-link { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 0 4px 6px; padding: 4px 10px; border-radius: var(--thoth-radius-md); color: var(--thoth-ink-secondary); transition: background-color var(--thoth-dur-fast) var(--thoth-ease-out); }
 .sidebar-link:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
 .sidebar-link[aria-current="page"] { background: var(--thoth-bg-active); color: var(--thoth-ink-primary); }

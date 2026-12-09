@@ -17,7 +17,8 @@ const leaf = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop()
 const SHOWN = 6;
 
 /**
- * The logo row (0.2.6): "Thoth · <this Private Space> ▾". It opens one short menu to move between spaces: the recent
+ * The space button (0.2.6, spec 5.2): the Moon Ibis mark, the space's name with "Private Space" under it, and an up-down
+ * chevron. It opens one short menu to move between spaces: the recent
  * Private Spaces (this one checked), Open a folder you already use…, the workspaces (their section opens and the row takes focus), and
  * All Private Spaces, the full picker that the logo used to open (ADR-0029, amendment of 2026-10-29).
  */
@@ -75,13 +76,15 @@ export function SpaceSwitcher({ onHome, onSwitch }: { onHome(): void; onSwitch(r
         {...tip(t.switcher.tip)}
         onClick={() => void open()}
       >
-        <Mark size={18} />
-        <span className="ws-name">Thoth</span>{" "}
-        <span className="ws-space" title={connection.root}>
-          {connection.label}
+        <Mark size={24} />
+        <span className="ws-text">
+          <span className="ws-space" title={connection.root}>
+            {connection.label}
+          </span>{" "}
+          <span className="ws-kind">{t.spaceKind}</span>
         </span>
-        <svg className="ws-caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-          <path d="M2.5 3.8L5 6.3l2.5-2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        <svg className="ws-caret" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M5 6.5L8 3.5l3 3M5 9.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
       {menu && (

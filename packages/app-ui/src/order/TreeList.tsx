@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { TreeMotionContext } from "./TreeGroup.tsx";
 import { useRovingTabStop } from "./tree-keys.ts";
+
+/** A row's indent for its level (spec 5.2): shell.css adds one --thoth-indent (24px) per level after the 8px start. */
+export const rowIndent = (depth: number): CSSProperties => ({ "--tree-depth": depth }) as CSSProperties;
 
 interface Props {
   label: string;

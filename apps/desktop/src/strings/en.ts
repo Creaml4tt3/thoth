@@ -48,6 +48,10 @@ export const en = {
     search: "Search",
     local: "Local",
     pages: "Pages",
+    /** Under the space's name on the space button (spec 5.2). */
+    spaceKind: "Private Space",
+    /** The sidebar's Home / Timeline / Board switch (spec 5.2). */
+    views: "Views",
     pagesInSpace: "Pages in this Private Space",
     /**
      * The sidebar's sections (ADR-0019 amendment): each is a region named by what it holds, with a grip that is dragged
@@ -72,13 +76,13 @@ export const en = {
     /** A tab could not be moved to a new window (ADR-0019); the tab stays. */
     windowFailed: (reason: string) => `The tab could not be moved to a new window: ${reason}`,
     /**
-     * Home on the desktop (ADR-0029, amendment of 2026-10-28): the logo, the tab bar's house, Alt/Option+Shift+H and
-     * the palette close this Private Space in this window and show the picker. The logo's name starts with its word.
+     * Back to the Private Space picker (ADR-0029, amendment of 2026-10-28): the space button's menu, Alt/Option+Shift+H
+     * and the palette close this Private Space in this window and show the picker.
      */
     leave: "Back to Private Spaces",
-    /** The logo row (0.2.6): a menu to move between Private Spaces and workspaces. */
+    /** The space button (0.2.6, spec 5.2): a menu to move between Private Spaces and workspaces. */
     switcher: {
-      label: (space: string) => `Thoth, ${space}: switch spaces`, // starts with the visible words (WCAG 2.5.3)
+      label: (space: string) => `${space}, Private Space: switch spaces`, // starts with the visible words (WCAG 2.5.3)
       tip: "Switch Private Space or workspace",
       menu: "Switch space",
       openFolder: "Open a folder you already use…",
@@ -292,11 +296,11 @@ export const en = {
     skip: "Skip tour",
     steps: {
       tree: { title: "Your pages", body: "Every page and folder of this Private Space. Click one to open it, or drag it to put it in order." },
-      create: { title: "New page, new folder, import", body: "Make a page or a folder here, or bring in your notes from Notion or Obsidian." },
+      create: { title: "New pages and folders", body: "The + makes a page. Right-click Pages for a new folder, and type > import in search to bring in notes from Notion or Obsidian." },
       search: { title: "Search and commands", body: (keys: string) => `${keys} finds any page. Type > first to run a command by its name.` },
       editor: { title: "Write in blocks", body: "Type / on an empty line for the block menu. The handle at the left of a block moves it, or opens its menu." },
       tabs: { title: "Tabs", body: "Each page opens in a tab. Right-click a tab to pin it, or to split it to the right." },
-      home: { title: "Private Spaces", body: "The logo or the house closes this Private Space, with your edits saved, so you can open another." },
+      home: { title: "Private Spaces", body: "The space button at the top opens your other Private Spaces. Your edits are saved first." },
       assistant: { title: "The assistant", body: "Ask the assistant about your pages. It shows you every change before anything is written." },
     },
   },

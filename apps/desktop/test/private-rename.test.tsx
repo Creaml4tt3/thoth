@@ -277,9 +277,10 @@ describe("New folder", () => {
   /** The textbox the new folder is named in. */
   const naming = async (name: string) => (await screen.findByRole("textbox", { name: `Rename ${name}` })) as HTMLInputElement;
 
-  it("the sidebar button creates 'Untitled folder', 'Untitled folder 2'…, shows it and starts the rename", async () => {
+  // Cmd/Ctrl+Shift+N: the sidebar has no New folder button since spec 5.2 (the menus and ⌘K have it too).
+  it("Cmd/Ctrl+Shift+N creates 'Untitled folder', 'Untitled folder 2'…, shows it and starts the rename", async () => {
     const app = await start();
-    await app.user.click(screen.getByRole("button", { name: "New folder" }));
+    await app.user.keyboard("{Control>}{Shift>}N{/Shift}{/Control}");
     const first = await naming("Untitled folder");
     expect(first.value).toBe("Untitled folder");
     // Focus follows the field a frame later on a loaded machine.
@@ -291,7 +292,9 @@ describe("New folder", () => {
     expect(await rows()).toContain("Untitled folder");
     expect((await rowEl("Untitled folder")).getAttribute("title")).toBe("Folder · Empty");
 
-    await app.user.click(screen.getByRole("button", { name: "New folder" }));
+    // The shortcut would now go into the focused folder; the Pages header's menu makes one at the top level.
+    fireEvent.contextMenu(document.querySelector(".side-section[data-section='private'] > .sec")!);
+    await app.user.click(within(await screen.findByRole("menu", { name: /^Section:/ })).getByRole("menuitem", { name: "New folder" }));
     const second = await naming("Untitled folder 2");
     expect((await stat(join(root, "Untitled folder 2"))).isDirectory()).toBe(true);
     await app.user.clear(second);
@@ -386,7 +389,7 @@ describe("New folder", () => {
     const app = await openApp(root);
     await app.user.click(await screen.findByRole("button", { name: /start writing/i })); // an empty folder
     await screen.findByText("No pages yet.");
-    await app.user.click(await screen.findByRole("button", { name: "New folder" }));
+    await app.user.keyboard("{Control>}{Shift>}N{/Shift}{/Control}");
     await naming("Untitled folder");
     expect(await exists("Untitled folder")).toBe(true);
     expect(screen.queryByText("No pages yet.")).toBeNull();
@@ -399,11 +402,12 @@ describe("in Thai", () => {
     const app = await openApp(root);
     const tree = await screen.findByRole("tree", { name: th.shell.pagesInSpace });
     await within(tree).findByRole("treeitem", { name: "Docs" });
-    await app.user.click(screen.getByRole("button", { name: th.shell.newFolder }));
+    await app.user.keyboard("{Control>}{Shift>}N{/Shift}{/Control}");
     await screen.findByRole("textbox", { name: sharedTh.tree.renameLabel(th.shell.untitledFolder) });
     expect(await exists(th.shell.untitledFolder)).toBe(true);
     await app.user.keyboard("{Escape}");
-    await app.user.click(screen.getByRole("button", { name: th.shell.newFolder }));
+    fireEvent.contextMenu(document.querySelector(".side-section[data-section='private'] > .sec")!);
+    await app.user.click(within(await screen.findByRole("menu", { name: th.shell.sectionMenu(th.shell.pages) })).getByRole("menuitem", { name: sharedTh.tree.newFolder }));
     const second = await screen.findByRole("textbox", { name: sharedTh.tree.renameLabel(`${th.shell.untitledFolder} 2`) });
     expect(await exists(`${th.shell.untitledFolder} 2`)).toBe(true);
     // A refused name is explained in Thai.

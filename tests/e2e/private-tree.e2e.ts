@@ -169,3 +169,24 @@ test("the row menu of the last row of a long tree in a short window opens fully 
   expect(box.x + box.width).toBeLessThanOrEqual(view.width);
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
 });
+
+test("rows are 28px, a child row starts 24px further in, and the open page's row is the raised chip (spec 5.2)", async ({ page }) => {
+  await openVault(page);
+  await expect(current(page)).not.toHaveText("New tab"); // the first page opens, and its folder with it
+  if ((await row(page, "Docs").getAttribute("aria-expanded")) !== "true") await row(page, "Docs").click();
+  await row(page, "Notes").click();
+  await expect(current(page)).toHaveText("Notes");
+  const at = async (name: string) => {
+    const r = row(page, name);
+    const icon = (await r.locator(".tree-icon").first().boundingBox())!;
+    const box = (await r.boundingBox())!;
+    return { left: Math.round(icon.x), height: Math.round(box.height) };
+  };
+  const [docs, notes, plan] = [await at("Docs"), await at("Notes"), await at("Plan")];
+  expect(notes.left - docs.left).toBe(24);
+  expect(plan.left).toBe(docs.left);
+  expect([docs.height, notes.height, plan.height]).toEqual([28, 28, 28]);
+  const look = (name: string) => row(page, name).evaluate((el) => ({ chip: el.classList.contains("raised-chip"), shadow: getComputedStyle(el).boxShadow !== "none", font: getComputedStyle(el).fontSize }));
+  expect(await look("Notes")).toEqual({ chip: true, shadow: true, font: "13px" });
+  expect(await look("Plan")).toEqual({ chip: false, shadow: false, font: "13px" });
+});

@@ -176,8 +176,8 @@ for (const scheme of ["light", "dark"] as const) {
     await page.screenshot({ path: join(SHOTS, `reflow-360-${scheme}.png`) });
     await page.setViewportSize({ width: 1200, height: 800 });
 
-    // The logo's menu (0.2.6), All Private Spaces: the edit is written, and the picker lists this Private Space first.
-    await page.locator("aside.sidebar").getByRole("button", { name: /^Thoth, / }).click();
+    // The space button's menu (0.2.6), All Private Spaces: the edit is written, and the picker lists this Private Space first.
+    await page.locator("aside.sidebar").getByRole("button", { name: /, Private Space: switch spaces$/ }).click();
     const switcher = page.getByRole("menu", { name: "Switch space" });
     await expect(switcher.getByRole("menuitemradio", { name: "Vault" })).toHaveAttribute("aria-checked", "true");
     await settled(page);
@@ -211,7 +211,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.locator("aside.sidebar .ws-home").focus();
     await page.screenshot({ path: join(SHOTS, `logo-focus-${scheme}.png`), clip: { x: 0, y: 0, width: 600, height: 60 } });
 
-    // The sidebar hidden: the Show button and the house (back to Private Spaces) at the start of the tab bar.
+    // The sidebar hidden: the Show button at the start of the tab bar (the house is gone, spec 5.2).
     await page.keyboard.press("ControlOrMeta+Backslash");
     await expect(page.getByRole("button", { name: "Show sidebar" })).toBeVisible();
     await page.mouse.move(600, 600);

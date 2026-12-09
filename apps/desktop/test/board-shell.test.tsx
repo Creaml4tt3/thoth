@@ -25,13 +25,13 @@ const tabNames = () => screen.queryAllByRole("tab").map((t) => t.textContent);
 const tree = () => screen.findByRole("tree", { name: "Pages in this Private Space" });
 
 describe("the Board in the app", () => {
-  it("the sidebar's Board link opens the Overview, once, and is current while it shows", async () => {
+  it("the sidebar's Board switch opens the Overview, once, and is pressed while it shows", async () => {
     const app = await openApp(root);
     await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
     const link = within(screen.getByRole("complementary", { name: "Sidebar" })).getByRole("button", { name: "Board" });
     await app.user.click(link);
     await waitFor(() => expect(tabNames()).toEqual(["Alpha", "Overview"]));
-    expect(link.getAttribute("aria-current")).toBe("page");
+    expect(link.getAttribute("aria-pressed")).toBe("true");
     expect(await screen.findByRole("application", { name: "Overview" })).toBeTruthy();
     await app.user.click(screen.getAllByRole("tab")[0]!);
     await app.user.click(link);

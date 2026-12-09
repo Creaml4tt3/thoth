@@ -19,7 +19,7 @@ import { formatChordShort, currentPlatform } from "@thoth/app-ui/keyboard/shortc
 import { RenameInput, RenameRejected } from "@thoth/app-ui/order/RenameInput.tsx";
 import { clearReorder, usePendingReorder, type ReorderRequest } from "@thoth/app-ui/order/reorder-request.ts";
 import { TreeGroup } from "@thoth/app-ui/order/TreeGroup.tsx";
-import { TreeList } from "@thoth/app-ui/order/TreeList.tsx";
+import { rowIndent, TreeList } from "@thoth/app-ui/order/TreeList.tsx";
 import { focusTreeItem, focusTreeItemSoon, treeKeyDown } from "@thoth/app-ui/order/tree-keys.ts";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { tipIfClipped } from "@thoth/app-ui/ui/Tooltip.tsx";
@@ -551,7 +551,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
   ];
 
   const row = (node: TreeNode, depth: number, index: number, size: number) => {
-    const indent = { paddingLeft: 8 + depth * 14 };
+    const indent = rowIndent(depth);
     const common = { "data-tree-id": node.path, "aria-level": depth + 1, "aria-posinset": index, "aria-setsize": size } as const;
     const keys = (event: KeyboardEvent<HTMLElement>) =>
       treeKeyDown(event, {
@@ -628,7 +628,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
             aria-selected={isCurrent}
             aria-current={isCurrent ? "page" : undefined}
             {...common}
-            className="tree-item"
+            className={isCurrent ? "tree-item raised-chip" : "tree-item"}
             data-kind="page"
             data-dragging={dnd.dragging === node.path || undefined}
             style={indent}

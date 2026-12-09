@@ -64,7 +64,7 @@ import { HomeView, type HomeRow, type HomeToday } from "@thoth/app-ui/home/HomeV
 import { TimelineView, type TimelineSource } from "@thoth/app-ui/timeline/TimelineView.tsx";
 import { privateTimelineItems } from "@thoth/app-ui/timeline/timeline.ts";
 import { workspaceTimelineSources } from "@thoth/app-ui/timeline/sources.ts";
-import { TIMELINE } from "@thoth/app-ui/tabs/model.ts";
+import { BLANK, TIMELINE } from "@thoth/app-ui/tabs/model.ts";
 import { collisionKey } from "@thoth/domain";
 import { msUntilMidnight, openOrStartToday } from "./today.ts";
 import { DEFAULT_DAILY, dailyPath, readDailySettings, readObsidianDailySettings, type DailySettings } from "@thoth/local-store";
@@ -627,7 +627,7 @@ export function Shell() {
       <div className="frame-top" aria-hidden="true" {...dragRegion}>
         <SkyLine />
       </div>
-      <Sidebar hidden={side} favorites={favorites} pages={pages ?? []} current={path} currentRemote={remote} currentRun={target.kind === "agent-run" ? target.run : null} onSearch={() => setDialog({ kind: "search" })} onNewPage={() => requestNewPage()} onNewFolder={() => requestNewFolder()} onPageFromPdf={host.modules ? () => setDialog({ kind: "pdf" }) : undefined} onTransfer={transfer} notificationsOpen={notificationsOpen} onNotificationsOpen={setNotificationsOpen} onHome={leave} onSwitch={switchTo} onTimeline={openTimeline} timelineOpen={target.kind === "timeline"} onBoard={openBoard} boardOpen={target.kind === "board"} />
+      <Sidebar hidden={side} favorites={favorites} pages={pages ?? []} current={path} currentRemote={remote} currentRun={target.kind === "agent-run" ? target.run : null} onSearch={() => setDialog({ kind: "search" })} onNewPage={() => requestNewPage()} onPageFromPdf={host.modules ? () => setDialog({ kind: "pdf" }) : undefined} onTransfer={transfer} notificationsOpen={notificationsOpen} onNotificationsOpen={setNotificationsOpen} onHome={leave} onSwitch={switchTo} onHomeView={() => tabs.open(BLANK)} homeOpen={target.kind === "blank"} onTimeline={openTimeline} timelineOpen={target.kind === "timeline"} onBoard={openBoard} boardOpen={target.kind === "board"} />
       <main className="main">
         <Panes
           tabs={tabs}
@@ -649,7 +649,6 @@ export function Shell() {
               onCloseOthers={(id) => tabs.closeOthers(id)}
               menuExtras={(id) => [...pane.menuItems(id), ...tabMenuExtras(id)]}
               notice={pane.index === tabs.layout.active ? tabNotice : null}
-              {...(pane.index === 0 ? { onHome: leave, homeLabel: t.leave } : {})}
               {...(pane.index === 0 && side.hidden ? { onShowSidebar: () => side.setHidden(false), showSidebarRef: side.showRef } : {})}
               {...(windows ? { onDetach: moveToWindow } : {})}
               dragRegion={overlay}
