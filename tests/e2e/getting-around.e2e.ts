@@ -176,14 +176,39 @@ for (const scheme of ["light", "dark"] as const) {
     await page.screenshot({ path: join(SHOTS, `reflow-360-${scheme}.png`) });
     await page.setViewportSize({ width: 1200, height: 800 });
 
-    // The space button's menu (0.2.6), All Private Spaces: the edit is written, and the picker lists this Private Space first.
+    // The space button's menu (0.2.6), Browse Private Spaces: the edit is written, and the picker lists this Private Space first.
     await page.locator("aside.sidebar").getByRole("button", { name: /, Private Space: switch spaces$/ }).click();
     const switcher = page.getByRole("menu", { name: "Switch space" });
     await expect(switcher.getByRole("menuitemradio", { name: "Vault" })).toHaveAttribute("aria-checked", "true");
+    // Spec 5.4: on the checked row, 4 px under the button, its edge on the button's.
+    await expect(switcher.getByRole("menuitemradio", { name: "Vault" })).toBeFocused();
+    const spaceButton = page.locator("aside.sidebar .ws-home");
+    await settled(page); // the pop-in scales it
+    expect(Math.round((await switcher.boundingBox())!.y - ((await spaceButton.boundingBox())!.y + (await spaceButton.boundingBox())!.height))).toBe(4);
+    expect(Math.round((await switcher.boundingBox())!.x)).toBe(Math.round((await spaceButton.boundingBox())!.x));
+    // Type to find picks the first row starting with the letters; they are forgotten after 500 ms.
+    await page.keyboard.type("br");
+    await expect(switcher.getByRole("menuitem", { name: /^Browse Private Spaces/ })).toBeFocused();
+    await expect(switcher.locator(".ctx-typed")).toHaveText("br");
+    await expect(switcher.locator(".ctx-typed")).toHaveCount(0, { timeout: 2000 });
+    await page.keyboard.type("a");
+    await expect(switcher.getByRole("menuitem", { name: "Add a Private Space" })).toBeFocused();
+    // Tab leaves through the button: the next stop after it (Hide sidebar), and Shift+Tab the one before it.
+    await page.keyboard.press("Tab");
+    await expect(switcher).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Hide sidebar" })).toBeFocused();
+    await spaceButton.focus();
+    await page.keyboard.press("Enter");
+    await expect(switcher.getByRole("menuitemradio", { name: "Vault" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(switcher).toHaveCount(0);
+    await expect(spaceButton).not.toBeFocused();
+    expect(await page.evaluate(() => document.querySelector("aside.sidebar")!.contains(document.activeElement))).toBe(false);
+    await spaceButton.click();
     await settled(page);
     expect(await axe(page, ".ctx-menu")).toEqual([]);
     await page.screenshot({ path: join(SHOTS, `switcher-${scheme}.png`), clip: { x: 0, y: 0, width: 420, height: 320 } });
-    await switcher.getByRole("menuitem", { name: /^All Private Spaces/ }).click();
+    await switcher.getByRole("menuitem", { name: /^Browse Private Spaces/ }).click();
     const choose = page.getByRole("button", { name: START });
     await expect(choose).toBeFocused();
     await expect(page.getByRole("tablist")).toHaveCount(0);
