@@ -150,10 +150,32 @@ describe("no Home tab on the desktop", () => {
     await waitFor(() => expect(titles("Recent")).toEqual(["Beta", "Alpha"]));
     expect(within(within(view).getByRole("list", { name: "Recent" })).getAllByRole("button")[0]!.textContent).toContain("Local");
     await waitFor(() => expect(titles("Favorites")).toEqual(["Beta"]));
+    expect(within(view).getByRole("list", { name: "Favorites" }).querySelector("time")).toBeNull(); // no time column there
     // Kept per Private Space in localStorage, by path.
     expect(localStorage.getItem(`thoth.desktop.recent.${root}`)).toContain('"path":"Beta.md"');
     await app.user.click(within(within(view).getByRole("list", { name: "Recent" })).getByRole("button", { name: /^Alpha/ }));
     await waitFor(() => expect(tabNames()).toEqual(["Beta", "Alpha"]));
+  });
+
+  it("a new tab is one column: the crumb with tonight's Moon, the greeting, the Today card, then Recent with when each was opened", async () => {
+    const app = await start();
+    await app.user.click(await row("Beta"));
+    await waitFor(() => expect(current()).toBe("Beta"));
+    await app.user.keyboard("{Control>}t{/Control}");
+    const view = await screen.findByTestId("home");
+    const crumb = view.querySelector(".home-crumb")!;
+    expect(crumb.textContent).toMatch(/^Home(New moon|Waxing crescent|First quarter|Waxing gibbous|Full moon|Waning gibbous|Last quarter|Waning crescent) tonight$/);
+    expect(crumb.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(within(view).getByRole("heading", { level: 1, name: "Welcome back" })).toBeTruthy();
+    // The Today card still opens (or starts) today's page.
+    expect(within(view).getByRole("button", { name: /Start today's page|Open today's page/ })).toBeTruthy();
+    // Recent: the row's name starts with its title; its time column says when it was opened today.
+    const recent = await within(view).findByRole("list", { name: "Recent" });
+    await waitFor(() => expect(within(recent).getAllByRole("button")).toHaveLength(2));
+    const beta = within(recent).getByRole("button", { name: /^Beta/ });
+    const when = beta.querySelector("time.home-time")!;
+    expect(when.textContent).toMatch(/\d:\d\d/);
+    expect(Date.now() - new Date(when.getAttribute("datetime")!).getTime()).toBeLessThan(60_000);
   });
 
   it("a new tab drops a recent page that is gone", async () => {

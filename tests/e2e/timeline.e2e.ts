@@ -2,7 +2,8 @@
  * ADR-0051 rules 14, 15 and 17 on the real desktop UI (Chromium, real Rust host, the e2e bridge): the Timeline of a
  * Private Space lists its pages by day from the index, filters by tags (all must match) and says the count, Dated puts
  * a page under its frontmatter `date` and a daily note under its name, a row opens its page, and nothing is written.
- * Opened from the sidebar and from the command palette. It passes the accessibility check.
+ * Opened from the sidebar and from the command palette. It passes the accessibility check. The 0.15.0 layout (spec 5.6):
+ * label-style day labels and a 52px time column; Thai day labels keep their letters at 13px.
  */
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
@@ -79,6 +80,18 @@ test("Timeline lists Private Space pages by day, filters by tags, shows Dated, a
   await expect(page.getByRole("list", { name: "Today" }).getByRole("button", { name: /Plan/ })).toBeVisible();
   expect(await axe(page, ".timeline")).toEqual([]);
 
+  // The 0.15.0 layout (spec 5.6): day labels in the label style, rows on a 52px time column then the title, and no
+  // skeleton left behind once the list is there.
+  const plan = page.getByRole("list", { name: "Today" }).getByRole("button", { name: /^Plan/ });
+  expect(await plan.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ")[0])).toBe("52px");
+  const [time, title] = await Promise.all([plan.locator("time").boundingBox(), plan.locator(".home-row-title").boundingBox()]);
+  expect(time!.x).toBeLessThan(title!.x);
+  expect(await plan.locator("time").textContent()).toMatch(/\d:\d\d/);
+  const day = page.locator(".timeline h2").first();
+  expect(await day.evaluate((el) => [getComputedStyle(el).textTransform, getComputedStyle(el).fontSize])).toEqual(["uppercase", "11px"]);
+  await expect(page.getByTestId("timeline-skeleton")).toHaveCount(0);
+  await expect(page.locator(".timeline-body")).not.toHaveAttribute("aria-busy", "true");
+
   // Tags: every selected tag must match; the count is said politely.
   const tags = page.getByRole("group", { name: "Filter by tag" });
   await tags.getByRole("button", { name: "#work" }).click();
@@ -111,4 +124,16 @@ test("Timeline lists Private Space pages by day, filters by tags, shows Dated, a
 
   // Listing never wrote a file.
   for (const [path, text] of Object.entries(FILES)) expect(await readFile(join(vault, path), "utf8"), path).toBe(text);
+});
+
+test("Thai day labels keep their own letters at 13px: no uppercase, no tracking (spec 3.8)", async ({ page }) => {
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Timeline", exact: true }).click();
+  await expect.poll(() => headings(page)).toHaveLength(2);
+  // The labels follow the document's language, as the app sets it for Thai.
+  await page.evaluate(() => (document.documentElement.lang = "th"));
+  const day = page.locator(".timeline h2").first();
+  const style = await day.evaluate((el) => { const s = getComputedStyle(el); return { transform: s.textTransform, tracking: s.letterSpacing, size: s.fontSize }; });
+  expect(style.transform).toBe("none");
+  expect(Number.parseFloat(style.tracking) || 0).toBe(0); // "0px" or "normal"
+  expect(style.size).toBe("13px");
 });

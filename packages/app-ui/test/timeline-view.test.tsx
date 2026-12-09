@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // The Timeline view (ADR-0051 rules 14, 16, 17): day headings, rows that open pages, Edited / Dated and tag toggles
-// (pressed state), the polite count after a filter change, a workspace without `page-tags`, and Thai dates.
-import { cleanup, render, screen, within } from "@testing-library/react";
+// (pressed state), the polite count after a filter change, a workspace without `page-tags`, and Thai dates. Loading
+// (spec 5.6): a quick load shows no skeleton, a slow one shows it from 200ms for at least 400ms, then fades to the list.
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StringsContext, th } from "../src/strings/index.ts";
 import { TimelineView, type TimelineSource } from "../src/timeline/TimelineView.tsx";
 import type { TimelineItem } from "../src/timeline/timeline.ts";
@@ -104,7 +105,16 @@ describe("TimelineView", () => {
     expect(screen.getByText("Loading pages…")).toBeTruthy();
     cleanup();
     render(<TimelineView sources={[source({ items: [] })]} now={now} />);
-    expect(screen.getByText("No pages yet.")).toBeTruthy();
+    // The empty state: a title (650/18) and a line under it.
+    expect(screen.getByRole("heading", { level: 2, name: "No pages yet." }).closest(".timeline-empty")?.textContent).toContain("Pages you write show up here.");
+  });
+
+  it("puts the time in the first column but first in the row's name, and the folder after the title", () => {
+    render(<TimelineView sources={[source()]} now={now} />);
+    const row = within(screen.getByRole("list", { name: "Today" })).getByRole("button", { name: /^Plan/ });
+    expect(row.firstElementChild?.className).toBe("timeline-main");
+    expect(row.querySelector("time")?.textContent).toMatch(/9:00/);
+    expect(row.querySelector(".home-folder")?.textContent).toBe("· Work");
   });
 
   it("speaks Thai, with Buddhist-era dates", () => {
@@ -117,5 +127,64 @@ describe("TimelineView", () => {
     expect(days().slice(0, 2)).toEqual(["วันนี้", "เมื่อวาน"]);
     expect(days()[2]).toContain("2569");
     expect(within(screen.getByRole("group", { name: "แสดงหน้าตาม" })).getByRole("button", { name: "แก้ไขล่าสุด" })).toBeTruthy();
+  });
+});
+
+describe("TimelineView loading (spec 5.6, no skeleton flicker)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const at = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  const skeleton = () => screen.queryByTestId("timeline-skeleton");
+  const body = () => document.querySelector(".timeline-body")!;
+
+  it("a load under 200ms never shows the skeleton, and the list comes without a fade", () => {
+    const { rerender } = render(<TimelineView sources={[source({ items: null })]} now={now} />);
+    expect(body().getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByText("Loading pages…")).toBeTruthy(); // said, though nothing is drawn yet
+    at(150);
+    expect(skeleton()).toBeNull();
+    rerender(<TimelineView sources={[source()]} now={now} />);
+    expect(skeleton()).toBeNull();
+    expect(screen.getByRole("list", { name: "Today" })).toBeTruthy();
+    at(1000);
+    expect(skeleton()).toBeNull();
+    expect(body().hasAttribute("data-swap")).toBe(false);
+    expect(body().hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("a slow load shows the skeleton from 200ms, keeps it at least 400ms, then fades to the list once", () => {
+    const { rerender } = render(<TimelineView sources={[source({ items: null })]} now={now} />);
+    at(199);
+    expect(skeleton()).toBeNull();
+    at(1); // 200ms
+    expect(skeleton()).not.toBeNull();
+    at(50); // 250ms: the pages arrive
+    rerender(<TimelineView sources={[source()]} now={now} />);
+    expect(skeleton()).not.toBeNull();
+    expect(screen.queryByRole("list", { name: "Today" })).toBeNull();
+    at(349); // 599ms
+    expect(skeleton()).not.toBeNull();
+    at(1); // 600ms: shown for 400ms
+    expect(skeleton()).toBeNull();
+    expect(screen.getByRole("list", { name: "Today" })).toBeTruthy();
+    expect(body().hasAttribute("data-swap")).toBe(true); // the 120ms fade, set once
+    // A filter change after that (by key or pointer) keeps the same body and its attribute: the fade never runs again.
+    const before = body();
+    fireEvent.click(within(screen.getByRole("group", { name: "Filter by tag" })).getByRole("button", { name: "#home" }));
+    expect(screen.getByRole("list", { name: "Sunday, November 1, 2026" })).toBeTruthy();
+    expect(body()).toBe(before);
+    expect(body().hasAttribute("data-swap")).toBe(true);
+  });
+
+  it("draws the skeleton in the rows' shape: day labels, then rows on the same 52px grid as a real row", () => {
+    render(<TimelineView sources={[source({ items: null })]} now={now} />);
+    at(200);
+    const days = skeleton()!.querySelectorAll(".timeline-day");
+    expect(days.length).toBe(3);
+    for (const day of days) {
+      expect(day.getAttribute("aria-hidden")).toBe("true");
+      expect(day.firstElementChild?.className).toBe("timeline-skeleton-day");
+      for (const row of day.querySelectorAll(".timeline-skeleton-row")) expect(row.classList.contains("timeline-row")).toBe(true);
+    }
   });
 });

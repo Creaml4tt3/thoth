@@ -182,10 +182,10 @@ export function WorkspaceApp({ env, directory, capabilities, account, signOut, s
   useEffect(() => recentStore.prune((ref) => ref.kind === "workspace" && remoteGone(state, ref)), [recentStore, state]);
   const shownRecent = recent.slice(0, RECENT_SHOWN);
   const homeWords = { untitled: t.tabs.untitled, pending: t.tabs.loading };
-  const homeRecent: HomeRow[] = shownRecent.flatMap(({ ref }) => {
+  const homeRecent: HomeRow[] = shownRecent.flatMap(({ ref, at }) => {
     if (ref.kind !== "workspace") return [];
     const page = { server: ref.server, workspace: ref.workspace, page: ref.page };
-    return [{ id: `${ref.workspace}\n${ref.page}`, ...workspaceRow(state, page, homeWords), open: (o: { newTab: boolean }) => openPage(page, o.newTab ? { newTab: true } : undefined) }];
+    return [{ id: `${ref.workspace}\n${ref.page}`, ...workspaceRow(state, page, homeWords), at, open: (o: { newTab: boolean }) => openPage(page, o.newTab ? { newTab: true } : undefined) }];
   });
   const homeFavorites: HomeRow[] = favorites.items.flatMap((item) => {
     const ref = workspaceRefOf(item.key);

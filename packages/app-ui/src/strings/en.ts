@@ -841,6 +841,18 @@ export const en = {
     todayFailed: (reason: string) => `Today's page could not be made: ${reason}`,
     /** The link to the Timeline (ADR-0051). */
     timeline: "Timeline",
+    /** The crumb line's Moon (spec 5.5): its phase on the night of the local date. */
+    tonight: (phase: string) => `${phase} tonight`,
+    moonPhases: {
+      new: "New moon",
+      waxingCrescent: "Waxing crescent",
+      firstQuarter: "First quarter",
+      waxingGibbous: "Waxing gibbous",
+      full: "Full moon",
+      waningGibbous: "Waning gibbous",
+      lastQuarter: "Last quarter",
+      waningCrescent: "Waning crescent",
+    },
   },
 
   /** Timeline (ADR-0051 rules 14–17): pages by date, newest first, grouped by day. */
@@ -866,7 +878,9 @@ export const en = {
     /** Said politely after a filter changes. */
     count: (n: number) => (n === 1 ? "1 page shown" : `${n.toLocaleString("en")} pages shown`),
     empty: "No pages yet.",
+    emptyLead: "Pages you write show up here.",
     emptyFiltered: "No page has all the selected tags.",
+    emptyFilteredLead: "Turn off a tag to see more pages.",
     loading: "Loading pages…",
     /** A workspace on a server without `page-tags`. */
     noTags: "This server doesn't share tags or dates, so pages are listed by when they were edited. Its owner can update it to Thoth 0.7.0 or later.",
