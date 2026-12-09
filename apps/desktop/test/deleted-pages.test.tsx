@@ -64,6 +64,16 @@ describe("Deleted pages", () => {
     await waitFor(() => expect(options(dialog).map((o) => o.querySelector(".history-who")?.textContent)).toEqual(["Notes/Other.md"]));
   });
 
+  it("with nothing deleted, focus stays in the dialog when the list goes, and Escape closes it", async () => {
+    history.deletedPages = [];
+    const app = await start();
+    const dialog = await openDeleted(app);
+    await within(dialog).findByText("No deleted pages have history on this computer.");
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    await app.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Deleted pages" })).toBeNull());
+  });
+
   it("brings a page back at its old path, making its folder, and opens it", async () => {
     const app = await start();
     const dialog = await openDeleted(app);
