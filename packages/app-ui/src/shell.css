@@ -514,8 +514,9 @@ html[data-os-effect] .shell:not([data-frame]) > .sidebar { background-color: var
 .shell[data-frame] .tab[data-selected] { border-color: transparent; box-shadow: var(--thoth-selected-shadow); }
 /* The bar's empty space after the new-tab button: the window's drag region on macOS (TabBar.tsx), never under a tab. */
 .tab-fill { flex: 1 0 var(--thoth-space-6); align-self: stretch; }
-/* The bottom of the panel, kept for the card and toast stack (spec 5.8 and 5.12). Empty until something waits there. */
-.panel-stack { position: absolute; z-index: 20; left: 50%; bottom: var(--thoth-space-4); width: min(540px, calc(100% - var(--thoth-space-8))); translate: -50% 0; pointer-events: none; }
+/* The bottom of the panel: the card, and the toasts 10px above it (spec 5.8 and 5.12, ui.css). Empty until something
+   waits there. */
+.panel-stack { position: absolute; z-index: 20; left: 50%; bottom: var(--thoth-space-4); width: min(540px, calc(100% - var(--thoth-space-8))); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: var(--thoth-stack-gap); pointer-events: none; }
 
 /* The top of the sidebar ground: the sky line, and on macOS the row of the window buttons (the overlay title bar), which
    is the window's drag region. Over the sidebar's own top padding, so it covers none of its controls; under the

@@ -145,6 +145,9 @@
   --thoth-bar: 44px;
   --thoth-indent: 24px;
   --thoth-edge: 16px;
+  /* The bottom stack of the page panel: the toast sits this far above the card (spec 5.8), and its icon's circle. */
+  --thoth-stack-gap: 10px;
+  --thoth-badge: 20px;
 
   /* Motion — calm, quick, purposeful (see the "Motion" note at the end of this file).
      Durations: instant for dense list hovers, fast for popovers, tab and tree changes and colour changes, base for
