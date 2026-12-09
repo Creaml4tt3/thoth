@@ -1,5 +1,6 @@
 /**
- * Review of the changes connected apps proposed for this window's Private Space (ADR-0048), opened from the bell:
+ * Review of the changes connected apps proposed for this window's Private Space (ADR-0048), opened from the bell and
+ * from the waiting card's Review changes (spec 5.8):
  * per proposal the app's name, when, the page, a diff (the Agent Hub's, ADR-0007) and Apply / Decline, grouped by app
  * with "Apply all from <app>". Each Apply is checked on its own with compare-and-swap (`apply.ts`); a page that changed
  * meanwhile shows its diff against the page as it is now, to decline or to apply anyway on purpose.
@@ -15,7 +16,7 @@ import { applyProposal, currentPage, type CurrentPage } from "./apply.ts";
 import "../agents/agents.css";
 import "./connected-apps.css";
 
-interface Item {
+export interface Item {
   proposal: ConnectedAppProposalText;
   /** For a conflicted one: the page as it is now (null: no file there). */
   current?: CurrentPage | null;
@@ -23,7 +24,7 @@ interface Item {
 }
 
 /** The open proposals of the Private Space at `root`, with their text, oldest first. */
-async function load(apps: ConnectedApps, root: string, read: (path: string) => Promise<CurrentPage | null>): Promise<Item[]> {
+export async function load(apps: ConnectedApps, root: string, read: (path: string) => Promise<CurrentPage | null>): Promise<Item[]> {
   const { proposals } = await apps.proposals();
   const open = proposals.filter((p) => p.root === root && (p.status === "pending" || p.status === "conflicted"));
   const items = await Promise.all(

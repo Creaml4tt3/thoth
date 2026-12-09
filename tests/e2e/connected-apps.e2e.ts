@@ -1,9 +1,9 @@
 /**
  * Connected apps in the real desktop UI (ADR-0021; Chromium, the real Rust host through the dev bridge, and the real
  * `thoth-mcp` started as a child process, as an MCP client starts it). The user switches Connected apps on and shares
- * the Private Space; an app connects and Thoth asks Allow or Deny in the window; once allowed, the app searches (Thai
- * included) and reads a page, and Settings shows the app and its requests. Switched off, the app is told to switch it
- * on again. axe checks the section and the question.
+ * the Private Space; an app connects and Thoth asks Allow or Don't allow on a card in the window; once allowed, the app
+ * searches (Thai included) and reads a page, and Settings shows the app and its requests. Switched off, the app is
+ * told to switch it on again. axe checks the section and the question.
  *
  * It saves pictures of the Settings section and the question, light and dark, under tests/.tmp/mcp/ (git-ignored).
  */
@@ -119,16 +119,18 @@ test("switch on, allow an app, and it searches and reads through thoth-mcp; the 
     expect((init.result as { serverInfo: { name: string } }).serverInfo.name).toBe("thoth");
     const searching = client.request(1, "tools/call", { name: "search", arguments: { query: "แผน" } });
 
-    // Thoth asks in its window.
-    const dialog = page.getByRole("dialog", { name: "Let “Claude Desktop” read your notes?" });
-    await expect(dialog).toBeVisible({ timeout: 10_000 });
-    await expect(dialog).toContainText("Notes");
-    await expect(dialog).toContainText("Apps name themselves");
-    await expect(dialog.getByRole("button", { name: "Deny" })).toBeFocused();
-    await expectAccessible(page, '[role="dialog"]');
-    await shoot(page, page.locator(".modal"), "prompt");
-    await dialog.getByRole("button", { name: "Allow" }).click();
-    await expect(dialog).toBeHidden();
+    // Thoth asks in its window, on a card at the bottom of the page that waits and never takes focus (spec 5.8).
+    const asked = page.getByRole("region", { name: "Waiting for you" }).getByRole("group", { name: "Let “Claude Desktop” read your notes?" });
+    await expect(asked).toBeVisible({ timeout: 10_000 });
+    await expect(asked).toContainText("Notes");
+    await expect(asked).toContainText("Apps name themselves");
+    await expect(asked.getByRole("button", { name: "Allow", exact: true })).not.toBeFocused();
+    await expect(asked.getByRole("button", { name: "Don’t allow" })).not.toBeFocused();
+    await expectAccessible(page, "[data-panel-stack]");
+    await shoot(page, page.locator(".wait"), "prompt");
+    await asked.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(asked).toBeHidden();
+    await expect(page.getByText("Claude Desktop may read your notes. Change this in Settings › Connected apps.")).toBeVisible();
 
     const search = result(await searching);
     expect(search.isError).toBeFalsy();

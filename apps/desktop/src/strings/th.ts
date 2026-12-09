@@ -600,9 +600,6 @@ export const th: DesktopStrings = {
       body: (spaces) => `แอปนี้จะค้นหาและอ่านหน้าใน ${spaces} ได้ แต่แก้ไขอะไรไม่ได้ถ้าคุณไม่ได้ตรวจดูก่อน`, // REVIEW
       nothingShared: "ยังไม่ได้แชร์ Private Space ใด ติ๊กเลือกได้ที่ การตั้งค่า → แอปที่เชื่อมต่อ",
       caution: (app) => `แอปตั้งชื่อตัวเอง Thoth ตรวจสอบไม่ได้ว่าใช่ ${app} จริงหรือไม่ อนุญาตเฉพาะเมื่อคุณเพิ่งตั้งค่าแอปนี้เอง`,
-      later: "Thoth จะจำคำตอบของคุณไว้ เปลี่ยนได้ทุกเมื่อที่ การตั้งค่า → แอปที่เชื่อมต่อ",
-      allow: "อนุญาต",
-      deny: "ไม่อนุญาต",
     },
     // REVIEW: the strings below, for proposed changes (ADR-0048).
     mayPropose: "เสนอการแก้ไขได้", // REVIEW
@@ -665,9 +662,6 @@ export const th: DesktopStrings = {
     proposePrompt: {
       title: (app) => `ให้ “${app}” เสนอการแก้ไขไหม`, // REVIEW
       body: "แอปนี้ต้องการเสนอการแก้ไขหน้าของคุณ การแก้ไขแต่ละรายการจะรอให้คุณตรวจดูที่กระดิ่ง เป็นส่วนที่ต่างกันซึ่งคุณกดใช้หรือปฏิเสธได้ ไม่มีอะไรถูกเขียนจนกว่าคุณจะกดใช้", // REVIEW
-      later: "Thoth จะจำคำตอบของคุณไว้ เปลี่ยนได้ทุกเมื่อที่ การตั้งค่า → แอปที่เชื่อมต่อ ตรง “เสนอการแก้ไขได้”", // REVIEW
-      allow: "อนุญาตให้เสนอ", // REVIEW
-      deny: "ไม่อนุญาต", // REVIEW
     },
     proposals: {
       entry: (n) => `การแก้ไขที่เสนอมา ${count(n)} รายการรอตรวจ`, // REVIEW
@@ -1396,6 +1390,34 @@ export const th: DesktopStrings = {
       nested_archive: { title: "ไฟล์บีบอัดซ้อนกัน", explanation: "ไฟล์บีบอัดที่ซ้อนลึกเกินหนึ่งชั้นจะไม่ถูกเปิด" },
     },
     unknownWarning: "ตัวนำเข้ารายงานเรื่องนี้ ดูรายละเอียดของไฟล์ที่เกี่ยวข้องด้านล่าง",
+  },
+  waiting: {
+    region: "รอคุณอยู่", // REVIEW
+    app: "แอป", // REVIEW
+    later: "ไว้ทีหลัง", // REVIEW
+    expand: "ดูสิ่งที่รออยู่", // REVIEW
+    previous: "ก่อนหน้า", // REVIEW
+    next: "ถัดไป", // REVIEW
+    position: (at, of) => `${count(at)} จาก ${count(of)}`, // REVIEW
+    pill: (n) => `${count(n)} เรื่องรอคุณอยู่`, // REVIEW
+    review: "ตรวจดูการแก้ไข", // REVIEW
+    applyAll: "ใช้ทั้งหมด", // REVIEW
+    decline: "ปฏิเสธ", // REVIEW
+    allow: "อนุญาต", // REVIEW
+    deny: "ไม่อนุญาต", // REVIEW
+    more: (n) => `และอีก ${count(n)} รายการ`, // REVIEW
+    added: (n) => `เพิ่ม ${count(n)} บรรทัด`, // REVIEW
+    removed: (n) => `ลบ ${count(n)} บรรทัด`, // REVIEW
+    inSpace: (space) => `ใน ${space}`, // REVIEW
+    proposes: (app) => `${app} เสนอการแก้ไข`, // REVIEW
+    applied: (n) => `ใช้การแก้ไขแล้ว ${count(n)} รายการ`, // REVIEW
+    conflicted: (n) => `${count(n)} หน้าเปลี่ยนไปหลังจากที่เสนอมา จึงรอให้คุณตรวจดูก่อน`, // REVIEW
+    declined: (who) => `ปฏิเสธการแก้ไขของ ${who} แล้ว ไม่มีอะไรถูกเขียน`, // REVIEW
+    mayRead: (app) => `${app} อ่านโน้ตของคุณได้ เปลี่ยนได้ที่ การตั้งค่า › แอปที่เชื่อมต่อ`, // REVIEW
+    mayNotRead: (app) => `${app} อ่านโน้ตของคุณไม่ได้ เปลี่ยนได้ที่ การตั้งค่า › แอปที่เชื่อมต่อ`, // REVIEW
+    mayPropose: (app) => `${app} เสนอการแก้ไขได้ เปลี่ยนได้ที่ การตั้งค่า › แอปที่เชื่อมต่อ`, // REVIEW
+    mayNotPropose: (app) => `${app} เสนอการแก้ไขไม่ได้ เปลี่ยนได้ที่ การตั้งค่า › แอปที่เชื่อมต่อ`, // REVIEW
+    failed: (message) => `ทำไม่สำเร็จ: ${message}`, // REVIEW
   },
   templates: {
     row: "เริ่มจากแม่แบบ",

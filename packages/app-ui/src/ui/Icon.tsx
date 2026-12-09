@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
  * The icons of toolbars and icon buttons: hand-drawn on a 24-unit grid, shown at 16px, 1.8 stroke, round caps, `currentColor`
  * (the same style as the gear and the folder icons in the sidebar). Decorative: the button around one carries the name.
  */
-export type IconName = "page-plus" | "folder-plus" | "plus" | "close" | "gear" | "sparkle" | "select" | "done" | "blocks" | "text" | "copy" | "move-in" | "to-workspace" | "sign-out" | "shrink" | "expand" | "bell" | "grip" | "people" | "open-tab" | "star" | "pin" | "share" | "import" | "home" | "sidebar" | "search" | "page" | "moon" | "pen" | "folder" | "sun" | "server" | "plug" | "speech" | "keyboard" | "module" | "calendar" | "board" | "blocked" | "clock" | "more" | "archive";
+export type IconName = "page-plus" | "folder-plus" | "plus" | "close" | "gear" | "sparkle" | "select" | "done" | "blocks" | "text" | "copy" | "move-in" | "to-workspace" | "sign-out" | "shrink" | "expand" | "bell" | "grip" | "people" | "open-tab" | "star" | "pin" | "share" | "import" | "home" | "sidebar" | "search" | "page" | "moon" | "pen" | "folder" | "sun" | "server" | "plug" | "speech" | "keyboard" | "module" | "calendar" | "board" | "blocked" | "clock" | "more" | "archive" | "chevron-up" | "chevron-down" | "chevron-left" | "chevron-right";
 
 const DRAWINGS: Record<IconName, ReactNode> = {
   /** A box with a lid: backups (ADR-0059). */
@@ -258,6 +258,11 @@ const DRAWINGS: Record<IconName, ReactNode> = {
       <path d="M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
     </>
   ),
+  // Chevrons: fold and unfold, previous and next (the waiting card, spec 5.8).
+  "chevron-up": <path d="M7 14.5l5-5 5 5" />,
+  "chevron-down": <path d="M7 9.5l5 5 5-5" />,
+  "chevron-left": <path d="M14.5 7l-5 5 5 5" />,
+  "chevron-right": <path d="M9.5 7l5 5-5 5" />,
   // An arrow coming down into a tray: "bring pages in".
   import: (
     <>

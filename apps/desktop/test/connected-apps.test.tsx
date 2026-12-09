@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Connected apps (ADR-0021) in the desktop app, against a fake host: Settings → Connected apps (the switch, the
- * Private Spaces shared, the apps and their self-reported names, "Copy the setup", the request log), the Allow / Deny
- * question when a new app connects, and a window answering an app's request from its open Vault.
+ * Private Spaces shared, the apps and their self-reported names, "Copy the setup", the request log), the Allow / Don't
+ * allow card when a new app connects, and a window answering an app's request from its open Vault.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { DEFAULT_DAILY, dailyPath } from "@thoth/local-store";
@@ -187,37 +187,49 @@ describe("Settings → Connected apps", () => {
   });
 });
 
+/** The waiting card at the bottom of the page (spec 5.8), by its title. */
+const card = async (title: string) => within(await screen.findByRole("group", { name: title }));
+
 describe("A new app asks to read", () => {
-  it("is asked about in the window, and Allow is remembered by the host", async () => {
+  it("is asked about on a card in the window, which waits without taking focus, and Allow is remembered by the host", async () => {
     apps.state = { ...apps.state, enabled: true, listening: true, spaces: [root] };
     await open();
+    const before = document.activeElement;
     apps.connect("Claude Desktop");
-    const dialog = within(await screen.findByRole("dialog", { name: "Let “Claude Desktop” read your notes?" }));
-    expect(dialog.getByText(/search and read the pages of/)).toBeTruthy();
-    expect(dialog.getByText(/cannot change anything/)).toBeTruthy();
-    expect(dialog.getByText(/Apps name themselves/)).toBeTruthy();
-    await userClick(dialog.getByRole("button", { name: "Allow" }));
+    const asked = await card("Let “Claude Desktop” read your notes?");
+    expect(asked.getByText(/search and read the pages of/)).toBeTruthy();
+    expect(asked.getByText(/cannot change anything/)).toBeTruthy();
+    expect(asked.getByText(/Apps name themselves/)).toBeTruthy();
+    // No dialog, and focus stays where it was: the card waits (the app's request waits at the host meanwhile).
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(before);
+    expect(apps.calls.some((c) => c[0] === "decide")).toBe(false);
+    await userClick(asked.getByRole("button", { name: "Allow" }));
     expect(apps.calls).toContainEqual(["decide", "Claude Desktop", true]);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Let “Claude Desktop” read your notes?" })).toBeNull());
+    // The toast says where to change it.
+    expect(await screen.findByText("Claude Desktop may read your notes. Change this in Settings › Connected apps.")).toBeTruthy();
   });
 
-  it("Deny is an answer too; the next app waiting is asked about after it", async () => {
+  it("Don’t allow is an answer too; the next app waiting is the next card", async () => {
     apps.state = { ...apps.state, enabled: true, listening: true, spaces: [root] };
     await open();
     apps.connect("One");
     apps.connect("Two");
-    await userClick(within(await screen.findByRole("dialog", { name: "Let “One” read your notes?" })).getByRole("button", { name: "Deny" }));
+    const one = await card("Let “One” read your notes?");
+    expect(one.getByText("1 of 2")).toBeTruthy();
+    await userClick(one.getByRole("button", { name: "Don’t allow" }));
     expect(apps.calls).toContainEqual(["decide", "One", false]);
-    expect(await screen.findByRole("dialog", { name: "Let “Two” read your notes?" })).toBeTruthy();
+    expect(await card("Let “Two” read your notes?")).toBeTruthy();
   });
 
-  it("closes when the question was answered in another window", async () => {
+  it("goes when the question was answered in another window", async () => {
     await open();
     apps.connect("Zed");
-    await screen.findByRole("dialog");
+    await card("Let “Zed” read your notes?");
     apps.state.pending = [];
     apps.emitPending();
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Waiting for you" })).toBeNull());
   });
 });
 

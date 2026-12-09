@@ -567,6 +567,42 @@ html[data-os-effect] .shell:not([data-frame]) > .sidebar { background-color: var
 /* The bottom of the panel: the card, and the toasts 10px above it (spec 5.8 and 5.12, ui.css). Empty until something
    waits there. */
 .panel-stack { position: absolute; z-index: 20; left: 50%; bottom: var(--thoth-space-4); width: min(540px, calc(100% - var(--thoth-space-8))); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: var(--thoth-stack-gap); pointer-events: none; }
+@media (max-width: 860px) { .panel-stack { width: calc(100% - var(--thoth-space-6)); } }
+
+/* The waiting card (spec 5.8, apps/desktop/src/features/shell/WaitingCard.tsx): raised paper with a Moon ring, the
+   asker's 36px tile (an app's initials with an "App" badge, or Thoth's face), the title, what it is about and the answer
+   buttons. It arrives once, from 12px lower and a little smaller; paging and the next card do not move. While it shows,
+   the page's scroll area keeps room for it under the writing: the card's height and the 16px under it. */
+.wait { pointer-events: auto; width: 100%; display: flex; flex-direction: column; font: var(--thoth-text-chrome); animation: thoth-card-in var(--thoth-dur-arrive) var(--thoth-ease-out) both; }
+@keyframes thoth-card-in { from { opacity: 0; transform: translateY(var(--thoth-space-3)) scale(var(--thoth-arrive-scale)); } }
+.main[data-waiting] .page-scroll, .main[data-waiting] .home { padding-bottom: calc(var(--thoth-card-height, 0px) + var(--thoth-space-4)); }
+.wait-card { display: grid; grid-template-columns: calc(var(--thoth-control) + var(--thoth-space-1)) minmax(0, 1fr) auto; gap: var(--thoth-space-3); align-items: start; padding: var(--thoth-space-4) var(--thoth-space-3) var(--thoth-space-4) var(--thoth-space-4); border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-container); color: var(--thoth-ink-primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--thoth-accent) 45%, transparent), var(--thoth-shadow-pop); }
+.wait-face, .wait-app { flex: none; width: calc(var(--thoth-control) + var(--thoth-space-1)); height: calc(var(--thoth-control) + var(--thoth-space-1)); background: var(--thoth-bg); box-shadow: 0 0 0 1px var(--thoth-border); }
+.wait-face { border-radius: 50%; }
+.wait-app { position: relative; display: grid; place-items: center; border-radius: var(--thoth-radius-md); font: var(--thoth-text-ui); font-weight: 650; }
+.wait-badge { position: absolute; left: 50%; bottom: calc(var(--thoth-space-2) * -1); translate: -50% 0; padding: 2px var(--thoth-space-1); border-radius: var(--thoth-radius-xs); background: var(--thoth-bg-container); box-shadow: 0 0 0 1px var(--thoth-border); color: var(--thoth-ink-secondary); font: var(--thoth-text-label); letter-spacing: var(--thoth-tracking-label); text-transform: var(--thoth-label-case); }
+.wait-main { min-width: 0; }
+.wait-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--thoth-space-1) var(--thoth-space-2); }
+.wait-head b { font-weight: 600; overflow-wrap: anywhere; }
+.wait-meta { color: var(--thoth-ink-tertiary); font: var(--thoth-text-small); }
+.wait-body { margin: var(--thoth-space-1) 0 0; color: var(--thoth-ink-secondary); }
+.wait-files { list-style: none; margin: var(--thoth-space-2) 0 0; padding: 0; display: grid; gap: var(--thoth-space-1); color: var(--thoth-ink-secondary); }
+.wait-files li { display: flex; align-items: center; gap: var(--thoth-space-2); min-width: 0; }
+.wait-files .icon { flex: none; color: var(--thoth-ink-tertiary); }
+.wait-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wait-add, .wait-del { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wait-add { color: var(--thoth-success); }
+.wait-del { color: var(--thoth-danger); }
+.wait-more { color: var(--thoth-ink-tertiary); }
+.wait-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--thoth-space-2); margin-top: var(--thoth-space-3); }
+.wait-nav { margin-left: auto; display: flex; align-items: center; gap: var(--thoth-space-1); color: var(--thoth-ink-tertiary); font: var(--thoth-text-small); font-variant-numeric: tabular-nums; }
+.wait-later { color: var(--thoth-ink-tertiary); }
+.wait-pill { align-self: center; display: inline-flex; align-items: center; gap: var(--thoth-space-2); height: var(--thoth-space-10); padding: 0 var(--thoth-space-4) 0 calc((var(--thoth-space-10) - var(--thoth-row)) / 2); background: var(--thoth-bg-container); color: var(--thoth-ink-primary); font: var(--thoth-text-chrome); font-weight: 550; box-shadow: 0 0 0 1px color-mix(in srgb, var(--thoth-accent) 45%, transparent), var(--thoth-shadow-pop); }
+.wait-pill:hover { background: var(--thoth-bg); }
+.wait-pill .wait-face, .wait-pill .wait-app { width: var(--thoth-row); height: var(--thoth-row); border-radius: 50%; font: var(--thoth-text-small); font-weight: 650; }
+.wait-pill .wait-badge { display: none; }
+.wait-pill .icon { color: var(--thoth-ink-tertiary); }
+@media (forced-colors: active) { .wait-card, .wait-pill { outline: 1px solid CanvasText; } }
 
 /* The top of the sidebar ground: the sky line, and on macOS the row of the window buttons (the overlay title bar), which
    is the window's drag region. Over the sidebar's own top padding, so it covers none of its controls; under the
