@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
+import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
 import type { InstallState } from "@thoth/platform";
 import { useDesktopStrings } from "../../strings/index.ts";
 import type { UpdateService, UpdateServiceState } from "./service.ts";
@@ -24,7 +25,7 @@ export function InstallPanel({ service, state, messageId, extra }: { service: Up
   const { install, problem } = state;
   if (install.phase === "idle") return null;
   const download = (
-    <Button variant={install.phase === "failed" ? "primary" : "ghost"} small onClick={() => void service.download()}>
+    <Button variant={install.phase === "failed" ? "primary" : "ghost"} onClick={() => void service.download()}>
       {t.download}
     </Button>
   );
@@ -36,11 +37,20 @@ export function InstallPanel({ service, state, messageId, extra }: { service: Up
       message = (
         <>
           <progress className="update-progress" aria-label={t.progressLabel} {...(total ? { max: total, value: received } : {})} />
-          <span className="update-progress-text">{received > 0 ? t.progress(received, total) : t.downloading}</span>
+          <span className="update-progress-text">
+            {received > 0 ? (
+              t.progress(received, total)
+            ) : (
+              <>
+                <WorkingMoon />
+                {t.downloading}
+              </>
+            )}
+          </span>
         </>
       );
       actions = (
-        <Button variant="ghost" small onClick={() => void service.cancel()}>
+        <Button variant="ghost" onClick={() => void service.cancel()}>
           {t.cancel}
         </Button>
       );
@@ -51,17 +61,22 @@ export function InstallPanel({ service, state, messageId, extra }: { service: Up
         problem?.kind === "save" ? t.saveFailed : problem?.kind === "stopped" ? t.stopped : problem?.kind === "busy" ? t.busy(problem.runs) : install.installed ? t.readyInstalled : t.readyOnRestart;
       actions =
         problem?.kind === "busy" ? (
-          <Button variant="primary" small onClick={() => void service.restart({ evenIfRunning: true })}>
+          <Button variant="primary" onClick={() => void service.restart({ evenIfRunning: true })}>
             {t.restartAnyway}
           </Button>
         ) : (
-          <Button variant="primary" small onClick={() => void service.restart()}>
+          <Button variant="primary" onClick={() => void service.restart()}>
             {problem?.kind === "save" || problem?.kind === "stopped" ? t.tryAgain : t.restartNow}
           </Button>
         );
       break;
     case "restarting":
-      message = t.restarting;
+      message = (
+        <span>
+          <WorkingMoon />
+          {t.restarting}
+        </span>
+      );
       actions = null;
       break;
     case "failed":
@@ -71,7 +86,7 @@ export function InstallPanel({ service, state, messageId, extra }: { service: Up
           {download}
           {/* A signature that did not check out will not check out again. */}
           {install.reason !== "verify" && (
-            <Button variant="ghost" small onClick={() => void service.update()}>
+            <Button variant="ghost" onClick={() => void service.update()}>
               {t.tryAgain}
             </Button>
           )}

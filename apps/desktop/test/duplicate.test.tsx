@@ -74,6 +74,8 @@ describe("Duplicate in the Private Space", () => {
     const dialog = await screen.findByRole("dialog", { name: "Duplicate Notes and its 2 pages?" });
     expect(dialog.textContent).toContain("The copy goes right below it");
     expect(await axeViolations(dialog)).toEqual([]);
+    // It only copies: focus stays on its main button, as before 0.15 (only dialogs that delete or sign out focus Cancel).
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Duplicate" })));
     await app.user.click(within(dialog).getByRole("button", { name: "Duplicate" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await readFile(join(root, "Notes (copy)/Plan.md"), "utf8")).toBe("# Plan\n\nSee [[Notes (copy)/Old/Diary|Diary]].\n");
@@ -110,6 +112,7 @@ describe("Duplicate in the Private Space", () => {
     await app.user.click(within(await menuFor("Beta")).getByRole("menuitem", { name: "Duplicate to…" }));
     const dialog = await screen.findByRole("dialog", { name: "Duplicate “Beta” to…" });
     expect(await axeViolations(dialog)).toEqual([]);
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("combobox", { name: "Put the copy in" })));
     chooseOption(within(dialog).getByRole("combobox", { name: "Put the copy in" }), /Notes/);
     await app.user.click(within(dialog).getByRole("button", { name: "Duplicate" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

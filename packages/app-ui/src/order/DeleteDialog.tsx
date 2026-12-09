@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useStrings } from "../strings/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Modal } from "../ui/Modal.tsx";
+import { WorkingMoon } from "../ui/WorkingMoon.tsx";
 import { shellRoot } from "./ContextMenu.tsx";
 
 interface Props {
@@ -52,7 +53,14 @@ export function DeleteDialog({ name, body, onDelete, onClose }: Props) {
             {t.cancel}
           </Button>
           <Button variant="danger" disabled={busy} onClick={() => void submit()}>
-            {busy ? t.deleting : t.delete}
+            {busy ? (
+              <>
+                <WorkingMoon />
+                {t.deleting}
+              </>
+            ) : (
+              t.delete
+            )}
           </Button>
         </div>
       </div>

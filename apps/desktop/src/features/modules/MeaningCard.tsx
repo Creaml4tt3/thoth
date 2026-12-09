@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { MeaningModule } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
+import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { createMeaningCardService } from "./meaning-service.ts";
 import { ProgressLine } from "./ProgressLine.tsx";
@@ -37,31 +38,36 @@ export function MeaningCard({ host }: { host: MeaningModule }) {
             {job?.state === "downloading" && (
               <div className="update-progress-row">
                 <progress className="update-progress" aria-label={t.progressLabel} {...(job.total ? { max: job.total, value: job.received } : {})} />
-                <span className="update-progress-text">{job.received > 0 ? t.progress(job.received, job.total) : t.downloading}</span>
+                <span className="update-progress-text">{job.received > 0 ? t.progress(job.received, job.total) : <><WorkingMoon />{t.downloading}</>}</span>
               </div>
             )}
-            {job?.state === "checking" && <p role="status">{t.meaningChecking}</p>}
+            {job?.state === "checking" && (
+              <p role="status">
+                <WorkingMoon />
+                {t.meaningChecking}
+              </p>
+            )}
             {fill && <ProgressLine done={fill.done} total={fill.total} text={t.meaningFilling(fill.done, fill.total)} />}
             <div className="set-actions">
               {job?.state === "downloading" ? (
-                <Button variant="ghost" small onClick={() => void service.cancel()}>
+                <Button variant="ghost" onClick={() => void service.cancel()}>
                   {t.cancel}
                 </Button>
               ) : (
                 <>
                   {!installed && !status.offered && <p className="muted">{t.needsUpdate}</p>}
                   {!installed && status.offered && (
-                    <Button variant="primary" small disabled={busy} onClick={() => void service.install()}>
+                    <Button variant="primary" disabled={busy} onClick={() => void service.install()}>
                       {t.download(t.mb(status.downloadSize))}
                     </Button>
                   )}
                   {status.update && (
-                    <Button variant="primary" small disabled={busy} onClick={() => void service.install()}>
+                    <Button variant="primary" disabled={busy} onClick={() => void service.install()}>
                       {t.update}
                     </Button>
                   )}
                   {installed && (
-                    <Button variant="ghost" small disabled={busy} onClick={() => void service.remove()}>
+                    <Button variant="ghost" disabled={busy} onClick={() => void service.remove()}>
                       {t.remove}
                     </Button>
                   )}

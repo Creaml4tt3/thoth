@@ -62,23 +62,23 @@ function Popup({ service }: { service: UpdateService }) {
               </p>
               <div className="update-actions">
                 {offer.inApp ? (
-                  <Button variant="primary" small onClick={() => void service.update()}>
+                  <Button variant="primary" onClick={() => void service.update()}>
                     {t.update}
                   </Button>
                 ) : (
-                  <Button variant="primary" small onClick={() => void service.download()}>
+                  <Button variant="primary" onClick={() => void service.download()}>
                     {t.download}
                   </Button>
                 )}
                 {offer.notesUrl && (
-                  <Button variant="ghost" small onClick={() => void service.notes()}>
+                  <Button variant="ghost" onClick={() => void service.notes()}>
                     {t.whatsNew}
                   </Button>
                 )}
-                <Button variant="quiet" small onClick={() => service.later()}>
+                <Button variant="quiet" onClick={() => service.later()}>
                   {t.later}
                 </Button>
-                <Button variant="quiet" small onClick={() => void service.skip()}>
+                <Button variant="quiet" onClick={() => void service.skip()}>
                   {t.skip}
                 </Button>
               </div>
@@ -90,7 +90,7 @@ function Popup({ service }: { service: UpdateService }) {
               messageId={body}
               extra={
                 install.phase !== "restarting" && (
-                  <Button variant="quiet" small onClick={() => service.later()}>
+                  <Button variant="quiet" onClick={() => service.later()}>
                     {t.later}
                   </Button>
                 )

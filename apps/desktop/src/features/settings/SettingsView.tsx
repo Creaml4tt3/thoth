@@ -250,7 +250,7 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
           <h3>{t.gettingStarted}</h3>
           <p className="muted">{t.tourNote}</p>
           <div className="set-actions">
-            <Button variant="ghost" small onClick={requestTour}>
+            <Button variant="ghost" onClick={requestTour}>
               {t.showTour}
             </Button>
           </div>

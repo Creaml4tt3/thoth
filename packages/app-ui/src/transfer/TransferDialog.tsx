@@ -18,6 +18,7 @@ import { useStrings, type Strings } from "../strings/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Modal } from "../ui/Modal.tsx";
 import { Select } from "../ui/Select.tsx";
+import { WorkingMoon } from "../ui/WorkingMoon.tsx";
 import { workspaceKey, type ServerDirectory, type WorkspacePageRef } from "../workspace/directory.ts";
 import { nestWorkspaceTree, type WorkspaceTreeItem } from "../workspace/tree.ts";
 import type { TransferService } from "./service.ts";
@@ -315,9 +316,9 @@ export function TransferDialog({ target, onClose, servers, transfers, openWorksp
 
             <fieldset className="xfer-section">
               <legend className="label">{t.mode}</legend>
-              <div className="xfer-modes">
+              <div className="share-choices">
                 {(["move", "copy"] as const).map((m) => (
-                  <label key={m} className="xfer-mode">
+                  <label key={m} className="share-choice">
                     <input type="radio" name="xfer-mode" checked={mode === m} onChange={() => setMode(m)} aria-describedby="xfer-mode-hint" />
                     <span>{(m === "copy" ? t.copy : moveText).title}</span>
                   </label>
@@ -396,7 +397,13 @@ export function TransferDialog({ target, onClose, servers, transfers, openWorksp
 
 function PreviewPanel({ preview, checking, error, t }: { preview: Preview | null; checking: boolean; error: string | null; t: T }) {
   if (error) return <p role="alert" className="alert alert-danger">{error}</p>;
-  if (!preview) return <p className="muted" role="status">{t.checking}</p>;
+  if (!preview)
+    return (
+      <p className="muted" role="status">
+        <WorkingMoon />
+        {t.checking}
+      </p>
+    );
   const ws = preview.workspace;
   const order = ["included", "already_at_destination", "left_at_source", "external", "unresolved"] as const;
   const total = order.reduce((n, k) => n + preview.links.counts[k], 0);

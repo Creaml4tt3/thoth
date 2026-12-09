@@ -18,6 +18,7 @@ const FILES: Record<string, string> = {
   "packages/app-ui/src/transfer/transfer.css": read("../src/transfer/transfer.css"),
   "apps/desktop/src/features/agents/agents.css": read("../../../apps/desktop/src/features/agents/agents.css"),
   "apps/desktop/src/features/onboarding/onboarding.css": read("../../../apps/desktop/src/features/onboarding/onboarding.css"),
+  "apps/desktop/src/features/updates/updates.css": read("../../../apps/desktop/src/features/updates/updates.css"),
   "apps/web/src/web.css": read("../../../apps/web/src/web.css"),
 };
 
@@ -156,6 +157,7 @@ describe("motion tokens", () => {
     expect(value("--thoth-dur-page")).toBe("100ms"); // a page switch by pointer (spec 3.5)
     expect(value("--thoth-dur-swap")).toBe("120ms"); // a skeleton's crossfade to the content (spec 3.5)
     expect([value("--thoth-dur-arrive"), value("--thoth-arrive-scale")]).toEqual(["300ms", "0.98"]); // a waiting card arriving (spec 3.5)
+    expect(value("--thoth-dur-working")).toBe("2000ms"); // a working moon filling once (rule 8, ui/WorkingMoon.tsx)
     expect([value("--thoth-press-icon"), value("--thoth-press-pill"), value("--thoth-press-wide")]).toEqual(["0.96", "0.97", "0.985"]);
   });
 
@@ -172,7 +174,7 @@ describe("motion tokens", () => {
   it("zeroes the press and release durations and sets every press scale to 1 under reduced motion", () => {
     const start = TOKENS.indexOf(`${REDUCE} {`);
     const reduced = TOKENS.slice(start, TOKENS.indexOf("\n}\n", start));
-    for (const name of ["--thoth-dur-press", "--thoth-dur-release", "--thoth-dur-page", "--thoth-dur-swap", "--thoth-dur-arrive"]) expect(reduced, name).toMatch(new RegExp(`${name}:\\s*0ms;`));
+    for (const name of ["--thoth-dur-press", "--thoth-dur-release", "--thoth-dur-page", "--thoth-dur-swap", "--thoth-dur-arrive", "--thoth-dur-working"]) expect(reduced, name).toMatch(new RegExp(`${name}:\\s*0ms;`));
     for (const name of ["--thoth-press-icon", "--thoth-press-pill", "--thoth-press-wide"]) expect(reduced, name).toMatch(new RegExp(`${name}:\\s*1;`));
   });
 

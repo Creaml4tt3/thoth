@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useStrings } from "../strings/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Modal } from "../ui/Modal.tsx";
+import { WorkingMoon } from "../ui/WorkingMoon.tsx";
 import { shellRoot } from "./ContextMenu.tsx";
 
 interface Props {
@@ -58,7 +59,14 @@ export function DuplicateDialog({ name, pages, notes, onDuplicate, onClose }: Pr
             {t.cancel}
           </Button>
           <Button variant="primary" data-autofocus disabled={busy} onClick={() => void submit()}>
-            {busy ? t.duplicating : t.duplicate}
+            {busy ? (
+              <>
+                <WorkingMoon />
+                {t.duplicating}
+              </>
+            ) : (
+              t.duplicate
+            )}
           </Button>
         </div>
       </div>

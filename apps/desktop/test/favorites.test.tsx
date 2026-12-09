@@ -71,6 +71,8 @@ describe("Favorites of the Private Space", () => {
     await app.user.click(favoriteRow("Gamma"));
     await waitFor(() => expect(tabNames()).toEqual(["Gamma"]));
     expect(favoriteRow("Gamma").getAttribute("aria-current")).toBe("page");
+    // The open page's row is the raised chip, as in the tree (ADR-0063), not a filled row.
+    expect(favoriteRow("Gamma").classList.contains("raised-chip")).toBe(true);
     fireEvent.contextMenu(await row("Beta"));
     await app.user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Add to Favorites" }));
     await waitFor(() => expect(favoriteNames()).toEqual(["Gamma", "Beta"]));
@@ -78,6 +80,8 @@ describe("Favorites of the Private Space", () => {
     await app.user.click(favoriteRow("Beta"));
     await app.user.keyboard("{/Control}");
     await waitFor(() => expect(tabNames()).toEqual(["Gamma", "Beta"]));
+    expect(favoriteRow("Beta").classList.contains("raised-chip")).toBe(true);
+    expect(favoriteRow("Gamma").classList.contains("raised-chip")).toBe(false);
   });
 
   it("Alt+Shift+Up reorders, and the order, the favorites and a rename survive a restart", async () => {

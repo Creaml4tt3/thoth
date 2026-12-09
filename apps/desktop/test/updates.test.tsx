@@ -437,7 +437,9 @@ describe("in-app updates (ADR-0034)", () => {
     const again = await screen.findByRole("dialog", { name: "Thoth 0.2.0 is ready" });
     await app.user.click(within(again).getByRole("button", { name: "Restart now" }));
     await waitFor(() => expect(updates.calls).toEqual(["install", "restart"]));
-    await screen.findByText("Restarting…", { selector: ".update-install p" });
+    // Working: the filling moon sits with the words (motion rule 8); nothing spins.
+    const restarting = await screen.findByText("Restarting…", { selector: ".update-install p > span" });
+    expect(restarting.querySelector("svg.working-moon")).not.toBeNull();
     expect(updates.reopenedWith).toEqual([root]);
   });
 

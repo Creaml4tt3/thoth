@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { BackupStatus, Backups, RestoreResult, Windows } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
+import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { currentOs, displayPath } from "../settings/path.ts";
@@ -90,7 +91,7 @@ export function BackupSettings({ backups, windows, onOpen }: { backups: Backups;
         <>
           <p className="muted">{t.off}</p>
           <div className="set-actions">
-            <Button variant="primary" small disabled={busy} onClick={() => void act(() => backups.choose())}>
+            <Button variant="primary" disabled={busy} onClick={() => void act(() => backups.choose())}>
               {t.choose}
             </Button>
           </div>
@@ -102,13 +103,13 @@ export function BackupSettings({ backups, windows, onOpen }: { backups: Backups;
           </p>
           <p className="muted">{t.cloud}</p>
           <div className="set-actions">
-            <Button variant="ghost" small disabled={busy} onClick={() => void act(() => backups.choose())}>
+            <Button variant="ghost" disabled={busy} onClick={() => void act(() => backups.choose())}>
               {t.change}
             </Button>
-            <Button variant="ghost" small disabled={busy} onClick={() => void act(() => backups.stop())}>
+            <Button variant="ghost" disabled={busy} onClick={() => void act(() => backups.stop())}>
               {t.stop}
             </Button>
-            <Button variant="ghost" small onClick={() => void backups.reveal().catch((e: unknown) => setProblem(t.problem(e instanceof Error ? e.message : String(e))))}>
+            <Button variant="ghost" onClick={() => void backups.reveal().catch((e: unknown) => setProblem(t.problem(e instanceof Error ? e.message : String(e))))}>
               {d.settings.reveal[currentOs()]}
             </Button>
           </div>
@@ -119,10 +120,11 @@ export function BackupSettings({ backups, windows, onOpen }: { backups: Backups;
             </p>
           )}
           <div className="set-actions">
-            <Button variant="primary" small disabled={busy || running !== null} onClick={() => void backUpNow()}>
+            <Button variant="primary" disabled={busy || running !== null} onClick={() => void backUpNow()}>
               {t.now}
             </Button>
             <span role="status" className="muted">
+              {running && <WorkingMoon />}
               {running ? t.running(running.done, running.total) : ""}
             </span>
           </div>
@@ -132,7 +134,7 @@ export function BackupSettings({ backups, windows, onOpen }: { backups: Backups;
       <div className="set-group">
         <p className="muted">{t.restoreIntro}</p>
         <div className="set-actions">
-          <Button variant="ghost" small disabled={busy || running !== null} onClick={() => void restore()}>
+          <Button variant="ghost" disabled={busy || running !== null} onClick={() => void restore()}>
             {t.restore}
           </Button>
         </div>
@@ -155,7 +157,7 @@ export function BackupSettings({ backups, windows, onOpen }: { backups: Backups;
               </>
             )}
             {!opened && (
-              <Button variant="primary" small onClick={() => onOpen(restored.root)}>
+              <Button variant="primary" onClick={() => onOpen(restored.root)}>
                 {t.openRestored}
               </Button>
             )}
