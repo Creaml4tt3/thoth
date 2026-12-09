@@ -6,7 +6,7 @@ import { DEFAULT_NOTIFICATION_SETTINGS, NOTIFICATION_KINDS, type NotificationKin
 
 export const NOTIFICATION_PREFS_KEY = "thoth.desktop.notifications";
 
-/** Settings from stored text; anything missing or not a boolean is on (the default). */
+/** Settings from stored text; anything missing or not a boolean is the default (on, but the sound is off). */
 export function parseNotificationPrefs(raw: string | null | undefined): NotificationSettings {
   let value: unknown;
   try {
@@ -17,7 +17,11 @@ export function parseNotificationPrefs(raw: string | null | undefined): Notifica
   const o = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
   const stored = typeof o["kinds"] === "object" && o["kinds"] !== null ? (o["kinds"] as Record<string, unknown>) : {};
   const kinds = Object.fromEntries(NOTIFICATION_KINDS.map((k) => [k, typeof stored[k] === "boolean" ? stored[k] : DEFAULT_NOTIFICATION_SETTINGS.kinds[k]])) as Record<NotificationKind, boolean>;
-  return { system: typeof o["system"] === "boolean" ? o["system"] : DEFAULT_NOTIFICATION_SETTINGS.system, kinds };
+  return {
+    system: typeof o["system"] === "boolean" ? o["system"] : DEFAULT_NOTIFICATION_SETTINGS.system,
+    sound: typeof o["sound"] === "boolean" ? o["sound"] : DEFAULT_NOTIFICATION_SETTINGS.sound,
+    kinds,
+  };
 }
 
 function storage(): Storage | null {
@@ -48,6 +52,7 @@ export interface NotificationPrefsStore {
   subscribe(listener: () => void): () => void;
   get(): NotificationSettings;
   setSystem(on: boolean): void;
+  setSound(on: boolean): void;
   setKind(kind: NotificationKind, on: boolean): void;
 }
 
@@ -67,6 +72,7 @@ export function createNotificationPrefsStore(initial: NotificationSettings = loa
     },
     get: () => prefs,
     setSystem: (on) => update({ ...prefs, system: on }),
+    setSound: (on) => update({ ...prefs, sound: on }),
     setKind: (kind, on) => update({ ...prefs, kinds: { ...prefs.kinds, [kind]: on } }),
   };
 }

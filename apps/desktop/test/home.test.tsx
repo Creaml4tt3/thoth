@@ -3,14 +3,15 @@
 // the palette close this Private Space in this window, after writing its edits, and the picker
 // lists it first. Opened again, it has its tabs. There is no Home tab: a saved one is dropped. A new tab
 // shows the recent pages and favorites (ADR-0029).
-import { rm } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, caretAtEnd, editorBox, openApp, paragraph, screen, waitFor, within, type Harness } from "./support/render.tsx";
+import { cleanup, caretAtEnd, editorBox, openApp, openSettingsAt, paragraph, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { ALPHA, BETA, seed } from "./support/fixtures.ts";
 import { initialTabs, serializeTabs } from "@thoth/app-ui/tabs/model.ts";
 import { tabsKey } from "../src/app/tabs-store.ts";
+import { DAILY_PATH, DEFAULT_DAILY, dailyPath } from "@thoth/local-store";
 
 const dirs = tempDirs();
 let root: string;
@@ -199,5 +200,87 @@ describe("no Home tab on the desktop", () => {
     await app.user.keyboard("{Control>}t{/Control}");
     const view = await screen.findByTestId("home");
     await waitFor(() => expect([...(within(view).getByRole("list", { name: "Recent" }).querySelectorAll(".home-row-title"))].map((el) => el.textContent)).toEqual(["Beta"]));
+  });
+});
+
+describe("the Daily note switch (owner decision O3)", () => {
+  /** Every file in the Private Space with its bytes. */
+  async function files(dir = root, prefix = ""): Promise<Map<string, string>> {
+    const all = new Map<string, string>();
+    for (const entry of await readdir(join(dir, prefix), { withFileTypes: true })) {
+      const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) for (const [p, text] of await files(dir, path)) all.set(p, text);
+      else all.set(path, await readFile(join(dir, path), "utf8"));
+    }
+    return all;
+  }
+  const changed = (a: Map<string, string>, b: Map<string, string>) => [...new Set([...a.keys(), ...b.keys()])].filter((p) => a.get(p) !== b.get(p)).sort();
+  const todayCard = (view: HTMLElement) => within(view).queryByRole("button", { name: /Start today's page|Open today's page/ });
+  const dailySwitch = () => screen.getByRole("switch", { name: "Daily note" }) as HTMLInputElement;
+  const storedOn = async () => (JSON.parse(await readFile(join(root, DAILY_PATH), "utf8")) as { on?: boolean }).on;
+  async function paletteHasToday(app: Harness): Promise<boolean> {
+    await app.user.keyboard("{Control>}k{/Control}");
+    const palette = await screen.findByRole("dialog", { name: "Search" });
+    await app.user.keyboard("> today's page");
+    const found = within(palette).queryByRole("option", { name: /^Open today's page/ }) !== null;
+    await app.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+    return found;
+  }
+
+  it("is on by default; off hides the Today card, Alt+Shift+T and the palette item, greys the rows and writes only daily.json", async () => {
+    const today = dailyPath(DEFAULT_DAILY, new Date());
+    await seed(root, { [today]: "# My day\n\n- kept\n", "Templates/Daily.md": "# {{date}}\n" });
+    const app = await start();
+    await openSettingsAt(app, "Today");
+    const region = await screen.findByRole("tabpanel", { name: "Today" });
+    await waitFor(() => expect(dailySwitch().matches(":disabled")).toBe(false));
+    expect(dailySwitch().checked).toBe(true);
+    expect(region.textContent).toContain("Home's Today card and Alt+Shift+T open today's page.");
+    const folder = region.querySelector<HTMLInputElement>('input[name="folder"]')!;
+    expect(folder.disabled).toBe(false);
+
+    const before = await files();
+    await app.user.click(dailySwitch());
+    await waitFor(async () => expect(await storedOn()).toBe(false));
+    await waitFor(() => expect(dailySwitch().checked).toBe(false));
+    for (const name of ["folder", "pattern", "template"]) expect(region.querySelector<HTMLInputElement>(`input[name="${name}"]`)!.disabled).toBe(true);
+    expect(within(region).getByRole("button", { name: "Save" }).matches(":disabled")).toBe(true);
+    const off = await files();
+    // No page made, moved, changed or removed: the switch writes its own record only.
+    expect(changed(before, off)).toEqual([DAILY_PATH]);
+    expect(off.get(today)).toBe("# My day\n\n- kept\n");
+
+    await app.user.keyboard("{Control>}t{/Control}");
+    const view = await screen.findByTestId("home");
+    await waitFor(() => expect(todayCard(view)).toBeNull());
+    const tabsBefore = tabNames();
+    await app.user.keyboard("{Alt>}{Shift>}T{/Shift}{/Alt}");
+    expect(tabNames()).toEqual(tabsBefore);
+    expect(await paletteHasToday(app)).toBe(false);
+
+    // On again: everything is back, and Alt+Shift+T opens the page as it was.
+    await app.user.click(within(document.querySelector<HTMLElement>(".tablist")!).getByRole("tab", { name: "Settings" }));
+    await waitFor(() => expect(dailySwitch().checked).toBe(false));
+    await app.user.click(dailySwitch());
+    await waitFor(async () => expect(await storedOn()).toBe(true));
+    expect(changed(off, await files())).toEqual([DAILY_PATH]);
+    await waitFor(() => expect(screen.getByRole("tabpanel", { name: "Today" }).querySelector<HTMLInputElement>('input[name="folder"]')!.disabled).toBe(false));
+    expect(await paletteHasToday(app)).toBe(true);
+    await app.user.keyboard("{Control>}t{/Control}");
+    await waitFor(() => expect(todayCard(screen.getByTestId("home"))).not.toBeNull());
+    await app.user.keyboard("{Alt>}{Shift>}T{/Shift}{/Alt}");
+    await waitFor(() => expect(current()).toBe(today.split("/").pop()!.replace(/\.md$/, "")));
+    expect(await readFile(join(root, today), "utf8")).toBe("# My day\n\n- kept\n");
+  });
+
+  it("a daily.json without `on` (made before 0.15.0) keeps the Today card", async () => {
+    await seed(root, { [DAILY_PATH]: JSON.stringify({ version: 1, folder: "Journal", pattern: "YYYY-MM-DD", template: null }) });
+    const app = await start();
+    await app.user.keyboard("{Control>}t{/Control}");
+    await waitFor(() => expect(todayCard(screen.getByTestId("home"))).not.toBeNull());
+    await openSettingsAt(app, "Today");
+    await screen.findByRole("tabpanel", { name: "Today" });
+    await waitFor(() => expect(dailySwitch().checked).toBe(true));
   });
 });

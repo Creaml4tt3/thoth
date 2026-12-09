@@ -15,7 +15,8 @@ import { ALPHA, seed } from "./support/fixtures.ts";
 import { FakeServers, type FakeServerConfig } from "../../../tests/helpers/fake-servers.ts";
 import { FAKE_CLAUDE_DIR } from "../../../tests/helpers/agent.ts";
 import type { OpenImportSource } from "../src/features/import/open-source.ts";
-import { NOTIFICATION_PREFS_KEY } from "../src/features/notifications/prefs.ts";
+import { NOTIFICATION_PREFS_KEY, parseNotificationPrefs } from "../src/features/notifications/prefs.ts";
+import { defaultSound, selectNotifier } from "../src/platform/notifier.ts";
 import { setLangPreference } from "../src/strings/index.ts";
 
 const dirs = tempDirs();
@@ -419,6 +420,65 @@ describe("Settings → Notifications", () => {
     expect(notifier.show).not.toHaveBeenCalled();
   });
 
+  /** A save conflict while the window is in the background: one system notification. */
+  async function conflictInBackground(): Promise<SystemNotification> {
+    await seed(root, { "Alpha.md": ALPHA });
+    const app = await openApp(root, { notifier });
+    await app.user.click(within(await screen.findByRole("tree")).getByRole("treeitem", { name: "Alpha" }));
+    const box = await editorBox();
+    await waitFor(() => expect(box.textContent).toContain("First paragraph stays exactly."));
+    box.focus();
+    caretAtEnd(paragraph(box, "First paragraph stays exactly."));
+    await app.user.keyboard("!!");
+    setBackground();
+    await app.external("Alpha.md", ALPHA.replace("First paragraph stays exactly.", "Elsewhere."));
+    app.platform.emit({ paths: ["Alpha.md"] });
+    await screen.findByRole("dialog", { name: /changed on disk/i });
+    await waitFor(() => expect(notifier.show).toHaveBeenCalledTimes(1));
+    return shown[0]!;
+  }
+
+  it("Play a sound is off by default, shown only while system notifications are on, and kept", async () => {
+    await seed(root, { "Alpha.md": ALPHA });
+    const app = await openApp(root, { notifier });
+    await screen.findByRole("tree", { name: "Pages in this Private Space" });
+    await openSettingsAt(app, "Notifications");
+    await screen.findByRole("tabpanel", { name: "Notifications" });
+    const sound = () => within(section()).queryByRole("switch", { name: "Play a sound" }) as HTMLInputElement | null;
+    expect(sound()!.checked).toBe(false);
+    await app.user.click(sound()!);
+    expect(sound()!.checked).toBe(true);
+    expect(JSON.parse(localStorage.getItem(NOTIFICATION_PREFS_KEY)!).sound).toBe(true);
+    await app.user.click(within(section()).getByRole("switch", { name: "System notifications" }));
+    expect(sound()).toBeNull();
+    await app.user.click(within(section()).getByRole("switch", { name: "System notifications" }));
+    expect(sound()!.checked).toBe(true);
+  });
+
+  it("stored settings without `sound` read as off, and the notification asks for no sound", async () => {
+    localStorage.setItem(NOTIFICATION_PREFS_KEY, JSON.stringify({ system: true, kinds: {} }));
+    expect(parseNotificationPrefs(localStorage.getItem(NOTIFICATION_PREFS_KEY)).sound).toBe(false);
+    expect(parseNotificationPrefs(JSON.stringify({ sound: "yes" })).sound).toBe(false);
+    expect(await conflictInBackground()).not.toHaveProperty("sound");
+  });
+
+  it("with Play a sound on, the notification asks for the system's sound", async () => {
+    localStorage.setItem(NOTIFICATION_PREFS_KEY, JSON.stringify({ system: true, sound: true, kinds: {} }));
+    expect(await conflictInBackground()).toMatchObject({ sound: true });
+  });
+
+  it("the plugin gets the system's default sound only when the notification asks for one", async () => {
+    const sendNotification = vi.fn();
+    const plugin = { isPermissionGranted: async () => true, requestPermission: async () => "granted", sendNotification };
+    const win = { __THOTH_NOTIFICATION_PLUGIN__: plugin, navigator: { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" } } as unknown as Window;
+    const system = selectNotifier(win);
+    expect(await system.show({ title: "T", body: "B" })).toBe(true);
+    expect(await system.show({ title: "T", body: "B", sound: true })).toBe(true);
+    expect(sendNotification.mock.calls).toEqual([[{ title: "T", body: "B" }], [{ title: "T", body: "B", sound: "NSUserNotificationDefaultSoundName" }]]);
+    expect(defaultSound("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe("Default");
+    expect(defaultSound("Mozilla/5.0 (X11; Linux x86_64)")).toBe("message-new-instant");
+  });
+
   it("speaks Thai", async () => {
     setLangPreference("th");
     await seed(root, { "Alpha.md": ALPHA });
@@ -428,5 +488,6 @@ describe("Settings → Notifications", () => {
     await openSettingsAt(app, "การแจ้งเตือน", "การตั้งค่า");
     const region = await screen.findByRole("tabpanel", { name: "การแจ้งเตือน" });
     expect(within(region).getByRole("switch", { name: "การแจ้งเตือนของระบบ" })).toBeTruthy();
+    expect(within(region).getByRole("switch", { name: "เล่นเสียง" })).toBeTruthy();
   });
 });

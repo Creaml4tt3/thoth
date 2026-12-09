@@ -5,11 +5,22 @@
  * injected platform.
  */
 import { NO_SYSTEM_NOTIFIER, createPluginNotifier, type SystemNotifier } from "@thoth/app-ui/notifications/core.ts";
+import { currentOs } from "../features/settings/path.ts";
+
+/**
+ * The plugin's name for the system's default sound (notify-rust): macOS's NSUserNotificationDefaultSoundName, Windows'
+ * toast "Default", and the freedesktop theme's sound for a new message on Linux.
+ */
+export function defaultSound(userAgent: string): string {
+  const os = currentOs(userAgent);
+  return os === "mac" ? "NSUserNotificationDefaultSoundName" : os === "windows" ? "Default" : "message-new-instant";
+}
 
 export function selectNotifier(win: Window = window): SystemNotifier {
+  const sound = defaultSound(win.navigator?.userAgent ?? "");
   const injected = win.__THOTH_NOTIFICATION_PLUGIN__;
-  if (injected) return createPluginNotifier(async () => injected);
-  if (win.__TAURI_INTERNALS__ !== undefined) return createPluginNotifier(() => import("@tauri-apps/plugin-notification"));
+  if (injected) return createPluginNotifier(async () => injected, sound);
+  if (win.__TAURI_INTERNALS__ !== undefined) return createPluginNotifier(() => import("@tauri-apps/plugin-notification"), sound);
   return NO_SYSTEM_NOTIFIER;
 }
 

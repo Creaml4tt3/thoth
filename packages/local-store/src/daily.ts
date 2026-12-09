@@ -25,15 +25,22 @@ export interface DailySettings {
   pattern: string;
   /** The template page's path (with `.md`), or null for none. */
   template: string | null;
+  /**
+   * Whether the app offers the daily note (owner decision O3): off hides Home's Today card, Alt+Shift+T and the
+   * palette's item. It never touches a page, and agents can still add to today's page. Missing in a record: on.
+   */
+  on: boolean;
 }
 
-export const DEFAULT_DAILY: DailySettings = { folder: "Daily", pattern: "YYYY-MM-DD", template: "Templates/Daily.md" };
+export const DEFAULT_DAILY: DailySettings = { folder: "Daily", pattern: "YYYY-MM-DD", template: "Templates/Daily.md", on: true };
 
 const DailyRecordSchema = z.object({
   version: z.literal(1),
   folder: z.string().max(1024),
   pattern: z.string().min(1).max(256),
   template: z.string().min(1).max(1024).nullable(),
+  // Records written before 0.15.0 have no `on`: they keep their Today card.
+  on: z.boolean().optional(),
 });
 
 /** Why a setting is refused. */
@@ -74,8 +81,8 @@ export interface DailyRead {
 function fromRecord(value: unknown): DailySettings | null {
   const parsed = DailyRecordSchema.safeParse(value);
   if (!parsed.success) return null;
-  const { folder, pattern, template } = parsed.data;
-  const settings = { folder, pattern, template };
+  const { folder, pattern, template, on } = parsed.data;
+  const settings = { folder, pattern, template, on: on ?? true };
   return dailySettingsProblem(settings) ? null : settings;
 }
 
@@ -155,5 +162,6 @@ export function obsidianDailySettings(value: Record<string, unknown>): DailySett
     folder: trimSlashes(text(value["folder"])),
     pattern: text(value["format"]) || "YYYY-MM-DD",
     template: template === "" ? null : template.toLowerCase().endsWith(".md") ? template : `${template}.md`,
+    on: true,
   };
 }

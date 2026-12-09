@@ -251,6 +251,8 @@ export const en = {
   /** Settings → Today (ADR-0051 rules 7, 8 and 11): where Today's page goes and what it starts from. */
   daily: {
     title: "Today",
+    on: "Daily note",
+    onHint: (keys: string) => `Home's Today card and ${keys} open today's page.`,
     note: "Where Home's Today card and Alt+Shift+T put today's page in this Private Space, and what it starts from. Saved in this folder, so it comes with it.",
     folder: "Folder",
     folderHint: "Leave empty for the top level of this Private Space.",
@@ -310,6 +312,7 @@ export const en = {
     title: "Notifications",
     system: "System notifications",
     systemHint: "Only while Thoth is in the background: its window is not focused, or is hidden. The list under the bell always has every event.",
+    sound: "Play a sound",
     kinds: "Show a system notification for",
     kind: {
       agentReview: "Changes ready for review",

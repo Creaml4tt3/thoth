@@ -50,6 +50,8 @@
 .link-preview-choice input { accent-color: var(--thoth-accent); margin: 0; }
 /* Settings → Today and the Obsidian question (ADR-0051). */
 .set-daily { max-width: 560px; }
+/* The Daily note switch is off: the rows wait, greyed like the notification kinds while system notifications are off. */
+.set-daily[data-off] > .field, .set-daily[data-off] > .set-path { opacity: 0.55; }
 .daily-found { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px var(--thoth-space-3); margin: var(--thoth-space-2) 0; }
 .daily-found dt { color: var(--thoth-ink-secondary); }
 .daily-found dd { margin: 0; overflow-wrap: anywhere; }

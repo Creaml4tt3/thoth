@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openNodeVault } from "@thoth/local-store/node";
 import { DEFAULT_DAILY, dailyPath, updateDailySettings, type Vault } from "@thoth/local-store";
-import { msUntilMidnight, openOrStartToday } from "../src/features/shell/today.ts";
+import { msUntilMidnight, openOrStartToday, planToday } from "../src/features/shell/today.ts";
 
 let root: string;
 let vault: Vault | undefined;
@@ -97,7 +97,7 @@ describe("openOrStartToday with a daily notes setting (ADR-0051)", () => {
   it("follows the folder, the pattern with subfolders, and the template", async () => {
     await put("Journal/Template.md", "---\ntags: [journal]\n---\n# Template\n\nSee [[Atlas]] on {{date:ddd}}.\n");
     await open();
-    await updateDailySettings(vault!, () => ({ folder: "Journal", pattern: "YYYY/MM/[Day] YYYY-MM-DD", template: "Journal/Template.md" }));
+    await updateDailySettings(vault!, () => ({ folder: "Journal", pattern: "YYYY/MM/[Day] YYYY-MM-DD", template: "Journal/Template.md", on: true }));
     expect(await openOrStartToday(vault!, NOV_4)).toEqual({ path: "Journal/2026/11/Day 2026-11-04.md", created: true });
     const text = await read("Journal/2026/11/Day 2026-11-04.md");
     expect(text).toMatch(/^---\ntags: \[journal\]\nthoth_id: \S+\n---\n# Day 2026-11-04\n\nSee \[\[Atlas\]\] on Wed\.\n$/);
@@ -109,7 +109,7 @@ describe("openOrStartToday with a daily notes setting (ADR-0051)", () => {
   it("makes pages at the top level with no template", async () => {
     await put("Templates/Daily.md", "# Daily\n\nUnused.\n");
     await open();
-    await updateDailySettings(vault!, () => ({ folder: "", pattern: "D MMM YYYY", template: null }));
+    await updateDailySettings(vault!, () => ({ folder: "", pattern: "D MMM YYYY", template: null, on: true }));
     expect(await openOrStartToday(vault!, NOV_4)).toEqual({ path: "4 Nov 2026.md", created: true });
     expect(await read("4 Nov 2026.md")).toMatch(/^---\nthoth_id: \S+\n---\n# 4 Nov 2026\n$/);
   });
@@ -120,5 +120,10 @@ describe("openOrStartToday with a daily notes setting (ADR-0051)", () => {
     await updateDailySettings(vault!, () => ({ ...DEFAULT_DAILY, folder: "Journal" }));
     expect(await openOrStartToday(vault!, NOV_4)).toEqual({ path: "journal/2026-11-04.md", created: false });
     expect(await read("journal/2026-11-04.md")).toBe("# Mine\n");
+  });
+  it("still plans today's page for the agents while the Daily note switch is off (owner decision O3)", async () => {
+    await open();
+    await updateDailySettings(vault!, () => ({ ...DEFAULT_DAILY, folder: "Journal", on: false }));
+    expect(await planToday(vault!, NOV_4)).toMatchObject({ path: "Journal/2026-11-04.md", existing: false });
   });
 });

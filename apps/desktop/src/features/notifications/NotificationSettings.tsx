@@ -27,6 +27,12 @@ export function NotificationSettings() {
           {t.systemHint}
         </small>
       </div>
+      {prefs.system && (
+        <div className="set-toggle">
+          <input id="notif-sound" type="checkbox" role="switch" checked={prefs.sound} onChange={(e) => store.setSound(e.target.checked)} />
+          <label htmlFor="notif-sound">{t.sound}</label>
+        </div>
+      )}
       <fieldset className="notif-kinds" disabled={!prefs.system}>
         <legend>{t.kinds}</legend>
         {/* The assistant's kinds are offered only where agents can run (they never happen elsewhere). */}
