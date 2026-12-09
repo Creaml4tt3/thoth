@@ -16,6 +16,10 @@
 //! matches. The finished folder is renamed to `<version>/` and becomes active; the previous one is kept until
 //! `forget_previous` (after the new one read the test image). `files.json` records the SHA-256 of each decompressed
 //! file, which `verify` checks again before each run. Stale `.part` folders are removed when the store opens.
+//!
+//! Remove of an OCR model is a rename into `<root>/.removed/<fast|second>/<version>/` (ONNX Runtime with the last one,
+//! into `.removed/runtime/<version>/`), so Undo can rename it back. Nothing there is installed or counted; it is deleted
+//! when Undo can no longer run, when that part is downloaded again, and when the store opens.
 use super::catalog::{ModelId, ModuleFile, plain_name};
 use crate::error::{HostError, HostResult};
 use crate::install::Failure;
@@ -167,6 +171,13 @@ pub fn verified(dir: &Path) -> bool {
 
 const STATE: &str = "state.json";
 const FILES: &str = "files.json";
+/// Removed parts held for Undo.
+const HELD: &str = ".removed";
+
+/// What Undo answers when the files it would put back are gone (its time ran out, or the model was downloaded again).
+pub fn not_held() -> HostError {
+    HostError::new("OCR_NOT_HELD", "It couldn't be put back. Download it again.")
+}
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -199,6 +210,8 @@ impl Store {
     /// kept from being deleted (Windows).
     pub fn open(root: PathBuf) -> Store {
         let store = Store { root, lock: Mutex::new(()) };
+        // What a Remove held for Undo when the app quit or crashed.
+        let _ = std::fs::remove_dir_all(store.root.join(HELD));
         let state = store.state();
         if !state.previous.is_empty() {
             let _ = store.change(|s| s.previous.clear());
@@ -314,6 +327,10 @@ impl Store {
         plain_name(version).map_err(|_| Failure::Verify)?;
         for f in files {
             plain_name(&f.name).map_err(|_| Failure::Verify)?;
+        }
+        // A new copy replaces what a Remove held for Undo.
+        if matches!(dest, Dest::Runtime | Dest::Model(_)) {
+            self.drop_held(dest);
         }
         let dir = self.dir(dest);
         let part = dir.join(format!("{version}.part"));
@@ -448,11 +465,85 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes an OCR model, and the runtime with the last one unless meaning search still needs it.
-    pub fn remove(&self, id: ModelId) -> HostResult<()> {
-        self.remove_dests(&[Dest::Model(id)], id.as_str())?;
+    /// Removes an OCR model, and ONNX Runtime with the last one unless meaning search still needs it, by renaming their
+    /// active folders into `.removed/` for `restore` (Undo): instant, nothing copied. A folder that can't be moved
+    /// (Windows: a file in use) is deleted as Remove always did, and can't be put back. True: the model was kept.
+    pub fn hold(&self, id: ModelId) -> HostResult<bool> {
+        let model = Dest::Model(id);
+        let active = self.state().active;
+        let kept = std::cell::Cell::new(false);
+        self.drop_held(model);
+        self.remove_dests_with(&[model], id.as_str(), &|dir| {
+            if let Some(dest) = [model, Dest::Runtime].into_iter().find(|d| self.dir(*d) == dir)
+                && let Some(version) = active.get(dest.key()).filter(|v| plain_name(v).is_ok())
+            {
+                let to = self.held_dir(dest);
+                let _ = std::fs::remove_dir_all(&to);
+                match std::fs::create_dir_all(&to).and_then(|()| std::fs::rename(dir.join(version), to.join(version))) {
+                    Ok(()) => kept.set(kept.get() || dest == model),
+                    Err(e) => {
+                        log::warn!("A removed module could not be kept for Undo ({}: {:?})", dest.key(), e.kind());
+                        self.drop_held(dest);
+                    }
+                }
+            }
+            // What is left: other versions (usually none).
+            std::fs::remove_dir_all(dir)
+        })?;
         let _ = std::fs::remove_dir(self.root.join("models"));
+        Ok(kept.get())
+    }
+
+    /// Undo of `hold`: renames the model back, and ONNX Runtime too when it went with it and nothing installed one since,
+    /// and makes them active again; no download and no check (every read verifies the files anyway). `not_held` when
+    /// the files are gone or a newer copy of the model is installed.
+    pub fn restore(&self, id: ModelId) -> HostResult<()> {
+        let model = Dest::Model(id);
+        let active = self.state().active;
+        if active.contains_key(model.key()) {
+            return Err(not_held());
+        }
+        let version = self.held_version(model).ok_or_else(not_held)?;
+        let runtime = if active.contains_key(Dest::Runtime.key()) { None } else { Some(self.held_version(Dest::Runtime).ok_or_else(not_held)?) };
+        let back =
+            |dest: Dest, v: &str| std::fs::create_dir_all(self.dir(dest)).and_then(|()| std::fs::rename(self.held_dir(dest).join(v), self.dir(dest).join(v)));
+        let failed = |e: std::io::Error| HostError::io(&e, "rename", id.as_str());
+        back(model, &version).map_err(failed)?;
+        if let Some(r) = &runtime
+            && let Err(e) = back(Dest::Runtime, r)
+        {
+            let _ = std::fs::rename(self.dir(model).join(&version), self.held_dir(model).join(&version));
+            return Err(failed(e));
+        }
+        self.change(|s| {
+            s.active.insert(model.key().to_owned(), version.clone());
+            if let Some(r) = &runtime {
+                s.active.insert(Dest::Runtime.key().to_owned(), r.clone());
+            }
+        })?;
+        self.drop_held(model);
+        if runtime.is_some() {
+            self.drop_held(Dest::Runtime);
+        }
         Ok(())
+    }
+
+    fn held_dir(&self, dest: Dest) -> PathBuf {
+        self.root.join(HELD).join(dest.key())
+    }
+
+    /// The version folder a Remove held of `dest`, if any.
+    fn held_version(&self, dest: Dest) -> Option<String> {
+        std::fs::read_dir(self.held_dir(dest)).ok()?.flatten().find_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            (plain_name(&name).is_ok() && e.path().is_dir()).then_some(name)
+        })
+    }
+
+    /// Deletes what a Remove held of `dest` for Undo.
+    pub fn drop_held(&self, dest: Dest) {
+        let _ = std::fs::remove_dir_all(self.held_dir(dest));
+        let _ = std::fs::remove_dir(self.root.join(HELD));
     }
 
     /// Deletes meaning search (its program and model), and the runtime too unless an OCR model still needs it.
@@ -682,11 +773,11 @@ mod tests {
             let s = store.install(dest, "v1", &list, &fetch, &mut no_progress(), &AtomicBool::new(false)).unwrap();
             store.activate(&s).unwrap();
         }
-        store.remove(ModelId::Fast).unwrap();
+        store.hold(ModelId::Fast).unwrap();
         let i = store.installed();
         assert_eq!((i.runtime.as_deref(), i.fast.as_deref(), i.second.as_deref()), (Some("v1"), None, Some("v1")));
         assert!(!dir.path().join("models/fast").exists());
-        store.remove(ModelId::Second).unwrap();
+        store.hold(ModelId::Second).unwrap();
         assert_eq!(store.installed(), Installed::default());
         assert!(!dir.path().join("runtime").exists());
     }
@@ -734,7 +825,7 @@ mod tests {
         };
         // OCR goes first: meaning search still needs ONNX Runtime.
         all(&store);
-        store.remove(ModelId::Fast).unwrap();
+        store.hold(ModelId::Fast).unwrap();
         let i = store.installed();
         assert_eq!((i.runtime.as_deref(), i.fast.as_deref(), i.embed.as_deref(), i.meaning.as_deref()), (Some("v1"), None, Some("v1"), Some("v1")));
         assert!(dir.path().join("runtime/v1").is_dir());
@@ -748,7 +839,7 @@ mod tests {
         assert_eq!((i.runtime.as_deref(), i.fast.as_deref(), i.embed.as_deref(), i.meaning.as_deref()), (Some("v1"), Some("v1"), None, None));
         assert!(dir.path().join("runtime/v1").is_dir());
         store.verify(Dest::Runtime).unwrap();
-        store.remove(ModelId::Fast).unwrap();
+        store.hold(ModelId::Fast).unwrap();
         assert!(!dir.path().join("runtime").exists());
     }
 

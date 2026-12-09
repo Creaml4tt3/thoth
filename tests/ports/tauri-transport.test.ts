@@ -121,6 +121,7 @@ describe("TauriTransport", () => {
     await modules.install("fast");
     await modules.cancel();
     await modules.remove("second");
+    await modules.restore("second");
     await modules.setAutoUpdate(true);
     expect(await modules.read("image", new Uint8Array([1, 2]), "second")).toEqual({ model: "fast", pages: [] });
     await modules.cancelRead();
@@ -132,18 +133,19 @@ describe("TauriTransport", () => {
       ["module_install", { args: { model: "fast" } }],
       ["module_cancel", { args: {} }],
       ["module_remove", { args: { model: "second" } }],
+      ["module_restore", { args: { model: "second" } }],
       ["module_settings", { args: { autoUpdate: true } }],
       ["ocr_read", { kind: "image", model: "second" }],
       ["ocr_cancel", { args: {} }],
       ["listen", "thoth:module-progress"],
       ["listen", "thoth:ocr-progress"],
     ]);
-    expect(calls[6]![1]).toEqual(new Uint8Array([1, 2]));
+    expect(calls[7]![1]).toEqual(new Uint8Array([1, 2]));
     const shell = readFileSync(join(import.meta.dirname, "../../apps/desktop/src-tauri/src/lib.rs"), "utf8");
     expect(shell).toContain(`MODULE_PROGRESS_EVENT: &str = "thoth:module-progress"`);
     expect(shell).toContain(`OCR_PROGRESS_EVENT: &str = "thoth:ocr-progress"`);
     const host = readFileSync(join(import.meta.dirname, "../../crates/thoth-host/src/lib.rs"), "utf8");
-    expect(host).toContain(`"module.status", "module.install", "module.cancel", "module.remove", "module.settings", "ocr.read", "ocr.cancel",`);
+    expect(host).toContain(`"module.status", "module.install", "module.cancel", "module.remove", "module.restore", "module.settings", "ocr.read", "ocr.cancel",`);
   });
 
   it("sends meaning search's card as the same module commands with module: meaning, and hears its three events", async () => {

@@ -31,6 +31,9 @@ class FakeOcr implements Modules {
   async remove(_m: OcrModel) {
     return this.status();
   }
+  async restore(_m: OcrModel) {
+    return this.status();
+  }
   async setAutoUpdate() {
     return this.status();
   }
