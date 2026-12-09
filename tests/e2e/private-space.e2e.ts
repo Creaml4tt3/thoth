@@ -197,6 +197,48 @@ test("Plain mode: type real keystrokes, switch modes, save exact bytes", async (
   await expect.poll(() => readFile(join(vault, "Plain.md"), "utf8")).toBe(expected);
 });
 
+test("the caret stays where it was across a mode switch and a tab switch, in both modes", async ({ page }) => {
+  const source = "# Caret\n\nFirst para.\n\nSecond para here.\n";
+  await page.getByRole("button", { name: /start writing/i }).click();
+  await writeFile(join(vault, "Caret.md"), source);
+  await page.getByRole("treeitem", { name: "Caret" }).click({ timeout: 15_000 });
+  const box = await editor(page);
+  const modes = page.getByRole("group", { name: "Editor mode" });
+  const tab = page.getByRole("tablist", { name: "Open pages" }).getByRole("tab", { selected: true });
+
+  // Type in the first paragraph, then put the caret after "Second" in the second.
+  await box.getByText("First para.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Typed.");
+  await box.getByText("Second para here.").click();
+  await page.keyboard.press("Home");
+  for (let i = 0; i < "Second".length; i++) await page.keyboard.press("ArrowRight");
+
+  // To Plain and back, then to a new tab and back with the keys: the caret comes back with focus, and a key lands there.
+  await page.keyboard.press("ControlOrMeta+Shift+E");
+  await expect(modes.getByRole("button", { name: "Plain" })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ControlOrMeta+Shift+E");
+  await expect(modes.getByRole("button", { name: "Blocks" })).toHaveAttribute("aria-pressed", "true");
+  const away = async () => {
+    await page.keyboard.press("ControlOrMeta+t");
+    await expect(tab).toHaveText("New tab");
+    await page.keyboard.press("Control+Shift+Tab");
+    await expect(tab).toHaveText("Caret");
+    await expect(box).toBeFocused();
+  };
+  await away();
+  await page.keyboard.type("X");
+
+  // The same in Plain: switched to, left for a tab and come back to.
+  await page.keyboard.press("ControlOrMeta+Shift+E");
+  await expect(modes.getByRole("button", { name: "Plain" })).toHaveAttribute("aria-pressed", "true");
+  await away();
+  await page.keyboard.type("Y");
+  await page.keyboard.press("ControlOrMeta+s");
+
+  await expect.poll(() => readFile(join(vault, "Caret.md"), "utf8")).toBe("# Caret\n\nFirst para. Typed.\n\nSecondXY para here.\n");
+});
+
 test("[[ autocomplete in both modes, with real keystrokes", async ({ page }) => {
   await page.getByRole("button", { name: /start writing/i }).click();
   await mkdir(join(vault, "Projects"));

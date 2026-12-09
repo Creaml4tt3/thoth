@@ -27,6 +27,10 @@ import type { PageSession } from "./page-session.ts";
 import { usePaneActive } from "../tabs/pane.ts";
 import { takeCaretRequest } from "./caret-request.ts";
 import type { OpenOptions } from "../tabs/model.ts";
+import type { Caret } from "./caret.ts";
+
+/** Where each page was left (a tab switched away from, the page closed): its caret, its scroll, and whether it had focus. */
+const left = new Map<string, { caret: Caret; scrollTop: number; focused: boolean }>();
 
 function ModeSwitch({ mode, disabled, onChange }: { mode: EditorMode; disabled: boolean; onChange(mode: EditorMode): void }) {
   const t = useStrings().editor;
@@ -241,8 +245,9 @@ function PageFrameReady(props: PageFrameProps) {
   const t = strings.editor;
   const handle = useRef<PageEditorHandle>(null);
   const [mode, setMode] = useState<EditorMode>(() => (pageEditorMode(modeKey.space, modeKey.page) === "plain" && plainEditorNow() ? "plain" : "blocks"));
-  /** The text carried from the editor being replaced into the one being mounted, unsaved edits included. */
-  const carried = useRef<string | null>(null);
+  /** The text carried from the editor being replaced into the one being mounted, unsaved edits included, and its caret. */
+  const carried = useRef<{ text: string; caret: Caret } | null>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   const lookup = useRef<LinkLookup>(EMPTY_LOOKUP);
   const suggester = useRef<LinkSuggester>(EMPTY_SUGGESTER);
   // One context per page: the link opener changes with every index revision, and node views and the Plain editor hold the context.
@@ -321,6 +326,31 @@ function PageFrameReady(props: PageFrameProps) {
     if (state.save === "saved" && tells.current) saved.current?.();
   }, [state.save]);
 
+  // A page come back to has its caret and scroll back, once its text is in. It takes focus back only from nothing: a
+  // key that switched tabs from its text, not one pressed in the tab bar or anywhere else.
+  const key = pageKey(store, modeKey.space, modeKey.page);
+  useLayoutEffect(() => {
+    if (state.phase !== "ready") return;
+    const was = left.get(key);
+    left.delete(key);
+    if (!was || !handle.current) return;
+    const idle = document.activeElement === null || document.activeElement === document.body;
+    handle.current.restore(was.caret, was.focused && idle);
+    if (scroll.current) scroll.current.scrollTop = was.scrollTop;
+  }, [state.phase, key]);
+  const phase = useRef(state.phase);
+  phase.current = state.phase;
+  useLayoutEffect(
+    () => () => {
+      const editor = handle.current;
+      // A page left before its text was in keeps what it had.
+      if (!editor || !scroll.current || phase.current !== "ready") return;
+      const surface = scroll.current.querySelector("[data-editor-mode]");
+      left.set(key, { caret: editor.caret(), scrollTop: scroll.current.scrollTop, focused: surface?.contains(document.activeElement) ?? false });
+    },
+    [key],
+  );
+
   // A page opened with a caret request (the Board's "Turn into a page") takes it once its text is in.
   useEffect(() => {
     if (state.phase !== "ready") return;
@@ -350,7 +380,9 @@ function PageFrameReady(props: PageFrameProps) {
       if (next === mode || !canSwitch || switching.current) return;
       const swap = () => {
         // Read when the swap happens, not when it was asked for: typing while the Plain editor loaded is kept.
-        carried.current = handle.current?.markdown() ?? null;
+        const editor = handle.current;
+        const text = editor?.markdown() ?? null;
+        carried.current = editor && text !== null ? { text, caret: editor.caret() } : null;
         rememberPageEditorMode(modeKey.space, modeKey.page, next);
         setMode(next);
       };
@@ -365,11 +397,12 @@ function PageFrameReady(props: PageFrameProps) {
 
   // The new editor starts with the old one's text, so switching never saves and never drops an edit.
   useLayoutEffect(() => {
-    const text = carried.current;
+    const from = carried.current;
     carried.current = null;
-    if (text === null || !handle.current) return;
-    handle.current.load(text);
+    if (from === null || !handle.current) return;
+    handle.current.load(from.text);
     handle.current.setEditable(state.editable && !state.conflict);
+    handle.current.restore(from.caret, false);
     handle.current.focus();
     // Only a mode change carries text; `state` is read at that moment.
   }, [mode]);
@@ -437,7 +470,7 @@ function PageFrameReady(props: PageFrameProps) {
         {props.actions}
         <ModeSwitch mode={mode} disabled={!canSwitch} onChange={switchMode} />
       </Breadcrumbs>
-      <div className="page-scroll">
+      <div ref={scroll} className="page-scroll">
         <div className="page-col">
           {state.phase === "missing" && (
             <div className="missing">
