@@ -155,6 +155,7 @@ describe("motion tokens", () => {
     expect([value("--thoth-dur-press"), value("--thoth-dur-release")]).toEqual(["100ms", "160ms"]);
     expect(value("--thoth-dur-page")).toBe("100ms"); // a page switch by pointer (spec 3.5)
     expect(value("--thoth-dur-swap")).toBe("120ms"); // a skeleton's crossfade to the content (spec 3.5)
+    expect([value("--thoth-dur-arrive"), value("--thoth-arrive-scale")]).toEqual(["300ms", "0.98"]); // a waiting card arriving (spec 3.5)
     expect([value("--thoth-press-icon"), value("--thoth-press-pill"), value("--thoth-press-wide")]).toEqual(["0.96", "0.97", "0.985"]);
   });
 
@@ -171,7 +172,7 @@ describe("motion tokens", () => {
   it("zeroes the press and release durations and sets every press scale to 1 under reduced motion", () => {
     const start = TOKENS.indexOf(`${REDUCE} {`);
     const reduced = TOKENS.slice(start, TOKENS.indexOf("\n}\n", start));
-    for (const name of ["--thoth-dur-press", "--thoth-dur-release", "--thoth-dur-page", "--thoth-dur-swap"]) expect(reduced, name).toMatch(new RegExp(`${name}:\\s*0ms;`));
+    for (const name of ["--thoth-dur-press", "--thoth-dur-release", "--thoth-dur-page", "--thoth-dur-swap", "--thoth-dur-arrive"]) expect(reduced, name).toMatch(new RegExp(`${name}:\\s*0ms;`));
     for (const name of ["--thoth-press-icon", "--thoth-press-pill", "--thoth-press-wide"]) expect(reduced, name).toMatch(new RegExp(`${name}:\\s*1;`));
   });
 
@@ -224,7 +225,7 @@ describe("exits", () => {
 });
 
 describe("what animates, and how", () => {
-  const DURATION = /^var\(--thoth-dur-(instant|fast|base|slow|press|release|hover|swap)\)$/;
+  const DURATION = /^var\(--thoth-dur-(instant|fast|base|slow|press|release|hover|swap|arrive)\)$/;
   const EASING = /^var\(--thoth-ease-(out|in|emphasized|in-out|spring)\)$/;
   /** Colour and opacity changes, and the two moves that cost nothing to lay out. The one layout exception is below. */
   const CHEAP = new Set(["color", "background-color", "border-color", "box-shadow", "opacity", "transform", "outline-color"]);

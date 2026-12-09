@@ -22,6 +22,8 @@ export const COMPACT_BOX = 52;
 
 const files = import.meta.glob<string>("./art/*.webp", { query: "?url", import: "default", eager: true });
 const art = (name: string) => files[`./art/${name}.webp`] ?? "";
+/** The round head badge of a state, for a small face elsewhere (the waiting card shows Thoth's own requests with it). */
+export const headArt = (state: MascotState): string => art(`${state}-head`);
 /** States that are waiting on the person or busy for them: the badge shows a small orange cue. */
 const ENGAGED: ReadonlySet<MascotState> = new Set(["listening", "working", "review"]);
 

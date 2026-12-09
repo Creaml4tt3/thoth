@@ -200,6 +200,44 @@ describe("the assistant's runs", () => {
     expect(mascotState()).not.toBe("done");
   });
 
+  it("a run with changes waits on a card with Thoth's face; Review keeps the ticks, and Apply all applies every change", async () => {
+    const app = await open();
+    await startTask(app, ["Plan"], "Make it a dog.\n@replace Notes/Plan.md :: cat => dog\n@write Notes/Summary.md :: # Summary\\n");
+    const shown = await screen.findByRole("group", { name: "Changes ready for review" }, { timeout: 15_000 });
+    expect(shown.querySelector(".wait-face")).toBeTruthy();
+    expect(shown.querySelector(".wait-app")).toBeNull();
+    expect(within(shown).getByText("Notes/Plan.md")).toBeTruthy();
+    expect(within(shown).getByText(/^Claude Code · In /)).toBeTruthy();
+    await app.user.click(within(shown).getByRole("button", { name: "Review changes" }));
+    const review = await screen.findByRole("region", { name: "Review the changes" });
+    await app.user.click(within(review).getByRole("checkbox", { name: "Apply the change to Notes/Summary.md" }));
+    // Elsewhere and back from the card: the ticks are as they were left.
+    await app.user.click(await screen.findByRole("treeitem", { name: "Diary" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Review the changes" })).toBeNull());
+    await app.user.click(screen.getByRole("button", { name: /1 thing waits for you/ }));
+    await app.user.click(within(screen.getByRole("group", { name: "Changes ready for review" })).getByRole("button", { name: "Review changes" }));
+    const again = await screen.findByRole("region", { name: "Review the changes" });
+    expect((within(again).getByRole("checkbox", { name: "Apply the change to Notes/Summary.md" }) as HTMLInputElement).checked).toBe(false);
+    expect((within(again).getByRole("checkbox", { name: "Apply the change to Notes/Plan.md" }) as HTMLInputElement).checked).toBe(true);
+    // Apply all is all of them.
+    await app.user.click(screen.getByRole("button", { name: /1 thing waits for you/ }));
+    await app.user.click(within(screen.getByRole("group", { name: "Changes ready for review" })).getByRole("button", { name: "Apply all" }));
+    expect(await screen.findByText("Applied 2 changes.")).toBeTruthy();
+    expect(await app.read("Notes/Plan.md")).toBe("# Plan\n\nWe have a dog.\n");
+    expect(await app.read("Notes/Summary.md")).toBe("# Summary\n");
+    expect(screen.queryByRole("region", { name: "Waiting for you" })).toBeNull();
+  });
+
+  it("Decline on the run's card discards its changes and writes nothing", async () => {
+    const app = await open();
+    await startTask(app, ["Plan"], "Make it a fox.\n@replace Notes/Plan.md :: cat => fox\n");
+    const shown = await screen.findByRole("group", { name: "Changes ready for review" }, { timeout: 15_000 });
+    await app.user.click(within(shown).getByRole("button", { name: "Decline" }));
+    expect(await screen.findByText("Declined Claude Code’s changes. Nothing was written.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Waiting for you" })).toBeNull());
+    expect(await app.read("Notes/Plan.md")).toBe(PLAN);
+  });
+
   it("a page edited meanwhile is a conflict, never overwritten; the agent's version can be kept as a copy", async () => {
     const app = await open();
     await startTask(app, ["Notes (folder, 2 pages)"], "@sleep 300\n@replace Notes/Plan.md :: cat => dog\n");

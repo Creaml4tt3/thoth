@@ -172,21 +172,70 @@ describe("Proposed changes, under the bell", () => {
   });
 });
 
+describe("Proposed changes, on the waiting card", () => {
+  const proposed = async () => within(await screen.findByRole("group", { name: "Claude proposes changes" }));
+
+  it("shows the app's tile with its App badge, the page with what it adds and removes, and the space", async () => {
+    const { shown } = await open();
+    proposeEdit(shown, "# Plan\n\nThe budget is large.\nAnd a second line.\n");
+    const card = await proposed();
+    expect(card.getByText("Plan.md")).toBeTruthy();
+    expect(card.getByText("2 added")).toBeTruthy();
+    expect(card.getByText("1 removed")).toBeTruthy();
+    expect(card.getByText(`In ${shown.split("/").pop()}`)).toBeTruthy();
+    const group = screen.getByRole("group", { name: "Claude proposes changes" });
+    expect(group.querySelector(".wait-app")?.textContent).toBe("CApp");
+    expect(group.querySelector(".wait-face")).toBeNull();
+  });
+
+  it("Apply all writes each pending one, checked on its own, and the bell count goes down", async () => {
+    const { app, shown } = await open();
+    proposeEdit(shown, "# Plan\n\nThe budget is large.\n");
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toMatch(/1 unread/));
+    await app.user.click((await proposed()).getByRole("button", { name: "Apply all" }));
+    await waitFor(async () => expect(await onDisk("Plan.md")).toBe("# Plan\n\nThe budget is large.\n"));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Claude proposes changes" })).toBeNull());
+    expect(await screen.findByText("Applied 1 change.")).toBeTruthy();
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notifications"));
+  });
+
+  it("Decline declines them all and writes nothing", async () => {
+    const { app, shown } = await open();
+    const made = proposeEdit(shown, "# Plan\n\nThe budget is large.\n");
+    await app.user.click((await proposed()).getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(apps.calls).toContainEqual(["settle", made, "declined"]));
+    expect(await onDisk("Plan.md")).toBe(PLAN);
+    expect(await screen.findByText("Declined Claude’s changes. Nothing was written.")).toBeTruthy();
+  });
+
+  it("Review changes opens the review; the card folds and stays until answered", async () => {
+    const { app, shown } = await open();
+    proposeEdit(shown, "# Plan\n\nThe budget is large.\n");
+    await app.user.click((await proposed()).getByRole("button", { name: "Review changes" }));
+    expect(await screen.findByRole("dialog", { name: "Proposed changes" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /1 thing waits for you/ })).toBeTruthy();
+  });
+});
+
 describe("Letting an app propose", () => {
-  it("is asked once, when an allowed app first proposes; focus starts on Don’t allow and Escape does not answer", async () => {
+  it("is asked once on a card, when an allowed app first proposes; Escape folds it and does not answer", async () => {
     const { app } = await open();
     apps.wantsToPropose("Claude");
-    const dialog = await screen.findByRole("dialog", { name: "Let “Claude” propose changes?" });
-    expect(within(dialog).getByText(/Nothing is written until you apply it/)).toBeTruthy();
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Don’t allow"));
-    expect(await axeViolations(dialog)).toEqual([]);
-    // Escape does not answer (ADR-0021, ADR-0048): the question stays until a button is chosen.
+    const asked = within(await screen.findByRole("group", { name: "Let “Claude” propose changes?" }));
+    expect(asked.getByText(/Nothing is written until you apply it/)).toBeTruthy();
+    expect(await axeViolations(screen.getByRole("region", { name: "Waiting for you" }))).toEqual([]);
+    // Escape on the card means Later: it folds to a pill, and the question still waits.
+    asked.getByRole("button", { name: "Don’t allow" }).focus();
     await app.user.keyboard("{Escape}");
-    expect(screen.getByRole("dialog", { name: "Let “Claude” propose changes?" })).toBeTruthy();
+    const pill = await screen.findByRole("button", { name: /1 thing waits for you/ });
     expect(apps.calls.some((c) => c[0] === "mayPropose")).toBe(false);
-    within(dialog).getByRole("button", { name: "Allow proposals" }).click();
+    await app.user.click(pill);
+    within(await screen.findByRole("group", { name: "Let “Claude” propose changes?" }))
+      .getByRole("button", { name: "Allow" })
+      .click();
     await waitFor(() => expect(apps.calls).toContainEqual(["mayPropose", "Claude", true]));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Waiting for you" })).toBeNull());
+    expect(await screen.findByText("Claude may propose changes. Change this in Settings › Connected apps.")).toBeTruthy();
   });
 
   it("Settings → Connected apps has the per-app switch, off until turned on", async () => {

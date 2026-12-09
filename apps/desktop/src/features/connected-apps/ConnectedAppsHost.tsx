@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConnectedApps } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
+import { toast } from "@thoth/app-ui/ui/toast.ts";
 import { checkMemoryFolder, listSkills } from "@thoth/local-store";
 import { REPEAT_MS } from "@thoth/app-ui/notifications/core.ts";
 import { useSession } from "../../app/context.ts";
@@ -10,16 +11,18 @@ import { answerRequest } from "./answer.ts";
 import { TEAM_MEMORY_CHANGED } from "./TeamMemory.tsx";
 import { folderName } from "./names.ts";
 import { offerSkills } from "./skills-offered.ts";
+import { useWaitingSource, type WaitingItem } from "../shell/waiting.ts";
 
 /** How long after the last memory change the background fill of meaning search starts. */
 const FILL_DELAY_MS = 2000;
 
 /**
  * Connected apps in one window (ADR-0021): answers the requests the host sends this window, from its open Vault, and
- * asks Allow or Deny when an app connects for the first time, and "May propose changes" when an allowed app first
- * proposes one (ADR-0048). When an app first uses memory in this Private Space and its `Memory` folder holds pages of
- * the user's own, it asks which folder agents should use (ADR-0052 rule 1). Every window shows the question; the first
- * answer closes it everywhere (the host tells them). The bell says what agents saved without review.
+ * asks Allow or Don't allow when an app connects for the first time, and "May propose changes" when an allowed app
+ * first proposes one (ADR-0048), on waiting cards at the bottom of the page (spec 5.8). When an app first uses memory
+ * in this Private Space and its `Memory` folder holds pages of the user's own, it asks which folder agents should use
+ * (ADR-0052 rule 1). Every window shows the question; the first answer closes it everywhere (the host tells them). The
+ * bell says what agents saved without review.
  */
 export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedApps }) {
   const { vault, connection, windowId, notifications, notificationPrefs, revision, changedPaths, servers, refresh } = useSession();
@@ -153,26 +156,58 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
     };
   }, [connectedApps, connection.root, vault, linksOn, revision]);
 
-  const app = pending[0];
-  if (app !== undefined) {
-    return <AllowPrompt key={app} app={app} shared={shared} onAnswer={(allow) => void connectedApps.decide(app, allow).then((s) => setPending(s.pending), () => setPending((p) => p.filter((a) => a !== app)))} />;
+  // Allow or Don't allow, and "May propose changes": waiting cards (spec 5.8). The app's request waits at the host until
+  // one is answered, here or in another window (the host then drops it from `pending` or `proposers` everywhere).
+  const t = useDesktopStrings().connectedApps;
+  const tw = useDesktopStrings().waiting;
+  async function decide(app: string, allow: boolean) {
+    const s = await connectedApps.decide(app, allow);
+    setPending(s.pending);
+    toast(allow ? tw.mayRead(app) : tw.mayNotRead(app), { kind: "success", id: `waiting:read:${app}` });
   }
-  const proposer = proposers[0];
-  if (proposer === undefined) {
-    if (!folders.includes(connection.root)) return null;
-    return (
-      <FolderPrompt
-        key={connection.root}
-        space={folderName(connection.root)}
-        onAnswer={(folder) => connectedApps.memoryFolder(connection.root, folder).then((s) => setFolders(s.folders ?? []))}
-      />
-    );
+  async function propose(app: string, allow: boolean) {
+    const s = await connectedApps.mayPropose(app, allow);
+    setProposers(s.proposers);
+    toast(allow ? tw.mayPropose(app) : tw.mayNotPropose(app), { kind: "success", id: `waiting:propose:${app}` });
   }
+
+  const cards = useMemo(
+    (): readonly WaitingItem[] => [
+      ...pending.map(
+        (app): WaitingItem => ({
+          kind: "permission",
+          id: `read:${app}`,
+          who: { app },
+          title: t.prompt.title(app),
+          body: [shared.length > 0 ? t.prompt.body(shared.map(folderName).join(", ")) : t.prompt.nothingShared, t.prompt.caution(app)],
+          allow: () => decide(app, true),
+          deny: () => decide(app, false),
+        }),
+      ),
+      ...proposers.map(
+        (app): WaitingItem => ({
+          kind: "permission",
+          id: `propose:${app}`,
+          who: { app },
+          title: t.proposePrompt.title(app),
+          body: [t.proposePrompt.body, t.prompt.caution(app)],
+          allow: () => propose(app, true),
+          deny: () => propose(app, false),
+        }),
+      ),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `decide` and `propose` read only `connectedApps` and the strings
+    [pending, proposers, shared, t, connectedApps],
+  );
+  useWaitingSource("connected-apps", cards);
+
+  // The memory folder is typed in, so it stays a dialog, asked once nothing else waits.
+  if (pending.length > 0 || proposers.length > 0 || !folders.includes(connection.root)) return null;
   return (
-    <ProposePrompt
-      key={proposer}
-      app={proposer}
-      onAnswer={(allow) => void connectedApps.mayPropose(proposer, allow).then((s) => setProposers(s.proposers), () => setProposers((p) => p.filter((a) => a !== proposer)))}
+    <FolderPrompt
+      key={connection.root}
+      space={folderName(connection.root)}
+      onAnswer={(folder) => connectedApps.memoryFolder(connection.root, folder).then((s) => setFolders(s.folders ?? []))}
     />
   );
 }
@@ -234,62 +269,6 @@ function FolderPrompt({ space, onAnswer }: { space: string; onAnswer: (folder: s
           </Button>
         </div>
       </form>
-    </Modal>
-  );
-}
-
-/** Asked once, when an allowed app first proposes a change (ADR-0048). Focus starts on "Don't allow". */
-function ProposePrompt({ app, onAnswer }: { app: string; onAnswer: (allow: boolean) => void }) {
-  const t = useDesktopStrings().connectedApps.proposePrompt;
-  const caution = useDesktopStrings().connectedApps.prompt.caution;
-  const [answered, setAnswered] = useState(false);
-  const answer = (allow: boolean) => {
-    setAnswered(true);
-    onAnswer(allow);
-  };
-  return (
-    <Modal title={t.title(app)}>
-      <div className="mcp-prompt" data-testid="mcp-propose-prompt">
-        <p>{t.body}</p>
-        <p className="mcp-caution">{caution(app)}</p>
-        <p className="muted small">{t.later}</p>
-      </div>
-      <div className="modal-actions">
-        <Button variant="quiet" disabled={answered} data-autofocus onClick={() => answer(false)}>
-          {t.deny}
-        </Button>
-        <Button variant="primary" disabled={answered} onClick={() => answer(true)}>
-          {t.allow}
-        </Button>
-      </div>
-    </Modal>
-  );
-}
-
-function AllowPrompt({ app, shared, onAnswer }: { app: string; shared: string[]; onAnswer: (allow: boolean) => void }) {
-  const t = useDesktopStrings().connectedApps.prompt;
-  const [answered, setAnswered] = useState(false);
-  const answer = (allow: boolean) => {
-    setAnswered(true);
-    onAnswer(allow);
-  };
-  // No onClose: the question needs an answer (Escape does not count as Deny, so it is never given by accident).
-  return (
-    <Modal title={t.title(app)}>
-      <div className="mcp-prompt" data-testid="mcp-prompt">
-        <p>{shared.length > 0 ? t.body(shared.map(folderName).join(", ")) : t.nothingShared}</p>
-        <p className="mcp-caution">{t.caution(app)}</p>
-        <p className="muted small">{t.later}</p>
-      </div>
-      <div className="modal-actions">
-        {/* Focus starts on Deny: a stray Enter never lets an app in. */}
-        <Button variant="quiet" disabled={answered} data-autofocus onClick={() => answer(false)}>
-          {t.deny}
-        </Button>
-        <Button variant="primary" disabled={answered} onClick={() => answer(true)}>
-          {t.allow}
-        </Button>
-      </div>
     </Modal>
   );
 }

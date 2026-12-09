@@ -76,6 +76,7 @@ import { BoardTab } from "../board/BoardTab.tsx";
 import { openBoardFromPage } from "../board/from-page.ts";
 import { hasOverlayTitleBar } from "../../platform/window-glass.ts";
 import { SkyLine } from "./SkyLine.tsx";
+import { WaitingCard } from "./WaitingCard.tsx";
 import { usePageFade } from "./page-fade.ts";
 
 const noSubscribe = () => () => undefined;
@@ -691,8 +692,10 @@ export function Shell() {
           }
           content={(tab) => paneContent(tab)}
         />
-        {/* The bottom of the panel, kept for the card and toast stack (spec 5.8, 5.12). */}
-        <div className="panel-stack" data-panel-stack="" />
+        {/* The bottom of the panel: the waiting card, and the toasts above it (spec 5.8, 5.12). */}
+        <div className="panel-stack" data-panel-stack="">
+          <WaitingCard here={target.kind === "workspace" ? `${target.server}\n${target.workspace}` : connection.root} />
+        </div>
       </main>
       {!side.hidden && <SidebarResizer sidebar={sidebar} shell={shell} />}
       <MascotLayer />
