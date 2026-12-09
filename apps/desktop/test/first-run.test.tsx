@@ -80,7 +80,7 @@ describe("the Welcome pages", () => {
   });
 });
 
-const STEPS = ["Your pages", "New page, new folder, import", "Search and commands", "Write in blocks", "Tabs", "Private Spaces"];
+const STEPS = ["Your pages", "New pages and folders", "Search and commands", "Write in blocks", "Tabs", "Private Spaces"];
 
 describe("the first-run tour", () => {
   beforeEach(() => laidOut());
@@ -170,7 +170,8 @@ describe("the first-run tour", () => {
     await app.user.keyboard("> tour");
     await app.user.click(within(search).getByRole("option", { name: /^Show the tour/ }));
     await waitFor(() => expect(tourTitle()).toBe("Write in blocks"));
-    expect(tourDialog()!.textContent).toContain("1 of 3");
+    // The editor and the tabs: the space button went with the sidebar (the tab bar has no house since spec 5.2).
+    expect(tourDialog()!.textContent).toContain("1 of 2");
   });
 
   it("has a step for the assistant only where the assistant is on screen", () => {

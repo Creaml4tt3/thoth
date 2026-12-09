@@ -41,7 +41,7 @@ describe("onboarding", () => {
     const second = render(<App platform={createNodePlatform({ vault: root })} />);
     expect(await screen.findByRole("tree")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /open a folder you already use/i })).toBeNull();
-    await user.click(screen.getAllByRole("button", { name: /back to private spaces/i })[0]!);
+    await user.keyboard("{Alt>}{Shift>}H{/Shift}{/Alt}");
     await screen.findByRole("button", { name: /open a folder you already use/i });
     second.unmount();
 
@@ -309,17 +309,22 @@ describe("Import from Notion or Obsidian", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
   };
 
-  it("the sidebar button opens Settings at Import notes with the wizard started, again after it was closed", async () => {
+  it("the palette opens Settings at Import notes with the wizard started, again after it was closed; the sidebar has no Import button (spec 5.2)", async () => {
     const app = await openApp(root);
     await screen.findByRole("tree");
-    const button = screen.getByRole("button", { name: "Import from Notion or Obsidian" });
-    expect(button.closest(".side-actions")).toBeTruthy();
-    await app.user.click(button);
+    expect(within(screen.getByRole("complementary", { name: "Sidebar" })).queryByRole("button", { name: "Import from Notion or Obsidian" })).toBeNull();
+    const fromPalette = async () => {
+      await app.user.keyboard("{Control>}k{/Control}");
+      const search = await screen.findByRole("dialog", { name: "Search" });
+      await app.user.keyboard("> import");
+      await app.user.click(within(search).getByRole("option", { name: /^Import from Notion or Obsidian…/ }));
+    };
+    await fromPalette();
     await wizardStarted();
     await app.user.click(within(screen.getByRole("region", { name: "Import" })).getByRole("button", { name: "Close" }));
     expect(screen.getByRole("tab", { name: "Import notes", selected: true })).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Choose a source" })).toBeNull());
-    await app.user.click(button);
+    await fromPalette();
     await wizardStarted();
   });
 

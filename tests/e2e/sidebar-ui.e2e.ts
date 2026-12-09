@@ -148,7 +148,6 @@ test("icon buttons are named, show their name and shortcut in a tooltip, and hav
   const keys = (mac: boolean, symbol: string, text: string) => (mac ? symbol : text);
   const cases: { name: string; shortcut: string | null }[] = [
     { name: "New page", shortcut: keys(mac, "⌘N", "Ctrl+N") },
-    { name: "New folder", shortcut: keys(mac, "⇧⌘N", "Ctrl+Shift+N") },
     { name: "Settings", shortcut: keys(mac, "⌘,", "Ctrl+,") },
     { name: "New tab", shortcut: keys(mac, "⌘T", "Ctrl+T") },
   ];
@@ -180,6 +179,45 @@ test("icon buttons are named, show their name and shortcut in a tooltip, and hav
   await page.keyboard.press("Escape");
   await expect(tip(page)).toBeHidden();
   await expect(newPage).not.toHaveAttribute("aria-describedby");
+});
+
+test("the sidebar's layout (spec 5.2): the space button, 32px Search, the view switch, Pages with one New page, 28px rows, and the bell and gear", async ({ page }) => {
+  const side = page.getByRole("complementary", { name: "Sidebar" });
+  const box = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!;
+  await expect(side.getByRole("button", { name: /, Private Space: switch spaces$/ })).toHaveText("Vault Private Space");
+  expect(Math.round((await box(side.locator(".search-trigger"))).height)).toBe(32);
+  const views = side.getByRole("group", { name: "Views" });
+  await expect(views.getByRole("button")).toHaveText(["Home", "Timeline", "Board"]);
+  await expect(side.getByRole("button", { name: "New page", exact: true })).toHaveCount(1);
+  await expect(side.getByRole("button", { name: "New folder", exact: true })).toHaveCount(0);
+  await expect(side.locator(".side-actions").getByRole("button")).toHaveCount(2); // the bell and the gear
+  for (const name of ["Alpha", "Docs"]) expect(Math.round((await box(side.getByRole("treeitem", { name, exact: true }))).height), name).toBe(28);
+  // Search, the space mark and the tree's carets line up on one 16px edge.
+  const edge = async (selector: string) => Math.round((await box(side.locator(selector).first())).x);
+  expect([await edge(".search-trigger .icon"), await edge(".ws-home .mark"), await edge(".private-tree .tree-caret")]).toEqual([16, 16, 16]);
+
+  // The switch: a pointer click moves the raised pill under Timeline with the spring, and Home shows Home in this tab.
+  await views.getByRole("button", { name: "Timeline" }).click();
+  await expect(views.getByRole("button", { name: "Timeline" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { level: 1, name: "Timeline" })).toBeVisible();
+  await settled(page);
+  const pill = await views.locator(".views-pill").boundingBox();
+  const timeline = await views.getByRole("button", { name: "Timeline" }).boundingBox();
+  expect(Math.abs(pill!.x - timeline!.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(pill!.width - timeline!.width)).toBeLessThanOrEqual(1);
+  await views.getByRole("button", { name: "Home" }).click();
+  await expect(views.getByRole("button", { name: "Home" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("New tab");
+  // Home's filled ibis is Moon while Home is current.
+  const moon = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--thoth-accent").trim());
+  expect(await views.locator("button[aria-pressed='true'] .mark").evaluate((el) => getComputedStyle(el).color)).toBe(await page.evaluate((hex) => {
+    const probe = document.createElement("i");
+    probe.style.color = hex;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, moon));
 });
 
 test("text that is cut off shows in full in a tooltip, text that fits shows none", async ({ page }) => {
@@ -329,9 +367,11 @@ for (const scheme of ["light", "dark"] as const) {
     await page.mouse.move(700, 600);
     await page.screenshot({ path: join(SHOTS, `sidebar-${scheme}.png`), clip: { x: 0, y: 0, width: 420, height: 800 } });
     await page.screenshot({ path: join(SHOTS, `tabbar-${scheme}.png`), clip: { x: 260, y: 0, width: 940, height: 60 } });
-    await page.getByRole("button", { name: "New page", exact: true }).hover();
+    const newPage = page.getByRole("button", { name: "New page", exact: true });
+    await newPage.hover();
     await expect(tip(page)).toBeVisible();
-    await page.screenshot({ path: join(SHOTS, `tooltip-${scheme}.png`), clip: { x: 0, y: 640, width: 420, height: 160 } });
+    const at = (await newPage.boundingBox())!;
+    await page.screenshot({ path: join(SHOTS, `tooltip-${scheme}.png`), clip: { x: 0, y: Math.max(0, at.y - 60), width: 420, height: 160 } });
     await page.mouse.move(700, 600);
   });
 }

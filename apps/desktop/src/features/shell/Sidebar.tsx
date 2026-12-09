@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import type { PageSummary } from "@thoth/domain";
 import { emptyOrder, readOrder, type OrderRecord } from "@thoth/local-store";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { NotificationBell } from "@thoth/app-ui/notifications/NotificationBell.tsx";
 import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
 import { IconButton } from "@thoth/app-ui/ui/IconButton.tsx";
+import { Mark } from "@thoth/app-ui/ui/Mark.tsx";
 import { useAcrossDropZone, useDropReady } from "@thoth/app-ui/order/dnd.ts";
 import { requestNewFolder, requestNewPage } from "@thoth/app-ui/order/new-folder-request.ts";
 import { onSpaceDrop, useSpaceHoverAt } from "@thoth/app-ui/order/space-drag.ts";
@@ -42,10 +43,12 @@ interface Props {
   /** The run of the current tab, if it is an assistant session. */
   currentRun?: string | null;
   onSearch(): void;
-  /** Creates a page in the Private Space, in the target folder (the last one clicked, 0.2.6), else at the top level. */
+  /**
+   * Creates a page in the Private Space, in the target folder (the last one clicked, 0.2.6), else at the top level: the
+   * one New page button, beside "Pages". New folder is in the header's and the tree's menus, ⌘K and Cmd/Ctrl+Shift+N;
+   * Import is in ⌘K and Settings (spec 5.2: removing a button never removes a way to do a thing).
+   */
   onNewPage(): void;
-  /** Creates a folder the same way. */
-  onNewFolder(): void;
   /** Page from PDF… (ADR-0055); absent without the OCR module. */
   onPageFromPdf?: (() => void) | undefined;
   /** Opens the copy/move dialog for the selected pages. */
@@ -57,6 +60,9 @@ interface Props {
   onHome(): void;
   /** Opens another Private Space in this window, from the switcher (0.2.6). */
   onSwitch(root: string): void;
+  /** Shows Home (the new-tab view) in the current tab, and whether the current tab shows it (spec 5.2). */
+  onHomeView(): void;
+  homeOpen: boolean;
   /** Opens the Timeline (ADR-0051), and whether the current tab shows it. */
   onTimeline(): void;
   timelineOpen: boolean;
@@ -99,22 +105,60 @@ function PendingTransfers() {
   );
 }
 
+interface View {
+  id: string;
+  label: string;
+  icon: ReactNode;
+  current: boolean;
+  open(): void;
+}
+
 /**
- * The sidebar: the brand row and search at the top and the actions at the bottom, which stay put, and between them the
- * sections in the order the person chose (SidebarSections.tsx): the Private Space's page tree with its Local badge, and
- * one section per workspace server.
+ * Home, Timeline and Board as one switch (spec 5.2): toggle buttons with `aria-pressed`, and the current one a raised
+ * pill. The pill slides only after a pointer click on the switch; a key, ⌘K or a shortcut moves it at once (motion rule 1).
  */
-export function Sidebar({ hidden, favorites, pages, current, currentRemote = null, currentRun = null, onSearch, onNewPage, onNewFolder, onPageFromPdf, onTransfer, notificationsOpen, onNotificationsOpen, onHome, onSwitch, onTimeline, timelineOpen, onBoard, boardOpen }: Props) {
+function ViewSwitch({ label, views }: { label: string; views: readonly View[] }) {
+  const at = views.findIndex((v) => v.current);
+  const [slideTo, setSlideTo] = useState<string | null>(null);
+  const shown = views[at];
+  return (
+    <div className="views" role="group" aria-label={label} style={{ "--view": Math.max(at, 0) } as CSSProperties} data-current={shown?.id} data-slide={(shown && slideTo === shown.id) || undefined}>
+      <span className="views-pill" aria-hidden="true" />
+      {views.map((v) => (
+        <button
+          key={v.id}
+          type="button"
+          aria-pressed={v.current}
+          data-view={v.id}
+          onClick={(event) => {
+            setSlideTo(event.detail > 0 ? v.id : null);
+            v.open();
+          }}
+        >
+          {v.icon}
+          <span>{v.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The sidebar (spec 5.2): the space button, search and the Home / Timeline / Board switch at the top and the bell and
+ * gear at the bottom, which stay put, and between them the sections in the order the person chose (SidebarSections.tsx):
+ * the Private Space's page tree under "Pages" with its Local badge and New page button, and one section per server.
+ */
+export function Sidebar({ hidden, favorites, pages, current, currentRemote = null, currentRun = null, onSearch, onNewPage, onPageFromPdf, onTransfer, notificationsOpen, onNotificationsOpen, onHome, onSwitch, onHomeView, homeOpen, onTimeline, timelineOpen, onBoard, boardOpen }: Props) {
   const { connection, reveal, openSettings, vault, agents, askAssistant, notifications, openNotification, servers } = useSession();
   const t = useDesktopStrings().shell;
   const ttree = useStrings().tree;
   const tt = useDesktopStrings().transfer;
   const ta = useDesktopStrings().agents;
-  const importFrom = useDesktopStrings().settings.importFrom;
   const pdfLabel = useDesktopStrings().pdfToPage.command;
   const proposals = useProposalsEntry();
   const teamMemories = useTeamMemoryEntry();
   const hideLabel = useStrings().sidebar.hide;
+  const homeLabel = useStrings().home.title;
   const timelineLabel = useStrings().timeline.title;
   const boardLabel = useStrings().board.title;
   // The order people gave (`.thoth/order.json`) and the folders that hold no page; A–Z when there is none.
@@ -225,7 +269,8 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
 
   const privateSection: SidebarSection = {
     id: PRIVATE_SECTION,
-    name: connection.label,
+    // The space's name is on the space button above; its section is the "Pages" label (spec 5.2).
+    name: t.pages,
     label: t.privateSection(connection.label),
     title: connection.root,
     // A right click on the header (0.2.6): a page or folder at the top level.
@@ -244,6 +289,7 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
           <IconButton icon={selecting ? "done" : "select"} label={selecting ? tt.selectDone : tt.select} aria-pressed={selecting} onClick={() => (selecting ? setSelecting(false) : startSelecting())} />
         )}
         <span className="badge badge-private">{t.local}</span>
+        <IconButton icon="plus" label={t.newPage} shortcut="page.new" className="tree-new" onClick={onNewPage} />
       </>
     ),
     children: (
@@ -306,31 +352,29 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
       </div>
       {/* No aria-label: the name is the visible text, so speech users can say what they see (WCAG 2.5.3). */}
       <button type="button" className="search-trigger" onClick={onSearch} aria-keyshortcuts="Control+K Meta+K">
+        <Icon name="search" />
         <span>{t.search}</span>
         <kbd>⌘K</kbd>
       </button>
-      <button type="button" className="sidebar-link" aria-current={timelineOpen ? "page" : undefined} onClick={onTimeline}>
-        <Icon name="calendar" />
-        {timelineLabel}
-      </button>
-      <button type="button" className="sidebar-link" aria-current={boardOpen ? "page" : undefined} onClick={onBoard}>
-        <Icon name="board" />
-        {boardLabel}
-      </button>
+      <ViewSwitch
+        label={t.views}
+        views={[
+          { id: "home", label: homeLabel, icon: <Mark size={15} />, current: homeOpen, open: onHomeView },
+          { id: "timeline", label: timelineLabel, icon: <Icon name="calendar" />, current: timelineOpen, open: onTimeline },
+          { id: "board", label: boardLabel, icon: <Icon name="board" />, current: boardOpen, open: onBoard },
+        ]}
+      />
       <nav aria-label={t.pages} className="tree-wrap">
         <SidebarSections root={connection.root} sections={[...(favoritesSection ? [favoritesSection] : []), privateSection, ...serverSections, ...(agentsSection ? [agentsSection] : [])]} />
       </nav>
       <PendingTransfers />
       <div className="side-actions">
-        <IconButton icon="page-plus" label={t.newPage} shortcut="page.new" onClick={onNewPage} />
-        <IconButton icon="folder-plus" label={t.newFolder} shortcut="folder.new" onClick={onNewFolder} />
-        <IconButton icon="import" label={importFrom} onClick={() => openSettings("import")} />
-        <span className="side-end">
-          <NotificationBell center={notifications} open={notificationsOpen} onOpenChange={onNotificationsOpen} onOpenTarget={openNotification} pinned={[proposals.pinned, teamMemories.pinned]} />
-          {proposals.dialog}
-          {teamMemories.dialog}
-          <IconButton icon="gear" label={t.settings} shortcut="settings.open" onClick={() => openSettings()} />
-        </span>
+        <NotificationBell center={notifications} open={notificationsOpen} onOpenChange={onNotificationsOpen} onOpenTarget={openNotification} pinned={[proposals.pinned, teamMemories.pinned]} />
+        {proposals.dialog}
+        {teamMemories.dialog}
+        <IconButton icon="gear" label={t.settings} shortcut="settings.open" onClick={() => openSettings()} />
+        {/* The Assistant's button goes here (spec 5.11, Task 13). */}
+        <span className="side-assistant" data-assistant-slot="" />
       </div>
     </aside>
   );

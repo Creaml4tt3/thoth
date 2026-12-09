@@ -18,13 +18,14 @@ export interface TourStep {
 
 export const TOUR_STEPS: readonly TourStep[] = [
   { id: "tree", anchors: [".sidebar .tree-wrap"], sides: ["right", "bottom", "top", "left"] },
-  { id: "create", anchors: [".sidebar .side-actions"], sides: ["right", "top", "bottom", "left"] },
+  // The one New page button, beside "Pages" (spec 5.2).
+  { id: "create", anchors: [".sidebar .tree-new"], sides: ["right", "bottom", "top", "left"] },
   { id: "search", anchors: [".sidebar .search-trigger"], sides: ["right", "bottom", "top", "left"] },
   // The open page's editor, with the popover under its first block: the `/` menu and the block handle are there. The
   // ring and the description go on the editor's frame, never inside the text: the editor owns those nodes.
   { id: "editor", anchors: [".main .tab-panel .editor-surface:has(.prose > :first-child)"], placeAt: ".prose > :first-child", sides: ["bottom", "top", "right", "left"] },
   { id: "tabs", anchors: [".main .tabstrip .tablist"], sides: ["bottom", "top", "right", "left"] },
-  { id: "home", anchors: [".main .tabstrip .tab-home", ".sidebar .ws-home"], sides: ["bottom", "right", "top", "left"] },
+  { id: "home", anchors: [".sidebar .ws-home"], sides: ["right", "bottom", "top", "left"] },
   { id: "assistant", anchors: [".mascot-layer .mascot"], sides: ["top", "left", "bottom", "right"] },
 ];
 

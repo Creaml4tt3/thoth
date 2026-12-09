@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// The desktop sidebar: icon buttons with names and shortcuts, and the drag handle on its edge with its width kept per Private Space.
+// The desktop sidebar: icon buttons with names and shortcuts, one New page button and every removed button's other ways
+// (spec 5.2), the Home / Timeline / Board switch, and the drag handle on its edge with its width kept per Private Space.
 import { fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, editorBox, openApp, screen, waitFor, within } from "./support/render.tsx";
+import { cleanup, editorBox, openApp, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { tempDirs } from "./support/node-platform.ts";
 import { ALPHA, seed } from "./support/fixtures.ts";
 import { sidebarKey, loadSidebarLayout, loadSidebarWidth, saveSectionCollapsed, saveSectionOrder, saveSidebarHidden, saveSidebarWidth } from "../src/app/sidebar-store.ts";
@@ -24,12 +25,11 @@ afterEach(async () => {
 const handle = () => screen.getByRole("separator", { name: "Resize sidebar" });
 
 describe("sidebar icon buttons", () => {
-  it("New page, New folder and Settings are icon buttons: named, with a tooltip and the shortcut from the table", async () => {
+  it("New page and Settings are icon buttons: named, with a tooltip and the shortcut from the table", async () => {
     await openApp(root);
     const side = await screen.findByRole("complementary", { name: "Sidebar" });
     for (const [name, keys] of [
       ["New page", /^(⌘N|Ctrl\+N)$/],
-      ["New folder", /^(⇧⌘N|Ctrl\+Shift\+N)$/],
       ["Settings", /^(⌘,|Ctrl\+,)$/],
     ] as const) {
       const button = within(side).getByRole("button", { name });
@@ -45,6 +45,94 @@ describe("sidebar icon buttons", () => {
     const app = await openApp(root);
     await app.user.click(await screen.findByRole("button", { name: "New page" }));
     expect(await screen.findByRole("textbox", { name: "Rename Untitled" })).toBeTruthy();
+  });
+});
+
+describe("the sidebar's buttons (spec 5.2)", () => {
+  const side = () => screen.getByRole("complementary", { name: "Sidebar" });
+  const menuItems = (menu: HTMLElement) => [...menu.querySelectorAll("[role^=menuitem]")].map((m) => m.textContent ?? "");
+  /** The palette's options for `query`, then closed again. */
+  const paletteOptions = async (app: Harness, query: string) => {
+    await app.user.keyboard("{Control>}k{/Control}");
+    const search = await screen.findByRole("dialog", { name: "Search" });
+    await app.user.keyboard(query);
+    const names = within(search).queryAllByRole("option").map((o) => o.textContent ?? "");
+    await app.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+    return names;
+  };
+
+  it("has exactly one New page button, beside Pages; the footer is the bell, the gear and the Assistant's place", async () => {
+    await openApp(root);
+    await screen.findByRole("tree");
+    const buttons = within(side()).getAllByRole("button", { name: "New page" });
+    expect(buttons).toHaveLength(1);
+    const header = buttons[0]!.closest(".sec")!;
+    expect(within(header as HTMLElement).getByRole("button", { name: "Pages" })).toBeTruthy();
+    const footer = side().querySelector<HTMLElement>(".side-actions")!;
+    expect(within(footer).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^Notifications/), "Settings"]);
+    expect(footer.querySelector("[data-assistant-slot]")!.childElementCount).toBe(0);
+    for (const gone of ["New folder", "Import from Notion or Obsidian", "Back to Private Spaces"]) expect(screen.queryByRole("button", { name: gone })).toBeNull();
+  });
+
+  it("removing a button never removes a way to do a thing: New folder, Import and Browse Private Spaces stay in a menu, ⌘K and a shortcut", async () => {
+    const app = await openApp(root);
+    await screen.findByRole("tree");
+    // New folder: the Pages header's menu and the empty tree's menu, ⌘K with its shortcut, and Cmd/Ctrl+Shift+N.
+    fireEvent.contextMenu(side().querySelector(".side-section[data-section='private'] > .sec")!);
+    expect(menuItems(await screen.findByRole("menu", { name: "Section: Pages" }))).toContain("New folder");
+    await app.user.keyboard("{Escape}");
+    fireEvent.contextMenu(side().querySelector(".private-tree")!);
+    expect(menuItems(await screen.findByRole("menu"))).toContain("New folder");
+    await app.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(await paletteOptions(app, "> new folder")).toContainEqual(expect.stringMatching(/^New folder.*(⇧⌘N|Ctrl\+Shift\+N)/));
+    await app.user.keyboard("{Control>}{Shift>}N{/Shift}{/Control}");
+    expect(await screen.findByRole("textbox", { name: "Rename Untitled folder" })).toBeTruthy();
+    await app.user.keyboard("{Escape}");
+    // Import: ⌘K (shell.test.tsx runs it) and Settings › Import notes.
+    expect(await paletteOptions(app, "> import")).toContainEqual(expect.stringMatching(/^Import from Notion or Obsidian…/));
+    // Browse Private Spaces: the space button's menu with its shortcut, ⌘K, and Alt/Option+Shift+H.
+    await app.user.click(within(side()).getByRole("button", { name: /, Private Space: switch spaces$/ }));
+    const switcher = await screen.findByRole("menu", { name: "Switch space" });
+    expect(within(switcher).getByRole("menuitem", { name: /^All Private Spaces/ }).textContent).toMatch(/(⌥⇧H|Alt\+Shift\+H)$/);
+    await app.user.keyboard("{Escape}");
+    expect(await paletteOptions(app, "> back to private")).toContainEqual(expect.stringMatching(/^Back to Private Spaces/));
+    await app.user.keyboard("{Alt>}{Shift>}H{/Shift}{/Alt}");
+    expect(await screen.findByRole("button", { name: "Start a new Private Space" })).toBeTruthy();
+  });
+
+  it("Home, Timeline and Board are one switch: toggle buttons with aria-pressed, each opening its view", async () => {
+    const app = await openApp(root);
+    const tabNames = () => screen.queryAllByRole("tab").map((t) => t.textContent);
+    await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
+    const group = within(side()).getByRole("group", { name: "Views" });
+    const button = (name: string) => within(group).getByRole("button", { name });
+    const pressed = () => within(group).getAllByRole("button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+    expect(within(group).getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+      ["Home", "false"],
+      ["Timeline", "false"],
+      ["Board", "false"],
+    ]);
+    await app.user.click(button("Timeline"));
+    await waitFor(() => expect(pressed()).toEqual(["Timeline"]));
+    expect(await screen.findByRole("heading", { level: 1, name: "Timeline" })).toBeTruthy();
+    // A pointer click slides the pill; Enter on the next one does not (motion rule 1).
+    expect(group.dataset["slide"]).toBe("true");
+    button("Board").focus();
+    await app.user.keyboard("{Enter}");
+    await waitFor(() => expect(pressed()).toEqual(["Board"]));
+    expect(await screen.findByRole("application", { name: "Overview" })).toBeTruthy();
+    expect(group.dataset["slide"]).toBeUndefined();
+    // The arrow keys belong to the tree, not to the switch: focus stays.
+    await app.user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(button("Board"));
+    // Home shows Home in the current tab.
+    await app.user.click(button("Home"));
+    await waitFor(() => expect(pressed()).toEqual(["Home"]));
+    expect(tabNames()).toEqual(["Alpha", "Timeline", "New tab"]);
+    await app.user.click(within(await screen.findByRole("tree")).getByRole("treeitem", { name: "Alpha" }));
+    await waitFor(() => expect(pressed()).toEqual([]));
   });
 });
 
@@ -159,8 +247,8 @@ describe("hiding the whole sidebar", () => {
     expect(document.querySelector("[data-sidebar-hidden]")).toBe(document.querySelector(".shell"));
     expect(screen.queryByRole("separator", { name: "Resize sidebar" })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(showButton()));
-    // The Show button sits at the start of the tab bar, before the house (back to Private Spaces).
-    expect(showButton()!.closest(".tab-start")!.querySelectorAll("button")[1]!.getAttribute("aria-label")).toBe("Back to Private Spaces");
+    // The Show button sits alone at the start of the tab bar: the house is gone (spec 5.2).
+    expect([...showButton()!.closest(".tab-start")!.querySelectorAll("button")]).toEqual([showButton()]);
     await app.user.click(showButton()!);
     await waitFor(() => expect(screen.getByRole("complementary", { name: "Sidebar" })).toBeTruthy());
     expect(sidebar().hasAttribute("inert")).toBe(false);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Home on the desktop is the Private Space picker (ADR-0029, amendment of 2026-10-28): the logo, the tab bar's house,
-// Alt/Option+Shift+H and the palette close this Private Space in this window, after writing its edits, and the picker
+// Back to the Private Space picker (ADR-0029, amendment of 2026-10-28): the space button's menu, Alt/Option+Shift+H and
+// the palette close this Private Space in this window, after writing its edits, and the picker
 // lists it first. Opened again, it has its tabs. There is no Home tab: a saved one is dropped. A new tab
 // shows the recent pages and favorites (ADR-0029).
 import { rm } from "node:fs/promises";
@@ -47,6 +47,12 @@ async function onPicker() {
   await waitFor(() => expect(document.activeElement).toBe(choose));
 }
 
+/** All Private Spaces from the space button's menu (the tab bar's house is gone, spec 5.2). */
+async function leave(app: Harness) {
+  await app.user.click(within(screen.getByRole("complementary", { name: "Sidebar" })).getByRole("button", { name: /, Private Space: switch spaces$/ }));
+  await app.user.click(within(await screen.findByRole("menu", { name: "Switch space" })).getByRole("menuitem", { name: /^All Private Spaces/ }));
+}
+
 async function editAlpha(app: Harness) {
   const box = await editorBox();
   await waitFor(() => expect(box.textContent).toContain("First paragraph stays exactly."));
@@ -62,16 +68,21 @@ describe("Back to Private Spaces", () => {
     const app = await openApp(root, {}, createNodePlatform({ vault: root, recent: ["/elsewhere/Other", root] }));
     await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
     const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
-    await app.user.click(within(sidebar).getByRole("button", { name: /^Thoth, / }));
+    await app.user.click(within(sidebar).getByRole("button", { name: /, Private Space: switch spaces$/ }));
     await app.user.click(within(await screen.findByRole("menu", { name: "Switch space" })).getByRole("menuitem", { name: /^All Private Spaces/ }));
     await onPicker();
     expect((await recentSpaces()).map((b) => b.querySelector("b")!.textContent)).toEqual([leaf(), "Other"]);
   });
 
-  it("the tab bar's house does the same", async () => {
+  it("the tab bar has no house any more; the sidebar's Home shows Home in the current tab (spec 5.2)", async () => {
     const app = await start();
-    await app.user.click(screen.getByRole("button", { name: "Back to Private Spaces" }));
-    await onPicker();
+    expect(screen.queryByRole("button", { name: "Back to Private Spaces" })).toBeNull();
+    const home = within(screen.getByRole("group", { name: "Views" })).getByRole("button", { name: "Home" });
+    expect(home.getAttribute("aria-pressed")).toBe("false");
+    await app.user.click(home);
+    await waitFor(() => expect(tabNames()).toEqual(["New tab"]));
+    expect(home.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /, Private Space: switch spaces$/ })).toBeTruthy();
   });
 
   it("Alt/Option+Shift+H does the same", async () => {
@@ -92,7 +103,7 @@ describe("Back to Private Spaces", () => {
     const app = await start();
     await editAlpha(app);
     expect(await app.read("Alpha.md")).not.toContain("Typed before leaving.");
-    await app.user.click(screen.getByRole("button", { name: "Back to Private Spaces" }));
+    await leave(app);
     await onPicker();
     expect(await app.read("Alpha.md")).toContain("First paragraph stays exactly. Typed before leaving.");
   });
@@ -101,7 +112,7 @@ describe("Back to Private Spaces", () => {
     const app = await start();
     const box = await editAlpha(app);
     await app.external("Alpha.md", ALPHA.replace("First paragraph stays exactly.", "Rewritten elsewhere."));
-    await app.user.click(screen.getByRole("button", { name: "Back to Private Spaces" }));
+    await leave(app);
     await screen.findByRole("dialog", { name: /changed on disk/i });
     expect(await screen.findByText(/this Private Space stays open/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start a new Private Space" })).toBeNull();
@@ -115,7 +126,7 @@ describe("Back to Private Spaces", () => {
     await app.user.click(await row("Beta"));
     await app.user.keyboard("{/Control}");
     await waitFor(() => expect(tabNames()).toEqual(["Alpha", "Beta"]));
-    await app.user.click(screen.getByRole("button", { name: "Back to Private Spaces" }));
+    await leave(app);
     await onPicker();
     await app.user.click((await recentSpaces())[0]!);
     await waitFor(() => expect(tabNames()).toEqual(["Alpha", "Beta"]));
