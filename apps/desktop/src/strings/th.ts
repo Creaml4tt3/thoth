@@ -1418,6 +1418,12 @@ export const th: DesktopStrings = {
     mayPropose: (app) => `${app} เสนอการแก้ไขได้ เปลี่ยนได้ที่ การตั้งค่า › แอปที่เชื่อมต่อ`, // REVIEW
     mayNotPropose: (app) => `${app} เสนอการแก้ไขไม่ได้ เปลี่ยนได้ที่ การตั้งค่า › แอปที่เชื่อมต่อ`, // REVIEW
     failed: (message) => `ทำไม่สำเร็จ: ${message}`, // REVIEW
+    undo: "เลิกทำ", // REVIEW
+    undone: "เอาการแก้ไขออกแล้ว", // REVIEW
+    kept: (n) => `เก็บ ${count(n)} บรรทัดที่คุณแก้ไว้`, // REVIEW
+    refused: (n) => `${count(n)} หน้าเปลี่ยนไประหว่างเลิกทำ จึงไม่ได้แตะต้อง`, // REVIEW
+    notPages: (n) => `${count(n)} ไฟล์ที่ไม่ใช่หน้ายังคงเป็นแบบที่ใช้ไป`, // REVIEW
+    unsaved: "มีหน้าที่ยังไม่ได้บันทึก จึงยังไม่ได้เลิกทำ ลองอีกครั้งในอีกสักครู่", // REVIEW
   },
   templates: {
     row: "เริ่มจากแม่แบบ",

@@ -30,6 +30,11 @@ export interface ToastOptions {
   duration?: number;
   /** The close button's name (localized by the caller). */
   closeLabel?: string;
+  /**
+   * Called once when this message's buttons can no longer run: it left (its time, its close button, Esc, too many) or
+   * a newer message took its id. A choice held back for its Undo (a Decline) is sent then.
+   */
+  onRetire?: () => void;
 }
 
 export interface ToastHandle {
@@ -56,6 +61,7 @@ interface Live {
   hovered: boolean;
   focused: boolean;
   version: number;
+  retire: (() => void) | undefined;
 }
 
 let viewport: HTMLElement | null = null;
@@ -72,8 +78,12 @@ function region(): HTMLElement {
   }
   // A region taken out of the page (a test, a reload, the panel of the space this window left) takes its toasts and
   // their Undo with it.
-  for (const live of shown.values()) clearTimeout(live.timer);
+  const gone = [...shown.values()];
   shown.clear();
+  for (const live of gone) {
+    clearTimeout(live.timer);
+    retire(live);
+  }
   if (!watching) {
     watching = true;
     document.addEventListener("visibilitychange", () => {
@@ -108,11 +118,19 @@ function icon(kind: ToastKind): Element {
   return svg;
 }
 
+/** Its buttons can no longer run: tell the caller, once. */
+function retire(live: Live): void {
+  const done = live.retire;
+  live.retire = undefined;
+  done?.();
+}
+
 function leave(id: string): void {
   const live = shown.get(id);
   if (!live) return;
   clearTimeout(live.timer);
   shown.delete(id);
+  retire(live);
   const el = live.el;
   if (reducedMotion() || typeof el.animate !== "function") return el.remove();
   el.classList.add("is-leaving");
@@ -177,13 +195,16 @@ export function toast(message: string, options: ToastOptions = {}): ToastHandle 
     el.addEventListener("keydown", (event) => {
       if (event.key === "Escape") leave(id);
     });
-    live = { el, timer: undefined, duration, left: duration, since: 0, hovered: false, focused: false, version: 0 };
+    live = { el, timer: undefined, duration, left: duration, since: 0, hovered: false, focused: false, version: 0, retire: undefined };
     shown.set(id, live);
     root.append(el);
     // Oldest out first when too many are up.
     while (shown.size > MAX) leave(shown.keys().next().value!);
   }
   const current = live;
+  // The message it replaces had its last chance.
+  retire(current);
+  current.retire = options.onRetire;
   const version = ++current.version;
   current.duration = duration;
   current.el.dataset["kind"] = kind;

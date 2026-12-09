@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConnectedApps } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
-import { toast } from "@thoth/app-ui/ui/toast.ts";
 import { checkMemoryFolder, listSkills } from "@thoth/local-store";
 import { REPEAT_MS } from "@thoth/app-ui/notifications/core.ts";
 import { useSession } from "../../app/context.ts";
@@ -11,7 +10,7 @@ import { answerRequest } from "./answer.ts";
 import { TEAM_MEMORY_CHANGED } from "./TeamMemory.tsx";
 import { folderName } from "./names.ts";
 import { offerSkills } from "./skills-offered.ts";
-import { useWaitingSource, type WaitingItem } from "../shell/waiting.ts";
+import { answered, useWaitingSource, type WaitingItem } from "../shell/waiting.ts";
 
 /** How long after the last memory change the background fill of meaning search starts. */
 const FILL_DELAY_MS = 2000;
@@ -157,18 +156,27 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
   }, [connectedApps, connection.root, vault, linksOn, revision]);
 
   // Allow or Don't allow, and "May propose changes": waiting cards (spec 5.8). The app's request waits at the host until
-  // one is answered, here or in another window (the host then drops it from `pending` or `proposers` everywhere).
+  // one is answered, here or in another window (the host then drops it from `pending` or `proposers` everywhere). Undo
+  // after Allow takes the permission back, as Settings › Connected apps does.
   const t = useDesktopStrings().connectedApps;
   const tw = useDesktopStrings().waiting;
   async function decide(app: string, allow: boolean) {
     const s = await connectedApps.decide(app, allow);
     setPending(s.pending);
-    toast(allow ? tw.mayRead(app) : tw.mayNotRead(app), { kind: "success", id: `waiting:read:${app}` });
+    if (!allow) return answered(`read:${app}`, tw.mayNotRead(app), tw);
+    answered(`read:${app}`, tw.mayRead(app), tw, async () => {
+      await connectedApps.decide(app, false);
+      return { message: tw.mayNotRead(app) };
+    });
   }
   async function propose(app: string, allow: boolean) {
     const s = await connectedApps.mayPropose(app, allow);
     setProposers(s.proposers);
-    toast(allow ? tw.mayPropose(app) : tw.mayNotPropose(app), { kind: "success", id: `waiting:propose:${app}` });
+    if (!allow) return answered(`propose:${app}`, tw.mayNotPropose(app), tw);
+    answered(`propose:${app}`, tw.mayPropose(app), tw, async () => {
+      await connectedApps.mayPropose(app, false);
+      return { message: tw.mayNotPropose(app) };
+    });
   }
 
   const cards = useMemo(

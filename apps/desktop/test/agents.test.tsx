@@ -226,6 +226,11 @@ describe("the assistant's runs", () => {
     expect(await app.read("Notes/Plan.md")).toBe("# Plan\n\nWe have a dog.\n");
     expect(await app.read("Notes/Summary.md")).toBe("# Summary\n");
     expect(screen.queryByRole("region", { name: "Waiting for you" })).toBeNull();
+    // Undo on the toast takes both back by text: the page as it was, the new page gone.
+    await app.user.click(within(screen.getByText("Applied 2 changes.").closest<HTMLElement>(".toast")!).getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Took the changes back.")).toBeTruthy();
+    expect(await app.read("Notes/Plan.md")).toBe(PLAN);
+    await expect(app.read("Notes/Summary.md")).rejects.toThrow();
   });
 
   it("Decline on the run's card discards its changes and writes nothing", async () => {
