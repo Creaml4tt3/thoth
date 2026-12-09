@@ -36,9 +36,9 @@ export function MascotSettings() {
           </div>
           <fieldset className="set-segmented" aria-describedby="mascot-size-hint">
             <legend>{t.size}</legend>
-            <div className="set-segments">
+            <div className="segments">
               {MASCOT_SIZES.map((size) => (
-                <label key={size} className="set-segment">
+                <label key={size} className="segment">
                   <input type="radio" name="mascot-size" value={size} checked={prefs.size === size} onChange={() => store.update({ size })} />
                   <span>{t.sizes[size]}</span>
                 </label>
@@ -68,9 +68,9 @@ export function MascotSettings() {
           </div>
           <fieldset className="set-segmented" aria-describedby="mascot-motion-hint">
             <legend>{t.motion}</legend>
-            <div className="set-segments">
+            <div className="segments">
               {MASCOT_MOTIONS.map((motion) => (
-                <label key={motion} className="set-segment">
+                <label key={motion} className="segment">
                   <input type="radio" name="mascot-motion" value={motion} checked={prefs.motion === motion} onChange={() => store.update({ motion })} />
                   <span>{t.motions[motion]}</span>
                 </label>
