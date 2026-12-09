@@ -119,6 +119,15 @@ test("the Board shows the Overview, builds a board, draws string into a link, an
   }
   const ideas = board.getByRole("button", { name: /^Ideas,/ });
   const notes = board.getByRole("button", { name: /^Notes,/ });
+  // Each note's "…" is 28 px on screen at the board's zoom; the toast slot and Thoth sit above the zoom bar.
+  for (const title of ["Ideas", "Notes"]) {
+    const more = (await board.getByRole("button", { name: `Note: ${title}` }).boundingBox())!;
+    expect([Math.round(more.width), Math.round(more.height)]).toEqual([28, 28]);
+  }
+  const zoomTop = (await page.getByRole("group", { name: "Zoom" }).boundingBox())!.y;
+  expect(await page.locator(".panel-stack").evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(zoomTop);
+  const thoth = await page.getByTestId("mascot").locator(".mascot").boundingBox();
+  if (thoth) expect(thoth.y + thoth.height).toBeLessThanOrEqual(zoomTop);
   // Saved after a short pause; pinned pages only, no edges.
   await expect.poll(async () => (await canvas()).nodes.map((n) => n.file)).toEqual(["Ideas.md", "Notes.md"]);
 

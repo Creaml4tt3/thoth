@@ -1173,6 +1173,8 @@ export const th: Strings = {
     linkTo: "ลิงก์ไปยัง…", // REVIEW
     pin: "ปักลงบอร์ด", // REVIEW
     unpin: "เอาออกจากบอร์ด", // REVIEW
+    removed: (title) => `เอา “${title}” ออกจากบอร์ดแล้ว หน้านี้ยังอยู่`, // REVIEW
+    hint: (link) => (link ? "ลากโน้ตเพื่อย้าย ลากหมุดไปวางบนโน้ตอื่นเพื่อลิงก์กัน" : "ลากโน้ตเพื่อย้าย"), // REVIEW
     open: "เปิด", // REVIEW
     openNewTab: "เปิดในแท็บใหม่", // REVIEW
     reveal: "แสดงในแถบด้านข้าง", // REVIEW

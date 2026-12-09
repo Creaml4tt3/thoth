@@ -105,6 +105,25 @@ describe("BoardTab", () => {
     expect(tabs.open).toHaveBeenCalledWith({ kind: "board", path: "Zeta.canvas" }, { replace: true });
   });
 
+  it("one bar on top: the switcher as its title, New board, the Tag and Folder chips (filled while on), then List view", async () => {
+    setup();
+    await waitFor(() => expect(note(/^Deep,/)).toBeTruthy());
+    const bar = document.querySelector<HTMLElement>(".board-bar")!;
+    expect(document.querySelectorAll(".board-bar")).toHaveLength(1);
+    const switcher = within(bar).getByRole("combobox", { name: "Board" });
+    expect(switcher.classList.contains("board-switcher")).toBe(true);
+    expect(within(bar).getByRole("button", { name: "New board" })).toBeTruthy();
+    const tag = within(bar).getByRole("combobox", { name: "Tag" });
+    const folder = within(bar).getByRole("combobox", { name: "Folder" });
+    expect([tag, folder].map((c) => c.classList.contains("board-chip") && !c.classList.contains("is-on"))).toEqual([true, true]);
+    chooseOption(folder, "Research");
+    expect(within(bar).getByRole("combobox", { name: "Folder" }).classList.contains("is-on")).toBe(true);
+    // Its controls run in reading order: title first, List view last.
+    const named = [...bar.querySelectorAll<HTMLElement>("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    expect(named[0]).toBe("Board");
+    expect(named.at(-1)).toBe("List view");
+  });
+
   it("New board creates <name>.canvas in the sidebar's selected folder and opens it", async () => {
     setTargetFolder("Research");
     const { tabs, user } = setup();

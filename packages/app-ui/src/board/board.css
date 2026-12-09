@@ -1,39 +1,60 @@
 /* The Board (ADR-0056): a paper desk with a faint dot grid, sticky notes, an orange pin and string between them. */
 .board { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 
-.board-toolbar { display: flex; align-items: center; gap: var(--thoth-space-1); padding: var(--thoth-space-2) var(--thoth-space-3); border-bottom: 1px solid var(--thoth-border); }
-.board-tool { font: var(--thoth-text-ui); color: var(--thoth-ink-secondary); background: transparent; border: 0; border-radius: var(--thoth-radius-sm); padding: 4px 10px; min-width: 28px; min-height: 28px; cursor: pointer; transition: background-color var(--thoth-dur-instant) var(--thoth-ease-out), color var(--thoth-dur-instant) var(--thoth-ease-out); }
-.board-tool:hover:not(:disabled) { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
+/* The bar on top: the tab's switcher as its title, the filter chips, then the List view toggle at the end. */
+.board-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--thoth-space-2); padding: var(--thoth-space-2) var(--thoth-space-4) var(--thoth-space-3); }
+.board-grow { flex: 1; }
+.board-tool { font: var(--thoth-text-ui); color: var(--thoth-ink-secondary); background: transparent; border: 0; border-radius: var(--thoth-radius-sm); padding: 4px 10px; min-width: var(--thoth-row); min-height: var(--thoth-row); transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), color var(--thoth-dur-hover) var(--thoth-ease-out); }
+.board-tool:hover:not(:disabled) { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); transition: none; }
 .board-tool:disabled { opacity: 0.5; cursor: default; }
 .board-tool[aria-pressed="true"] { background: var(--thoth-moon-soft); color: var(--thoth-moon-ink); }
-.board-zoom-group { display: flex; align-items: center; gap: var(--thoth-space-1); }
-.board-toolbar > .board-tool:last-child { margin-inline-start: auto; }
-.board-zoom { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 .board-tool:focus-visible, .board-paper:focus-visible, .board-note:focus-visible, .board-list-open:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
 .board-paper:focus-visible { outline-offset: -2px; }
+/* The switcher reads as the bar's title; the filters and toggles are chips that fill in while they are on. */
+.board-bar .select.board-switcher { min-width: 0; min-height: var(--thoth-control); margin-inline-start: calc(var(--thoth-space-2) * -1); padding: 0 var(--thoth-space-2); border: 0; background: transparent; font: var(--thoth-text-ui); font-weight: 600; color: var(--thoth-ink-primary); }
+.board-bar .select.board-switcher:hover:not(:disabled) { background: var(--thoth-bg-hover); }
+.board-bar .board-chip { min-width: 0; min-height: var(--thoth-control); padding: 0 var(--thoth-space-3); border: 0; border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); font: var(--thoth-text-chrome); }
+.board-bar .board-chip:hover:not(:disabled) { background: var(--thoth-bg-active); }
+.board-bar .board-chip.is-on, .board-bar .board-chip[aria-pressed="true"] { background: var(--thoth-accent-soft); color: var(--thoth-accent-ink); }
+.board-bar .select.board-chip .select-chevron { color: currentColor; }
 
+/* The canvas: a dotted sheet inset in the panel. The status sits bottom left, the zoom controls bottom right; the
+   toast slot rises above them while a board shows (Poka Yoke: toast and Thoth sit above the zoom bar). */
+.board-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .board-paper {
-  position: relative; flex: 1; min-height: 0; overflow: clip; touch-action: none; cursor: grab; /* clip, not hidden: focus must never scroll it */
-  background-color: var(--thoth-bg);
-  background-image: radial-gradient(circle, rgb(var(--thoth-ink) / 0.12) 1px, transparent 1.2px);
+  position: relative; flex: 1; min-height: 0; margin: 0 var(--thoth-space-2) var(--thoth-space-2); overflow: clip; touch-action: none; cursor: grab; /* clip, not hidden: focus must never scroll it */
+  border-radius: var(--thoth-radius-lg); box-shadow: inset 0 0 0 1px var(--thoth-border);
+  background-color: color-mix(in srgb, var(--thoth-bg-sidebar) 60%, var(--thoth-bg));
+  background-image: radial-gradient(circle, rgb(var(--thoth-ink) / 0.14) 1px, transparent 1.4px);
 }
 .board-paper:active { cursor: grabbing; }
+.board-hint { position: absolute; left: var(--thoth-space-6); right: calc(var(--thoth-space-16) * 3); bottom: calc(var(--thoth-space-2) + var(--thoth-space-3)); display: flex; gap: var(--thoth-space-2); align-items: center; min-width: 0; min-height: var(--thoth-control); font: var(--thoth-text-small); color: var(--thoth-ink-secondary); pointer-events: none; }
+.board-hint > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-hint > .board-status:empty { display: none; }
+.board-zoom-group { position: absolute; right: calc(var(--thoth-space-2) + var(--thoth-space-3)); bottom: calc(var(--thoth-space-2) + var(--thoth-space-3)); display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); }
+.board-zoom-group .icon-btn { font: var(--thoth-text-ui); }
+.board-zoom { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.board-stage > .board-empty { position: absolute; left: 0; right: 0; top: 40%; margin: 0; padding: 0 var(--thoth-space-6); text-align: center; pointer-events: none; }
+.main:has(.board-zoom-group) > .panel-stack { bottom: calc(var(--thoth-space-2) + var(--thoth-space-3) * 2 + var(--thoth-control)); }
+.board > .board-hint { position: static; min-height: 0; padding: 0 var(--thoth-space-6) var(--thoth-space-2); }
+
 .board-plane { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .board-strings, .board-squares { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-.board-strings path { fill: none; stroke: rgb(var(--thoth-ink) / 0.35); stroke-width: 1.5; stroke-linecap: round; transition: stroke var(--thoth-dur-fast) var(--thoth-ease-out); }
+.board-strings path { fill: none; stroke: color-mix(in srgb, var(--thoth-moon) 72%, transparent); stroke-width: 1.5; stroke-linecap: round; transition: stroke var(--thoth-dur-fast) var(--thoth-ease-out); }
 .board-strings path[data-active] { stroke: var(--thoth-moon); stroke-width: 2; }
 .board-squares rect[data-state="suggested"] { fill-opacity: 0.55; }
 .board-squares rect[data-state="missing"] { fill: var(--thoth-bg-active) !important; }
 
-/* A note: 160×120, square with a curled corner, top-left at the note's x/y. */
+/* A note: 160×120 cream paper with a small tilt (--tilt, from its path) and a Moon pin, top-left at the note's x/y.
+   Strings run behind the notes (they are drawn first). */
 .board-note {
   position: absolute; width: 160px; height: 120px; box-sizing: border-box; padding: 14px 12px 10px;
-  display: flex; flex-direction: column; gap: 4px; text-align: start; cursor: pointer;
-  border: 0; border-radius: 2px 2px 14px 2px; --note-paper: var(--thoth-note-cream); background: var(--note-paper); color: var(--thoth-note-ink);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 4px 10px -4px rgb(0 0 0 / 0.18);
-  transition: box-shadow var(--thoth-dur-fast) var(--thoth-ease-out), transform var(--thoth-dur-fast) var(--thoth-ease-out), opacity var(--thoth-dur-fast) var(--thoth-ease-out);
+  display: flex; flex-direction: column; gap: 4px; text-align: start;
+  border: 0; border-radius: var(--thoth-radius-md); --note-paper: var(--thoth-note-cream); background: var(--note-paper); color: var(--thoth-note-ink); rotate: var(--tilt, 0deg);
+  box-shadow: 0 0 0 1px rgb(var(--thoth-ink) / 0.06), 0 1px 2px rgb(var(--thoth-ink) / 0.08), 0 10px 22px -14px rgb(var(--thoth-ink) / 0.45);
+  transition: box-shadow var(--thoth-dur-fast) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out), rotate var(--thoth-dur-release) var(--thoth-ease-out), opacity var(--thoth-dur-fast) var(--thoth-ease-out);
 }
-.board-note::after { content: ""; position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; border-radius: 0 0 14px 0; background: linear-gradient(135deg, transparent 50%, rgb(0 0 0 / 0.1) 50%); pointer-events: none; }
+.board-note:active:not([data-lifted], :focus-visible) { transform: scale(var(--thoth-press-wide)); transition-duration: var(--thoth-dur-press); }
 .board-note[data-color="gray"] { --note-paper: var(--thoth-note-gray); }
 .board-note[data-color="brown"] { --note-paper: var(--thoth-note-brown); }
 .board-note[data-color="orange"] { --note-paper: var(--thoth-note-orange); }
@@ -42,15 +63,23 @@
 .board-note[data-color="blue"] { --note-paper: var(--thoth-note-blue); }
 .board-note[data-color="purple"] { --note-paper: var(--thoth-note-purple); }
 .board-note[data-color="red"] { --note-paper: var(--thoth-note-red); }
-.board-note[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--thoth-accent), 0 4px 10px -4px rgb(0 0 0 / 0.18); }
+.board-note[aria-pressed="true"] { rotate: 0deg; box-shadow: 0 0 0 2px var(--thoth-accent), 0 12px 26px -12px rgb(var(--thoth-ink) / 0.5); }
 /* A suggestion fades its paper and pin, never its text (55 % paper: contrast.test.ts checks the inks on it). */
-.board-note[data-state="suggested"] { background: color-mix(in srgb, var(--note-paper) 55%, transparent); box-shadow: none; outline: 1px dashed rgb(var(--thoth-ink) / 0.35); outline-offset: -1px; }
-.board-note[data-state="suggested"]::after { opacity: 0.4; }
+.board-note[data-state="suggested"] { rotate: 0deg; background: color-mix(in srgb, var(--note-paper) 55%, transparent); box-shadow: none; outline: 1px dashed rgb(var(--thoth-ink) / 0.35); outline-offset: -1px; }
 .board-note[data-state="suggested"] .board-pin { opacity: 0.4; }
 .board-note[data-state="suggested"]:hover { background: color-mix(in srgb, var(--note-paper) 80%, transparent); }
 .board-note[data-state="suggested"]:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
-.board-note[data-state="missing"] { background: var(--thoth-bg-active); color: var(--thoth-ink-secondary); }
-.board-note[data-lifted] { z-index: 1; cursor: grabbing; transform: rotate(3deg) scale(1.03); box-shadow: 0 2px 4px rgb(0 0 0 / 0.12), 0 18px 32px -10px rgb(0 0 0 / 0.35); transition: none; }
+.board-note[data-state="missing"] { rotate: 0deg; background: var(--thoth-bg-active); color: var(--thoth-ink-secondary); }
+.board-note[data-lifted] { z-index: 1; cursor: grabbing; rotate: 0deg; transform: rotate(3deg) scale(1.03); box-shadow: 0 0 0 1px rgb(var(--thoth-ink) / 0.08), 0 22px 40px -16px rgb(var(--thoth-ink) / 0.55); transition: none; }
+/* The note's "…": a sibling of the note (a button cannot hold one), its top-right corner set in board units by
+   BoardView, scaled by 1 / zoom around that corner so it stays 28px on screen. Faint until the note is hovered or
+   focused, never hidden (the menu is never a secret); BoardView leaves it out below 50 %. */
+.board-plane > .board-more { position: absolute; translate: -100% 0; transform-origin: 100% 0; scale: calc(1 / var(--board-zoom, 1)); color: var(--thoth-note-ink); opacity: 0.55; }
+.board-plane > .board-note:hover + .board-more, .board-plane > .board-note:focus-visible + .board-more, .board-plane > .board-more:hover, .board-plane > .board-more:focus-visible, .board-plane > .board-more[aria-expanded="true"] { opacity: 1; }
+.board-plane > .board-more:hover:not(:disabled) { background: rgb(var(--thoth-ink) / 0.08); color: var(--thoth-note-ink); }
+.board-plane > .board-note[data-lifted] + .board-more { z-index: 1; }
+.board-plane > .board-note[data-state="missing"] + .board-more { color: var(--thoth-ink-secondary); }
+.board-list .board-more { vertical-align: middle; margin-inline-start: var(--thoth-space-1); }
 .board-note[data-wobble] { animation: board-wobble 300ms var(--thoth-ease-out); }
 @keyframes board-wobble { 0% { transform: rotate(3deg); } 40% { transform: rotate(-1.5deg); } 70% { transform: rotate(0.6deg); } 100% { transform: rotate(0); } }
 
@@ -68,7 +97,7 @@
 @keyframes board-snap { 0% { stroke-width: 3.5; } 100% { stroke-width: 2; } }
 .board-status { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); margin-inline-start: var(--thoth-space-2); }
 .board-link-list { list-style: none; margin: var(--thoth-space-2) 0 0; padding: 0; max-height: 280px; overflow: auto; }
-.board-link-list [role="option"] { display: flex; align-items: baseline; gap: var(--thoth-space-2); padding: 6px 8px; border-radius: var(--thoth-radius-sm); cursor: pointer; font: var(--thoth-text-ui); color: var(--thoth-ink-primary); }
+.board-link-list [role="option"] { display: flex; align-items: baseline; gap: var(--thoth-space-2); padding: 6px 8px; border-radius: var(--thoth-radius-sm); font: var(--thoth-text-ui); color: var(--thoth-ink-primary); }
 .board-link-list [role="option"]:hover { background: var(--thoth-bg-hover); }
 .board-link-list [role="option"][aria-selected="true"] { background: var(--thoth-moon-soft); color: var(--thoth-moon-ink); }
 .board-link-title { font-weight: 600; overflow-wrap: anywhere; }
@@ -81,7 +110,7 @@
 @media (prefers-reduced-motion: reduce) {
   .board-strings path[data-active] { filter: none !important; }
   .board-note, .board-strings path { transition: none; }
-  .board-note[data-lifted] { transform: none; }
+  .board-note[data-lifted], .board-note:active { transform: none; }
   .board-note[data-wobble] { animation: none; }
   .board-strings path.board-string-snap { animation: none; }
 }
@@ -89,25 +118,22 @@
 .board-list { margin: 0; padding: var(--thoth-space-4) var(--thoth-space-6); overflow: auto; flex: 1; font: var(--thoth-text-ui); color: var(--thoth-ink-primary); }
 .board-list > li { margin-block: var(--thoth-space-2); }
 .board-list ul { margin: 2px 0 0; padding-inline-start: var(--thoth-space-6); color: var(--thoth-ink-secondary); }
-.board-list-open { font: inherit; font-weight: 600; color: inherit; background: none; border: 0; padding: 2px 4px; border-radius: var(--thoth-radius-xs); cursor: pointer; }
+.board-list-open { font: inherit; font-weight: 600; color: inherit; background: none; border: 0; padding: 2px 4px; border-radius: var(--thoth-radius-xs); }
 .board-list-open:hover:not(:disabled) { background: var(--thoth-bg-hover); }
 .board-list-open:disabled { cursor: default; }
 .board-list-state { color: var(--thoth-ink-secondary); }
 .board-list .board-tool { margin-inline-start: var(--thoth-space-2); }
 
-/* The Board tab's header (desktop): switcher, New board, Add note, Overview filters. */
+/* The Board tab (desktop): its switcher, New board, Add note and the Overview's filters go in BoardView's bar. */
 .board-tab { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.board-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--thoth-space-2); padding: var(--thoth-space-2) var(--thoth-space-3); border-bottom: 1px solid var(--thoth-border); }
-.board-header .select { max-width: 16rem; }
+.board-bar .select { max-width: 16rem; }
 /* The Memories toggle reads on or off at a glance: on is filled with a check, off is an empty outline. */
 .board-memories-toggle { display: inline-flex; align-items: center; gap: 6px; }
-.board-memories-toggle[aria-pressed="true"] { background: var(--thoth-moon-soft); color: var(--thoth-moon-ink); box-shadow: inset 0 0 0 1px var(--thoth-moon); }
-.board-memories-toggle[aria-pressed="true"]:hover:not(:disabled) { background: var(--thoth-moon-soft); opacity: 0.88; }
-.board-memories-toggle[aria-pressed="false"] { background: transparent; color: var(--thoth-ink-secondary); box-shadow: inset 0 0 0 1px var(--thoth-border-strong); }
+.board-bar .board-memories-toggle[aria-pressed="false"] { background: transparent; color: var(--thoth-ink-secondary); box-shadow: inset 0 0 0 1px var(--thoth-border-strong); }
 .board-message { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
 .board-tab > .board { flex: 1; min-height: 0; }
 .board-empty { margin: var(--thoth-space-3); color: var(--thoth-ink-secondary); }
-.board-add-option { all: unset; box-sizing: border-box; display: flex; gap: var(--thoth-space-2); width: 100%; cursor: pointer; }
+.board-add-option { all: unset; box-sizing: border-box; display: flex; gap: var(--thoth-space-2); width: 100%; }
 .board-add-option:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
 
 /* Obsidian's own nodes: drawn plainly, read-only, under the notes; a pointer goes through them to the paper. */
@@ -122,8 +148,7 @@
 .board-list-heading { margin: var(--thoth-space-3) 0 var(--thoth-space-1); font-weight: 600; color: var(--thoth-ink-primary); }
 
 /* The Memory layer (spec 2026-11-25 §3): a memory is a smaller card, its paper by kind, the kind written on its edge. */
-.board-memory { width: 120px; height: 80px; padding: 10px 10px 8px; gap: 2px; border-radius: 2px 2px 10px 2px; }
-.board-memory::after { width: 10px; height: 10px; border-radius: 0 0 10px 0; }
+.board-memory { width: 120px; height: 80px; padding: 10px 10px 8px; gap: 2px; border-radius: var(--thoth-radius-md); }
 .board-memory [data-text]::before, .board-agent [data-text]::before { content: attr(data-text); }
 .board-memory-kind { display: block; font: 700 10px / 1.2 var(--thoth-font-sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--thoth-note-ink-muted); }
 .board-memory .board-title { font-size: 12px; }
@@ -134,7 +159,7 @@
 .board-memory[data-dimmed], .board-squares rect[data-dimmed], .board-strings path[data-dimmed] { opacity: 0.2; }
 .board-strings path.board-string-dotted { stroke-dasharray: 2 5; }
 .board-agents { display: flex; flex-wrap: wrap; gap: 4px; }
-.board-agent { position: relative; min-width: 28px; height: 28px; padding: 0 6px; border-radius: var(--thoth-radius-pill); border: 1px solid var(--thoth-outline); background: var(--thoth-bg-container); color: var(--thoth-ink-primary); font: 600 12px / 1 var(--thoth-font-sans); cursor: pointer; }
+.board-agent { position: relative; min-width: 28px; height: 28px; padding: 0 6px; border-radius: var(--thoth-radius-pill); border: 1px solid var(--thoth-outline); background: var(--thoth-bg-container); color: var(--thoth-ink-primary); font: 600 12px / 1 var(--thoth-font-sans); }
 .board-agent[aria-pressed="true"] { background: var(--thoth-moon-soft); color: var(--thoth-moon-ink); border-color: var(--thoth-moon); }
 .board-agent:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
 .board-agent-count { position: absolute; right: -6px; bottom: -6px; min-width: 14px; padding: 0 3px; border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-active); font: 600 9px / 14px var(--thoth-font-sans); }

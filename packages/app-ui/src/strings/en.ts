@@ -1292,6 +1292,10 @@ export const en = {
     linkTo: "Link to…",
     pin: "Pin to board",
     unpin: "Remove from board",
+    /** Said after Remove from board: only the note goes, never the page. */
+    removed: (title: string) => `Removed “${title}” from the board. The page stays.`,
+    /** The hint line at the bottom left of the canvas, while nothing else is said there. */
+    hint: (link: boolean): string => (link ? "Drag a note to move it. Drag its pin onto another note to link them." : "Drag a note to move it."),
     open: "Open",
     openNewTab: "Open in new tab",
     reveal: "Reveal in sidebar",
