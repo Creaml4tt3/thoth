@@ -3,8 +3,9 @@
  * bridge, and the real `thoth-mcp` for the waiting card). One walk through every Level 1 and Level 2 screen, in light,
  * night and Thai: the first-run tour, the frame (sidebar, footer with the Assistant button, tabs), the space switcher,
  * Home, Timeline, ⌘K, the Templates picker, the Assistant's Ask box, History, Deleted pages, the Board, Settings
- * (Appearance, Backups, Modules, the assistant, Connected apps), Import, the waiting card, the bell and a toast. axe checks
- * each screen; in Thai each screen is also checked for clipped marks, tracking and uppercase (spec 3.8).
+ * (Appearance, the Private Space, Backups with Stop backing up and Turn back on, Modules, the assistant, Connected
+ * apps), Import, the waiting card, the bell and a toast. axe checks each screen; in Thai each screen is also checked for
+ * clipped marks, tracking and uppercase (spec 3.8).
  *
  * Then once each: reduced motion, reduced transparency, more contrast and forced colours on the frame, a card, a toast,
  * the Board, Settings and Import; and the widths 1280, 1024, 860, 600, 400 px and 200% zoom on the frame, Settings and
@@ -13,7 +14,7 @@
  * Pictures go to tests/.tmp/qa-0.15/<browser>/ (git-ignored) for the owner's review; SHOTS=<dir> moves them.
  */
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { en as enDesktop } from "../../apps/desktop/src/strings/en.ts";
@@ -61,7 +62,9 @@ test.beforeEach(async ({ context }, info) => {
   const home = join(scratch, "home"); // the host's home folder: never the real one
   await mkdir(vault);
   await mkdir(home);
-  bridge = await startBridge({ dist: built.dist, bridgeDir: built.bridgeDir, host: { binary: built.binary, pickVault: vault, pickSource: join(scratch, "source"), dataDir: data, env: { HOME: home } } });
+  // The folder picker's answer: Settings → Backups chooses it.
+  await mkdir(join(scratch, "Backups"));
+  bridge = await startBridge({ dist: built.dist, bridgeDir: built.bridgeDir, host: { binary: built.binary, pickVault: vault, pickSource: join(scratch, "Backups"), dataDir: data, env: { HOME: home } } });
   await context.route((url) => !url.href.startsWith(bridge.url) && !url.href.startsWith("blob:") && !url.href.startsWith("data:"), (route) => route.abort());
 });
 
@@ -164,7 +167,7 @@ async function waitingCard(page: Page, lang: "en" | "th") {
   await section.getByRole("switch", { name: d.connectedApps.enable }).click();
   await section.getByRole("checkbox", { name: /^Vault/ }).click();
   await expect(section.getByRole("checkbox", { name: /^Vault/ })).toBeChecked();
-  await expect.poll(async () => (await readdir(join(data, "mcp")).catch(() => [])).includes("thoth.sock")).toBe(true);
+  await expect.poll(async () => (await readdir(join(data, "mcp")).catch((): string[] => [])).includes("thoth.sock")).toBe(true);
   const client = new McpClient(mcp, join(data, "mcp", "thoth.sock"));
   await client.initialize("Claude Desktop");
   const reading = client.request(1, "tools/call", { name: "search", arguments: { query: "text" } });
@@ -266,6 +269,19 @@ for (const variant of VARIANTS) {
       await settingsTab(page, section).click();
       await expect(page.locator(`[id="${section}"]`)).toBeVisible();
       await shoot(`settings-${section.slice(4)}`, ".tab-panel:not([hidden])");
+      if (section !== "set-backup") continue;
+      // Backups on, then Stop backing up and Turn back on (#132): focus moves to the button that took the other's place.
+      const panel = page.locator(".tab-panel:not([hidden])");
+      await panel.getByRole("button", { name: d.backups.choose }).click();
+      await expect(panel.getByTestId("backup-folder")).toContainText("Backups");
+      await shoot("settings-backup-on", ".tab-panel:not([hidden])");
+      await panel.getByRole("button", { name: d.backups.stop }).click();
+      await expect(panel.getByTestId("backup-stopped")).toBeVisible();
+      await expect(panel.getByRole("button", { name: d.backups.resume })).toBeFocused();
+      await shoot("settings-backup-stopped", ".tab-panel:not([hidden])");
+      await page.keyboard.press("Enter");
+      await expect(panel.getByRole("button", { name: d.backups.stop })).toBeFocused();
+      await expect(panel.getByTestId("backup-folder")).toContainText("Backups");
     }
     await settingsTab(page, "set-vault").click();
     await page.getByRole("button", { name: d.pageHistory.deletedPages }).click();
