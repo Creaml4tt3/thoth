@@ -7,7 +7,7 @@ import { setLangPreference } from "../src/strings/index.ts";
 import { WELCOME, WELCOME_RECORD } from "../src/features/onboarding/welcome.ts";
 import { cleanup, editorBox, openApp, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
 import { TOUR_KEY } from "../src/features/tour/store.ts";
-import { TOUR_STEPS, availableSteps } from "../src/features/tour/steps.ts";
+import { TOUR_STEPS, anchorOf, availableSteps } from "../src/features/tour/steps.ts";
 import { tempDirs } from "./support/node-platform.ts";
 import { seed } from "./support/fixtures.ts";
 
@@ -80,7 +80,7 @@ describe("the Welcome pages", () => {
   });
 });
 
-const STEPS = ["Your pages", "New pages and folders", "Search and commands", "Write in blocks", "Tabs", "Private Spaces"];
+const STEPS = ["Your pages", "New pages and folders", "Search and commands", "Write in blocks", "Tabs", "Home, Timeline and Board"];
 
 describe("the first-run tour", () => {
   beforeEach(() => laidOut());
@@ -170,16 +170,45 @@ describe("the first-run tour", () => {
     await app.user.keyboard("> tour");
     await app.user.click(within(search).getByRole("option", { name: /^Show the tour/ }));
     await waitFor(() => expect(tourTitle()).toBe("Write in blocks"));
-    // The editor and the tabs: the space button went with the sidebar (the tab bar has no house since spec 5.2).
+    // The editor and the tabs: the Home switch went with the sidebar (the tab bar has no house since spec 5.2).
     expect(tourDialog()!.textContent).toContain("1 of 2");
   });
 
   it("has a step for the assistant only where the assistant is on screen", () => {
     document.body.innerHTML = '<aside class="sidebar"><nav class="tree-wrap"></nav></aside><div class="mascot-layer"><button class="mascot"></button></div>';
     expect(availableSteps(TOUR_STEPS).map((s) => s.id)).toEqual(["tree", "assistant"]);
+    // The footer's slot counts once it holds the Assistant's button (Task 13); it wins over the mascot.
+    document.body.innerHTML = '<aside class="sidebar"><div class="side-actions"><span data-assistant-slot=""></span></div></aside>';
+    expect(availableSteps(TOUR_STEPS)).toEqual([]);
+    document.body.innerHTML = '<aside class="sidebar"><div class="side-actions"><span data-assistant-slot=""><button>Assistant</button></span></div></aside><div class="mascot-layer"><button class="mascot"></button></div>';
+    expect(anchorOf(TOUR_STEPS.find((s) => s.id === "assistant")!)).toBe(document.querySelector("[data-assistant-slot]"));
     document.body.innerHTML = '<aside class="sidebar" inert><nav class="tree-wrap"></nav></aside>';
     expect(availableSteps(TOUR_STEPS)).toEqual([]);
     document.body.innerHTML = "";
+  });
+
+  it("each step finds its control in the frame: a step whose selector matches nothing fails here", async () => {
+    localStorage.setItem(TOUR_KEY, "finished");
+    await seed(root, { "Notes.md": "# Notes\n\nText.\n" });
+    await openApp(root);
+    await screen.findByRole("heading", { level: 1, name: "Notes" });
+    // Task 13 puts the Assistant's button in the footer's slot; a stand-in until then.
+    document.querySelector("[data-assistant-slot]")!.append(document.createElement("button"));
+    const missing = TOUR_STEPS.filter((step) => !document.querySelector(step.anchors[0]!)).map((step) => step.id);
+    expect(missing).toEqual([]);
+    for (const step of TOUR_STEPS) {
+      const found = anchorOf(step);
+      expect(found, step.id).toBe(document.querySelector(step.anchors[0]!));
+      if (step.placeAt) expect(found!.querySelector(step.placeAt), step.id).not.toBeNull();
+    }
+    expect(availableSteps().map((s) => s.id)).toEqual(["tree", "create", "search", "editor", "tabs", "home", "assistant"]);
+  });
+
+  it("its popover, the picker and the first screen take colours from the tokens, and no cursor: pointer", async () => {
+    for (const file of ["../src/features/tour/tour.css", "../src/features/onboarding/onboarding.css", "../../../packages/app-ui/src/templates/templates.css"]) {
+      const source = await readFile(new URL(file, import.meta.url), "utf8");
+      expect(source.match(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|cursor:\s*pointer/gi) ?? [], file).toEqual([]);
+    }
   });
 
   it("in Thai", async () => {

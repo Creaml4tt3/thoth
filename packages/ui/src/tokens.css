@@ -125,6 +125,12 @@
   --thoth-sky-dusk: #A2587A;
   --thoth-sky-twilight: #3A3558;
   --thoth-sky-sun: #F6C66B;
+  /* The first screen's stage (apps/desktop/src/features/onboarding/onboarding.css): the site's Moon hero, the same in
+     both themes, with the moon behind the ibis and their shadows. Decoration only: no text on it. */
+  --thoth-stage: linear-gradient(180deg, #F7752E, #D84D0B);
+  --thoth-stage-moon: radial-gradient(circle at 38% 34%, rgb(255 248 241 / 0.34), rgb(255 248 241 / 0.12) 62%, rgb(255 248 241 / 0.06));
+  --thoth-shadow-stage: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 30px 60px -30px rgb(120 40 0 / 0.55);
+  --thoth-shadow-ibis: 0 18px 24px rgb(80 24 0 / 0.35);
   --thoth-shadow-modal: 0 0 0 1px rgb(var(--thoth-ink) / 0.06), 0 24px 64px -12px rgb(var(--thoth-ink) / 0.28);
 
   /* Spacing (4px grid) */

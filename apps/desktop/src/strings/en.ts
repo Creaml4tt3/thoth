@@ -302,7 +302,7 @@ export const en = {
       search: { title: "Search and commands", body: (keys: string) => `${keys} finds any page. Type > first to run a command by its name.` },
       editor: { title: "Write in blocks", body: "Type / on an empty line for the block menu. The handle at the left of a block moves it, or opens its menu." },
       tabs: { title: "Tabs", body: "Each page opens in a tab. Right-click a tab to pin it, or to split it to the right." },
-      home: { title: "Private Spaces", body: "The space button at the top opens your other Private Spaces. Your edits are saved first." },
+      home: { title: "Home, Timeline and Board", body: "Home picks up where you left off, Timeline lists your pages by date, and Board lays them out on a canvas. The space button above opens your other Private Spaces." },
       assistant: { title: "The assistant", body: "Ask the assistant about your pages. It shows you every change before anything is written." },
     },
   },
