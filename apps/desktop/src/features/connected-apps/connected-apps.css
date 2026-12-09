@@ -7,7 +7,7 @@
 .mcp-setup-moved .set-actions { margin-top: var(--thoth-space-1); }
 .mcp-spaces { border: 0; margin: var(--thoth-space-2) 0 0; padding: 0; display: grid; gap: var(--thoth-space-1); min-width: 0; }
 .mcp-spaces > legend { padding: 0; margin-bottom: var(--thoth-space-1); font: var(--thoth-text-ui); font-weight: 600; }
-.mcp-space { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: var(--thoth-space-2); align-items: baseline; padding: 4px 0; cursor: pointer; }
+.mcp-space { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: var(--thoth-space-2); align-items: baseline; padding: 4px 0; }
 .mcp-space > input { margin: 0; accent-color: var(--thoth-accent); align-self: center; }
 .mcp-space-name { font-weight: 550; }
 .mcp-space-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -270,7 +270,8 @@ async function upload(dir: string, listName: "models.json" | "meaning.json", pla
   const local = Object.fromEntries(plain.map((key) => [`modules/${key}.gz`, sha(join(dir, "modules", `${key}.gz`))]));
   const published: Record<string, string | null> = {};
   for (const key of Object.keys(local)) {
-    const res = await fetch(`${HOST_ROOT}${key}`, { redirect: "error" });
+    // A query string past the CDN cache: a plain request for a file not uploaded yet left its 404 cached for 4 hours.
+    const res = await fetch(`${HOST_ROOT}${key}?check=${Date.now()}`, { redirect: "error", cache: "no-store" });
     if (res.status !== 404 && !res.ok) throw new Error(`reading the published ${key}: HTTP ${res.status}`);
     published[key] = res.status === 404 ? null : createHash("sha256").update(new Uint8Array(await res.arrayBuffer())).digest("hex");
   }

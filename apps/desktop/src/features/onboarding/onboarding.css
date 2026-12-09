@@ -9,7 +9,7 @@
 .label { font: var(--thoth-text-small); letter-spacing: 0.08em; text-transform: uppercase; color: var(--thoth-ink-tertiary); }
 .recent { width: min(520px, 100%); text-align: left; display: grid; gap: var(--thoth-space-2); margin-top: var(--thoth-space-6); }
 .recent ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.recent-item { width: 100%; display: grid; gap: 2px; text-align: left; padding: 10px 14px; border-radius: var(--thoth-radius-md); border: 1px solid var(--thoth-outline); background: var(--thoth-bg-container); cursor: pointer; transition: background-color var(--thoth-dur-fast) var(--thoth-ease-out); }
+.recent-item { width: 100%; display: grid; gap: 2px; text-align: left; padding: 10px 14px; border-radius: var(--thoth-radius-md); border: 1px solid var(--thoth-outline); background: var(--thoth-bg-container); transition: background-color var(--thoth-dur-fast) var(--thoth-ease-out); }
 .recent-item:hover:not(:disabled) { background: var(--thoth-bg-hover); }
 .recent-item b { font-weight: 550; }
 .recent-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -40,7 +40,7 @@
 .first-choice[data-busy] { opacity: 0.6; }
 .first-choice-main { background: var(--thoth-accent); border-color: var(--thoth-accent); color: var(--thoth-on-accent); }
 /* The button is the title; its ::after covers the card so the whole card is the target. */
-.first-choice-title { all: unset; font: 600 17px / 1.3 var(--thoth-font-sans); cursor: pointer; }
+.first-choice-title { all: unset; font: 600 17px / 1.3 var(--thoth-font-sans); }
 .first-choice-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .first-choice-title:disabled { cursor: progress; }
 .first-choice:has(.first-choice-title:focus-visible) { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
