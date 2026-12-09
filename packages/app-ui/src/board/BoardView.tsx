@@ -12,6 +12,10 @@
  *   two (the source page gets one link line) and snaps taut; anywhere else it lets go. "Link to…" in the note's menu
  *   does the same from the keyboard, choosing among the other notes on the board. The outcome is announced.
  * - Below 40 % the notes are coloured squares in one SVG and no note is a button; above it only notes in view are.
+ * - Every note and every List row has a "…" button that opens the same menu as a right-click or Shift+F10. It stays
+ *   28 px on screen at any zoom and is gone below 50 %, where it would cover the note (the keys and right-click stay).
+ * - The bar on top holds what the caller puts there (`bar`: the tab's switcher and filters) and the List view toggle;
+ *   the status sits bottom left of the canvas and the zoom controls bottom right.
  *   The List view shows every note and its links as a plain list, so keyboard and screen-reader users always reach them.
  * - `extras` (Obsidian's text and link cards, groups, other files) are drawn plainly under the notes, read-only and out of
  *   the Tab order; the List view names them under "Also on this board".
@@ -20,7 +24,7 @@
  *   the middle. Dotted strings are mentions; the card's menu and the List view offer Link for each. Agent badges filter;
  *   topic areas with enough memories glow with a "Turn into a page" button.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { dirname } from "@thoth/domain";
 import { ContextMenu, shellRoot, type MenuItem } from "../order/ContextMenu.tsx";
@@ -28,6 +32,7 @@ import { useStrings } from "../strings/index.ts";
 import type { OpenOptions } from "../tabs/model.ts";
 import { clickOpens } from "../tabs/open-keys.ts";
 import { motionOff } from "../ui/presence.ts";
+import { Icon } from "../ui/Icon.tsx";
 import { Modal } from "../ui/Modal.tsx";
 import { tip } from "../ui/Tooltip.tsx";
 import type { BoardExtra, BoardNote, BoardString } from "./model.ts";
@@ -52,6 +57,9 @@ export interface MemoryLayerProps {
   fading?: ReadonlySet<string>;
 }
 
+/** A small tilt per note, from its path, so a board looks pinned by hand and stays the same on every visit. */
+const tilt = (path: string) => `${((Array.from(path).reduce((a, c) => a + c.codePointAt(0)!, 0) % 7) - 3) * 0.2}deg`;
+
 /** Paper by kind, from the notes' own colours. */
 const KIND_COLOR = { profile: "purple", preference: "blue", work: "orange", people: "green", reference: "gray", note: "yellow" } as const;
 
@@ -75,6 +83,10 @@ const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 2;
 const STEP = 1.25;
 const SQUARES_BELOW = 0.4;
+/** Below this zoom a note has no "…" button: right-click and Shift+F10 still open its menu. */
+const MORE_FROM = 0.5;
+/** The "…" button's top-right corner sits this far inside the note's, in board units. */
+const MORE_INSET = 6;
 const DRAG_PX = 4;
 const WOBBLE_MS = 300;
 /** The status is emptied this long before an outcome is written, so the same words twice are announced twice. */
@@ -185,6 +197,8 @@ export function BoardView({
   actions,
   extras = [],
   memories,
+  bar,
+  empty,
 }: {
   label: string;
   notes: BoardNote[];
@@ -192,6 +206,10 @@ export function BoardView({
   actions: BoardActions;
   extras?: BoardExtra[];
   memories?: MemoryLayerProps | undefined;
+  /** The caller's part of the top bar (the tab's switcher, filters and Add note), before the List view toggle. */
+  bar?: ReactNode;
+  /** Said on the board when it has no notes. */
+  empty?: string | undefined;
 }) {
   const t = useStrings().board;
   const tm = t.memory;
@@ -220,7 +238,11 @@ export function BoardView({
   const [view, setView] = useState<View>({ x: 0, y: 0, z: 1 });
   const [selected, setSelected] = useState<string | null>(null);
   const [list, setList] = useState(false);
-  const [menu, setMenu] = useState<{ path: string; at: Point } | null>(null);
+  /** The open note menu; `more`: opened from the note's "…" button, which gets focus back. */
+  const [menu, setMenu] = useState<{ path: string; at: Point; more?: boolean } | null>(null);
+  /** A press on a "…" whose menu was open: that press closed it, so its click must not open it again. */
+  const moreWasOpen = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
   // Session positions: a move shows at once; it gives way when the note's own position changes (saved, undone, re-laid out).
   const [moved, setMoved] = useState<ReadonlyMap<string, Point & { from: Point }>>(new Map());
   const [drag, setDrag] = useState<{ path: string } & Point | null>(null);
@@ -301,9 +323,13 @@ export function BoardView({
 
   // Zooming out to squares removes the focused note button: keep focus on the board instead of losing it to the page.
   const squares = !list && view.z < SQUARES_BELOW;
+  // Below 50 % the "…" buttons go: one that had focus gives it to its note.
+  const small = !list && view.z < MORE_FROM;
   useEffect(() => {
-    if (squares && document.activeElement === document.body) region.current?.focus();
-  }, [squares]);
+    if (document.activeElement !== document.body || !(squares || small)) return;
+    if (!squares && focused !== null) focusNote(focused);
+    if (document.activeElement === document.body) region.current?.focus();
+  }, [squares, small]); // eslint-disable-line react-hooks/exhaustive-deps
   // A note or memory that goes while focused (forgotten, deleted, filtered out) leaves focus on the board, not the page.
   useEffect(() => {
     if (document.activeElement === document.body && focused !== null && !notes.some((n) => n.path === focused)) {
@@ -342,6 +368,48 @@ export function BoardView({
   const focusNote = (path: string) => {
     for (const el of region.current?.querySelectorAll<HTMLElement>("[data-path]") ?? []) if (el.dataset.path === path) el.focus();
   };
+  const focusMore = (path: string) => {
+    for (const el of root.current?.querySelectorAll<HTMLElement>("[data-more]") ?? []) if (el.dataset.more === path) return void el.focus();
+    focusNote(path); // zoomed below 50 % meanwhile: the note itself
+  };
+  /** Opens the note's menu under `el` (the note or its "…"), as the keys and right-click do. */
+  const openMenu = (n: BoardNote, el: Element, more = false) => {
+    const r = el.getBoundingClientRect();
+    setSelected(n.path);
+    setMenu({ path: n.path, at: more ? { x: r.left, y: r.bottom } : { x: r.left + 16, y: r.bottom }, ...(more ? { more } : {}) });
+  };
+  /** The "…" of a note or List row: a press never reaches the paper (no pan, no drag) and never pans to show it. */
+  const moreButton = (n: BoardNote, style?: CSSProperties) => (
+    <button
+      type="button"
+      className="icon-btn board-more"
+      data-more={n.path}
+      aria-label={t.menu(n.title)}
+      aria-haspopup="menu"
+      aria-expanded={menu?.path === n.path}
+      style={style}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        pointerFocus.current = true;
+        moreWasOpen.current = menu?.path === n.path;
+      }}
+      onClick={(e) => {
+        pointerFocus.current = false;
+        if (moreWasOpen.current) return void (moreWasOpen.current = false);
+        openMenu(n, e.currentTarget, true);
+      }}
+      onKeyDown={(e) => {
+        if (!isMenuKey(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openMenu(n, e.currentTarget, true);
+      }}
+      onFocus={() => (list ? undefined : onNoteFocus(n))}
+      onBlur={() => setFocused((f) => (f === n.path ? null : f))}
+    >
+      <Icon name="more" />
+    </button>
+  );
 
   const onRegionKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const mod = e.metaKey || e.ctrlKey;
@@ -467,9 +535,7 @@ export function BoardView({
     if (isMenuKey(e)) {
       e.preventDefault();
       e.stopPropagation();
-      const r = e.currentTarget.getBoundingClientRect();
-      setSelected(n.path);
-      setMenu({ path: n.path, at: { x: r.left + 16, y: r.bottom } });
+      openMenu(n, e.currentTarget);
       return;
     }
     if (e.key === "Enter" && !e.altKey && !e.shiftKey) {
@@ -496,13 +562,17 @@ export function BoardView({
     ];
     if (actions.drawLink && !gone)
       items.push({ id: "link", label: t.linkTo, onSelect: () => {
-        focusNote(n.path); // the dialog gives focus back to what had it: the note
+        (menu?.more ? focusMore : focusNote)(n.path); // the dialog gives focus back to what had it: the note or its "…"
         setLinkFrom(n.path);
       } });
     for (const d of memories && memoryOf.has(n.path) ? memories.dotted.filter((m) => m.from === n.path) : [])
       items.push({ id: `mention:${d.to}`, label: tm.linkMention(byPath.get(d.to)?.title ?? d.name), onSelect: () => memories!.onLink(d) });
     const { unpin, reveal } = actions;
-    if (unpin && (n.state === "pinned" || gone)) items.push({ id: "unpin", label: t.unpin, separator: true, onSelect: () => unpin(n.path) });
+    if (unpin && (n.state === "pinned" || gone))
+      items.push({ id: "unpin", label: t.unpin, separator: true, onSelect: () => {
+        unpin(n.path);
+        announce(t.removed(n.title));
+      } });
     if (reveal && !gone) items.push({ id: "reveal", label: t.reveal, onSelect: () => reveal(n.path) });
     return items;
   };
@@ -554,40 +624,85 @@ export function BoardView({
     return text ? [{ id: x.id, text }] : [];
   });
 
+  // The top bar: the caller's switcher and filters, the agent badges, then the List view toggle at the end.
   const toolbar = (
-    <div className="board-toolbar">
-      {!list && (
-        <div className="board-zoom-group" role="group" aria-label={t.zoom}>
-          <button type="button" className="board-tool" aria-label={t.zoomOut} {...tip(t.zoomOut, "−")} disabled={view.z <= MIN_ZOOM} onClick={() => zoomBy(1 / STEP)}>
-            −
-          </button>
-          <span className="board-zoom">{t.zoomPercent(Math.round(view.z * 100))}</span>
-          <button type="button" className="board-tool" aria-label={t.zoomIn} {...tip(t.zoomIn, "+")} disabled={view.z >= MAX_ZOOM} onClick={() => zoomBy(STEP)}>
-            +
-          </button>
-          <button type="button" className="board-tool" onClick={zoomFit}>{t.zoomFit}</button>
-        </div>
-      )}
+    <div className="board-bar">
+      {bar}
       {!list && agentButtons}
-      <span className="board-status" role="status">{status}</span>
-      <button type="button" className="board-tool" aria-pressed={list} onClick={() => setList(!list)}>
+      <span className="board-grow" />
+      <button type="button" className="btn btn-sm board-chip" aria-pressed={list} onClick={() => setList(!list)}>
         {t.listView}
       </button>
     </div>
   );
+  // Bottom left of the canvas (above the List): what just happened, else how to use the board.
+  const hint = (
+    <div className="board-hint">
+      <span className="board-status" role="status">{status}</span>
+      {!status && <span aria-hidden="true">{t.hint(!!actions.drawLink)}</span>}
+    </div>
+  );
+  const emptyNote = empty && <p className="board-empty">{empty}</p>;
+  const menuNote = menu && byPath.get(menu.path);
+  const linkNote = linkFrom !== null ? byPath.get(linkFrom) : undefined;
+  const popups = (
+    <>
+      {menu && menuNote && (
+        <ContextMenu
+          label={t.menu(menuNote.title)}
+          at={menu.at}
+          items={menuItems(menuNote)}
+          onClose={(restore) => {
+            const { path, more } = menu;
+            setMenu(null);
+            if (restore) (more ? focusMore : focusNote)(path);
+          }}
+        />
+      )}
+      {linkNote && (
+        <LinkToDialog
+          title={t.linkToTitle(linkNote.title)}
+          notes={notes.filter((o) => o.path !== linkNote.path && o.state !== "missing" && !memoryOf.has(o.path))}
+          onChoose={(to) => {
+            setLinkFrom(null);
+            link(linkNote.path, to);
+          }}
+          onClose={() => setLinkFrom(null)}
+        />
+      )}
+    </>
+  );
 
   if (list) {
     return (
-      <div className="board">
+      <div ref={root} className="board">
         {toolbar}
+        {hint}
+        {emptyNote}
         <ul className="board-list" aria-label={label}>
           {ordered.filter((n) => !memoryOf.has(n.path)).map((n) => {
             const links = linked(n.path).map((p) => byPath.get(p)?.title ?? p);
             return (
               <li key={n.path}>
-                <button type="button" className="board-list-open" disabled={n.state === "missing"} onClick={(e) => actions.open(n.path, ...(clickOpens(e) ? [{ newTab: true }] : []))}>
+                <button
+                  type="button"
+                  className="board-list-open"
+                  disabled={n.state === "missing"}
+                  onClick={(e) => actions.open(n.path, ...(clickOpens(e) ? [{ newTab: true }] : []))}
+                  onKeyDown={(e) => {
+                    if (!isMenuKey(e)) return;
+                    e.preventDefault();
+                    openMenu(n, e.currentTarget);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setSelected(n.path);
+                    setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY } });
+                  }}
+                >
                   {n.title}
                 </button>
+                {moreButton(n)}
                 {n.state === "missing" && <span className="board-list-state"> {t.missing}</span>}
                 {n.state === "suggested" && <span className="board-list-state"> {t.suggested}</span>}
                 {n.state === "suggested" && actions.pin && (
@@ -656,6 +771,7 @@ export function BoardView({
             </ul>
           </div>
         )}
+        {popups}
       </div>
     );
   }
@@ -665,187 +781,183 @@ export function BoardView({
   const [vx1, vy1] = [(size.w - view.x) / view.z + NOTE_W, (size.h - view.y) / view.z + NOTE_H];
   const inView = (p: Point, w = NOTE_W, h = NOTE_H) => p.x + w >= vx0 && p.x <= vx1 && p.y + h >= vy0 && p.y <= vy1;
   const paper = (n: BoardNote) => `var(--thoth-note-${n.color ?? "cream"}, var(--thoth-note-cream))`;
-  const menuNote = menu && byPath.get(menu.path);
   const snapA = snap && byPath.get(snap.from);
   const snapB = snap && byPath.get(snap.to);
-  const linkNote = linkFrom !== null ? byPath.get(linkFrom) : undefined;
+  // The "…" keeps its 28 px on screen: CSS scales it by 1 / zoom around its top-right corner, set here in board units.
+  const moreAt = (p: Point): CSSProperties => ({ left: p.x + NOTE_W - MORE_INSET, top: p.y + MORE_INSET });
 
   return (
-    <div className="board">
+    <div ref={root} className="board">
       {toolbar}
-      <div
-        ref={region}
-        className="board-paper"
-        role="application"
-        aria-label={label}
-        aria-describedby={help}
-        tabIndex={0}
-        style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${24 * view.z}px ${24 * view.z}px` }}
-        onKeyDown={onRegionKeyDown}
-        onKeyUp={(e) => void (e.key.startsWith("Arrow") && (held.current = null))}
-        onPointerDown={onPaperDown}
-      >
-        <p id={help} className="sr-only">{t.instructions}</p>
-        <div className="board-plane" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
-          {!squares &&
-            extras.map((x) =>
-              inView(x, x.width, x.height) ? (
-                <div key={x.id} className="board-extra" data-kind={x.kind} style={{ left: x.x, top: x.y, width: x.width, height: x.height }}>
-                  {x.text && <span className="board-extra-text">{x.text}</span>}
-                </div>
-              ) : null,
-            )}
-          {!squares &&
-            memories?.areas.map((a) => {
-              const ps = a.paths.flatMap((path) => (byPath.has(path) ? [at(byPath.get(path)!)] : []));
-              if (!ps.length) return null;
-              const [x0, y0] = [Math.min(...ps.map((q) => q.x)), Math.min(...ps.map((q) => q.y))];
-              const [x1, y1] = [Math.max(...ps.map((q) => q.x)) + NOTE_W, Math.max(...ps.map((q) => q.y)) + NOTE_H];
-              return (
-                <div key={a.area} className="board-area" style={{ left: x0 - AREA_PAD, top: y0 - AREA_PAD, width: x1 - x0 + 2 * AREA_PAD, height: y1 - y0 + 2 * AREA_PAD }}>
-                  {/* The paper captures the pointer to pan: a press on the chip's button must stay its own click. */}
-                  <span className="board-area-chip" onPointerDown={(e) => e.stopPropagation()}>
-                    {tm.area(a.area, a.count)} {areaButton(a)}
-                  </span>
-                </div>
-              );
-            })}
-          <svg className="board-strings" aria-hidden="true" width="1" height="1">
-            {strings.map((s) => {
-              const a = byPath.get(s.from);
-              const b = byPath.get(s.to);
-              if (!a || !b) return null;
-              const active = selected !== null && (s.from === selected || s.to === selected);
-              return <path key={`${s.from}\n${s.to}`} d={stringPath(at(a), at(b))} data-from={s.from} data-to={s.to} data-active={active || undefined} />;
-            })}
-            {memories?.dotted.map((d) => {
-              const a = byPath.get(d.from);
-              const b = byPath.get(d.to);
-              if (!a || !b) return null;
-              return <path key={`dotted\n${d.from}\n${d.to}`} className="board-string-dotted" d={stringPath(at(a), at(b))} data-from={d.from} data-to={d.to} data-dimmed={dimmed(d.from) || undefined} />;
-            })}
-            {snapA && snapB && <path className="board-string-snap" d={stringPath(at(snapA), at(snapB))} />}
-            {draft && <path className="board-string-draft" d={`M${draft.from.x} ${draft.from.y}L${draft.to.x} ${draft.to.y}`} />}
-          </svg>
-          {squares ? (
-            <svg className="board-squares" aria-hidden="true" width="1" height="1">
-              {extras.map((x) => x.kind === "group" && <rect key={x.id} className="board-square-group" x={x.x} y={x.y} width={x.width} height={x.height} rx={8} />)}
-              {notes.map((n) => {
+      <div className="board-stage">
+        <div
+          ref={region}
+          className="board-paper"
+          role="application"
+          aria-label={label}
+          aria-describedby={help}
+          tabIndex={0}
+          style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${24 * view.z}px ${24 * view.z}px` }}
+          onKeyDown={onRegionKeyDown}
+          onKeyUp={(e) => void (e.key.startsWith("Arrow") && (held.current = null))}
+          onPointerDown={onPaperDown}
+        >
+          <p id={help} className="sr-only">{t.instructions}</p>
+          <div className="board-plane" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, "--board-zoom": view.z } as CSSProperties}>
+            {!squares &&
+              extras.map((x) =>
+                inView(x, x.width, x.height) ? (
+                  <div key={x.id} className="board-extra" data-kind={x.kind} style={{ left: x.x, top: x.y, width: x.width, height: x.height }}>
+                    {x.text && <span className="board-extra-text">{x.text}</span>}
+                  </div>
+                ) : null,
+              )}
+            {!squares &&
+              memories?.areas.map((a) => {
+                const ps = a.paths.flatMap((path) => (byPath.has(path) ? [at(byPath.get(path)!)] : []));
+                if (!ps.length) return null;
+                const [x0, y0] = [Math.min(...ps.map((q) => q.x)), Math.min(...ps.map((q) => q.y))];
+                const [x1, y1] = [Math.max(...ps.map((q) => q.x)) + NOTE_W, Math.max(...ps.map((q) => q.y)) + NOTE_H];
+                return (
+                  <div key={a.area} className="board-area" style={{ left: x0 - AREA_PAD, top: y0 - AREA_PAD, width: x1 - x0 + 2 * AREA_PAD, height: y1 - y0 + 2 * AREA_PAD }}>
+                    {/* The paper captures the pointer to pan: a press on the chip's button must stay its own click. */}
+                    <span className="board-area-chip" onPointerDown={(e) => e.stopPropagation()}>
+                      {tm.area(a.area, a.count)} {areaButton(a)}
+                    </span>
+                  </div>
+                );
+              })}
+            <svg className="board-strings" aria-hidden="true" width="1" height="1">
+              {strings.map((s) => {
+                const a = byPath.get(s.from);
+                const b = byPath.get(s.to);
+                if (!a || !b) return null;
+                const active = selected !== null && (s.from === selected || s.to === selected);
+                return <path key={`${s.from}\n${s.to}`} d={stringPath(at(a), at(b))} data-from={s.from} data-to={s.to} data-active={active || undefined} />;
+              })}
+              {memories?.dotted.map((d) => {
+                const a = byPath.get(d.from);
+                const b = byPath.get(d.to);
+                if (!a || !b) return null;
+                return <path key={`dotted\n${d.from}\n${d.to}`} className="board-string-dotted" d={stringPath(at(a), at(b))} data-from={d.from} data-to={d.to} data-dimmed={dimmed(d.from) || undefined} />;
+              })}
+              {snapA && snapB && <path className="board-string-snap" d={stringPath(at(snapA), at(snapB))} />}
+              {draft && <path className="board-string-draft" d={`M${draft.from.x} ${draft.from.y}L${draft.to.x} ${draft.to.y}`} />}
+            </svg>
+            {squares ? (
+              <svg className="board-squares" aria-hidden="true" width="1" height="1">
+                {extras.map((x) => x.kind === "group" && <rect key={x.id} className="board-square-group" x={x.x} y={x.y} width={x.width} height={x.height} rx={8} />)}
+                {notes.map((n) => {
+                  const p = at(n);
+                  const c = memoryOf.get(n.path);
+                  if (c)
+                    return <rect key={n.path} x={p.x + MEMORY_INSET_X} y={p.y + MEMORY_INSET_Y} width={NOTE_W - 2 * MEMORY_INSET_X} height={NOTE_H - 2 * MEMORY_INSET_Y} rx={4} style={{ fill: `var(--thoth-note-${KIND_COLOR[c.kind]})` }} data-kind={c.kind} data-dimmed={dimmed(n.path) || undefined} />;
+                  return <rect key={n.path} x={p.x} y={p.y} width={NOTE_W} height={NOTE_H} rx={4} style={{ fill: paper(n) }} data-state={n.state} />;
+                })}
+              </svg>
+            ) : (
+              ordered.map((n) => {
                 const p = at(n);
+                if (!inView(p) && n.path !== selected && n.path !== focused) return null; // a focused or selected note stays when panned away
                 const c = memoryOf.get(n.path);
                 if (c)
-                  return <rect key={n.path} x={p.x + MEMORY_INSET_X} y={p.y + MEMORY_INSET_Y} width={NOTE_W - 2 * MEMORY_INSET_X} height={NOTE_H - 2 * MEMORY_INSET_Y} rx={4} style={{ fill: `var(--thoth-note-${KIND_COLOR[c.kind]})` }} data-kind={c.kind} data-dimmed={dimmed(n.path) || undefined} />;
-                return <rect key={n.path} x={p.x} y={p.y} width={NOTE_W} height={NOTE_H} rx={4} style={{ fill: paper(n) }} data-state={n.state} />;
-              })}
-            </svg>
-          ) : (
-            ordered.map((n) => {
-              const p = at(n);
-              if (!inView(p) && n.path !== selected && n.path !== focused) return null; // a focused or selected note stays when panned away
-              const c = memoryOf.get(n.path);
-              if (c)
+                  return (
+                    <button
+                      key={n.path}
+                      type="button"
+                      className="board-note board-memory"
+                      data-path={n.path}
+                      data-kind={c.kind}
+                      data-color={KIND_COLOR[c.kind]}
+                      data-stale={c.stale || !!c.past || undefined}
+                      data-dimmed={dimmed(n.path) || undefined}
+                      data-fresh={memories?.fresh?.has(n.path) ? (flying.has(n.path) ? "fly" : "still") : undefined}
+                      data-fading={memories?.fading?.has(n.path) || undefined}
+                      data-lifted={drag?.path === n.path || undefined}
+                      data-wobble={wobble === n.path || undefined}
+                      aria-pressed={selected === n.path}
+                      aria-label={cardLabel(c)}
+                      style={{ left: p.x + MEMORY_INSET_X, top: p.y + MEMORY_INSET_Y }}
+                      onPointerDown={(e) => onNoteDown(e, n)}
+                      onClick={(e) => onNoteClick(e, n)}
+                      onDoubleClick={() => actions.open(n.path)}
+                      onKeyDown={(e) => onNoteKeyDown(e, n)}
+                      onFocus={() => onNoteFocus(n)}
+                      onBlur={() => setFocused((f) => (f === n.path ? null : f))}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setSelected(n.path);
+                        setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY } });
+                      }}
+                    >
+                      {/* The kind, the agent's initial and "check" (or "replaced", "ended") are drawn by CSS from data-text: they are in the label already,
+                          and as text they would make the visible words differ from the label (WCAG 2.5.3, Label in Name). */}
+                      <span className="board-memory-kind" aria-hidden="true" data-text={kindWord(c)} />
+                      <span className="board-title">{c.title}</span>
+                      <span className="board-memory-agent" aria-hidden="true" data-text={mark(c.agent)} />
+                      {c.stated && <span className="board-memory-stated" aria-hidden="true" {...tip(tm.stated)} />}
+                      {(c.past || c.stale) && <span className="board-memory-check" aria-hidden="true" data-text={c.past ? tm[c.past] : tm.check} />}
+                    </button>
+                  );
                 return (
-                  <button
-                    key={n.path}
-                    type="button"
-                    className="board-note board-memory"
-                    data-path={n.path}
-                    data-kind={c.kind}
-                    data-color={KIND_COLOR[c.kind]}
-                    data-stale={c.stale || !!c.past || undefined}
-                    data-dimmed={dimmed(n.path) || undefined}
-                    data-fresh={memories?.fresh?.has(n.path) ? (flying.has(n.path) ? "fly" : "still") : undefined}
-                    data-fading={memories?.fading?.has(n.path) || undefined}
-                    data-lifted={drag?.path === n.path || undefined}
-                    data-wobble={wobble === n.path || undefined}
-                    aria-pressed={selected === n.path}
-                    aria-label={cardLabel(c)}
-                    style={{ left: p.x + MEMORY_INSET_X, top: p.y + MEMORY_INSET_Y }}
-                    onPointerDown={(e) => onNoteDown(e, n)}
-                    onClick={(e) => onNoteClick(e, n)}
-                    onDoubleClick={() => actions.open(n.path)}
-                    onKeyDown={(e) => onNoteKeyDown(e, n)}
-                    onFocus={() => onNoteFocus(n)}
-                    onBlur={() => setFocused((f) => (f === n.path ? null : f))}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setSelected(n.path);
-                      setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY } });
-                    }}
-                  >
-                    {/* The kind, the agent's initial and "check" (or "replaced", "ended") are drawn by CSS from data-text: they are in the label already,
-                        and as text they would make the visible words differ from the label (WCAG 2.5.3, Label in Name). */}
-                    <span className="board-memory-kind" aria-hidden="true" data-text={kindWord(c)} />
-                    <span className="board-title">{c.title}</span>
-                    <span className="board-memory-agent" aria-hidden="true" data-text={mark(c.agent)} />
-                    {c.stated && <span className="board-memory-stated" aria-hidden="true" {...tip(tm.stated)} />}
-                    {(c.past || c.stale) && <span className="board-memory-check" aria-hidden="true" data-text={c.past ? tm[c.past] : tm.check} />}
-                  </button>
+                  <Fragment key={n.path}>
+                    <button
+                      type="button"
+                      className="board-note"
+                      data-path={n.path}
+                      data-state={n.state}
+                      data-color={n.color ?? undefined}
+                      data-lifted={drag?.path === n.path || undefined}
+                      data-wobble={wobble === n.path || undefined}
+                      aria-pressed={selected === n.path}
+                      aria-label={t.noteLabel(n.title, n.excerpt, n.tags, n.links, n.state)}
+                      style={{ left: p.x, top: p.y, "--tilt": tilt(n.path) } as CSSProperties}
+                      onPointerDown={(e) => onNoteDown(e, n)}
+                      onClick={(e) => onNoteClick(e, n)}
+                      onDoubleClick={() => n.state !== "missing" && actions.open(n.path)}
+                      onKeyDown={(e) => onNoteKeyDown(e, n)}
+                      onFocus={() => onNoteFocus(n)}
+                      onBlur={() => setFocused((f) => (f === n.path ? null : f))}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setSelected(n.path);
+                        setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY } });
+                      }}
+                    >
+                      <span className="board-pin" aria-hidden="true" data-draw={(actions.drawLink && n.state !== "missing") || undefined} />
+                      {n.state === "suggested" && <span className="board-plus" aria-hidden="true">+</span>}
+                      {/* The spaces keep words apart in the text the name is checked against (not drawn in a flex box). */}
+                      <span className="board-title">{n.title}</span>{" "}
+                      {n.state === "missing" ? <span className="board-excerpt">{t.missing}</span> : n.excerpt && <span className="board-excerpt">{n.excerpt}</span>}{" "}
+                      {n.tags.length > 0 && (
+                        <span className="board-tags">
+                          {n.tags.slice(0, 3).map((tag) => <span key={tag} className="board-tag">#{tag} </span>)}
+                        </span>
+                      )}
+                    </button>
+                    {!small && moreButton(n, moreAt(p))}
+                  </Fragment>
                 );
-              return (
-                <button
-                  key={n.path}
-                  type="button"
-                  className="board-note"
-                  data-path={n.path}
-                  data-state={n.state}
-                  data-color={n.color ?? undefined}
-                  data-lifted={drag?.path === n.path || undefined}
-                  data-wobble={wobble === n.path || undefined}
-                  aria-pressed={selected === n.path}
-                  aria-label={t.noteLabel(n.title, n.excerpt, n.tags, n.links, n.state)}
-                  style={{ left: p.x, top: p.y }}
-                  onPointerDown={(e) => onNoteDown(e, n)}
-                  onClick={(e) => onNoteClick(e, n)}
-                  onDoubleClick={() => n.state !== "missing" && actions.open(n.path)}
-                  onKeyDown={(e) => onNoteKeyDown(e, n)}
-                  onFocus={() => onNoteFocus(n)}
-                  onBlur={() => setFocused((f) => (f === n.path ? null : f))}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setSelected(n.path);
-                    setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY } });
-                  }}
-                >
-                  <span className="board-pin" aria-hidden="true" data-draw={(actions.drawLink && n.state !== "missing") || undefined} />
-                  {n.state === "suggested" && <span className="board-plus" aria-hidden="true">+</span>}
-                  {/* The spaces keep words apart in the text the name is checked against (not drawn in a flex box). */}
-                  <span className="board-title">{n.title}</span>{" "}
-                  {n.state === "missing" ? <span className="board-excerpt">{t.missing}</span> : n.excerpt && <span className="board-excerpt">{n.excerpt}</span>}{" "}
-                  {n.tags.length > 0 && (
-                    <span className="board-tags">
-                      {n.tags.slice(0, 3).map((tag) => <span key={tag} className="board-tag">#{tag} </span>)}
-                    </span>
-                  )}
-                </button>
-              );
-            })
-          )}
+              })
+            )}
+          </div>
+        </div>
+        {emptyNote}
+        {hint}
+        <div className="board-zoom-group" role="group" aria-label={t.zoom}>
+          <button type="button" className="icon-btn" aria-label={t.zoomOut} {...tip(t.zoomOut, "−")} disabled={view.z <= MIN_ZOOM} onClick={() => zoomBy(1 / STEP)}>
+            −
+          </button>
+          <span className="board-zoom">{t.zoomPercent(Math.round(view.z * 100))}</span>
+          <button type="button" className="icon-btn" aria-label={t.zoomIn} {...tip(t.zoomIn, "+")} disabled={view.z >= MAX_ZOOM} onClick={() => zoomBy(STEP)}>
+            +
+          </button>
+          <button type="button" className="icon-btn" aria-label={t.zoomFit} {...tip(t.zoomFit)} onClick={zoomFit}>
+            <Icon name="expand" />
+          </button>
         </div>
       </div>
-      {menu && menuNote && (
-        <ContextMenu
-          label={t.menu(menuNote.title)}
-          at={menu.at}
-          items={menuItems(menuNote)}
-          onClose={(restore) => {
-            const { path } = menu;
-            setMenu(null);
-            if (restore) focusNote(path);
-          }}
-        />
-      )}
-      {linkNote && (
-        <LinkToDialog
-          title={t.linkToTitle(linkNote.title)}
-          notes={notes.filter((o) => o.path !== linkNote.path && o.state !== "missing" && !memoryOf.has(o.path))}
-          onChoose={(to) => {
-            setLinkFrom(null);
-            link(linkNote.path, to);
-          }}
-          onClose={() => setLinkFrom(null)}
-        />
-      )}
+      {popups}
     </div>
   );
 }

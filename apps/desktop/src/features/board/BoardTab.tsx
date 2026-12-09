@@ -1,6 +1,6 @@
 /**
  * A Board tab (ADR-0056): the Overview of every page (`path` undefined) or one `.canvas` board, with a small header
- * (board switcher, New board, Add note on a board, tag and folder filters on the Overview) above the BoardView.
+ * (board switcher, New board, Add note on a board, tag and folder filters on the Overview) in the BoardView's top bar.
  *
  * - Data: `vault.graph()` and the folder colours, read again whenever the index revision changes; a board's file too,
  *   while no save is pending (another app may have changed it). A board that is gone or cannot be read says so and is
@@ -644,54 +644,72 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   const pinned = loaded.kind === "ready" ? new Set(pinnedPaths(loaded.canvas)) : new Set<string>();
   const label = path === undefined ? t.overview : stem(path);
 
+  // The bar's own part (BoardView puts it first in its top bar): the switcher as the title, then New board, Add note,
+  // the Overview's filter chips and what the tab has to say.
+  const bar = (
+    <>
+      <Select
+        aria-label={t.switcher}
+        className="board-switcher"
+        value={path ?? ""}
+        onChange={(v) => tabs.open(v === "" ? { kind: "board" } : { kind: "board", path: v }, { replace: true })}
+        // Two boards with one name: their folders tell them apart.
+        options={[{ value: "", label: t.overview }, ...listed.map((b) => ({ value: b, label: stem(b), ...(listed.some((o) => o !== b && stem(o) === stem(b)) ? { description: dirname(b) || "/" } : {}) }))]}
+      />
+      <Button small variant="quiet" onClick={() => setDialog("new")}>
+        {t.newBoard}
+      </Button>
+      {path !== undefined && loaded.kind === "ready" && (
+        <Button small variant="quiet" onClick={() => setDialog("add")}>
+          {t.addNote}
+        </Button>
+      )}
+      {path === undefined && (
+        <>
+          <Select aria-label={t.filterTag} className={`board-chip${tag ? " is-on" : ""}`} filter={{ placeholder: t.searchTags, empty: t.noMatch }} value={tag} onChange={setTag} options={[{ value: "", label: t.allTags }, ...tags.map((x) => ({ value: x, label: `#${x}` }))]} />
+          <Select aria-label={t.filterFolder} className={`board-chip${folder ? " is-on" : ""}`} filter={{ placeholder: t.searchFolders, empty: t.noMatch }} value={folder} onChange={setFolder} options={[{ value: "", label: t.allFolders }, ...folders.map((x) => ({ value: x, label: x }))]} />
+          {memories.length > 0 && (
+            <Button small className="board-chip board-memories-toggle" aria-pressed={showMemories} onClick={toggleMemories}>
+              {showMemories && <Icon name="done" size={14} />}
+              {t.memory.group}
+            </Button>
+          )}
+        </>
+      )}
+      <span className="board-message" role="status">
+        {message || liveNote?.text}
+      </span>
+      {!message && canUndo && liveNote?.undo && (
+        <Button small onClick={() => void undoLive()}>
+          {tm.undo}
+        </Button>
+      )}
+    </>
+  );
+
   return (
     <div className="board-tab">
-      <div className="board-header">
-        <Select
-          aria-label={t.switcher}
-          value={path ?? ""}
-          onChange={(v) => tabs.open(v === "" ? { kind: "board" } : { kind: "board", path: v }, { replace: true })}
-          // Two boards with one name: their folders tell them apart.
-          options={[{ value: "", label: t.overview }, ...listed.map((b) => ({ value: b, label: stem(b), ...(listed.some((o) => o !== b && stem(o) === stem(b)) ? { description: dirname(b) || "/" } : {}) }))]}
-        />
-        <Button small onClick={() => setDialog("new")}>
-          {t.newBoard}
-        </Button>
-        {path !== undefined && loaded.kind === "ready" && (
-          <Button small onClick={() => setDialog("add")}>
-            {t.addNote}
-          </Button>
-        )}
-        {path === undefined && (
-          <>
-            <Select aria-label={t.filterTag} filter={{ placeholder: t.searchTags, empty: t.noMatch }} value={tag} onChange={setTag} options={[{ value: "", label: t.allTags }, ...tags.map((x) => ({ value: x, label: `#${x}` }))]} />
-            <Select aria-label={t.filterFolder} filter={{ placeholder: t.searchFolders, empty: t.noMatch }} value={folder} onChange={setFolder} options={[{ value: "", label: t.allFolders }, ...folders.map((x) => ({ value: x, label: x }))]} />
-            {memories.length > 0 && (
-              <Button small className="board-memories-toggle" aria-pressed={showMemories} onClick={toggleMemories}>
-                {showMemories && <Icon name="done" size={14} />}
-                {t.memory.group}
-              </Button>
-            )}
-          </>
-        )}
-        <span className="board-message" role="status">
-          {message || liveNote?.text}
-        </span>
-        {!message && canUndo && liveNote?.undo && (
-          <Button small onClick={() => void undoLive()}>
-            {tm.undo}
-          </Button>
-        )}
-      </div>
       {loaded.kind === "gone" && path !== undefined ? (
-        <p className="board-empty">{t.gone}</p>
-      ) : loaded.kind === "invalid" && path !== undefined ? (
-        <p className="board-empty">{t.invalid}</p>
-      ) : (
         <>
-          {shown && shown.notes.length === 0 && <p className="board-empty">{path === undefined ? t.emptyOverview : t.empty}</p>}
-          <BoardView label={label} notes={shown?.notes ?? []} strings={shown?.strings ?? []} extras={extras} actions={actions} memories={memoryProps} />
+          <div className="board-bar">{bar}</div>
+          <p className="board-empty">{t.gone}</p>
         </>
+      ) : loaded.kind === "invalid" && path !== undefined ? (
+        <>
+          <div className="board-bar">{bar}</div>
+          <p className="board-empty">{t.invalid}</p>
+        </>
+      ) : (
+        <BoardView
+          label={label}
+          notes={shown?.notes ?? []}
+          strings={shown?.strings ?? []}
+          extras={extras}
+          actions={actions}
+          memories={memoryProps}
+          bar={bar}
+          empty={shown && shown.notes.length === 0 ? (path === undefined ? t.emptyOverview : t.empty) : undefined}
+        />
       )}
       {dialog === "new" && <NewBoardDialog onCreate={createBoard} onClose={() => setDialog(null)} />}
       {dialog === "add" && graph && <AddNoteDialog pages={graph.pages.filter((p) => !pinned.has(p.path))} onChoose={addNote} onClose={() => setDialog(null)} />}

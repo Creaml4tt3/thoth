@@ -720,3 +720,117 @@ describe("BoardView with memories", () => {
     expect(reducedBlock).toMatch(/\.board-area[^{]*\{[^}]*animation: none/);
   });
 });
+
+describe("BoardView, the note's \"…\" (0.15 Board look)", () => {
+  const items = () => screen.getAllByRole("menuitem").map((i) => i.textContent);
+  const more = (title: string) => screen.getByRole("button", { name: `Note: ${title}` });
+  const full = { unpin: vi.fn(), reveal: vi.fn(), drawLink: vi.fn(async () => "linked" as const) };
+
+  it("every note and every List row has a \"…\" with the same menu as right-click and Shift+F10", async () => {
+    const { user } = setup({ actions: full });
+    const fromKeys: Record<string, (string | null)[]> = {};
+    for (const n of notes) {
+      noteButton(new RegExp(`^${n.title},`)).focus();
+      await user.keyboard("{Shift>}{F10}{/Shift}");
+      fromKeys[n.title] = items();
+      await user.keyboard("{Escape}");
+      expect(more(n.title).getAttribute("aria-haspopup")).toBe("menu");
+      await user.click(more(n.title));
+      expect(more(n.title).getAttribute("aria-expanded")).toBe("true");
+      expect(items()).toEqual(fromKeys[n.title]);
+      await user.keyboard("{Escape}");
+      expect(document.activeElement, "Escape gives focus back to the \"…\"").toBe(more(n.title));
+      fireEvent.contextMenu(noteButton(new RegExp(`^${n.title},`)), { clientX: 20, clientY: 20 });
+      expect(items()).toEqual(fromKeys[n.title]);
+      await user.keyboard("{Escape}");
+    }
+    expect(fromKeys["A"]).toEqual(["Open", "Open in new tab", "Link to…", "Remove from board", "Reveal in sidebar"]);
+    await user.click(screen.getByRole("button", { name: "List view" }));
+    for (const n of notes) {
+      await user.click(more(n.title));
+      expect(items(), `List row ${n.title}`).toEqual(fromKeys[n.title]);
+      await user.keyboard("{Escape}");
+      expect(document.activeElement).toBe(more(n.title));
+    }
+    // A List row's Shift+F10 opens the same menu too.
+    screen.getByRole("button", { name: "A" }).focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    expect(items()).toEqual(fromKeys["A"]);
+  });
+
+  it("a second press on an open \"…\" closes its menu instead of opening it again", async () => {
+    const { user } = setup({ actions: full });
+    await user.click(more("A"));
+    expect(screen.getByRole("menu")).toBeTruthy();
+    await user.click(more("A"));
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("a press on the \"…\" never drags the note or pans the board", () => {
+    const { actions, plane } = setup({ actions: full });
+    const before = plane().style.transform;
+    const b = noteButton(/^B,/);
+    fireEvent.pointerDown(more("B"), { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(window, { clientX: 60, clientY: 40 });
+    fireEvent.pointerUp(window, { clientX: 60, clientY: 40 });
+    expect(b.style.left).toBe("300px");
+    expect(b.hasAttribute("data-lifted")).toBe(false);
+    expect(actions.move).not.toHaveBeenCalled();
+    expect(plane().style.transform).toBe(before);
+  });
+
+  it("stays 28 px on screen at any zoom; at 45 % it is gone and Shift+F10 and right-click still open the menu", async () => {
+    const { region, plane, user } = setup({ actions: full });
+    const css = readFileSync(fileURLToPath(import.meta.url).replace(/test[\\/][^\\/]+$/, "src/board/board.css"), "utf8");
+    expect(css).toMatch(/\.board-more \{[^}]*scale:\s*calc\(1 \/ var\(--board-zoom/);
+    expect(plane().style.getPropertyValue("--board-zoom")).toBe("1");
+    // Three steps out: 51 %, the "…" is still there.
+    region.focus();
+    await user.keyboard("---");
+    expect(screen.getByRole("group", { name: "Zoom" }).textContent).toContain("51%");
+    expect(more("A")).toBeTruthy();
+    // Ctrl+wheel to 45 %.
+    fireEvent.wheel(region, { deltaY: Math.log(0.512 / 0.45) * 100, ctrlKey: true });
+    expect(screen.getByRole("group", { name: "Zoom" }).textContent).toContain("45%");
+    expect(screen.queryByRole("button", { name: /^Note: / })).toBeNull();
+    noteButton(/^A,/).focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    expect(items()).toEqual(["Open", "Open in new tab", "Link to…", "Remove from board", "Reveal in sidebar"]);
+    await user.keyboard("{Escape}");
+    fireEvent.contextMenu(noteButton(/^A,/), { clientX: 20, clientY: 20 });
+    expect(screen.getByRole("menu")).toBeTruthy();
+  });
+
+  it("a focused \"…\" that goes below 50 % gives focus to its note, not the page", async () => {
+    const { region } = setup({ actions: full });
+    act(() => more("A").focus());
+    fireEvent.wheel(region, { deltaY: Math.log(1 / 0.45) * 100, ctrlKey: true });
+    expect(screen.queryByRole("button", { name: /^Note: / })).toBeNull();
+    expect(document.activeElement).toBe(noteButton(/^A,/));
+  });
+
+  it("Remove from board says the page stays", async () => {
+    const { user } = setup({ actions: full });
+    await user.click(more("B"));
+    await user.click(screen.getByRole("menuitem", { name: "Remove from board" }));
+    expect(full.unpin).toHaveBeenCalledWith("B.md");
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Removed “B” from the board. The page stays."));
+  });
+
+  it("strings are Moon at 72 % and drawn before the notes, so they run behind them", () => {
+    const { region } = setup();
+    const css = readFileSync(fileURLToPath(import.meta.url).replace(/test[\\/][^\\/]+$/, "src/board/board.css"), "utf8");
+    expect(css).toMatch(/\.board-strings path \{[^}]*stroke:\s*color-mix\(in srgb, var\(--thoth-moon\) 72%, transparent\)/);
+    const plane = region.querySelector(".board-plane")!;
+    const kids = [...plane.children];
+    expect(kids.indexOf(plane.querySelector("svg.board-strings")!)).toBeLessThan(kids.indexOf(plane.querySelector(".board-note")!));
+  });
+
+  it("the zoom controls and the status sit outside the canvas, so a press on them never pans it", () => {
+    const { region } = setup();
+    const zoom = screen.getByRole("group", { name: "Zoom" });
+    expect(region.contains(zoom)).toBe(false);
+    expect(region.contains(screen.getByRole("status"))).toBe(false);
+    expect(zoom.closest(".board-stage")).toBe(region.closest(".board-stage"));
+  });
+});

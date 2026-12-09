@@ -30,6 +30,7 @@ import { useEditorTyping, useMascotState, useReducedMotion, useWindowSize, waiti
 import {
   DEFAULT_POSITION,
   DRAG_THRESHOLD,
+  EDGE_MARGIN,
   KEY_STEP,
   KEY_STEP_LARGE,
   NARROW_WIDTH,
@@ -56,6 +57,11 @@ function topInset(): number {
   const strip = document.querySelector(".tabstrip");
   const bottom = strip?.getBoundingClientRect().bottom ?? 0;
   return Math.max(TOP_INSET, Math.round(bottom) + 8);
+}
+/** On a board the zoom controls sit in the bottom-right corner: stay above them (the Board's Poka Yoke, spec 6.2). */
+function bottomInset(): number {
+  const r = document.querySelector(".board-zoom-group")?.getBoundingClientRect();
+  return r?.height ? Math.max(EDGE_MARGIN / 2, Math.round(window.innerHeight - r.top) + 8) : EDGE_MARGIN / 2;
 }
 
 interface Drag {
@@ -85,14 +91,20 @@ function Layer({ agents, assistant }: { agents: AgentsService; assistant: Assist
   const keyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [inset, setInset] = useState(TOP_INSET);
-  useLayoutEffect(() => setInset(topInset()), [win.width, win.height, tabs.state]);
+  const [lift, setLift] = useState(EDGE_MARGIN / 2);
+  // shortcut: measured when the window or the tabs change, so a board's List view switched back to the canvas keeps the
+  // last measure until then; observe the zoom bar if that proves to matter.
+  useLayoutEffect(() => {
+    setInset(topInset());
+    setLift(bottomInset());
+  }, [win.width, win.height, tabs.state]);
 
   const auto = win.width < NARROW_WIDTH || typing;
   const version: MascotVersion = prefs.size === "auto" ? (auto && !view.bubble ? "compact" : "full") : prefs.size;
   const motion = reduced ? "off" : prefs.motion;
   const box = boxSize(version, prefs.scale);
   const stage = Math.round(STAGE * (prefs.scale / 100));
-  const insets = defaultInsets(inset);
+  const insets = { ...defaultInsets(inset), bottom: lift };
   const position = prefs.position ?? DEFAULT_POSITION;
   const rest = pointFor(position, box, win, insets);
   const point = drag?.point ?? rest;
