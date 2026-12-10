@@ -29,6 +29,7 @@ const updates: Updates = {
   settings: async () => UPDATE_SETTINGS,
   setNotify: async () => UPDATE_SETTINGS,
   setInstall: async () => UPDATE_SETTINGS,
+  setInstallOnQuit: async () => UPDATE_SETTINGS,
   skip: async () => UPDATE_SETTINGS,
   check: async () => ({ state: "off" }),
   install: async () => ({ phase: "idle" }),

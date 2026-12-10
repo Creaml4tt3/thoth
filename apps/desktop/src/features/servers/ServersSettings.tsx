@@ -9,6 +9,7 @@ import { JoinInvite } from "@thoth/app-ui/workspace/JoinInvite.tsx";
 import { STARTER_SERVER, isStarter, type StarterServer } from "@thoth/app-ui/workspace/starter.ts";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { SessionContext, useSession } from "../../app/context.ts";
+import { clearWorkspaceTabs } from "../../app/tabs-store.ts";
 import { useDesktopStrings, type DesktopStrings } from "../../strings/index.ts";
 import { tipIfClipped } from "@thoth/app-ui/ui/Tooltip.tsx";
 
@@ -34,7 +35,6 @@ export function localStarter(starter: StarterServer | null, t: DesktopStrings["s
 /**
  * Closes every tab, in every pane, whose target is a workspace page on `server`; a pinned one is unpinned first.
  * Each goes through the tabs' own close, so one on screen is saved first.
- * after Task 7: also drop the saved tabs of each of this server's workspaces (tabs-store), as their tabs are closed here.
  */
 export function closeServerTabs(tabs: TabsController, server: string): void {
   for (const pane of tabs.layout.panes) {
@@ -95,7 +95,15 @@ export function ServerCard({ info, error, directory, starter: given, signInOnly 
     void run({ kind }, async () => {
       if (session) {
         if (!(await session.flushAll())) throw new Error(t.notSaved);
-        closeServerTabs(session.tabs, info.id);
+        if (session.space?.server === info.id) {
+          // On one of this server's workspaces (O5): back to the Private Space first, Settings still open there.
+          if (!(await session.switchSpace(null))) throw new Error(t.notSaved);
+          session.openSettings("servers");
+        } else {
+          closeServerTabs(session.tabs, info.id);
+        }
+        // Each of its workspaces' saved tabs, in every window; this window is off them now, so nothing saves them again.
+        clearWorkspaceTabs(info.id);
       }
       await work();
     });

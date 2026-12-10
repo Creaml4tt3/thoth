@@ -346,21 +346,22 @@ describe("Settings → Servers: the risky questions (spec 6.1)", () => {
     expect(servers.info(server)).toBeDefined();
   });
 
-  it("signing out closes that server's workspace tabs; Private Space tabs stay", async () => {
+  it("signing out leaves that server's workspace for the Private Space, keeps Settings open and drops its saved tabs", async () => {
     const { app, servers, server } = await withWorkspace();
     const tabNames = () => within(screen.getByRole("tablist", { name: "Open pages" })).getAllByRole("tab").map((tab) => tab.textContent);
     await screen.findByRole("treeitem", { name: "Alpha" });
-    await openPlan(app); // in the current tab
-    await app.user.keyboard("{Control>}t{/Control}");
-    await app.user.click(within(screen.getByRole("tree", { name: "Pages in this Private Space" })).getByRole("treeitem", { name: "Alpha" }));
-    await waitFor(() => expect(tabNames()).toEqual(["Plan", "Alpha"]));
+    await app.user.click(screen.getByRole("treeitem", { name: "Alpha" }));
+    await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
+    await openPlan(app); // moves this window into the workspace, with its own tabs
+    await waitFor(() => expect(tabNames()).toEqual(["Plan"]));
     await openServersSettings(app);
-    await waitFor(() => expect(tabNames()).toEqual(["Plan", "Alpha", "Settings"]));
     await app.user.click(within(card("Team server")).getByRole("button", { name: "Sign out" }));
     await pastGuard();
     await app.user.click(within(screen.getByRole("dialog", { name: "Sign out of Team server?" })).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(servers.info(server)?.auth).toBe("signed-out"));
     await waitFor(() => expect(tabNames()).toEqual(["Alpha", "Settings"]));
+    expect(screen.getByRole("tabpanel", { name: "Servers" })).toBeTruthy();
+    expect(Object.keys(localStorage).filter((key) => key.startsWith(`thoth.desktop.tabs.ws\n${server}\n`))).toEqual([]);
   });
 
   it("closes every pane's tabs on that server, unpinning a pinned one first, and no other tab", () => {
