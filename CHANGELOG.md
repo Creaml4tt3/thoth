@@ -8,6 +8,15 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [0.15.1] - 2026-12-10
+
+### Fixed
+
+- Settings → Modules → Meaning search no longer stays on "Checking that it understands a test question…" after a
+  download that worked: it shows the module as installed at once, without a restart.
+- Settings → Modules has more room between a Remove button and the automatic-update switch under it, and Meaning
+  search is set apart from OCR like the other parts of the page.
+
 ## [0.15.0] - 2026-12-10
 
 ### Added
@@ -562,6 +571,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
+[0.15.1]: https://github.com/Creaml4tt3/thoth/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/Creaml4tt3/thoth/compare/v0.14.3...v0.15.0
 [0.14.3]: https://github.com/Creaml4tt3/thoth/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/Creaml4tt3/thoth/compare/v0.14.1...v0.14.2

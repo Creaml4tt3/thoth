@@ -332,9 +332,14 @@ impl Modules {
     }
 
     fn set_job(&self, job: Job) {
-        let meaning = job.part() == Some(Part::Meaning);
-        *locked(&self.job) = job;
-        self.emit(meaning);
+        // Idle has no part: the end of a job is told to the card whose job it was.
+        let part = {
+            let mut now = locked(&self.job);
+            let part = job.part().or(now.part());
+            *now = job;
+            part
+        };
+        self.emit(part == Some(Part::Meaning));
     }
 
     fn emit(&self, meaning: bool) {
@@ -940,11 +945,11 @@ echo '{"done":true}'
 
     /// `ort`: this target's runtime has ONNX Runtime (false: an Intel Mac, where OCR runs on tract).
     fn build(dir: &std::path::Path, tester: Option<Tester>, ort: bool) -> (Arc<Modules>, Arc<Served>) {
-        build_with(dir, tester, ort, UNDO_TIME)
+        build_with(dir, tester, ort, UNDO_TIME, None)
     }
 
     /// `undo`: how long Undo can put a removed model back.
-    fn build_with(dir: &std::path::Path, tester: Option<Tester>, ort: bool, undo: Duration) -> (Arc<Modules>, Arc<Served>) {
+    fn build_with(dir: &std::path::Path, tester: Option<Tester>, ort: bool, undo: Duration, events: Option<Sink>) -> (Arc<Modules>, Arc<Served>) {
         let served = Arc::new(Served::default());
         let mut runtime_files = vec![serve(&served, "ocr/0.1.0/t", EXE, PROGRAM.as_bytes(), true)];
         if ort {
@@ -978,7 +983,7 @@ echo '{"done":true}'
                 models: vec![meaning_entry(&served, "q4-1", ONE, ONE)],
             },
             key: catalog::PUBLIC_KEY,
-            events: None,
+            events,
             idle: Duration::from_secs(10),
             tester,
             undo,
@@ -1151,7 +1156,7 @@ echo '{"done":true}'
     #[test]
     fn undo_is_refused_after_its_time_and_after_a_restart() {
         let dir = tempfile::tempdir().unwrap();
-        let (m, _) = build_with(dir.path(), None, true, Duration::from_millis(50));
+        let (m, _) = build_with(dir.path(), None, true, Duration::from_millis(50), None);
         m.install(ModelId::Fast).unwrap();
         wait_idle(&m);
         m.remove(ModelId::Fast).unwrap();
@@ -1350,6 +1355,21 @@ echo '{"done":true}'
         let closed = crate::recall_meaning::installed(dir.path(), &MeaningList::compiled()).unwrap();
         assert_eq!(closed.1, crate::recall_meaning::Thresholds { floor: 0.3, sure: 0.56, k: 60.0 });
         assert_eq!(m.meaning_thresholds(), Some(closed));
+    }
+
+    #[test]
+    fn the_meaning_card_hears_its_install_end() {
+        // 0.15.0: the last event of an install went out as `module.progress`, so the card stayed on "Checking" until a restart.
+        let dir = tempfile::tempdir().unwrap();
+        let heard: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+        let log = heard.clone();
+        let sink: Sink = Arc::new(move |event: &str, status: Value| locked(&log).push((event.to_owned(), status)));
+        let (m, _) = build_with(dir.path(), None, true, UNDO_TIME, Some(sink));
+        m.install_meaning().unwrap();
+        assert_eq!(wait_meaning(&m)["job"]["state"], "idle");
+        let last = locked(&heard).iter().rev().find(|(e, _)| e == MEANING_PROGRESS_EVENT).map(|(_, s)| s.clone()).unwrap();
+        assert_eq!(last["job"]["state"], "idle", "{last}");
+        assert_eq!(last["installed"], "q4-1");
     }
 
     #[test]

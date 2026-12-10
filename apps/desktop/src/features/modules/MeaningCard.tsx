@@ -23,7 +23,7 @@ export function MeaningCard({ host }: { host: MeaningModule }) {
   const installed = status?.installed != null;
   const errorText = error ? ((t.errors as Record<string, string>)[error] ?? t.failed.failed) : null;
   return (
-    <div role="group" aria-labelledby="module-meaning-name" aria-describedby={status?.available ? "module-meaning-note" : undefined}>
+    <div role="group" aria-labelledby="module-meaning-name" aria-describedby={status?.available ? "module-meaning-note" : undefined} className="set-sub">
       <h3 id="module-meaning-name">{t.meaningTitle}</h3>
       {status && !status.available ? (
         <p className="muted">{status.reason === "computer" ? t.meaningUnavailable : t.meaningUnavailableBuild}</p>
