@@ -45,6 +45,13 @@ async function signInWithToken(page: Page, token: string) {
   await expect(card.getByTestId("server-account")).toHaveText(/Signed in as Ada/, { timeout: 15_000 });
 }
 
+
+/** Back to the Private Space from a workspace on screen (O5): the switcher's first row is this Private Space. */
+async function backToPrivateSpace(page: Page) {
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: /: switch spaces$/ }).click();
+  await page.getByRole("menu", { name: "Switch space" }).getByRole("group", { name: /^On this / }).getByRole("menuitemradio").first().click();
+}
+
 test.describe("transfers", () => {
   test.beforeAll(async () => {
     built = await buildAll();
@@ -149,6 +156,8 @@ test.describe("transfers", () => {
     expect(restored).toContain("See [[Notes]] and [[Nowhere]].");
     // The workspace keeps the copy of Notes; Plan was deleted there after the verified commit.
     expect(((await api(token, `/workspaces/${workspace}/tree`)).json.items as { title: string }[]).map((n) => n.title)).toEqual(["Notes"]);
+    // The workspace is on screen (O5): its tree alone. The Private Space shows Plan back.
+    await backToPrivateSpace(page);
     await expect(tree.getByRole("treeitem", { name: "Plan" })).toBeVisible();
   });
 

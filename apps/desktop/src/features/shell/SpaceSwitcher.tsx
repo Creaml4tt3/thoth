@@ -9,6 +9,7 @@ import { workspaceKey, type ServerDirectory, type ServerEntry } from "@thoth/app
 import { isStarter } from "@thoth/app-ui/workspace/starter.ts";
 import { requestShowSidebar, type SidebarHidden } from "@thoth/app-ui/ui/sidebar-hidden.ts";
 import { useSession } from "../../app/context.ts";
+import { sameSpace, type Space } from "../../app/tabs-store.ts";
 import { loadSidebarLayout, saveSectionCollapsed } from "../../app/sidebar-store.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { serverSection } from "./sections.ts";
@@ -49,10 +50,11 @@ const tile = (name: string) => <span className="ctx-tile">{[...name][0]?.toLocal
  * Private Spaces with their folders (this one checked); each server as a group with its state and its workspaces (their
  * section opens and the row takes focus); then Browse Private Spaces (the full picker, ADR-0029), Add a Private Space
  * (a folder you already use) and Connect to a server (Settings › Servers). Tab moves on through the button, and the menu
- * closes when the sidebar hides. Choosing a workspace does not swap the sidebar yet (Task 7, 0.16.0).
+ * closes when the sidebar hides. Choosing a space swaps the tree, the tabs and the page together (O5); with a workspace
+ * on screen the button names it and its server.
  */
-export function SpaceSwitcher({ onHome, onSwitch, sidebar }: { onHome(): void; onSwitch(root: string): void; sidebar: SidebarHidden }) {
-  const { platform, connection, servers, openSettings, options } = useSession();
+export function SpaceSwitcher({ onHome, onSwitch, onSpace, sidebar }: { onHome(): void; onSwitch(root: string): void; onSpace(space: Space): void; sidebar: SidebarHidden }) {
+  const { platform, connection, servers, openSettings, options, space } = useSession();
   const t = useDesktopStrings().shell;
   const homeKeys = useShortcutHint("home.open");
   const directory = useSyncExternalStore(servers.subscribe, servers.getState);
@@ -77,7 +79,6 @@ export function SpaceSwitcher({ onHome, onSwitch, sidebar }: { onHome(): void; o
     if (had) sidebar.showRef.current?.focus();
   }, [sidebar.hidden, isOpen, sidebar.showRef]);
 
-  const goTo = (server: string, workspace: string) => showWorkspace(connection.root, servers, server, workspace);
   const state = (entry: ServerEntry) => serverState(entry, t.switcher);
 
   const items = (recent: readonly string[]): MenuEntry[] => {
@@ -86,14 +87,14 @@ export function SpaceSwitcher({ onHome, onSwitch, sidebar }: { onHome(): void; o
       {
         id: "here",
         label: currentOs() === "mac" ? t.switcher.onThisMac : t.switcher.onThisComputer,
-        items: recent.map((root) => ({ id: `space:${root}`, label: leaf(root), sub: displayPath(root), icon: <Icon name="folder" />, checked: root === connection.root, onSelect: () => root !== connection.root && onSwitch(root) })),
+        items: recent.map((root) => ({ id: `space:${root}`, label: leaf(root), sub: displayPath(root), icon: <Icon name="folder" />, checked: space === null && root === connection.root, onSelect: () => (root === connection.root ? onSpace(null) : onSwitch(root)) })),
       },
       ...directory.servers.map((entry) => ({
         id: `server:${entry.info.id}`,
         label: entry.info.label,
         separator: true,
         ...state(entry),
-        items: (entry.workspaces ?? []).map((w) => ({ id: `ws:${entry.info.id}:${w.id}`, label: w.name, sub: t.switcher.members(w.memberCount), icon: tile(w.name), onSelect: () => goTo(entry.info.id, w.id) })),
+        items: (entry.workspaces ?? []).map((w) => ({ id: `ws:${entry.info.id}:${w.id}`, label: w.name, sub: t.switcher.members(w.memberCount), icon: tile(w.name), checked: sameSpace(space, { server: entry.info.id, workspace: w.id }), onSelect: () => onSpace({ server: entry.info.id, workspace: w.id }) })),
       })),
       { id: "all", label: t.switcher.all, icon: <Mark size={16} />, separator: true, ...(homeKeys ? { hint: homeKeys.keys } : {}), onSelect: onHome },
       { id: "add", label: t.switcher.add, icon: <Icon name="plus" />, onSelect: () => void picker.pick() },
@@ -101,13 +102,18 @@ export function SpaceSwitcher({ onHome, onSwitch, sidebar }: { onHome(): void; o
     ];
   };
 
+  // The space on screen: this Private Space, or a workspace with its server under its name (spec 5.2).
+  const entry = space ? directory.servers.find((s) => s.info.id === space.server) : undefined;
+  const name = space ? (entry?.workspaces?.find((w) => w.id === space.workspace)?.name ?? "") : connection.label;
+  const kind = space ? t.workspaceKind(entry?.info.label ?? "") : t.spaceKind;
+
   return (
     <>
       <button
         ref={button}
         type="button"
         className="ws-home"
-        aria-label={t.switcher.label(connection.label)}
+        aria-label={space ? t.switcher.workspaceLabel(name, entry?.info.label ?? "") : t.switcher.label(name)}
         aria-haspopup="menu"
         aria-expanded={menu !== null}
         aria-keyshortcuts={homeKeys?.aria}
@@ -116,10 +122,10 @@ export function SpaceSwitcher({ onHome, onSwitch, sidebar }: { onHome(): void; o
       >
         <Mark size={24} />
         <span className="ws-text">
-          <span className="ws-space" title={connection.root}>
-            {connection.label}
+          <span className="ws-space" title={space ? entry?.info.url : connection.root}>
+            {name}
           </span>{" "}
-          <span className="ws-kind">{t.spaceKind}</span>
+          <span className="ws-kind">{kind}</span>
         </span>
         <svg className="ws-caret" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M5 6.5L8 3.5l3 3M5 9.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />

@@ -67,6 +67,10 @@ export const en = {
     pages: "Pages",
     /** Under the space's name on the space button (spec 5.2). */
     spaceKind: "Private Space",
+    /** Under a workspace's name on the space button, with a workspace on screen (O5). */
+    workspaceKind: (server: string) => `${server} · Workspace`,
+    /** Choosing a space (O5) writes the open page first; it could not be. */
+    spaceFailed: "Your edits could not be saved yet, so this space stays open. Check the open page, then try again.",
     /** The sidebar's Home / Timeline / Board switch (spec 5.2). */
     views: "Views",
     pagesInSpace: "Pages in this Private Space",
@@ -100,6 +104,7 @@ export const en = {
     /** The space button (0.2.6, spec 5.2): a menu to move between Private Spaces and workspaces. */
     switcher: {
       label: (space: string) => `${space}, Private Space: switch spaces`, // starts with the visible words (WCAG 2.5.3)
+      workspaceLabel: (workspace: string, server: string) => `${workspace}, ${server} · Workspace: switch spaces`,
       tip: "Switch Private Space or workspace",
       menu: "Switch space",
       /** The menu's top line (spec 5.4): letters typed while it is open pick the first row starting with them. */

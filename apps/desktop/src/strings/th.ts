@@ -47,6 +47,8 @@ export const th: DesktopStrings = {
     local: "ในเครื่อง",
     pages: "หน้า",
     spaceKind: "Private Space",
+    workspaceKind: (server) => `${server} · เวิร์กสเปซ`, // REVIEW
+    spaceFailed: "ยังบันทึกการแก้ไขไม่ได้ จึงยังเปิดพื้นที่นี้ไว้ ตรวจสอบหน้าที่เปิดอยู่ แล้วลองอีกครั้ง", // REVIEW
     views: "มุมมอง", // REVIEW
     pagesInSpace: "หน้าใน Private Space นี้",
     privateSection: (label) => `Private Space ${label}`,
@@ -67,6 +69,7 @@ export const th: DesktopStrings = {
     leave: "กลับไปที่ Private Space", // REVIEW
     switcher: {
       label: (space) => `${space}, Private Space: สลับพื้นที่`,
+      workspaceLabel: (workspace, server) => `${workspace}, ${server} · เวิร์กสเปซ: สลับพื้นที่`, // REVIEW
       tip: "สลับ Private Space หรือเวิร์กสเปซ", // REVIEW
       menu: "สลับพื้นที่", // REVIEW
       find: "พิมพ์เพื่อค้นหา", // REVIEW

@@ -160,6 +160,13 @@ const HANDBOOK = "Notion/Thoth Handbook";
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
+
+/** Back to the Private Space from a workspace on screen (O5): the switcher's first row is this Private Space. */
+async function backToPrivateSpace(page: Page) {
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: /: switch spaces$/ }).click();
+  await page.getByRole("menu", { name: "Switch space" }).getByRole("group", { name: /^On this / }).getByRole("menuitemradio").first().click();
+}
+
 test.describe.serial("the MVP, end to end (spec §14)", () => {
   test.beforeAll(async ({ browser }: { browser: Browser }) => {
     offBridge.length = 0;
@@ -446,6 +453,8 @@ test.describe.serial("the MVP, end to end (spec §14)", () => {
     expect(await readFile(join(vaults.obsidian, "Obsidian/Attachments/diagram.png"))).toEqual(moved.diagram);
     // The workspace keeps only the copy.
     expect(Object.values(await studioPages()).map((p) => p.id)).toEqual([moved.welcomeCopy]);
+    // The workspace is on screen (O5): its tree alone. The Private Space shows the pages back where they were.
+    await backToPrivateSpace(page);
     await expect(rowAt(page, "Obsidian/Home.md")).toBeVisible();
   });
 

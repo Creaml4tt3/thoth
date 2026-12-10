@@ -28,7 +28,8 @@ import { allTabs, emptyLayout } from "@thoth/app-ui/tabs/layout.ts";
 import { Panes, focusPaneTab } from "@thoth/app-ui/tabs/Panes.tsx";
 import { MAIN_WINDOW, newWindowId } from "../../app/windows.ts";
 import { rememberWindow } from "../../app/windows-store.ts";
-import { saveTabs } from "../../app/tabs-store.ts";
+import { saveTabs, type Space } from "../../app/tabs-store.ts";
+import { showWorkspace } from "./SpaceSwitcher.tsx";
 import { remoteGone, remoteTitle } from "@thoth/app-ui/tabs/remote.ts";
 import { useShortcuts } from "@thoth/app-ui/keyboard/useShortcuts.ts";
 import { currentPlatform } from "@thoth/app-ui/keyboard/shortcuts.ts";
@@ -122,7 +123,7 @@ const TransferDialog = lazy(() => import("../transfer/TransferDialog.tsx").then(
  * ground and bar space move the window (`data-tauri-drag-region`, never on a tab or a button).
  */
 export function Shell() {
-  const { platform: host, vault, connection, revision, refresh, watchError, openPage, openSettings, openWorkspacePage, flushAll, tabs, servers, assistant, agents, windowId, switchVault, recent: recentStore } = useSession();
+  const { platform: host, vault, connection, revision, refresh, watchError, openPage, openSettings, openWorkspacePage, flushAll, tabs, servers, assistant, agents, windowId, switchVault, recent: recentStore, space, switchSpace } = useSession();
   const t = useDesktopStrings().shell;
   const sessionTitle = useDesktopStrings().agents.session.tab;
   const desktopStrings = useDesktopStrings();
@@ -183,6 +184,12 @@ export function Shell() {
   const leave = () => void switchVault().then((ok) => ok || setProblem(t.leaveFailed));
   /** Another Private Space from the switcher (0.2.6): edits written first, as for `leave`. */
   const switchTo = (root: string) => void switchVault(root).then((ok) => ok || setProblem(t.leaveFailed));
+  /** This Private Space or a workspace from the switcher (O5): its tree and its own tabs; a workspace's row takes focus. */
+  const toSpace = (next: Space) =>
+    void switchSpace(next).then((ok) => {
+      if (!ok) return setProblem(t.spaceFailed);
+      if (next) showWorkspace(connection.root, servers, next.server, next.workspace);
+    });
   // A new tab shows the recent pages and favorites (ADR-0029); the page of the current tab is recorded as it opens.
   const recent = useRecentPages(recentStore, tabs.active);
   /** Said in the tab bar (Cmd/Ctrl+W on a pinned tab); a new `seq` says it again. */
@@ -292,7 +299,7 @@ export function Shell() {
     void flushAll().then(async (ok) => {
       if (!ok) return;
       // The main window always comes back on restart: closed this way, it comes back empty.
-      if (windowId === MAIN_WINDOW) saveTabs(connection.root, emptyLayout());
+      if (windowId === MAIN_WINDOW) saveTabs(connection.root, emptyLayout(), MAIN_WINDOW, space);
       if (!(await windows.closeThis().catch(() => false))) tabs.close();
     });
   };
@@ -555,8 +562,18 @@ export function Shell() {
     }),
   ];
 
-  // Titles of background workspace tabs and recent workspace pages come from their trees, so those trees load.
+  // A workspace whose server is gone from this window (removed, signed out) leaves the screen: back to the Private Space
+  // (O5). Its saved tabs stay for when it comes back. A workspace the person lost access to stays, its page saying so.
+  useEffect(() => {
+    if (!space || !directory.loaded) return;
+    const entry = directory.servers.find((s) => s.info.id === space.server);
+    if (!entry || entry.info.auth === "signed-out") void switchSpace(null);
+  }, [space, directory, switchSpace]);
+
+  // Titles of background workspace tabs and recent workspace pages come from their trees, so those trees load; the
+  // workspace on screen shows its tree.
   const wanted = [
+    ...(space ? [`${space.server}\n${space.workspace}`] : []),
     ...everyTab.flatMap((tab) => (tab.target.kind === "workspace" ? [`${tab.target.server}\n${tab.target.workspace}`] : [])),
     ...shownRecent.flatMap(({ ref }) => (ref.kind === "workspace" ? [`${ref.server}\n${ref.workspace}`] : [])),
   ];
@@ -635,7 +652,7 @@ export function Shell() {
       <div className="frame-top" aria-hidden="true" {...dragRegion}>
         <SkyLine />
       </div>
-      <Sidebar hidden={side} favorites={favorites} pages={pages ?? []} current={path} currentRemote={remote} currentRun={target.kind === "agent-run" ? target.run : null} onSearch={() => setDialog({ kind: "search" })} onNewPage={() => requestNewPage()} onPageFromPdf={host.modules ? () => setDialog({ kind: "pdf" }) : undefined} onTransfer={transfer} notificationsOpen={notificationsOpen} onNotificationsOpen={setNotificationsOpen} onHome={leave} onSwitch={switchTo} onHomeView={() => tabs.open(BLANK)} homeOpen={target.kind === "blank"} onTimeline={openTimeline} timelineOpen={target.kind === "timeline"} onBoard={openBoard} boardOpen={target.kind === "board"} />
+      <Sidebar hidden={side} favorites={favorites} pages={pages ?? []} current={path} currentRemote={remote} currentRun={target.kind === "agent-run" ? target.run : null} onSearch={() => setDialog({ kind: "search" })} onNewPage={() => requestNewPage()} onPageFromPdf={host.modules ? () => setDialog({ kind: "pdf" }) : undefined} onTransfer={transfer} notificationsOpen={notificationsOpen} onNotificationsOpen={setNotificationsOpen} onHome={leave} onSwitch={switchTo} onSpace={toSpace} onHomeView={() => tabs.open(BLANK)} homeOpen={target.kind === "blank"} onTimeline={openTimeline} timelineOpen={target.kind === "timeline"} onBoard={openBoard} boardOpen={target.kind === "board"} />
       <main className="main">
         <Panes
           tabs={tabs}
