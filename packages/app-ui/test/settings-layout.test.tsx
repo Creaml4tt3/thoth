@@ -180,6 +180,63 @@ describe("SettingsLayout", () => {
     expect(within(row.querySelector<HTMLElement>(".set-row-controls")!).getByRole("button", { name: "Pick" })).toBeTruthy();
   });
 
+  it("a risky question closes when its section is left (a deep link to another), and on Esc", async () => {
+    const { Confirm } = await import("../src/ui/Confirm.tsx");
+    const sections = [
+      { id: "s-a", label: "Alpha", icon: "gear" as const },
+      { id: "s-b", label: "Beta", icon: "gear" as const },
+    ];
+    const closed: string[] = [];
+    const Page = ({ initial, request, asking }: { initial?: string; request?: object; asking: boolean }) => (
+      <SettingsLayout sections={sections} initial={initial} request={request}>
+        <section aria-labelledby="s-a">
+          <h2 id="s-a">Alpha</h2>
+          {asking && (
+            <Confirm title="Sign out?" cancel="Cancel" confirm="Sign out" onConfirm={() => undefined} onClose={() => closed.push("closed")}>
+              <p>Sure?</p>
+            </Confirm>
+          )}
+        </section>
+        <section aria-labelledby="s-b">
+          <h2 id="s-b">Beta</h2>
+        </section>
+      </SettingsLayout>
+    );
+    const { rerender } = render(<Page asking={false} />);
+    rerender(<Page asking />); // asked once the section is on show, as a click on its button does
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Sign out" }).hasAttribute("data-guard")).toBe(true);
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Sign out?" }), { key: "Escape" });
+    expect(closed).toEqual(["closed"]);
+    rerender(<Page asking initial="s-b" request={{}} />);
+    expect(shownPanels()).toEqual(["s-b"]);
+    expect(closed).toEqual(["closed", "closed"]);
+  });
+
+  it("a switch or checkbox in Settings flips once on a double-click; keys and single clicks still flip", () => {
+    const flips: boolean[] = [];
+    render(
+      <SettingsLayout sections={[{ id: "s-a", label: "Alpha", icon: "gear" as const }]}>
+        <section aria-labelledby="s-a">
+          <h2 id="s-a">Alpha</h2>
+          <div className="set-toggle">
+            <input id="sw" type="checkbox" role="switch" onChange={(e) => flips.push(e.target.checked)} />
+            <label htmlFor="sw">Play a sound</label>
+          </div>
+        </section>
+      </SettingsLayout>,
+    );
+    const sw = screen.getByRole("switch", { name: "Play a sound" }) as HTMLInputElement;
+    fireEvent.click(sw, { detail: 1 });
+    fireEvent.click(sw, { detail: 2 });
+    expect([sw.checked, flips]).toEqual([true, [true]]);
+    fireEvent.click(screen.getByText("Play a sound"), { detail: 1 });
+    fireEvent.click(screen.getByText("Play a sound"), { detail: 2 });
+    expect([sw.checked, flips]).toEqual([false, [true, false]]);
+    fireEvent.click(sw, { detail: 0 }); // Space
+    expect([sw.checked, flips]).toEqual([true, [true, false, true]]);
+  });
+
   describe("search", () => {
     function Page() {
       return (

@@ -184,6 +184,14 @@ describe("notification center: system notifications", () => {
     expect(c.getState().entries).toHaveLength(2);
   });
 
+  it("changes ready for review wait for an answer: a stored per-kind off does not stop them (spec 6.1)", async () => {
+    const settings: NotificationSettings = { ...DEFAULT_NOTIFICATION_SETTINGS, kinds: { ...DEFAULT_NOTIFICATION_SETTINGS.kinds, agentReview: false } };
+    const { c, notifier } = center({ settings: () => settings });
+    c.push(EVENTS.agentReview);
+    expect(notifier.show).toHaveBeenCalledTimes(1);
+    expect(notifier.show.mock.calls[0]![0].title).toBe("Changes ready for review");
+  });
+
   it("follows the switches: off for all, and off per kind", async () => {
     let settings: NotificationSettings = { ...DEFAULT_NOTIFICATION_SETTINGS, kinds: { ...DEFAULT_NOTIFICATION_SETTINGS.kinds, importDone: false } };
     const { c, notifier } = center({ settings: () => settings });

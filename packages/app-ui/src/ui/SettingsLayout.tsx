@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useStrings } from "../strings/index.ts";
 import { Icon, type IconName } from "./Icon.tsx";
 
@@ -9,6 +9,24 @@ export interface SettingsSectionLink {
   icon: IconName;
   /** The group it is listed under ("You", "This Private Space"…): consecutive sections with the same group share one label. */
   group?: string;
+}
+
+/** The section on show (null while none is). A question asked in a section goes away when this changes. */
+const ShownSection = createContext<string | null>(null);
+
+/**
+ * Calls `close` once the person leaves the Settings section it was first called in (another section, a deep link to
+ * one): a risky question asked there goes away with it (spec 6.1). Leaving Settings unmounts it anyway. Outside
+ * Settings it does nothing.
+ */
+export function useClosesOnLeave(close: () => void): void {
+  const shown = useContext(ShownSection);
+  const at = useRef(shown);
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (shown !== at.current) latest.current();
+  }, [shown]);
 }
 
 /**
@@ -30,6 +48,17 @@ export function SettingRow({ name, hint, hintId, className, children }: { name: 
     </div>
   );
 }
+
+/** A checkbox or switch, or the label of one: what flips in place on a click. */
+const flipsInPlace = (el: Element): boolean => el.closest('input[type="checkbox"]') !== null || (el.closest("label")?.control?.matches('input[type="checkbox"]') ?? false);
+
+/** The second click of a double-click on a switch or checkbox is dropped, so it flips once (spec 6.1). */
+const onceOnFlips = (event: MouseEvent) => {
+  if (event.detail > 1 && flipsInPlace(event.target as Element)) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+};
 
 /** Lower case, without diacritics and extra spaces, so "Theme", "thème" and "THEME " all match. Thai has no case and keeps its marks. */
 export const searchable = (text: string): string => text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -233,8 +262,8 @@ export function SettingsLayout({ sections, initial, request, children }: { secti
             })}
           </div>
         </div>
-        <div ref={content} id="settings-content" className="page-col settings">
-          {children}
+        <div ref={content} id="settings-content" className="page-col settings" onClickCapture={onceOnFlips}>
+          <ShownSection value={found === null ? current : null}>{children}</ShownSection>
           {found !== null && found.length === 0 && <p className="muted settings-none">{s.none(query.trim())}</p>}
         </div>
         <p role="status" className="sr-only">

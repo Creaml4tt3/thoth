@@ -346,6 +346,12 @@ export const en = {
     system: "System notifications",
     systemHint: "Only while Thoth is in the background: its window is not focused, or is hidden. The list under the bell always has every event.",
     sound: "Play a sound",
+    /** The in-app list: what waits for an answer is always there (spec 6.1). */
+    bellList: "The list under the bell",
+    bellListHint: "Always has every event. Changes ready for review and apps asking permission wait there, and on a card at the bottom of the page, until you answer.",
+    alwaysOn: "Always on",
+    /** Under a kind that cannot be turned off. */
+    waits: "Waits for your answer, so it stays on.",
     kinds: "Show a system notification for",
     kind: {
       agentReview: "Changes ready for review",
@@ -836,9 +842,11 @@ export const en = {
     checking: "Checking…",
     signInWithToken: "Sign in with token",
     signOutTitle: (server: string) => `Sign out of ${server}?`,
-    signOutBody: "You can sign in again at any time. Pages on the server are not changed, and nothing in your Private Space is touched.",
+    signOutBody: "Its workspace tabs close on this computer. You can sign in again at any time. Pages on the server are not changed, and nothing in your Private Space is touched.",
+    /** Sign out or Remove, when a page on screen could not be saved first. */
+    notSaved: "A page that is open could not be saved, so nothing was signed out. Save it or close its tab, then try again.",
     removeTitle: (server: string) => `Remove ${server}?`,
-    removeBody: "Thoth signs you out of this server and forgets it. Pages on the server are not changed, and nothing in your Private Space is touched.",
+    removeBody: "Thoth signs you out of this server, closes its workspace tabs and forgets it. Pages on the server are not changed, and nothing in your Private Space is touched.",
     keepIt: "Keep it",
     removeServer: "Remove server",
     suggested: "Suggested",
