@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLangPreference } from "../src/strings/index.ts";
 import { WELCOME, WELCOME_RECORD } from "../src/features/onboarding/welcome.ts";
-import { cleanup, editorBox, openApp, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
+import { cleanup, editorBox, openApp, pastGuard, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
 import { TOUR_KEY } from "../src/features/tour/store.ts";
 import { TOUR_STEPS, anchorOf, availableSteps } from "../src/features/tour/steps.ts";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
@@ -118,6 +118,7 @@ describe("the first-run tour", () => {
     expect(anchor.getAttribute("aria-describedby") ?? "").not.toContain(body.id);
     expect(anchor.hasAttribute("data-tour-anchor")).toBe(false);
     // Back goes back a step and says where it is.
+    await pastGuard();
     await app.user.click(within(tourDialog()!).getByRole("button", { name: "Back" }));
     expect(tourTitle()).toBe("Tabs");
     expect(tourDialog()!.querySelector("[aria-live]")!.textContent).toContain("5 of 6. Tabs.");
@@ -144,6 +145,7 @@ describe("the first-run tour", () => {
 
   it("Skip tour is a button too", async () => {
     const app = await firstRun();
+    await pastGuard();
     await app.user.click(within(tourDialog()!).getByRole("button", { name: "Skip tour" }));
     expect(tourDialog()).toBeNull();
     expect(localStorage.getItem(TOUR_KEY)).toBe("skipped");
@@ -220,5 +222,155 @@ describe("the first-run tour", () => {
     expect(tourDialog()!.textContent).toContain("1 จาก 6");
     expect(within(tourDialog()!).getByRole("button", { name: "ข้ามทัวร์" })).toBeTruthy();
     await app.user.keyboard("{Escape}");
+  });
+});
+
+describe("the first screen and the Ready screen (0.15.0)", () => {
+  async function firstScreen(platform = createNodePlatform({ vault: root })) {
+    const { App } = await import("../src/app/App.tsx");
+    const { render } = await import("@testing-library/react");
+    const { userEvent } = await import("@testing-library/user-event");
+    render(<App platform={platform} options={{ reopenLast: false, starterServer: null }} />);
+    await screen.findByRole("button", { name: "Start a new Private Space" });
+    return { platform, user: userEvent.setup() };
+  }
+
+  it("is one page on the ground: the two ways in are one button each, named by their title and described by their note", async () => {
+    const platform = createNodePlatform({ vault: root });
+    platform.recent = [root];
+    await firstScreen(platform);
+    expect(document.querySelector(".onboarding .onboarding-panel")).not.toBeNull();
+    const main = screen.getByRole("button", { name: "Start a new Private Space" });
+    expect(main.closest(".first-choice-main")).not.toBeNull();
+    // The name is the words on the button (WCAG 2.5.3); the note is outside it.
+    expect(main.textContent).toBe("Start a new Private Space");
+    expect(document.getElementById(main.getAttribute("aria-describedby")!)!.textContent).toBe("An empty folder, with a few pages that show you around.");
+    const other = screen.getByRole("button", { name: "Open a folder you already use" });
+    expect(document.getElementById(other.getAttribute("aria-describedby")!)!.textContent).toContain("Nothing is copied or moved.");
+    // Recent: the folder's name over its path, the full path as a tooltip.
+    const row = await screen.findByRole("button", { name: new RegExp(root.split("/").pop()!) });
+    expect(row.querySelector("b")!.textContent).toBe(root.split("/").pop());
+    expect(row.getAttribute("title")).toBe(root);
+    // The stage is decoration only.
+    expect(document.querySelector(".first-stage")!.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("one pick at a time: a second press while the folder picker is open does nothing", async () => {
+    const platform = createNodePlatform({ vault: root });
+    let answer: (root: string | null) => void = () => undefined;
+    const picks = vi.fn(() => new Promise<string | null>((resolve) => (answer = resolve)));
+    platform.pickVaultFolder = picks;
+    const { user } = await firstScreen(platform);
+    await user.dblClick(screen.getByRole("button", { name: "Start a new Private Space" }));
+    await user.click(screen.getByRole("button", { name: "Open a folder you already use" }));
+    expect(picks).toHaveBeenCalledTimes(1);
+    // Cancelled: the next press picks again.
+    answer(null);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start a new Private Space" })).toBeTruthy());
+    await user.click(screen.getByRole("button", { name: "Open a folder you already use" }));
+    expect(picks).toHaveBeenCalledTimes(2);
+  });
+
+  it("one open at a time: a double click on a Recent row opens it once, and a failed open may be tried again", async () => {
+    const platform = createNodePlatform({ vault: root });
+    platform.recent = [root];
+    const opens = vi.fn(async () => {
+      throw new Error("The folder could not be found");
+    });
+    platform.openVault = opens;
+    const { user } = await firstScreen(platform);
+    const row = await screen.findByRole("button", { name: new RegExp(root.split("/").pop()!) });
+    await user.dblClick(row);
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be found");
+    expect(opens).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect((row as HTMLButtonElement).disabled).toBe(false));
+    await user.click(row);
+    await waitFor(() => expect(opens).toHaveBeenCalledTimes(2));
+  });
+
+  it("the folder note's Open ignores a pointer click as it appears, and until the pointer moves; a key works at once", async () => {
+    const platform = createNodePlatform({ vault: root });
+    platform.folderContents = { markdown: true, obsidian: false, thoth: false };
+    const { user } = await firstScreen(platform);
+    // A double click on the choice: the second click lands on Open as the note appears.
+    await user.dblClick(screen.getByRole("button", { name: "Start a new Private Space" }));
+    const note = await screen.findByRole("dialog", { name: "Open this folder where it is?" });
+    await user.click(within(note).getByRole("button", { name: "Open" }));
+    expect(screen.getByRole("dialog", { name: "Open this folder where it is?" })).toBeTruthy();
+    expect(platform.connections).toHaveLength(0);
+    // Enter on it (focus starts there) is taken at once.
+    expect(document.activeElement).toBe(within(note).getByRole("button", { name: "Open" }));
+    await user.keyboard("{Enter}");
+    // The folder is empty, so it opens on Ready.
+    await screen.findByRole("heading", { level: 1, name: "Ready" });
+    expect(platform.connections.map((c) => c.root)).toEqual([root]);
+  });
+
+  it("the folder note's Open takes a pointer click once the pointer has moved and 500 ms have gone by", async () => {
+    const platform = createNodePlatform({ vault: root });
+    platform.folderContents = { markdown: true, obsidian: false, thoth: false };
+    const { user } = await firstScreen(platform);
+    await user.click(screen.getByRole("button", { name: "Start a new Private Space" }));
+    const note = await screen.findByRole("dialog", { name: "Open this folder where it is?" });
+    await pastGuard();
+    await user.click(within(note).getByRole("button", { name: "Open" }));
+    await screen.findByRole("heading", { level: 1, name: "Ready" });
+    expect(platform.connections).toHaveLength(1);
+  });
+
+  it("Ready: Start writing writes the Welcome pages once, however often it is pressed, and says it is working", async () => {
+    const app = await openApp(root);
+    const start = await screen.findByRole("button", { name: /start writing/i });
+    expect(document.querySelector(".onboarding-ready .onboarding-panel")).not.toBeNull();
+    await app.user.dblClick(start);
+    expect(start.getAttribute("aria-busy")).toBe("true");
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Welcome to Thoth" })).toBeTruthy());
+    await waitFor(async () => expect((await rowNames()).filter((name) => name === "Welcome to Thoth")).toHaveLength(1));
+    expect(JSON.parse(await app.read(WELCOME_RECORD))).toMatchObject({ version: 1 });
+    await skipTourIfShown(app);
+  });
+});
+
+describe("the tour's mistake-proofing (0.15.0)", () => {
+  beforeEach(() => laidOut());
+
+  async function firstRun() {
+    const app = await openApp(root);
+    await app.user.click(await screen.findByRole("button", { name: /start writing/i }));
+    await waitFor(() => expect(tourTitle()).toBe("Your pages"), { timeout: 5000 });
+    return app;
+  }
+  const progress = () => tourDialog()!.querySelector(".tour-progress")!.textContent;
+  const button = (name: string) => within(tourDialog()!).getByRole("button", { name });
+
+  it("a pointer click as the tour appears is the tail of the click that started it: Next, Back and Skip tour ignore it", async () => {
+    const app = await firstRun();
+    await app.user.click(button("Next"));
+    await app.user.click(button("Skip tour"));
+    expect(progress()).toMatch(/^1 of /);
+    expect(localStorage.getItem(TOUR_KEY)).toBeNull();
+    await pastGuard();
+    await app.user.click(button("Next"));
+    expect(progress()).toMatch(/^2 of /);
+    await app.user.keyboard("{Escape}");
+  });
+
+  it("Next and Back ignore the second click of a double click; keys always act", async () => {
+    const app = await firstRun();
+    // Keys at once, even as the tour appears.
+    await app.user.keyboard("{Enter}");
+    expect(progress()).toMatch(/^2 of /);
+    await pastGuard();
+    await app.user.dblClick(button("Next"));
+    expect(progress()).toMatch(/^3 of /);
+    await app.user.dblClick(button("Back"));
+    expect(progress()).toMatch(/^2 of /);
+    await app.user.keyboard("{Enter}");
+    expect(progress()).toMatch(/^3 of /);
+    // The moon fills as the tour goes on.
+    expect(tourDialog()!.querySelector(".tour-progress svg[aria-hidden='true'] path")).not.toBeNull();
+    await app.user.keyboard("{Escape}");
+    expect(tourDialog()).toBeNull();
+    expect(localStorage.getItem(TOUR_KEY)).toBe("skipped");
   });
 });

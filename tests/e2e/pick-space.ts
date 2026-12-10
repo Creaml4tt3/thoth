@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { GUARD_MS } from "../../packages/app-ui/src/ui/guards.ts";
 
 /** The onboarding's main button (ADR-0051 rule 3). */
 export const START = /start a new private space/i;
@@ -32,5 +33,9 @@ export async function pickSpace(page: Page, options: { keyboard?: boolean } = {}
   if (options.keyboard) {
     await open.focus();
     await page.keyboard.press("Enter");
-  } else await open.click();
+  } else {
+    // Open ignores a pointer click in its first 500 ms (ui/guards.ts): it would be the tail of the click on the choice.
+    await page.waitForTimeout(GUARD_MS);
+    await open.click();
+  }
 }

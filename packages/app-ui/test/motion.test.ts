@@ -338,8 +338,8 @@ describe("what animates, and how", () => {
     expect(rules.indexOf(off[0]!.rule)).toBeGreaterThan(dialog);
   });
 
-  it("keeps dialogs and menus short: nothing uses the slow duration but the first-run screens", () => {
+  it("keeps dialogs and menus short: nothing uses the slow duration but the web sign-in card", () => {
     const slow = motionDeclarations.filter((d) => d.value.includes("--thoth-dur-slow")).map((d) => d.rule.selector).sort();
-    expect(slow).toEqual([".first-copy", ".first-ibis", ".first-stage", ".onboarding-inner", ".signin-card"]); // the first screen's three parts arrive together (2026-11-16)
+    expect(slow).toEqual([".signin-card"]);
   });
 });

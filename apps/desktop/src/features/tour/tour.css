@@ -1,26 +1,49 @@
-/* The first-run tour (ADR-0032): a small popover beside a real control, in the theme's colours. */
+/* The first-run tour (ADR-0032) in the 0.15.0 look: a small popover beside a real control. Raised paper with 12 px
+   corners, the menu shadow and no border; 13 px text; 32 px buttons (the shared .btn); it grows in from the side that
+   faces the control, and each step fades in shortly. Reduced motion turns both off (the tokens and ui.css). */
 .tour {
   position: fixed;
   z-index: 65;
-  width: min(320px, calc(100vw - 16px));
-  display: grid;
-  gap: var(--thoth-space-2);
+  box-sizing: border-box;
+  width: min(304px, calc(100vw - 16px));
   padding: var(--thoth-space-4);
   background: var(--thoth-bg-container);
   color: var(--thoth-ink-primary);
-  border: 1px solid var(--thoth-border-strong);
   border-radius: var(--thoth-radius-lg);
   box-shadow: var(--thoth-shadow-pop);
-  --pop-y: calc(var(--thoth-shift) * -1);
-  animation: thoth-pop-in var(--thoth-dur-fast) var(--thoth-ease-out);
+  font: var(--thoth-text-chrome);
+  transform-origin: var(--tour-origin, top center);
+  animation: tour-in var(--thoth-dur-fast) var(--thoth-ease-out);
 }
-.tour[data-side="top"] { --pop-y: var(--thoth-shift); }
-.tour-progress { margin: 0; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
-.tour-title { margin: 0; font: var(--thoth-text-ui); font-weight: 600; }
-.tour-body { margin: 0; font: var(--thoth-text-ui); color: var(--thoth-ink-secondary); overflow-wrap: anywhere; }
+.tour[data-side="top"] { --tour-origin: bottom center; }
+.tour[data-side="right"] { --tour-origin: center left; }
+.tour[data-side="left"] { --tour-origin: center right; }
+@keyframes tour-in { from { opacity: 0; transform: scale(var(--thoth-pop-scale)); } }
+.tour-step { display: grid; gap: var(--thoth-space-2); animation: thoth-fade-in var(--thoth-dur-page) var(--thoth-ease-out); }
+
+.tour-progress { display: flex; align-items: center; gap: var(--thoth-space-2); margin: 0; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); font-variant-numeric: tabular-nums; }
+.tour-moon { flex: none; width: 14px; height: 14px; overflow: visible; }
+.tour-moon .moon-disc-dark { fill: none; stroke: currentColor; stroke-width: 1.2px; opacity: 0.7; }
+.tour-moon .moon-disc-lit { fill: color-mix(in srgb, var(--thoth-moon) 72%, transparent); }
+.tour-title { margin: 0; font: 600 14px / 20px var(--thoth-font-sans); letter-spacing: var(--thoth-tracking-heading); }
+.tour-body { margin: 0; color: var(--thoth-ink-secondary); overflow-wrap: anywhere; text-wrap: pretty; }
+
 .tour-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); flex-wrap: wrap; }
 .tour-nav { display: flex; gap: var(--thoth-space-2); margin-inline-start: auto; }
-/* The small buttons, at the 32px button height (spec 3.3). */
-.tour .btn { min-height: var(--thoth-control); }
-/* The control the step is about. */
-[data-tour-anchor] { outline: 2px solid var(--thoth-accent); outline-offset: 2px; border-radius: var(--thoth-radius-md); }
+.tour .btn { font-size: 13px; }
+/* Brighter, not fainter: an opacity hover would take the white text under 4.5:1 on Moon. */
+.tour .btn-primary:hover:not(:disabled) { opacity: 1; filter: brightness(1.06); }
+.tour .tour-skip { padding: 0 var(--thoth-space-3); margin-inline-start: calc(var(--thoth-space-3) * -1); color: var(--thoth-ink-tertiary); }
+.tour .tour-skip:hover:not(:disabled) { color: var(--thoth-ink-primary); }
+
+/* The control the step is about: a Moon ring just inside its edge (outside would be clipped in the tab strip), no fill.
+   !important: some controls turn their outline off with a more specific rule. */
+[data-tour-anchor] { outline: 2px solid color-mix(in srgb, var(--thoth-accent) 64%, transparent) !important; outline-offset: -2px !important; border-radius: var(--thoth-radius-md); }
+
+/* Thai stacks marks above and below the line. */
+:lang(th) .tour, :lang(th) .tour-title { line-height: 22px; }
+
+@media (forced-colors: active) {
+  .tour { border: 1px solid CanvasText; }
+  [data-tour-anchor] { outline-color: Highlight !important; }
+}
