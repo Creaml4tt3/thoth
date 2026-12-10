@@ -1,8 +1,69 @@
-/* Page templates (ADR-0060): the picker and the row on a page just made. Its buttons keep the shared sizes (ui.css). */
-.template-filter { width: 100%; margin-bottom: var(--thoth-space-2); }
-.template-list { display: grid; gap: var(--thoth-space-2); max-height: 50vh; overflow: auto; }
+/* Page templates (ADR-0060): the picker with its preview, and the row on a page just made. Tokens only; buttons keep
+   the shared sizes (ui.css). */
+
+/* The picker: the list on the left, the page it would start on the right. A fixed height, so the dialog never jumps as
+   the preview's length changes. */
+.modal:has(.template-body) { gap: var(--thoth-space-3); }
+.template-filter { width: 100%; }
+.template-body { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: var(--thoth-space-4); height: min(56vh, 460px); }
+.template-side { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); align-content: start; }
+.template-list { display: grid; gap: var(--thoth-space-2); align-content: start; min-height: 0; overflow: auto; }
 .template-group { max-height: none; overflow: visible; }
-.template-description { padding-left: 0; white-space: normal; }
-.template-footer { justify-content: space-between; margin-top: var(--thoth-space-3); }
-.template-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--thoth-space-1) var(--thoth-space-2); margin: var(--thoth-space-1) 0 var(--thoth-space-4); color: var(--thoth-ink-secondary); font: var(--thoth-text-small); }
+/* No transition on the highlight: it follows the pointer at once, so quick moves never leave a trail. */
+.template-list .result { padding: 6px var(--thoth-space-2); border-radius: var(--thoth-radius-md); transition: none; }
+.template-list .result:hover { background: var(--thoth-bg-hover); }
+/* The raised paper chip for the highlighted template (ADR-0063), not a filled bar. */
+.template-list .result[aria-selected="true"] { background: var(--thoth-bg); box-shadow: var(--thoth-selected-shadow); }
+.template-list .palette-label { padding: var(--thoth-space-2) var(--thoth-space-2) var(--thoth-space-1); }
+.template-description { padding: 0; white-space: normal; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.template-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--thoth-space-2); }
+.template-keys { margin-inline-start: auto; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+
+/* The preview: what it is for (two lines kept, so a short or long line doesn't move the sheet), the sheet, a note. */
+.template-preview { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--thoth-space-2); }
+.template-goodfor { margin: 0; padding: 0 var(--thoth-space-1); min-height: calc(2 * 1.45em); font: var(--thoth-text-ui); font-weight: 550; line-height: 1.45; color: var(--thoth-ink-primary); text-wrap: pretty; }
+.template-sheet { position: relative; min-height: 0; overflow: auto; padding: 20px var(--thoth-space-6); border-radius: var(--thoth-radius-lg); background: var(--thoth-bg); box-shadow: 0 0 0 1px var(--thoth-border); color: var(--thoth-ink-primary); font: var(--thoth-text-chrome); line-height: 1.55; }
+.template-sheet > * { margin: 0; }
+.template-sheet > * + * { margin-top: var(--thoth-space-1); }
+.template-sheet b { font-weight: 600; }
+.template-meta { display: flex; flex-wrap: wrap; gap: var(--thoth-space-1) var(--thoth-space-2); margin-bottom: var(--thoth-space-2); font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.template-tag { color: var(--thoth-link); }
+.template-h1 { font: var(--thoth-text-h3); font-size: 19px; letter-spacing: var(--thoth-tracking-heading); }
+.template-sheet > .template-h2 { margin-top: 14px; font: var(--thoth-text-ui); font-weight: 600; }
+.template-sheet > .template-h3 { margin-top: 10px; font: var(--thoth-text-chrome); font-weight: 600; color: var(--thoth-ink-secondary); }
+.template-bullet, .template-todo { display: flex; align-items: center; gap: var(--thoth-space-2); min-height: 20px; color: var(--thoth-ink-secondary); }
+.template-bullet::before { content: ""; flex: none; width: 4px; height: 4px; margin: 0 var(--thoth-space-1); border-radius: 50%; background: currentColor; opacity: 0.6; }
+.template-bullet[data-n]::before { content: attr(data-n) "."; width: auto; height: auto; margin: 0 2px 0 0; border-radius: 0; background: none; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.template-box { flex: none; width: 12px; height: 12px; border-radius: var(--thoth-radius-xs); box-shadow: inset 0 0 0 1.5px var(--thoth-outline); }
+.template-todo[data-done] { color: var(--thoth-ink-tertiary); text-decoration: line-through; text-decoration-color: var(--thoth-ink-faint); }
+.template-todo[data-done] .template-box { background: var(--thoth-accent); box-shadow: none; }
+.template-todo[data-done] .template-box::after { content: ""; display: block; width: 6px; height: 3px; margin: 3px 0 0 3px; border: solid var(--thoth-on-accent); border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg); }
+.template-quote { min-height: 20px; padding-inline-start: 10px; box-shadow: inset 2px 0 0 var(--thoth-border-strong); color: var(--thoth-ink-secondary); }
+.template-badge { position: absolute; top: var(--thoth-space-3); right: var(--thoth-space-3); padding: 2px var(--thoth-space-2); border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-hover); color: var(--thoth-ink-tertiary); font: var(--thoth-text-small); }
+.template-muted, .template-note { color: var(--thoth-ink-tertiary); font: var(--thoth-text-small); }
+.template-note { margin: 0; padding: 0 var(--thoth-space-1); min-height: calc(2 * 16px); }
+/* Thai marks stack above and below: its looser line keeps them inside the two kept lines. */
+.template-goodfor:lang(th) { line-height: 1.6; min-height: calc(2 * 1.6em); }
+
+/* Narrow windows: the preview goes under the list, shorter, and the keys go (the combobox says how it works). */
+@media (max-width: 720px) {
+  .template-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 30vh; height: min(70vh, 640px); }
+  .template-sheet { padding: 14px var(--thoth-space-4); }
+  .template-keys { display: none; }
+}
+@media (forced-colors: active) {
+  .template-list .result[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .template-sheet { border: 1px solid CanvasText; }
+  .template-todo[data-done] .template-box { background: CanvasText; }
+}
+
+/* The row on a page just made, right under its title: quiet chips, the first ones raised paper, More plain. */
+.template-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: var(--thoth-space-2) 0 20px; color: var(--thoth-ink-secondary); font: var(--thoth-text-small); }
+.template-row-label { margin-inline-end: var(--thoth-space-1); color: var(--thoth-ink-tertiary); }
+.template-row .btn { padding-inline: var(--thoth-space-3); font: var(--thoth-text-chrome); font-weight: 500; background: var(--thoth-bg-container); color: var(--thoth-ink-primary); box-shadow: 0 0 0 1px var(--thoth-border); }
+.template-row .btn:hover:not(:disabled) { background: var(--thoth-bg-hover); }
+.template-row .btn[aria-haspopup] { background: transparent; box-shadow: none; color: var(--thoth-ink-secondary); }
+/* An empty page keeps the editor's 40vh, which put the row far under the title: while the row shows, the editor is short. */
+div:has(> [data-editor-mode]):has(> .template-row) .prose,
+div:has(> [data-editor-mode]):has(> .template-row) .plain-editor .cm-content { min-height: 0; padding-bottom: var(--thoth-space-2); }
 .template-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--thoth-space-2); }

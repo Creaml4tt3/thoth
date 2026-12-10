@@ -263,6 +263,13 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
       }
     });
 
+  /** A page made from a template chosen elsewhere: its rename field is in this tree, so the sidebar shows and unfolds it. */
+  const revealTree = () => {
+    requestShowSidebar();
+    const { collapsed } = loadSidebarLayout(connection.root);
+    if (collapsed.includes(PRIVATE_SECTION)) saveSectionCollapsed(connection.root, collapsed.filter((c) => c !== PRIVATE_SECTION));
+  };
+
   /** "New page from template…": the folder the page goes into while the picker is open. */
   const [picking, setPicking] = useState<string | null>(null);
 
@@ -306,7 +313,10 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     if (!folderRequest) return;
     clearNewFolder();
     const parent = folderRequest.parent ?? contextFolder();
-    if (folderRequest.kind === "page" && folderRequest.template) setPicking(parent);
+    if (folderRequest.kind === "page" && folderRequest.use) {
+      revealTree();
+      void newPage(parent, folderRequest.use);
+    } else if (folderRequest.kind === "page" && folderRequest.template) setPicking(parent);
     else void (folderRequest.kind === "page" ? newPage(parent) : newFolder(parent));
     // `newFolder` and `newPage` read the current tree; the request is what triggers this.
   }, [folderRequest]);
@@ -749,10 +759,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
           <DesktopTemplatePicker
             onPick={(id) => {
               setPicking(null);
-              // The rename field that follows is in this tree: show the sidebar and unfold the section first.
-              requestShowSidebar();
-              const { collapsed } = loadSidebarLayout(connection.root);
-              if (collapsed.includes(PRIVATE_SECTION)) saveSectionCollapsed(connection.root, collapsed.filter((c) => c !== PRIVATE_SECTION));
+              revealTree();
               void newPage(picking, id);
             }}
             onClose={() => setPicking(null)}

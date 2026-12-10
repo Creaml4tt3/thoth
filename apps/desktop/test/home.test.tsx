@@ -157,10 +157,11 @@ describe("no Home tab on the desktop", () => {
     await app.user.keyboard("{Control>}t{/Control}");
     await waitFor(() => expect(tabNames()).toEqual(["Beta", "New tab"]));
     const view = await screen.findByTestId("home");
-    expect(within(view).getByRole("heading", { level: 1, name: "Welcome back" })).toBeTruthy();
+    expect(within(view).getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeTruthy();
     const titles = (name: string) => [...(within(view).getByRole("list", { name }).querySelectorAll(".home-row-title"))].map((el) => el.textContent);
     await waitFor(() => expect(titles("Recent")).toEqual(["Beta", "Alpha"]));
-    expect(within(within(view).getByRole("list", { name: "Recent" })).getAllByRole("button")[0]!.textContent).toContain("Local");
+    // A page of this Private Space says no space, and no folder at the top level.
+    expect(within(view).getByRole("list", { name: "Recent" }).querySelector(".home-row-meta")).toBeNull();
     await waitFor(() => expect(titles("Favorites")).toEqual(["Beta"]));
     expect(within(view).getByRole("list", { name: "Favorites" }).querySelector("time")).toBeNull(); // no time column there
     // Kept per Private Space in localStorage, by path.
@@ -169,18 +170,21 @@ describe("no Home tab on the desktop", () => {
     await waitFor(() => expect(tabNames()).toEqual(["Beta", "Alpha"]));
   });
 
-  it("a new tab is one column: the crumb with tonight's Moon, the greeting, the Today card, then Recent with when each was opened", async () => {
+  it("a new tab is one column: the greeting with tonight's Moon, New page in with its cards, then Recent with when each was opened", async () => {
     const app = await start();
     await app.user.click(await row("Beta"));
     await waitFor(() => expect(current()).toBe("Beta"));
     await app.user.keyboard("{Control>}t{/Control}");
     const view = await screen.findByTestId("home");
-    const crumb = view.querySelector(".home-crumb")!;
-    expect(crumb.textContent).toMatch(/^Home(New moon|Waxing crescent|First quarter|Waxing gibbous|Full moon|Waning gibbous|Last quarter|Waning crescent) tonight$/);
-    expect(crumb.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-    expect(within(view).getByRole("heading", { level: 1, name: "Welcome back" })).toBeTruthy();
-    // The Today card still opens (or starts) today's page.
-    expect(within(view).getByRole("button", { name: /Start today's page|Open today's page/ })).toBeTruthy();
+    const tonight = view.querySelector(".home-head .home-tonight")!;
+    expect(tonight.textContent).toMatch(/^(New moon|Waxing crescent|First quarter|Waxing gibbous|Full moon|Waning gibbous|Last quarter|Waning crescent) tonight$/);
+    expect(tonight.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(within(view).getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeTruthy();
+    expect(within(view.querySelector<HTMLElement>(".home-head")!).getByRole("button", { name: "Timeline" })).toBeTruthy();
+    // The Today card is one of New page in's cards, and still opens (or starts) today's page.
+    expect(within(within(view).getByRole("group", { name: "New page in" })).getByRole("button", { name: /Start today's page|Open today's page/ })).toBeTruthy();
+    // No Favorites yet: no empty Favorites part either.
+    expect(within(view).queryByRole("heading", { name: "Favorites" })).toBeNull();
     // Recent: the row's name starts with its title; its time column says when it was opened today.
     const recent = await within(view).findByRole("list", { name: "Recent" });
     await waitFor(() => expect(within(recent).getAllByRole("button")).toHaveLength(2));

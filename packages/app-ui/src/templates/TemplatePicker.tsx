@@ -1,9 +1,11 @@
 /**
  * "Choose a template" (spec 2026-12-03 §4.3, §5): a filter field over the person's templates and Thoth's starters,
  * as the search palette's combobox. Up, Down, Home and End move the highlight, Enter uses it, Escape closes. Options
- * hold no controls, so "Edit" is one button for the highlighted template, after the list.
+ * hold no controls, so "Edit" is one button for the highlighted template, after the list. Beside the list, the page the
+ * highlighted template would start (`preview`), and Use for it after the keys. The dialog's height is fixed, so it never
+ * jumps as the highlight moves; on a narrow window the preview goes under the list.
  */
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Modal } from "../ui/Modal.tsx";
 import { Button } from "../ui/Button.tsx";
 import { searchable } from "../ui/SettingsLayout.tsx";
@@ -27,9 +29,11 @@ interface Props {
   onClose(): void;
   /** Why the last action failed (Edit could not write the starter), shown in the dialog. */
   error?: string | null;
+  /** The page the highlighted template would start, beside the list. */
+  preview(current: PickerItem | undefined): ReactNode;
 }
 
-export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggleStarters, onClose, error = null }: Props) {
+export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggleStarters, onClose, error = null, preview }: Props) {
   const t = useStrings().templates;
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -108,7 +112,7 @@ export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggle
   };
 
   return (
-    <Modal title={t.title} onClose={onClose}>
+    <Modal title={t.title} onClose={onClose} wide>
       <input
         data-autofocus
         className="input template-filter"
@@ -123,11 +127,16 @@ export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggle
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onKeyDown}
       />
-      <div id={listId} role="listbox" aria-label={t.title} className="template-list">
-        {group("yours", t.yours)}
-        {group("starters", t.starters)}
+      <div className="template-body">
+        <div className="template-side">
+          <div id={listId} role="listbox" aria-label={t.title} className="template-list">
+            {group("yours", t.yours)}
+            {group("starters", t.starters)}
+          </div>
+          {shown.length === 0 && <p className="muted">{items.length === 0 ? t.empty : t.none}</p>}
+        </div>
+        {preview(current)}
       </div>
-      {shown.length === 0 && <p className="muted">{items.length === 0 ? t.empty : t.none}</p>}
       {error && (
         <p role="alert" className="alert alert-danger">
           {error}
@@ -142,6 +151,14 @@ export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggle
         <Button variant="quiet" small onClick={onToggleStarters}>
           {startersHidden ? t.show : t.hide}
         </Button>
+        <span className="template-keys" aria-hidden="true">
+          {t.keys}
+        </span>
+        {current && (
+          <Button variant="primary" small onClick={() => onPick(current.id)}>
+            {t.use(current.name)}
+          </Button>
+        )}
       </div>
     </Modal>
   );
