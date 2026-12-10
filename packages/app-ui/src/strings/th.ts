@@ -611,8 +611,8 @@ export const th: Strings = {
   /** ตัวเลือกธีม (การตั้งค่าบนเดสก์ท็อป, ส่วนบัญชีบนเว็บ) */
   settingsNav: "หัวข้อการตั้งค่า", // REVIEW
   settingsSearch: {
-    label: "ค้นหาการตั้งค่า",
-    placeholder: "ค้นหาการตั้งค่า",
+    label: "หาการตั้งค่า", // REVIEW
+    placeholder: "หาการตั้งค่า", // REVIEW
     none: (query) => `ไม่พบการตั้งค่าที่ตรงกับ “${query}” ลองคำอื่น หรือกด Escape เพื่อล้างการค้นหา`, // REVIEW
     results: (n) => (n === 0 ? "ไม่พบการตั้งค่า" : `พบ ${count(n)} หัวข้อ`), // REVIEW
   },

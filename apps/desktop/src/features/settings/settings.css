@@ -21,16 +21,18 @@
 .server-token { margin-top: var(--thoth-space-1); }
 .server-add { display: grid; grid-template-columns: 1fr auto; gap: var(--thoth-space-3); align-items: end; }
 .set-path { overflow-wrap: anywhere; }
-.set-language { max-width: 280px; }
 .field > .set-field-name { font: 600 15px / 1.4 var(--thoth-font-sans); color: var(--thoth-ink-primary); }
 /* A part of a section the settings search keeps or hides as one: a group of controls, or a sub-section with its h3. */
 .set-group, .set-sub { display: grid; gap: var(--thoth-space-2); }
 .set-sub { margin-top: var(--thoth-space-3); }
 .set-sub h3 { margin: 0; font: 600 15px / 1.4 var(--thoth-font-sans); letter-spacing: var(--thoth-tracking-heading); }
-/* An on/off setting: a switch (a checkbox with role="switch"), its label, and a hint under it. */
+/* An on/off setting, laid out as a row (SettingRow, ui/SettingsLayout.tsx): its label and the hint under it on the left,
+   the switch (a checkbox with role="switch") on the right. Markup: input, label, small. */
 .set-toggles { display: grid; gap: var(--thoth-space-3); }
-.set-toggle { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--thoth-space-3); row-gap: 2px; align-items: center; }
-.set-toggle > small { grid-column: 2; }
+.set-toggle { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--thoth-space-4); row-gap: 2px; align-items: center; }
+.set-toggle > label { grid-column: 1; grid-row: 1; font-weight: 550; overflow-wrap: anywhere; }
+.set-toggle > small { grid-column: 1; grid-row: 2; }
+.set-toggle > input { grid-column: 2; grid-row: 1 / span 2; }
 /* A switch right after a row of buttons: room between them, so neither reads as part of the other. */
 .set-actions + .set-toggle, .set-sub + .set-toggle, .set-actions + [role="alert"] + .set-toggle, .set-actions + [role="status"] + .set-toggle { margin-top: var(--thoth-space-3); }
 /* The 3px transparent border makes the target 38×24 (WCAG 2.5.8) while the drawn switch stays 32×18. */

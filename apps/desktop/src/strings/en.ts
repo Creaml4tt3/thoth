@@ -163,6 +163,8 @@ export const en = {
 
   settings: {
     title: "Settings",
+    /** The four groups of the section list (spec 6.1). */
+    groups: { you: "You", space: "This Private Space", connections: "Connections", app: "App" },
     privateSpace: "Private Space",
     local: "Local",
     vaultNote: "Pages are Markdown files in this folder. The search index lives on this computer and can always be rebuilt.",

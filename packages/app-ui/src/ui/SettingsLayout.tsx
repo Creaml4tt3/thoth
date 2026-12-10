@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useStrings } from "../strings/index.ts";
 import { Icon, type IconName } from "./Icon.tsx";
 
@@ -7,6 +7,28 @@ export interface SettingsSectionLink {
   id: string;
   label: string;
   icon: IconName;
+  /** The group it is listed under ("You", "This Private Space"…): consecutive sections with the same group share one label. */
+  group?: string;
+}
+
+/**
+ * One setting: its name and hint on the left, its controls on the right. The controls drop below the name before the
+ * name is squeezed (and always in a narrow Settings). Any setting that is not a switch (`.set-toggle`) uses it.
+ */
+export function SettingRow({ name, hint, hintId, className, children }: { name: ReactNode; hint?: ReactNode; hintId?: string; className?: string; children?: ReactNode }) {
+  return (
+    <div className={`set-row${className ? ` ${className}` : ""}`}>
+      <div className="set-row-text">
+        <span className="set-row-name">{name}</span>
+        {hint !== undefined && (
+          <span id={hintId} className="muted set-row-hint">
+            {hint}
+          </span>
+        )}
+      </div>
+      {children !== undefined && <div className="set-row-controls">{children}</div>}
+    </div>
+  );
 }
 
 /** Lower case, without diacritics and extra spaces, so "Theme", "thème" and "THEME " all match. Thai has no case and keeps its marks. */
@@ -37,8 +59,9 @@ const requestOf = (request: object | undefined): object | null => request ?? nul
  * narrow window), and the chosen section's page. Arrow keys, Home and End move between tabs and choose them. Sections
  * whose heading is not on the page (a feature this build lacks) are left out of the list. `initial` opens that section
  * (a deep link) once its heading is on the page, even when it shows up late; a new `request` asks for it again.
+ * Sections with a `group` are listed under its label (spec 6.1: You, This Private Space, Connections, App).
  *
- * The search box above the list searches every section, hidden ones too: a section whose heading matches shows whole;
+ * The search box ("Find a setting") above the list searches every section, hidden ones too: a section whose heading matches shows whole;
  * otherwise only its parts whose text (labels, hints, options) matches show, under the heading. Nothing to keep in
  * sync: a new setting is searchable by being on the page. Escape clears it and the chosen section comes back.
  */
@@ -151,6 +174,7 @@ export function SettingsLayout({ sections, initial, request, children }: { secti
 
   const listed = found === null ? present : present.filter((id) => found.includes(id));
   const tabs = sections.filter((x) => listed.includes(x.id));
+  const groups = [...new Set(sections.flatMap((x) => (x.group === undefined ? [] : [x.group])))];
   // The tab that takes Tab focus: the chosen one, or the first while a search hides it.
   const focusable = tabs.some((x) => x.id === current) ? current : (tabs[0]?.id ?? null);
 
@@ -179,23 +203,34 @@ export function SettingsLayout({ sections, initial, request, children }: { secti
             onKeyDown={onSearchKey}
           />
           <div ref={tabList} role="tablist" aria-orientation="vertical" aria-label={t} className="settings-nav">
-            {tabs.map((x, index) => (
-              <button
-                key={x.id}
-                type="button"
-                role="tab"
-                id={`${x.id}-tab`}
-                aria-controls={`${x.id}-panel`}
-                aria-selected={x.id === current}
-                tabIndex={x.id === focusable ? 0 : -1}
-                className="settings-tab"
-                onClick={() => choose(x.id)}
-                onKeyDown={(event) => onTabKey(event, index)}
-              >
-                <Icon name={x.icon} />
-                {x.label}
-              </button>
-            ))}
+            {tabs.map((x, index) => {
+              const group = x.group === undefined ? undefined : `settings-group-${groups.indexOf(x.group)}`;
+              return (
+                <Fragment key={x.id}>
+                  {/* Not a tab, so hidden from the tab list's children; each tab names it as its description. */}
+                  {group !== undefined && x.group !== tabs[index - 1]?.group && (
+                    <span id={group} className="settings-group" aria-hidden="true">
+                      {x.group}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    role="tab"
+                    id={`${x.id}-tab`}
+                    aria-controls={`${x.id}-panel`}
+                    aria-selected={x.id === current}
+                    aria-describedby={group}
+                    tabIndex={x.id === focusable ? 0 : -1}
+                    className="settings-tab"
+                    onClick={() => choose(x.id)}
+                    onKeyDown={(event) => onTabKey(event, index)}
+                  >
+                    <Icon name={x.icon} />
+                    {x.label}
+                  </button>
+                </Fragment>
+              );
+            })}
           </div>
         </div>
         <div ref={content} id="settings-content" className="page-col settings">

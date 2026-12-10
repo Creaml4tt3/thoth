@@ -121,6 +121,7 @@ export const th: DesktopStrings = {
 
   settings: {
     title: "การตั้งค่า",
+    groups: { you: "คุณ", space: "Private Space นี้", connections: "การเชื่อมต่อ", app: "แอป" }, // REVIEW
     privateSpace: "Private Space",
     local: "ในเครื่อง",
     vaultNote: "หน้าต่าง ๆ คือไฟล์ Markdown ในโฟลเดอร์นี้ ดัชนีการค้นหาอยู่ในคอมพิวเตอร์เครื่องนี้ และสร้างใหม่ได้เสมอ", // REVIEW

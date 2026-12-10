@@ -603,10 +603,13 @@ test("Settings: one section at a time, chosen from its tab by pointer or arrow k
   }
   await page.emulateMedia({ colorScheme: "light" });
   // The keyboard: arrows move and choose, Home goes to the first.
+  // The tab before Help and feedback in the App group (this build has no Updates section).
+  const names = await list.getByRole("tab").allTextContents();
+  const before = names[names.indexOf("Help and feedback") - 1]!;
   await list.getByRole("tab", { name: "Help and feedback" }).focus();
   await page.keyboard.press("ArrowUp");
-  await expect(list.getByRole("tab", { name: "Notifications" })).toBeFocused(); // no Updates section in this build
-  await expect(page.getByRole("tabpanel", { name: "Notifications" })).toBeVisible();
+  await expect(list.getByRole("tab", { name: before })).toBeFocused();
+  await expect(page.getByRole("tabpanel", { name: before })).toBeVisible();
   await page.keyboard.press("Home");
   await expect(list.getByRole("tab", { name: "Appearance" })).toBeFocused();
   await expect(page.getByRole("tabpanel", { name: "Appearance" })).toBeVisible();
@@ -617,7 +620,7 @@ test("Settings: one section at a time, chosen from its tab by pointer or arrow k
 test("Settings: the search box filters the page to the matching settings, in both themes, and Escape clears it", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 700 });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const search = page.getByRole("searchbox", { name: "Search settings" });
+  const search = page.getByRole("searchbox", { name: "Find a setting" });
   const nav = page.getByRole("tablist", { name: "Settings sections" });
   await search.fill("rebuild");
   await expect(nav.getByRole("tab")).toHaveText(["Private Space"]);
@@ -641,6 +644,36 @@ test("Settings: the search box filters the page to the matching settings, in bot
   // Back to the section chosen before the search.
   await expect(page.getByRole("combobox", { name: "Theme" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Switch Private Space" })).toBeHidden();
+});
+
+test("Settings: a row's controls sit right of its name, and below it from the same edge at 600px; nothing overflows (spec 6.1)", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const list = page.getByRole("tablist", { name: "Settings sections" });
+  await expect(list.locator(".settings-group")).toHaveText(["You", "This Private Space", "Connections", "App"]);
+  const row = page.locator(".set-row").filter({ has: page.getByRole("combobox", { name: "Theme" }) });
+  const parts = () => row.evaluate((el) => {
+    const [text, controls] = [el.querySelector(".set-row-text")!, el.querySelector(".set-row-controls")!].map((x) => x.getBoundingClientRect());
+    return { below: controls!.top >= text!.bottom - 1, sameLeft: Math.abs(controls!.left - text!.left) < 1 };
+  });
+  expect(await parts()).toEqual({ below: false, sameLeft: false });
+  const overflows = () =>
+    page.evaluate(() => {
+      const box = document.querySelector(".settings")!.getBoundingClientRect();
+      // 4px: a switch's 3px transparent border, its larger hit target (settings.css), may reach past the edge.
+      const out = [...document.querySelectorAll<HTMLElement>(".settings > section:not([hidden]) *")].filter((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().right > box.right + 4);
+      return { scrolls: document.querySelector(".settings-scroll")!.scrollWidth > document.querySelector(".settings-scroll")!.clientWidth, out: out.map((el) => el.className || el.tagName) };
+    });
+  expect(await overflows()).toEqual({ scrolls: false, out: [] });
+  await page.setViewportSize({ width: 600, height: 800 });
+  await settled(page);
+  for (const name of ["Appearance", "Private Space", "Notifications", "Thoth assistant"]) {
+    await list.getByRole("tab", { name }).click();
+    await settled(page);
+    expect(await overflows(), name).toEqual({ scrolls: false, out: [] });
+    if (name === "Appearance") expect(await parts()).toEqual({ below: true, sameLeft: true });
+  }
+  await page.screenshot({ path: join(SHOTS, "settings-600.png") });
 });
 
 test("a section's drag grip is hidden and takes no room until the pointer is over its header; the name does not move", async ({ page, browserName }) => {

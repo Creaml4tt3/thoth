@@ -5,10 +5,11 @@ import { matchesQuery } from "../src/ui/SettingsLayout.tsx";
 import { Select } from "../src/ui/Select.tsx";
 
 let SettingsLayout: typeof import("../src/ui/SettingsLayout.tsx").SettingsLayout;
+let SettingRow: typeof import("../src/ui/SettingsLayout.tsx").SettingRow;
 beforeEach(async () => {
   // A fresh module each test: the chosen section is remembered for the session (a module variable).
   vi.resetModules();
-  ({ SettingsLayout } = await import("../src/ui/SettingsLayout.tsx"));
+  ({ SettingsLayout, SettingRow } = await import("../src/ui/SettingsLayout.tsx"));
 });
 afterEach(() => {
   cleanup();
@@ -141,6 +142,44 @@ describe("SettingsLayout", () => {
     expect(shownPanels()).toEqual(["s-b"]);
   });
 
+  it("lists the sections under their groups' labels, each tab described by its group", () => {
+    const sections = [
+      { id: "s-a", label: "Alpha", icon: "gear" as const, group: "You" },
+      { id: "s-b", label: "Beta", icon: "gear" as const, group: "You" },
+      { id: "s-c", label: "Gamma", icon: "gear" as const, group: "App" },
+    ];
+    render(
+      <SettingsLayout sections={sections}>
+        {sections.map((x) => (
+          <section key={x.id} aria-labelledby={x.id}>
+            <h2 id={x.id}>{x.label}</h2>
+            <p>{x.id === "s-c" ? "Only here" : "Elsewhere"}</p>
+          </section>
+        ))}
+      </SettingsLayout>,
+    );
+    const list = screen.getByRole("tablist", { name: "Settings sections" });
+    // The labels are not tabs: hidden from the tab list, read as each tab's description.
+    expect([...list.children].map((el) => (el.getAttribute("role") === "tab" ? `tab ${el.textContent}` : `${el.getAttribute("aria-hidden")} ${el.textContent}`))).toEqual(["true You", "tab Alpha", "tab Beta", "true App", "tab Gamma"]);
+    expect(tabs().map((t) => document.getElementById(t.getAttribute("aria-describedby")!)!.textContent)).toEqual(["You", "You", "App"]);
+    // A search that leaves no tab of a group leaves out its label too.
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a setting" }), { target: { value: "only here" } });
+    expect([...list.children].map((el) => el.textContent)).toEqual(["App", "Gamma"]);
+  });
+
+  it("a setting row has its name and hint, then its controls", () => {
+    render(
+      <SettingRow name="Theme" hint="System follows your computer." hintId="h">
+        <button type="button">Pick</button>
+      </SettingRow>,
+    );
+    const row = document.querySelector(".set-row")!;
+    expect([...row.children].map((el) => el.className)).toEqual(["set-row-text", "set-row-controls"]);
+    expect(row.querySelector(".set-row-name")!.textContent).toBe("Theme");
+    expect(document.getElementById("h")!.textContent).toBe("System follows your computer.");
+    expect(within(row.querySelector<HTMLElement>(".set-row-controls")!).getByRole("button", { name: "Pick" })).toBeTruthy();
+  });
+
   describe("search", () => {
     function Page() {
       return (
@@ -176,7 +215,7 @@ describe("SettingsLayout", () => {
         </SettingsLayout>
       );
     }
-    const box = () => screen.getByRole("searchbox", { name: "Search settings" });
+    const box = () => screen.getByRole("searchbox", { name: "Find a setting" });
     const shown = () => [...document.querySelectorAll("section")].filter((el) => !el.hidden).map((el) => el.querySelector("h2")!.id);
     const links = () => within(screen.getByRole("tablist", { name: "Settings sections" })).getAllByRole("tab").map((a) => a.textContent);
 
