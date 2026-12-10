@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openNodeVault } from "@thoth/local-store/node";
 import { ConflictError, NotFoundError, type Vault } from "@thoth/local-store";
 import { serializeCanvas, type CanvasNode } from "@thoth/app-ui/board/canvas.ts";
-import { boardStore } from "../src/features/board/board-store.ts";
+import { boardKeep, boardStore } from "../src/features/board/board-store.ts";
 import { RenameError } from "../src/features/shell/rename.ts";
 
 let root: string;
@@ -135,5 +135,17 @@ describe("boardStore", () => {
     await expect(store.save("Boards/Plan.canvas", base, [{ kind: "move", id: "x", x: 1, y: 1 }])).rejects.toThrow(ConflictError);
     expect(writes).toBe(2);
     expect(JSON.parse(await read("Boards/Plan.canvas")).n).toBe(2);
+  });
+});
+
+describe("boardKeep", () => {
+  it("keeps one view per Private Space and board, the Overview too", () => {
+    const a = boardKeep("/space-1", "Boards/Plan.canvas");
+    a.view = { x: 10, y: 20, z: 0.5 };
+    a.selected = "X.md";
+    expect(boardKeep("/space-1", "Boards/Plan.canvas")).toBe(a);
+    expect(boardKeep("/space-2", "Boards/Plan.canvas")).not.toBe(a);
+    expect(boardKeep("/space-1", undefined)).not.toBe(a);
+    expect(boardKeep("/space-1", undefined)).toBe(boardKeep("/space-1", undefined));
   });
 });

@@ -23,7 +23,7 @@
  *   (only the current tab is mounted), per tab and board. After a drawn link is written or undone the session is
  *   refreshed, so an open editor of the source page is not left stale.
  */
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { basename, dirname, stripExtension } from "@thoth/domain";
 import { ageDays, canUndoMemory, ConflictError, endedAt, inMemoryFolder, isStale, loadMemories, loadMemoriesAt, MEMORY_FOLDER, NotFoundError, readOrder, replacers, safePageName, undoMemory, type Memory } from "@thoth/local-store";
@@ -31,7 +31,7 @@ import { LinkResolver } from "@thoth/content";
 import { linkMention } from "@thoth/app-ui/connections/mentions.ts";
 import { requestCaretUnder } from "@thoth/app-ui/editor/caret-request.ts";
 import { linkText } from "../editor/PrivateConnections.tsx";
-import { BoardView, NOTE_H, NOTE_W, type BoardActions } from "@thoth/app-ui/board/BoardView.tsx";
+import { BoardView, cancelPresses, NotePicker, NOTE_H, NOTE_W, type BoardActions } from "@thoth/app-ui/board/BoardView.tsx";
 import { applyChanges, CanvasError, newNodeId, pinnedPaths, type BoardChange, type CanvasFile, type CanvasNode } from "@thoth/app-ui/board/canvas.ts";
 import { createHistory, type HistoryEntry } from "@thoth/app-ui/board/history.ts";
 import { layoutOverviewAsync, placeNear } from "@thoth/app-ui/board/layout.ts";
@@ -50,7 +50,7 @@ import { Select } from "@thoth/app-ui/ui/Select.tsx";
 import { useSession } from "../../app/context.ts";
 import { RenameError, renameProblemText } from "../shell/rename.ts";
 import { targetFolder } from "../shell/target-folder.ts";
-import { boardStore, type Board } from "./board-store.ts";
+import { boardKeep, boardStore, type Board } from "./board-store.ts";
 import { drawLink } from "./draw-link.ts";
 
 const SAVE_MS = 500;
@@ -98,6 +98,10 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   const [boards, setBoards] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [dialog, setDialog] = useState<"new" | "add" | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  /** A press on Add note while its picker was open: that press closed it, so its click must not open it again. */
+  const addWasOpen = useRef(false);
+  const keep = useMemo(() => boardKeep(connection.root, path), [connection.root, path]);
 
   // The memory folder: known once the host says (below). Here so a revision that only changed memories is cheap.
   const memoryFolderRef = useRef<string | null>(null);
@@ -417,7 +421,8 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   // Switching or closing tabs, windows or the Private Space writes what is queued first (flushAll); so does unmounting.
   const flushRef = useRef(flush);
   flushRef.current = flush;
-  useEffect(() => registerFlush(() => flushRef.current(), path === undefined ? undefined : stem(path)), [registerFlush, path]);
+  // Leaving (a space or screen switch flushes first) also cancels a drag in progress: it must not land later.
+  useEffect(() => registerFlush(() => (cancelPresses(), flushRef.current()), path === undefined ? undefined : stem(path)), [registerFlush, path]);
   useEffect(() => () => void flushRef.current(), []);
 
   const canvasNow = (): CanvasFile | null => (loaded.kind === "ready" ? loaded.canvas : null);
@@ -621,6 +626,14 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   /** Add note: to the right of everything on the board (simple, and never on top of a note). */
   const addNote = (page: string) => {
     setDialog(null);
+    addButton.current?.focus();
+    // A filter that would hide the new note turns off, and says so. Only the Overview filters today: a guard for later.
+    const tags = graph?.pages.find((p) => p.path === page)?.tags ?? [];
+    if (!filtered({ path: page, tags })) {
+      setTag("");
+      setFolder("");
+      setMessage(t.filterOff);
+    }
     const nodes = latest.current?.nodes ?? [];
     const x = nodes.length ? Math.max(...nodes.map((n) => n.x + n.width)) + 40 : 0;
     const y = nodes.length ? Math.min(...nodes.map((n) => n.y)) : 0;
@@ -660,7 +673,17 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
         {t.newBoard}
       </Button>
       {path !== undefined && loaded.kind === "ready" && (
-        <Button small variant="quiet" onClick={() => setDialog("add")}>
+        <Button
+          ref={addButton}
+          small
+          variant="quiet"
+          aria-expanded={dialog === "add"}
+          onPointerDown={() => void (addWasOpen.current = dialog === "add")}
+          onClick={() => {
+            if (addWasOpen.current) return void (addWasOpen.current = false);
+            setDialog("add");
+          }}
+        >
           {t.addNote}
         </Button>
       )}
@@ -709,10 +732,26 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
           memories={memoryProps}
           bar={bar}
           empty={shown && shown.notes.length === 0 ? (path === undefined ? t.emptyOverview : t.empty) : undefined}
+          keep={keep}
         />
       )}
       {dialog === "new" && <NewBoardDialog onCreate={createBoard} onClose={() => setDialog(null)} />}
-      {dialog === "add" && graph && <AddNoteDialog pages={graph.pages.filter((p) => !pinned.has(p.path))} onChoose={addNote} onClose={() => setDialog(null)} />}
+      {dialog === "add" && graph && (
+        <NotePicker
+          title={t.addNote}
+          anchor={addButton.current}
+          filterLabel={t.addNoteFilter}
+          listLabel={t.addNoteList}
+          none={t.addNoteNone}
+          matchPath
+          notes={graph.pages.filter((p) => !pinned.has(p.path))}
+          onChoose={addNote}
+          onClose={(restore) => {
+            if (restore) addButton.current?.focus();
+            setDialog(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -794,37 +833,6 @@ function NewBoardDialog({ onCreate, onClose }: { onCreate(name: string): Promise
           </Button>
         </div>
       </form>
-    </Modal>,
-    shellRoot(),
-  );
-}
-
-/** Add note: a filter over the pages not on the board yet; Enter pins the first match, a click pins that one. */
-function AddNoteDialog({ pages, onChoose, onClose }: { pages: Graph["pages"]; onChoose(path: string): void; onClose(): void }) {
-  const t = useStrings().board;
-  const [query, setQuery] = useState("");
-  const q = query.trim().toLocaleLowerCase();
-  const sorted = useMemo(() => [...pages].sort((a, b) => a.title.localeCompare(b.title) || a.path.localeCompare(b.path)), [pages]);
-  const matches = (q ? sorted.filter((p) => p.title.toLocaleLowerCase().includes(q) || p.path.toLocaleLowerCase().includes(q)) : sorted).slice(0, 50);
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== "Enter" || !matches[0]) return;
-    e.preventDefault();
-    onChoose(matches[0].path);
-  };
-  return createPortal(
-    <Modal title={t.addNote} onClose={onClose}>
-      <input data-autofocus className="input" aria-label={t.addNoteFilter} placeholder={t.addNoteFilter} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown} />
-      <ul className="board-link-list" aria-label={t.addNoteList}>
-        {matches.map((p) => (
-          <li key={p.path}>
-            <button type="button" className="board-add-option" onClick={() => onChoose(p.path)}>
-              <span className="board-link-title">{p.title}</span>
-              {dirname(p.path) && <span className="board-link-folder">{dirname(p.path)}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {!matches.length && <p className="board-link-none">{t.addNoteNone}</p>}
     </Modal>,
     shellRoot(),
   );

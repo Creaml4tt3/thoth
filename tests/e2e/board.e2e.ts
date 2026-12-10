@@ -113,7 +113,7 @@ test("the Board shows the Overview, builds a board, draws string into a link, an
   for (const title of ["Ideas", "Notes"]) {
     await page.getByRole("button", { name: "Add note" }).click();
     const add = page.getByRole("dialog", { name: "Add note" });
-    await add.getByRole("list", { name: "Pages not on this board" }).getByRole("button", { name: new RegExp(`^${title}`) }).click();
+    await add.getByRole("listbox", { name: "Pages not on this board" }).getByRole("option", { name: new RegExp(`^${title}`) }).click();
     await expect(add).toBeHidden();
     await expect(board.getByRole("button", { name: new RegExp(`^${title},`) })).toBeVisible();
   }
@@ -139,6 +139,11 @@ test("the Board shows the Overview, builds a board, draws string into a link, an
   await expect(string(board, "Ideas.md", "Notes.md")).toHaveCount(1);
   expect((await canvas()).edges).toEqual([]);
   expect(await axe(page, ".board-tab")).toEqual([]);
+
+  // String dropped on the zoom bar over the canvas: what shows there is not a note, so nothing is linked, and it says so.
+  await drag(page, await centre(notes.locator(".board-pin")), await centre(page.getByRole("group", { name: "Zoom" })));
+  await expect(page.locator(".board-tab .board-status")).toHaveText("Nothing to link here.");
+  expect(await readFile(join(vault, "Notes.md"), "utf8")).toBe(FILES["Notes.md"]);
 
   // Move Notes down and right; the board saves its new place.
   const before = await placeOf(notes);
@@ -203,7 +208,7 @@ test("a note drag cancelled by Esc or by switching tabs mid-drag leaves the note
   await named.getByRole("button", { name: "Create" }).click();
   const board = page.getByRole("application", { name: "Case" });
   await page.getByRole("button", { name: "Add note" }).click();
-  await page.getByRole("dialog", { name: "Add note" }).getByRole("list", { name: "Pages not on this board" }).getByRole("button", { name: /^Notes/ }).click();
+  await page.getByRole("dialog", { name: "Add note" }).getByRole("listbox", { name: "Pages not on this board" }).getByRole("option", { name: /^Notes/ }).click();
   const notes = board.getByRole("button", { name: /^Notes,/ });
   await expect(notes).toBeVisible();
   await expect.poll(async () => nodeOf(await canvas(), "Notes.md")).toBeTruthy();

@@ -98,6 +98,11 @@
 .board-strings path.board-string-snap { stroke: var(--thoth-moon); stroke-width: 2; animation: board-snap 300ms var(--thoth-ease-out); }
 @keyframes board-snap { 0% { stroke-width: 3.5; } 100% { stroke-width: 2; } }
 .board-status { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); margin-inline-start: var(--thoth-space-2); }
+/* "Link to…" and Add note: a picker beside what opened it, on the raised surface (not a modal). */
+.board-picker { position: fixed; z-index: 65; width: min(320px, calc(100vw - 16px)); display: grid; gap: var(--thoth-space-2); padding: var(--thoth-space-3); background: var(--thoth-bg-container); color: var(--thoth-ink-primary); border: 1px solid var(--thoth-outline); border-radius: var(--thoth-radius-lg); box-shadow: var(--thoth-shadow-pop); animation: thoth-pop-in var(--thoth-dur-fast) var(--thoth-ease-out); }
+.board-picker-title { margin: 0; font: var(--thoth-text-ui); font-weight: 600; }
+.board-picker .board-link-list { margin: 0; }
+@media (forced-colors: active) { .board-picker { border-color: CanvasText; } }
 .board-link-list { list-style: none; margin: var(--thoth-space-2) 0 0; padding: 0; max-height: 280px; overflow: auto; }
 .board-link-list [role="option"] { display: flex; align-items: baseline; gap: var(--thoth-space-2); padding: 6px 8px; border-radius: var(--thoth-radius-sm); font: var(--thoth-text-ui); color: var(--thoth-ink-primary); }
 .board-link-list [role="option"]:hover { background: var(--thoth-bg-hover); }
