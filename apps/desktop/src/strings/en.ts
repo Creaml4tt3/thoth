@@ -3,13 +3,13 @@
  * The editor and workspace views it shares with the web client take their text from `@thoth/app-ui/strings`.
  * Thai is in `th.ts` with the same shape.
  */
-import type { System } from "../features/import/model.ts";
+import type { Step, System } from "../features/import/model.ts";
+import type { WarningKind } from "../features/import/warnings.ts";
 import type { NotificationKind } from "@thoth/app-ui/notifications/core.ts";
 import type { MemoryKind } from "@thoth/local-store";
 import { en as shared } from "@thoth/app-ui/strings/en.ts";
 
 type Phase = "staging" | "verifying" | "committing";
-type Step = "source" | "instructions" | "pick" | "preview" | "destination" | "options" | "run" | "report";
 type Os = "mac" | "windows" | "linux";
 type MascotStateName = "idle" | "listening" | "working" | "review" | "done" | "error" | "sleeping";
 
@@ -1398,16 +1398,9 @@ export const en = {
 
   wizard: {
     region: "Import",
-    titles: {
-      source: "Choose a source",
-      instructions: "Prepare your export",
-      pick: "Pick the export",
-      preview: "Preview",
-      destination: "Destination",
-      options: "Options",
-      run: "Importing",
-      report: "Report",
-    } satisfies Record<Step, string>,
+    /** The step line (DECISIONS.md, Import): five steps in this order. */
+    steps: { source: "Source", scan: "Scan", where: "Where", run: "Import", done: "Done" } satisfies Record<Step, string>,
+    stepsLabel: "Steps",
     stepOf: (step: number, total: number) => `Import notes · Step ${step} of ${total}`,
     /** The default destination: `<parent>/<the source's name>`, or `untitled` when its name is all generated IDs. */
     folders: { parent: "Imports", untitled: (system: string, date: string) => `${system} import ${date}` },
@@ -1417,106 +1410,123 @@ export const en = {
     backToStart: "Back to start",
 
     source: {
-      question: "Where are your notes coming from?",
-      hints: { notion: "A Markdown & CSV export (ZIP, or the folder once extracted).", obsidian: "A vault folder, or a ZIP of one." } satisfies Record<System, string>,
+      title: "Choose a source",
+      lede: "Pick what to import. Thoth copies it into this Private Space. The originals are only read, never changed.",
+      question: "Import from",
+      names: { notion: "Notion export", obsidian: "Obsidian vault or Markdown folder" } satisfies Record<System, string>,
+      hints: { notion: "The export from Notion, as Markdown & CSV: the ZIP, or its folder once extracted.", obsidian: "A vault, a Bear export, or any folder of .md files." } satisfies Record<System, string>,
+      ready: "Get it ready.",
+      how: {
+        notion: "In Notion, open Settings, then Export all workspace content. Choose Markdown & CSV and include subpages. Keep the ZIP as it is, or pick the folder once extracted.",
+        obsidian: "Pick the folder itself. Subfolders come in as folders, and every file comes along, pictures and PDFs too. From Obsidian: close it first, or let it finish syncing. Its settings and plugin code are not imported.",
+      } satisfies Record<System, string>,
+      bear: "From Bear? Select all notes, choose File › Export Notes › Markdown, then pick the folder it makes.",
+      zip: "Choose ZIP file",
+      folder: "Choose folder",
+      scanning: "Scanning… Nothing is imported yet.",
       unfinished: "Unfinished imports",
-      state: { cancelled: "Cancelled", failed: "Failed with errors", interrupted: "Interrupted" },
+      state: { cancelled: "Stopped", failed: "Failed with errors", interrupted: "Interrupted" },
       progress: (done: number, total: number, into: string) => `${done} of ${total} items imported into ${into}`,
       topLevel: "the top level",
       resume: "Resume",
       resumeLabel: (source: string) => `Resume import of ${source}`,
     },
 
-    how: {
-      notion: {
-        title: "Export from Notion",
-        steps: [
-          "In Notion, open Settings, then Export all workspace content (or use the ... menu on one page and choose Export).",
-          "Choose the format Markdown & CSV. Include subpages, and include databases as CSV.",
-          "Notion emails or downloads a ZIP. Keep the ZIP as it is. You can also extract it and pick the folder.",
-        ],
-        note: "Notion does not recreate your workspace from an export, so expect a best-effort migration. The preview shows what will and will not carry over.",
-      },
-      obsidian: {
-        title: "Prepare an Obsidian vault",
-        steps: [
-          "Close Obsidian, or at least let it finish syncing, so files are not changing while Thoth reads them.",
-          "Pick the vault folder itself (the one that contains your notes and the .obsidian folder), or a ZIP of it.",
-          "You do not need to copy anything. Thoth reads the vault and never changes it.",
-        ],
-        note: "Obsidian settings and plugin code are not imported. Plugin syntax such as Dataview is kept as plain text.",
-      },
-    } satisfies Record<System, { title: string; steps: string[]; note: string }>,
-    ready: "I have it ready",
-
-    pick: {
-      title: { notion: "Choose your Notion export", obsidian: "Choose your Obsidian vault" } satisfies Record<System, string>,
-      note: "Thoth will scan it and show a preview. Nothing is imported or changed yet.",
-      zip: "Choose ZIP file",
-      folder: "Choose folder",
-      scanning: "Scanning and validating the source…",
-    },
-
     preview: {
-      /** "Preview of <name>" */
-      of: "Preview of ",
+      title: (name: string) => `What’s in “${name}”`,
+      lede: "Thoth read it. Nothing is imported yet.",
       contents: "Import contents",
       stats: { pages: "pages", folders: "folders", attachments: "attachments", databases: "databases / CSV", skipped: "skipped" },
       links: "Links",
       linkStats: { resolved: "resolved", unresolved: "unresolved", ambiguous: "ambiguous", external: "external" },
-      already: (count: number, where: string) => `This exact content was already imported ${times(count)} (into ${where}). Importing again creates separate copies.`,
+      already: (count: number, where: string) => `This exact content was already imported ${times(count)} (into ${where}). Importing again makes separate copies.`,
       duplicates: (n: number) => `Duplicate titles (${n})`,
       duplicatesNote: "Pages sharing a title are never merged. Each is kept as its own file.",
       pagesCount: (n: number) => `${n} pages`,
-      collisions: (n: number) => `Name collisions (${n})`,
-      collisionsNote: "These would clash with an existing file or each other. The destination step decides whether they are renamed or skipped.",
+      /** The three kinds of what the scan found, each with what Thoth does about it. */
+      kinds: { skip: "Won’t be imported", change: "Comes in differently", info: "Good to know" } satisfies Record<WarningKind, string>,
       warnings: "Warnings",
-      noWarnings: "No warnings.",
+      noWarnings: "No problems found.",
       andMore: (n: number) => `and ${n} more`,
+      files: "Which files",
       safe: "Your source is only read. Thoth never changes, moves or deletes it.",
-      another: "Choose another source",
     },
 
-    destination: {
-      question: "Where should the imported pages go?",
-      privateNote: "Files stay on your computer as Markdown.",
-      workspace: "Workspace",
-      later: "Coming later",
-      folder: "Folder inside your Private Space (leave empty for the top level)",
-      ok: "Imported files are added here. Nothing existing is overwritten.",
+    where: {
+      title: "Where should it go?",
+      lede: "Thoth always makes something new, so nothing already here is changed.",
+      question: "Where it goes",
+      folder: { title: (space: string) => `A new folder in ${space}`, hint: "Recommended. It sits in the sidebar with your other pages." },
+      space: { title: "A new Private Space", hint: "Its own folder on this computer, with its own sidebar." },
+      name: "Folder name",
+      needName: "Give it a name.",
       reserved: "The .thoth folder is reserved for Thoth.",
-      invalid: "That is not a valid folder path inside your Private Space.",
-    },
-
-    options: {
-      question: "If a file with the same name already exists",
-      rename: { title: "Keep both (rename the new one)", hint: "The imported file gets a number added. Nothing is overwritten." },
-      skip: { title: "Skip it", hint: "The existing file stays and the imported one is not added." },
-      identity: "Add identity frontmatter to imported pages",
-      identityHint: "Writes a thoth_id and where the page came from (thoth_source) at the top of each imported page. It keeps links and re-imports stable, and shows up as a small metadata block in the Markdown file. The source itself is never changed.",
+      invalid: "That is not a valid folder name.",
+      checking: "Checking the name…",
+      goesTo: (path: string) => `Pages go into ${path}.`,
+      taken: (want: string, final: string) => `Something called “${want}” is already there. Thoth never adds to it, so this import goes into “${final}”.`,
+      pickSpace: "Choose an empty folder…",
+      pickAnother: "Choose another folder…",
+      spaceNone: "Choose an empty folder for the new Private Space. The folder picker can make a new one.",
+      spaceAt: (path: string) => `A new Private Space in ${path}.`,
+      notEmpty: "That folder already has files in it. Thoth never adds to it, so choose an empty folder, or make a new one in the picker.",
+      identity: "Add a Thoth ID to each page",
+      identityHint: "A small block at the top of each imported page, so links and a later import stay stable. The originals are not changed.",
+      start: (name: string) => `Import into “${name}”`,
+      startPlain: "Import",
       preparing: "Preparing…",
-      start: "Start import",
     },
 
     run: {
-      title: "Importing",
-      cancelling: "Cancelling…",
+      title: "Importing…",
+      cancelling: "Stopping…",
+      lede: (where: string) => `Copying into ${where}. The originals are only read.`,
       phases: { staging: "Reading and converting", verifying: "Verifying", committing: "Adding to your Private Space" } satisfies Record<Phase, string>,
       waiting: "waiting",
       errors: (n: number) => `Items with errors (${n})`,
-      note: "You can cancel at any time. Cancelling keeps what was already added, and you can resume later.",
-      cancel: "Cancel import",
+      note: "You can stop at any time. What’s already imported stays, and you can import the rest later.",
+      stop: "Stop",
+    },
+
+    /** Leaving the screen while an import runs (DECISIONS.md, Import): asked first, Keep importing has focus. */
+    leave: {
+      title: "Stop importing?",
+      body: (where: string) => `What’s imported so far stays in ${where}. You can import the rest later.`,
+      keep: "Keep importing",
+      stop: "Stop",
     },
 
     report: {
-      headline: { completed: "Import complete", cancelled: "Import cancelled", failed: "Import finished with errors", other: "Import finished" },
+      headline: { completed: "Import done", failed: "Import finished with errors", other: "Import finished" },
+      partial: (done: number, total: number) => `Imported ${done} of ${total} items`,
+      lede: (where: string) => `The pages are in ${where}.`,
       results: "Import results",
       stats: { pages: "pages imported", attachments: "attachments", databases: "databases / CSV", skipped: "skipped", failed: "failed", warnings: "warnings" },
       failedItems: "Failed items",
+      notYet: (n: number) => (n === 1 ? "1 item was not imported. You can import it now." : `${n} items were not imported. You can import them now.`),
       links: (resolved: number, unresolved: number, ambiguous: number) => `Links: ${resolved} resolved, ${unresolved} unresolved, ${ambiguous} ambiguous.`,
       safe: "Your source was only read. It was not changed, moved or deleted.",
+      again: "Import something else",
+      other: (n: number) => `Import the other ${n}`,
       openLabel: (folder: string | null) => `Open imported folder ${folder ?? "(top level)"}`,
       open: (name: string | null) => `Open ${name === null ? "imported pages" : `“${name}”`}`,
+      openSpace: (name: string) => `Open “${name}”`,
+      space: (name: string) => `the new Private Space “${name}”`,
+    },
+
+    /** "Remove what was imported" (asks first) and Undo after Done: one for the whole import; pages edited since stay. */
+    undo: {
+      remove: "Remove what was imported…",
+      title: (n: number) => (n === 1 ? "Remove the imported item?" : `Remove the ${n} imported items?`),
+      body: (where: string) => `Thoth takes out only what this import added to ${where}. Pages you edited since stay. Your other pages and the source are not touched.`,
+      keep: "Keep them",
+      confirm: (n: number) => (n === 1 ? "Remove 1 item" : `Remove ${n} items`),
+      done: (n: number, where: string) => (n === 1 ? `Imported 1 item into ${where}.` : `Imported ${n} items into ${where}.`),
+      undo: "Undo",
+      working: "Taking out the import…",
+      removed: (n: number) => (n === 1 ? "Took out 1 imported item." : `Took out ${n} imported items.`),
+      kept: (names: string[], more: number) => `${names.length + more === 1 ? "A page you edited since stays" : "Pages you edited since stay"}: ${names.map((n) => `“${n}”`).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`,
+      failed: (message: string) => `The import could not be taken out: ${message}`,
     },
 
     /** Explanations for the warning codes the importers and pipeline emit. */

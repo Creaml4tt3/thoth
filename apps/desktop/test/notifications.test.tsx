@@ -11,6 +11,7 @@ import type { NotificationKind, SystemNotification, SystemNotifier } from "@thot
 import { cleanup, editorBox, caretAtEnd, paragraph, openApp, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { nodeOpenImportSource } from "./support/import-source.ts";
+import { importButton, press, toScan, toWhere } from "./support/wizard.ts";
 import { ALPHA, seed } from "./support/fixtures.ts";
 import { FakeServers, type FakeServerConfig } from "../../../tests/helpers/fake-servers.ts";
 import { FAKE_CLAUDE_DIR } from "../../../tests/helpers/agent.ts";
@@ -287,15 +288,11 @@ describe("imports", () => {
     platform.pickedSource = FIXTURE;
     const app = await openApp(root, { notifier, openImportSource: open }, platform);
     await app.user.click(await screen.findByText(/import from notion or obsidian/i, { selector: "button" }));
-    await app.user.click(await screen.findByRole("radio", { name: /obsidian/i }));
-    await app.user.click(screen.getByRole("button", { name: "Continue" }));
-    await app.user.click(screen.getByRole("button", { name: /i have it ready/i }));
-    await app.user.click(screen.getByRole("button", { name: /choose folder/i }));
-    await screen.findByText(/Preview of/);
-    await app.user.click(screen.getByRole("button", { name: "Continue" }));
-    await app.user.click(screen.getByRole("button", { name: "Continue" }));
+    await toScan(app);
+    await toWhere(app);
+    const start = await importButton();
     setBackground();
-    await app.user.click(screen.getByRole("button", { name: /start import/i }));
+    await press(app, start);
     await screen.findByTestId("import-report", {}, { timeout: 15_000 });
     setForeground();
     return app;
@@ -303,7 +300,7 @@ describe("imports", () => {
 
   /** Leaves the report for the shell (the imported folder opens), where the bell is. */
   async function toShell(app: Harness) {
-    await app.user.click(within(screen.getByTestId("import-report")).getByRole("button", { name: /open imported folder/i }));
+    await press(app, within(screen.getByTestId("import-report")).getByRole("button", { name: /open imported folder/i }));
     await screen.findByRole("tree", { name: "Pages in this Private Space" });
   }
 

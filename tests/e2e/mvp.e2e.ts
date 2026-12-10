@@ -137,22 +137,25 @@ async function expandFolder(path: string): Promise<void> {
   }).toPass({ timeout: 10_000 });
 }
 
-/** Every step of the import wizard, from the start screen or Settings, to its report. */
+/** A wizard step's button takes the keyboard at once; a pointer click waits out its repeat guard (500 ms, pointer left). */
+const step = (button: Locator) => button.press("Enter");
+
+/** The five steps of the import wizard, from the start screen or Settings, to its report, into a new folder. */
 async function importThroughWizard(system: "notion" | "obsidian", pick: "zip" | "folder", destination: string): Promise<Locator> {
   await page.getByRole("button", { name: /import from notion or obsidian/i }).filter({ hasText: /import/i }).click();
-  await page.getByRole("radio", { name: new RegExp(system, "i") }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: /i have it ready/i }).click();
-  await page.getByRole("button", { name: pick === "zip" ? /choose zip file/i : /choose folder/i }).click();
-  await expect(page.getByText(/Preview of/)).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("region", { name: "Import" }).getByRole("textbox").fill(destination); // the wizard's own region inside Settings → Import notes
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: /start import/i }).click();
-  const report = page.getByTestId("import-report");
-  await expect(report.getByText("Import complete")).toBeVisible({ timeout: 60_000 });
-  return report;
+  const wizard = page.getByRole("region", { name: "Import" }); // the wizard's own region inside Settings → Import notes
+  await wizard.getByRole("radio", { name: new RegExp(system, "i") }).click();
+  await step(wizard.getByRole("button", { name: pick === "zip" ? /choose zip file/i : /choose folder/i }));
+  await expect(wizard.getByRole("group", { name: "Import contents" })).toBeVisible({ timeout: 30_000 });
+  await step(wizard.getByRole("button", { name: "Continue" }));
+  await wizard.getByRole("textbox", { name: "Folder name" }).fill(destination);
+  await step(wizard.getByRole("button", { name: `Import into “${destination.split("/").pop()}”` }));
+  await expect(wizard.getByRole("heading", { name: "Import done" })).toBeVisible({ timeout: 60_000 });
+  return page.getByTestId("import-report");
 }
+
+/** Closes the wizard from its header. */
+const closeWizard = () => page.getByRole("region", { name: "Import" }).getByRole("button", { name: "Close" }).click();
 
 const NOTION_FIXTURE = join(REPO, "tests/fixtures/notion-export");
 const OBSIDIAN_FIXTURE = join(REPO, "tests/fixtures/obsidian-vault");
@@ -235,7 +238,7 @@ test.describe.serial("the MVP, end to end (spec §14)", () => {
     // The one unresolved link is the fixture's page that is not in the export (Archived Roadmap).
     await expect(report).toContainText("Links: 18 resolved, 1 unresolved, 0 ambiguous.");
     await expect(report).toContainText(/Archived%20Roadmap[^"]*\.md" was not found in the import/);
-    await report.getByRole("button", { name: "Close" }).click();
+    await closeWizard();
 
     // The tree has the hierarchy: the handbook, its Engineering section and the page nested under it.
     for (const folder of ["Notion", HANDBOOK, `${HANDBOOK}/Engineering`]) await expandFolder(folder);
@@ -274,7 +277,7 @@ test.describe.serial("the MVP, end to end (spec §14)", () => {
     await expect(report.getByRole("group", { name: "Import results" })).toContainText(/11\s*pages imported\s*2\s*attachments\s*0\s*databases/);
     // The fixture's two deliberate problems, and nothing else: [[Does Not Exist]] and the ambiguous [[Alpha]].
     await expect(report).toContainText(/Links: \d+ resolved, 1 unresolved, 1 ambiguous\./);
-    await report.getByRole("button", { name: "Close" }).click();
+    await closeWizard();
 
     for (const folder of ["Obsidian", "Obsidian/Projects", "Obsidian/บันทึก"]) await expandFolder(folder);
     await expect(rowAt(page, "Obsidian/Projects/Beta.md")).toBeVisible();

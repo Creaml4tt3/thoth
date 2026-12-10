@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultImportRoot, importFolderName, MAX_IMPORT_FOLDER_CHARS } from "@thoth/importer-core";
+import { defaultImportRoot, freeImportRoot, importFolderName, MAX_IMPORT_FOLDER_CHARS } from "@thoth/importer-core";
 
 const DAY = Date.UTC(2026, 9, 22, 12);
 
@@ -53,5 +53,15 @@ describe("defaultImportRoot", () => {
     const th = { parent: "นำเข้า", untitled: (system: string, date: string) => `นำเข้าจาก ${system} ${date}` };
     expect(importFolderName("...", "notion", DAY, th)).toBe("นำเข้าจาก Notion 2026-10-22");
     expect(await defaultImportRoot(async () => false, "งานวิจัย", th.parent)).toBe("นำเข้า/งานวิจัย");
+  });
+});
+
+describe("freeImportRoot", () => {
+  it("keeps a free name, and never gives one that is taken: the wizard's typed folder, at any depth", async () => {
+    const taken = new Set(["Recipes", "Recipes (2)", "Notes/Trip"]);
+    const free = (root: string) => freeImportRoot(async (p) => taken.has(p), root);
+    expect(await free("Ideas")).toBe("Ideas");
+    expect(await free("Recipes")).toBe("Recipes (3)");
+    expect(await free("Notes/Trip")).toBe("Notes/Trip (2)");
   });
 });

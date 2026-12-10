@@ -3,17 +3,24 @@ import type { ImportManifest } from "@thoth/importer-core";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import type { ImportService } from "../service.ts";
 import { useDesktopStrings } from "../../../strings/index.ts";
-import type { System } from "../model.ts";
+import type { Format, System } from "../model.ts";
+import type { Guard } from "../guard.ts";
 
-/** Step 1: Notion or Obsidian. Also lists unfinished jobs with Resume. */
-export function ChooseSource({ service, revision, system, onSystem, onNext, onResume, resumeDisabled }: {
+/**
+ * Step 1, Source: Notion or a folder of Markdown, how to get it ready (the old Instructions step), and the pick, which
+ * scans at once. Also lists unfinished jobs with Resume.
+ */
+export function ChooseSource({ service, revision, system, onSystem, scanning, error, onPick, onResume, resumeDisabled, guard }: {
   service: ImportService;
   revision: number;
   system: System;
   onSystem(system: System): void;
-  onNext(): void;
+  scanning: boolean;
+  error: string | null;
+  onPick(format: Format): void;
   onResume(job: ImportManifest): void;
   resumeDisabled: boolean;
+  guard: Guard;
 }) {
   const w = useDesktopStrings().wizard;
   const t = w.source;
@@ -25,25 +32,43 @@ export function ChooseSource({ service, revision, system, onSystem, onNext, onRe
       live = false;
     };
   }, [service, revision]);
+  // Notion exports a ZIP; a vault or Bear export is a folder. The other kind stays one click away.
+  const formats: Format[] = system === "notion" ? ["zip", "folder"] : ["folder", "zip"];
 
   return (
     <div className="wz-step">
-      <fieldset className="wz-choices">
-        <legend className="wz-q">{t.question}</legend>
+      <fieldset className="wz-choices" disabled={scanning}>
+        <legend className="sr-only">{t.question}</legend>
         {(["notion", "obsidian"] as const).map((id) => (
           <label key={id} className="wz-choice" data-selected={system === id}>
             <input type="radio" name="system" value={id} checked={system === id} onChange={() => onSystem(id)} />
             <span>
-              <b>{id === "notion" ? "Notion" : "Obsidian"}</b>
+              <b>{t.names[id]}</b>
               <span className="muted">{t.hints[id]}</span>
             </span>
           </label>
         ))}
       </fieldset>
+      <p className="wz-how">
+        <b>{t.ready}</b> {t.how[system]}
+      </p>
+      {system === "obsidian" && <p className="wz-how">{t.bear}</p>}
+      {scanning && (
+        <p role="status" className="alert">
+          {t.scanning}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="alert alert-danger">
+          {error}
+        </p>
+      )}
       <div className="wz-actions">
-        <Button variant="primary" onClick={onNext}>
-          {w.continue}
-        </Button>
+        {formats.map((format, i) => (
+          <Button key={format} variant={i === 0 ? "primary" : "ghost"} disabled={scanning} onClick={guard(() => onPick(format))}>
+            {t[format]}
+          </Button>
+        ))}
       </div>
       {jobs.length > 0 && (
         <section className="wz-jobs" aria-labelledby="wz-jobs-title">
@@ -58,11 +83,9 @@ export function ChooseSource({ service, revision, system, onSystem, onNext, onRe
                 <li key={job.jobId} className="wz-job">
                   <span>
                     <b>{job.sourceLabel}</b> <span className="badge badge-muted">{job.state === "cancelled" || job.state === "failed" ? t.state[job.state] : t.state.interrupted}</span>
-                    <span className="muted wz-sub">
-                      {t.progress(done, total, job.options.destinationRoot || t.topLevel)}
-                    </span>
+                    <span className="muted wz-sub">{t.progress(done, total, job.options.destinationRoot || t.topLevel)}</span>
                   </span>
-                  <Button variant="ghost" small disabled={resumeDisabled} onClick={() => onResume(job)} aria-label={t.resumeLabel(job.sourceLabel)}>
+                  <Button variant="ghost" small disabled={resumeDisabled} onClick={guard(() => onResume(job))} aria-label={t.resumeLabel(job.sourceLabel)}>
                     {t.resume}
                   </Button>
                 </li>
