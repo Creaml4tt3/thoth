@@ -1270,16 +1270,8 @@ export const th: DesktopStrings = {
 
   wizard: {
     region: "นำเข้า",
-    titles: {
-      source: "เลือกแหล่งที่มา",
-      instructions: "เตรียมไฟล์ส่งออก",
-      pick: "เลือกไฟล์ส่งออก",
-      preview: "ดูตัวอย่าง",
-      destination: "ปลายทาง",
-      options: "ตัวเลือก",
-      run: "กำลังนำเข้า",
-      report: "รายงาน",
-    },
+    steps: { source: "แหล่งที่มา", scan: "สแกน", where: "ปลายทาง", run: "นำเข้า", done: "เสร็จ" }, // REVIEW
+    stepsLabel: "ขั้นตอน", // REVIEW
     stepOf: (step, total) => `นำเข้าโน้ต · ขั้นที่ ${step} จาก ${total}`,
     folders: { parent: "นำเข้า", untitled: (system, date) => `นำเข้าจาก ${system} ${date}` }, // REVIEW
     close: "ปิด",
@@ -1288,48 +1280,31 @@ export const th: DesktopStrings = {
     backToStart: "กลับไปเริ่มใหม่",
 
     source: {
-      question: "โน้ตของคุณมาจากที่ไหน",
-      hints: { notion: "ไฟล์ส่งออกแบบ Markdown & CSV (ZIP หรือโฟลเดอร์ที่แตกไฟล์แล้ว)", obsidian: "โฟลเดอร์ vault หรือไฟล์ ZIP ของ vault" },
+      title: "เลือกแหล่งที่มา",
+      lede: "เลือกสิ่งที่จะนำเข้า Thoth จะคัดลอกเข้ามาใน Private Space นี้ ต้นฉบับถูกอ่านอย่างเดียว ไม่ถูกเปลี่ยนแปลง", // REVIEW
+      question: "นำเข้าจาก", // REVIEW
+      names: { notion: "ไฟล์ส่งออกจาก Notion", obsidian: "vault ของ Obsidian หรือโฟลเดอร์ Markdown" }, // REVIEW
+      hints: { notion: "ไฟล์ส่งออกจาก Notion แบบ Markdown & CSV เป็น ZIP หรือโฟลเดอร์ที่แตกไฟล์แล้ว", obsidian: "vault, ไฟล์ส่งออกจาก Bear หรือโฟลเดอร์ใดก็ได้ที่มีไฟล์ .md" }, // REVIEW
+      ready: "เตรียมให้พร้อม", // REVIEW
+      how: {
+        notion: "ใน Notion เปิด Settings แล้วเลือก Export all workspace content เลือกรูปแบบ Markdown & CSV และรวมหน้าย่อย เก็บ ZIP ไว้ตามเดิม หรือแตกไฟล์แล้วเลือกโฟลเดอร์ก็ได้", // REVIEW
+        obsidian: "เลือกโฟลเดอร์นั้นโดยตรง โฟลเดอร์ย่อยจะเข้ามาเป็นโฟลเดอร์ และทุกไฟล์จะตามมาด้วย รวมถึงรูปภาพและ PDF ถ้ามาจาก Obsidian ให้ปิดแอปก่อน หรือรอให้ซิงก์เสร็จ การตั้งค่าและโค้ดปลั๊กอินไม่ถูกนำเข้า", // REVIEW
+      },
+      bear: "มาจาก Bear ใช่ไหม เลือกโน้ตทั้งหมด แล้วเลือก File › Export Notes › Markdown จากนั้นเลือกโฟลเดอร์ที่ได้", // REVIEW
+      zip: "เลือกไฟล์ ZIP",
+      folder: "เลือกโฟลเดอร์",
+      scanning: "กำลังสแกน… ยังไม่มีอะไรถูกนำเข้า", // REVIEW
       unfinished: "การนำเข้าที่ยังไม่เสร็จ",
-      state: { cancelled: "ยกเลิกแล้ว", failed: "มีข้อผิดพลาด", interrupted: "หยุดกลางคัน" },
+      state: { cancelled: "หยุดแล้ว", failed: "มีข้อผิดพลาด", interrupted: "หยุดกลางคัน" }, // REVIEW
       progress: (done, total, into) => `นำเข้าแล้ว ${count(done)} จาก ${count(total)} รายการ ไปที่ ${into}`,
       topLevel: "ระดับบนสุด",
       resume: "ทำต่อ",
       resumeLabel: (source) => `นำเข้า ${source} ต่อ`,
     },
 
-    how: {
-      notion: {
-        title: "ส่งออกจาก Notion",
-        steps: [
-          "ใน Notion เปิด Settings แล้วเลือก Export all workspace content (หรือใช้เมนู ... ของหน้าใดหน้าหนึ่ง แล้วเลือก Export)",
-          "เลือกรูปแบบ Markdown & CSV เลือกรวมหน้าย่อย และรวมฐานข้อมูลเป็น CSV",
-          "Notion จะส่งอีเมลหรือดาวน์โหลดไฟล์ ZIP ให้ เก็บ ZIP ไว้ตามเดิม หรือจะแตกไฟล์แล้วเลือกโฟลเดอร์ก็ได้",
-        ],
-        note: "Notion สร้างเวิร์กสเปซของคุณกลับมาจากไฟล์ส่งออกไม่ได้ทั้งหมด การย้ายจึงทำได้เท่าที่ทำได้ หน้าตัวอย่างจะบอกว่าอะไรย้ายมาได้และอะไรไม่ได้",
-      },
-      obsidian: {
-        title: "เตรียม vault ของ Obsidian",
-        steps: [
-          "ปิด Obsidian หรืออย่างน้อยรอให้ซิงก์เสร็จ ไฟล์จะได้ไม่เปลี่ยนระหว่างที่ Thoth อ่าน",
-          "เลือกโฟลเดอร์ vault โดยตรง (โฟลเดอร์ที่มีโน้ตและโฟลเดอร์ .obsidian) หรือไฟล์ ZIP ของ vault",
-          "ไม่ต้องคัดลอกอะไร Thoth อ่าน vault อย่างเดียวและไม่เปลี่ยนแปลงเลย",
-        ],
-        note: "การตั้งค่าและโค้ดปลั๊กอินของ Obsidian ไม่ถูกนำเข้า ไวยากรณ์ของปลั๊กอินอย่าง Dataview จะเก็บไว้เป็นข้อความธรรมดา",
-      },
-    },
-    ready: "เตรียมไว้แล้ว",
-
-    pick: {
-      title: { notion: "เลือกไฟล์ส่งออกจาก Notion", obsidian: "เลือก vault ของ Obsidian" },
-      note: "Thoth จะสแกนแล้วแสดงตัวอย่างให้ดู ยังไม่มีอะไรถูกนำเข้าหรือเปลี่ยนแปลง",
-      zip: "เลือกไฟล์ ZIP",
-      folder: "เลือกโฟลเดอร์",
-      scanning: "กำลังสแกนและตรวจสอบแหล่งที่มา…",
-    },
-
     preview: {
-      of: "ตัวอย่างของ ",
+      title: (name) => `สิ่งที่อยู่ใน “${name}”`, // REVIEW
+      lede: "Thoth อ่านแล้ว ยังไม่มีอะไรถูกนำเข้า", // REVIEW
       contents: "สิ่งที่จะนำเข้า",
       stats: { pages: "หน้า", folders: "โฟลเดอร์", attachments: "ไฟล์แนบ", databases: "ฐานข้อมูล / CSV", skipped: "ข้าม" },
       links: "ลิงก์",
@@ -1338,55 +1313,73 @@ export const th: DesktopStrings = {
       duplicates: (n) => `ชื่อหน้าซ้ำกัน (${count(n)})`,
       duplicatesNote: "หน้าที่ชื่อซ้ำกันจะไม่ถูกรวมกัน แต่ละหน้าเก็บเป็นไฟล์ของตัวเอง",
       pagesCount: (n) => `${count(n)} หน้า`,
-      collisions: (n) => `ชื่อชนกัน (${count(n)})`,
-      collisionsNote: "รายการเหล่านี้จะชนกับไฟล์ที่มีอยู่หรือชนกันเอง ขั้นตัวเลือกจะเป็นตัวกำหนดว่าจะเปลี่ยนชื่อหรือข้าม",
+      kinds: { skip: "จะไม่ถูกนำเข้า", change: "เข้ามาในแบบที่ต่างไป", info: "ควรรู้ไว้" }, // REVIEW
       warnings: "คำเตือน",
-      noWarnings: "ไม่มีคำเตือน",
+      noWarnings: "ไม่พบปัญหา", // REVIEW
       andMore: (n) => `และอีก ${count(n)} รายการ`,
+      files: "ไฟล์ไหนบ้าง", // REVIEW
       safe: "Thoth แค่อ่านแหล่งที่มาของคุณ ไม่เปลี่ยน ไม่ย้าย และไม่ลบ",
-      another: "เลือกแหล่งอื่น",
     },
 
-    destination: {
-      question: "จะให้หน้าที่นำเข้าไปอยู่ที่ไหน",
-      privateNote: "ไฟล์อยู่ในคอมพิวเตอร์ของคุณเป็น Markdown",
-      workspace: "เวิร์กสเปซ",
-      later: "เร็ว ๆ นี้",
-      folder: "โฟลเดอร์ใน Private Space ของคุณ (เว้นว่างไว้เพื่อใส่ที่ระดับบนสุด)",
-      ok: "ไฟล์ที่นำเข้าจะถูกเพิ่มไว้ที่นี่ ไม่มีไฟล์เดิมถูกเขียนทับ",
+    where: {
+      title: "จะให้ไปอยู่ที่ไหน", // REVIEW
+      lede: "Thoth สร้างที่ใหม่เสมอ สิ่งที่มีอยู่แล้วจึงไม่ถูกเปลี่ยนแปลง", // REVIEW
+      question: "ปลายทาง", // REVIEW
+      folder: { title: (space) => `โฟลเดอร์ใหม่ใน ${space}`, hint: "แนะนำ อยู่ในแถบข้างร่วมกับหน้าอื่น ๆ ของคุณ" }, // REVIEW
+      space: { title: "Private Space ใหม่", hint: "โฟลเดอร์ของตัวเองในคอมพิวเตอร์เครื่องนี้ พร้อมแถบข้างของตัวเอง" }, // REVIEW
+      name: "ชื่อโฟลเดอร์", // REVIEW
+      needName: "ตั้งชื่อก่อน", // REVIEW
       reserved: "โฟลเดอร์ .thoth สงวนไว้ให้ Thoth ใช้",
-      invalid: "นี่ไม่ใช่ตำแหน่งโฟลเดอร์ที่ใช้ได้ใน Private Space ของคุณ",
-    },
-
-    options: {
-      question: "ถ้ามีไฟล์ชื่อเดียวกันอยู่แล้ว",
-      rename: { title: "เก็บไว้ทั้งคู่ (เปลี่ยนชื่อไฟล์ใหม่)", hint: "ไฟล์ที่นำเข้าจะมีตัวเลขต่อท้าย ไม่มีอะไรถูกเขียนทับ" },
-      skip: { title: "ข้ามไป", hint: "ไฟล์เดิมยังอยู่ และไม่เพิ่มไฟล์ที่นำเข้า" },
-      identity: "เพิ่ม frontmatter ระบุตัวตนให้หน้าที่นำเข้า",
-      identityHint: "เขียน thoth_id และที่มาของหน้า (thoth_source) ไว้ด้านบนของแต่ละหน้าที่นำเข้า ช่วยให้ลิงก์และการนำเข้าซ้ำคงที่ และจะเห็นเป็นบล็อกข้อมูลเล็ก ๆ ในไฟล์ Markdown แหล่งที่มาไม่ถูกเปลี่ยนแปลง",
+      invalid: "ชื่อโฟลเดอร์นี้ใช้ไม่ได้", // REVIEW
+      checking: "กำลังตรวจชื่อ…", // REVIEW
+      goesTo: (path) => `หน้าต่าง ๆ จะไปอยู่ใน ${path}`, // REVIEW
+      taken: (want, final) => `มี “${want}” อยู่แล้ว Thoth ไม่เพิ่มเข้าไปในนั้น การนำเข้านี้จึงไปอยู่ใน “${final}”`, // REVIEW
+      pickSpace: "เลือกโฟลเดอร์ว่าง…", // REVIEW
+      pickAnother: "เลือกโฟลเดอร์อื่น…", // REVIEW
+      spaceNone: "เลือกโฟลเดอร์ว่างสำหรับ Private Space ใหม่ ในหน้าต่างเลือกโฟลเดอร์สร้างโฟลเดอร์ใหม่ได้", // REVIEW
+      spaceAt: (path) => `Private Space ใหม่ที่ ${path}`, // REVIEW
+      notEmpty: "โฟลเดอร์นั้นมีไฟล์อยู่แล้ว Thoth ไม่เพิ่มเข้าไปในนั้น ให้เลือกโฟลเดอร์ว่าง หรือสร้างใหม่ในหน้าต่างเลือกโฟลเดอร์", // REVIEW
+      identity: "เพิ่ม Thoth ID ให้แต่ละหน้า", // REVIEW
+      identityHint: "บล็อกเล็ก ๆ ด้านบนของแต่ละหน้าที่นำเข้า ช่วยให้ลิงก์และการนำเข้าครั้งต่อไปคงที่ ต้นฉบับไม่ถูกเปลี่ยนแปลง", // REVIEW
+      start: (name) => `นำเข้าไปที่ “${name}”`, // REVIEW
+      startPlain: "นำเข้า", // REVIEW
       preparing: "กำลังเตรียม…",
-      start: "เริ่มนำเข้า",
     },
 
     run: {
-      title: "กำลังนำเข้า",
-      cancelling: "กำลังยกเลิก…",
+      title: "กำลังนำเข้า…", // REVIEW
+      cancelling: "กำลังหยุด…", // REVIEW
+      lede: (where) => `กำลังคัดลอกไปที่ ${where} ต้นฉบับถูกอ่านอย่างเดียว`, // REVIEW
       phases: { staging: "อ่านและแปลงไฟล์", verifying: "ตรวจสอบ", committing: "เพิ่มลงใน Private Space" },
       waiting: "รอ",
       errors: (n) => `รายการที่มีข้อผิดพลาด (${count(n)})`,
-      note: "ยกเลิกได้ทุกเมื่อ สิ่งที่เพิ่มไปแล้วจะยังอยู่ และกลับมาทำต่อทีหลังได้",
-      cancel: "ยกเลิกการนำเข้า",
+      note: "หยุดได้ทุกเมื่อ สิ่งที่นำเข้าแล้วจะยังอยู่ และนำเข้าส่วนที่เหลือทีหลังได้", // REVIEW
+      stop: "หยุด", // REVIEW
+    },
+
+    leave: {
+      title: "หยุดนำเข้าไหม", // REVIEW
+      body: (where) => `สิ่งที่นำเข้าแล้วจะยังอยู่ใน ${where} นำเข้าส่วนที่เหลือทีหลังได้`, // REVIEW
+      keep: "นำเข้าต่อ", // REVIEW
+      stop: "หยุด", // REVIEW
     },
 
     report: {
-      headline: { completed: "นำเข้าเสร็จแล้ว", cancelled: "ยกเลิกการนำเข้าแล้ว", failed: "นำเข้าเสร็จแต่มีข้อผิดพลาด", other: "นำเข้าเสร็จแล้ว" },
+      headline: { completed: "นำเข้าเสร็จแล้ว", failed: "นำเข้าเสร็จแต่มีข้อผิดพลาด", other: "นำเข้าเสร็จแล้ว" },
+      partial: (done, total) => `นำเข้าแล้ว ${count(done)} จาก ${count(total)} รายการ`, // REVIEW
+      lede: (where) => `หน้าต่าง ๆ อยู่ใน ${where}`, // REVIEW
       results: "ผลการนำเข้า",
       stats: { pages: "หน้าที่นำเข้า", attachments: "ไฟล์แนบ", databases: "ฐานข้อมูล / CSV", skipped: "ข้าม", failed: "ไม่สำเร็จ", warnings: "คำเตือน" },
       failedItems: "รายการที่ไม่สำเร็จ",
+      notYet: (n) => `ยังไม่ได้นำเข้า ${count(n)} รายการ นำเข้าตอนนี้ได้เลย`, // REVIEW
       links: (resolved, unresolved, ambiguous) => `ลิงก์: เชื่อมได้ ${count(resolved)} ไม่พบปลายทาง ${count(unresolved)} ตรงกับหลายหน้า ${count(ambiguous)}`,
       safe: "Thoth แค่อ่านแหล่งที่มาของคุณ ไม่ได้เปลี่ยน ย้าย หรือลบ",
+      again: "นำเข้าอย่างอื่น", // REVIEW
+      other: (n) => `นำเข้าอีก ${count(n)} รายการที่เหลือ`, // REVIEW
       openLabel: (folder) => `เปิดโฟลเดอร์ที่นำเข้า ${folder ?? "(ระดับบนสุด)"}`,
       open: (name) => `เปิด${name === null ? "หน้าที่นำเข้า" : ` “${name}”`}`,
+      openSpace: (name) => `เปิด “${name}”`, // REVIEW
+      space: (name) => `Private Space ใหม่ “${name}”`, // REVIEW
     },
 
     warnings: {

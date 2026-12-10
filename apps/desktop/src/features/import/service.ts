@@ -53,6 +53,8 @@ export interface ImportService {
   cancel(jobId: string): void;
   /** Jobs that did not finish (any state but `completed`). */
   listJobs(): Promise<ImportManifest[]>;
+  /** The same service on another Private Space: an import into a new one runs there. */
+  forVault(vault: Vault): ImportService;
 }
 
 export type OpenSource = (kind: ImportSourceKind, location: string) => Promise<{ source: ImportSource; provider: ImportProvider }>;
@@ -132,5 +134,8 @@ export function createImportService(vault: Vault, openSource: OpenSource, option
       if (await (options.shared?.() ?? false)) return [];
       return (await listManifests(vault.fs)).filter((m) => m.state !== "completed").sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
     },
+
+    // A new Private Space is open in this window only, so it is never shared.
+    forVault: (other) => createImportService(other, openSource, { ...(onFinished ? { onFinished } : {}) }),
   };
 }

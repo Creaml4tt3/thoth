@@ -63,6 +63,8 @@ export interface ImportReport {
   imported: { pages: number; attachments: number; databases: number };
   skipped: number;
   failed: { sourcePath: string; error: string }[];
+  /** Items not in the vault yet that a resume would bring in (failed ones included): "Import the other N". */
+  left: number;
   links: LinkStats | undefined;
   warnings: ImportWarning[];
   warningCounts: Record<string, number>;
@@ -669,6 +671,7 @@ export function buildReport(manifest: ImportManifest): ImportReport {
     },
     skipped: manifest.items.filter((i) => i.state === "skipped").length,
     failed: manifest.items.filter((i) => i.state === "failed").map((i) => ({ sourcePath: i.sourcePath, error: i.error ?? "unknown error" })),
+    left: manifest.items.filter((i) => i.state !== "committed" && i.state !== "skipped").length,
     links: manifest.links,
     warnings,
     warningCounts: countWarnings(warnings),

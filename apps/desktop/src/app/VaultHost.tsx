@@ -82,6 +82,19 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
     return { saved: saved.every(Boolean), pages: all.flatMap(([, name], i) => (saved[i] || name === undefined ? [] : [name])) };
   }, []);
   const flushAll = useCallback(async () => (await flushNamed()).saved, [flushNamed]);
+  /** Screens that ask before they are left (an import that runs): each says whether the window may move on. */
+  const leaveGuards = useRef(new Set<() => Promise<boolean>>());
+  const registerLeave = useCallback((ask: () => Promise<boolean>) => {
+    leaveGuards.current.add(ask);
+    return () => void leaveGuards.current.delete(ask);
+  }, []);
+  const mayLeave = useCallback(async () => {
+    for (const ask of [...leaveGuards.current]) if (!(await ask().catch(() => false))) return false;
+    return true;
+  }, []);
+  /** Before what is on screen changes (a tab, the Private Space, the window closing): ask, then write the edits. */
+  const flushToLeave = useCallback(async () => (await mayLeave()) && (await flushAll()), [mayLeave, flushAll]);
+  const flushToClose = useCallback(async (): Promise<CloseFlush> => ((await mayLeave()) ? flushNamed() : { saved: false, pages: [] }), [mayLeave, flushNamed]);
 
   /** The revision views last rendered: bumps after it and before the next render are one batch. */
   const rendered = useRef(0);
@@ -96,11 +109,11 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   }, []);
   useEffect(() => {
     if (!flushOnClose) return;
-    flushOnClose.current = flushNamed;
+    flushOnClose.current = flushToClose;
     return () => {
-      if (flushOnClose.current === flushNamed) flushOnClose.current = async () => ({ saved: true, pages: [] });
+      if (flushOnClose.current === flushToClose) flushOnClose.current = async () => ({ saved: true, pages: [] });
     };
-  }, [flushOnClose, flushNamed]);
+  }, [flushOnClose, flushToClose]);
 
   // Tabs: restored per Private Space and window, saved on every change. Leaving the page on screen writes its edits first.
   const pageTabs = useTabs({
@@ -109,7 +122,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
       (startPage ? parseDesktopLayout(serializeTabs(initialTabs([{ kind: "page", path: startPage }]))) : null) ??
       (startTabs !== null ? parseDesktopLayout(startTabs) : null) ??
       loadTabs(connection.root, windowId),
-    flush: flushAll,
+    flush: flushToLeave,
     save: (layout) => saveTabs(connection.root, layout, windowId),
   });
   // Recent pages (ADR-0029), shown in a new tab: per Private Space, in localStorage, shared by its windows. A page that
@@ -247,11 +260,11 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
               if (notificationPrefs.get().kinds.update) notifications.push({ kind: "update", version: offer.version });
             },
             // "Restart now" into an update (ADR-0034) writes this window's edits first, as leaving a Private Space does.
-            flush: flushAll,
+            flush: flushToLeave,
             root: connection.root,
           })
         : null,
-    [platform, options.updateDelayMs, options.updateIntervalMs, notificationPrefs, notifications, flushAll, connection.root],
+    [platform, options.updateDelayMs, options.updateIntervalMs, notificationPrefs, notifications, flushToLeave, connection.root],
   );
   useEffect(() => updates?.start(), [updates]);
 
@@ -468,9 +481,10 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
       reveal,
       registerFlush,
       flushAll,
+      registerLeave,
       recent,
       switchVault: (next?: string) =>
-        flushAll().then((ok) => {
+        flushToLeave().then((ok) => {
           if (!ok) return false;
           // A window the app opened leaves this Private Space: it is not brought back on it.
           if (windowId !== MAIN_WINDOW) forgetWindow(windowId);
@@ -480,7 +494,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
       watchError,
       windowId,
     }),
-    [platform, connection, vault, options, importService, revision, changedPaths, reveal, registerFlush, flushAll, recent, switchVault, watchError, bump, servers, transfers, agents, assistant, tabs, openFolder, notifications, notificationPrefs, openNotification, updates, windowId, alone, windows],
+    [platform, connection, vault, options, importService, revision, changedPaths, reveal, registerFlush, flushAll, registerLeave, flushToLeave, recent, switchVault, watchError, bump, servers, transfers, agents, assistant, tabs, openFolder, notifications, notificationPrefs, openNotification, updates, windowId, alone, windows],
   );
 
   return (

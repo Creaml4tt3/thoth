@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
-import { readdir } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { planImport } from "@thoth/importer-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listManifests, planImport } from "@thoth/importer-core";
 import { ObsidianVaultImporter } from "@thoth/importer-obsidian/node";
-import { openNodeVault } from "@thoth/local-store/node";
+import { NodeVaultFs, openNodeVault } from "@thoth/local-store/node";
 import { snapshotTree } from "../../../tests/helpers/fs.ts";
-import { cleanup, openApp, screen, waitFor, within, openSettingsAt } from "./support/render.tsx";
+import { cleanup, openApp, screen, waitFor, within, openSettingsAt, pastGuard, type Harness } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { createGate, nodeOpenImportSource } from "./support/import-source.ts";
 import { seed } from "./support/fixtures.ts";
+import { done, importButton, press, startImport, stepLine, toScan, toWhere } from "./support/wizard.ts";
 import { th } from "../src/strings/index.ts";
 
 const FIXTURE = resolve(import.meta.dirname, "../../../tests/fixtures/obsidian-vault");
@@ -20,6 +21,7 @@ beforeEach(async () => {
   root = await dirs.dir();
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   cleanup();
   await dirs.cleanup();
 });
@@ -29,18 +31,51 @@ const stat = (group: HTMLElement, label: string): number => {
   return Number(span.previousElementSibling!.textContent);
 };
 
-async function walkToPreview(app: Awaited<ReturnType<typeof openApp>>) {
-  await app.user.click(await screen.findByRole("radio", { name: /obsidian/i }));
-  await app.user.click(screen.getByRole("button", { name: "Continue" }));
-  expect(screen.getByText(/never changes, moves or deletes|reads the vault and never changes it/i)).toBeTruthy();
-  await app.user.click(screen.getByRole("button", { name: /i have it ready/i }));
-  await app.user.click(screen.getByRole("button", { name: /choose folder/i }));
-  await screen.findByText(/Preview of/);
+/** Opens the wizard from Settings in a Private Space that already has a page (so no first-run screen). */
+async function fromSettings(open = nodeOpenImportSource) {
+  await seed(root, { "Existing.md": "# Existing\n" });
+  const platform = createNodePlatform({ vault: root });
+  platform.pickedSource = FIXTURE;
+  const app = await openApp(root, { openImportSource: open }, platform);
+  await screen.findByRole("button", { name: "Settings" });
+  await openSettingsAt(app, "Import notes");
+  await app.user.click(await screen.findByText(/import from notion or obsidian/i, { selector: "button" }));
+  return { app, platform };
+}
+
+const manifests = async (at = root) => {
+  const { vault } = await openNodeVault(at);
+  try {
+    return await listManifests(vault.fs);
+  } finally {
+    await vault.close();
+  }
+};
+
+/**
+ * Holds the `n`-th file an import moves into the Private Space (the commit phase), so a test can act mid-run with part
+ * of the import already in.
+ */
+function holdCommit(n: number) {
+  const rename = NodeVaultFs.prototype.rename;
+  let count = 0;
+  let reach!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>((r) => (reach = r));
+  const held = new Promise<void>((r) => (release = r));
+  vi.spyOn(NodeVaultFs.prototype, "rename").mockImplementation(async function (this: NodeVaultFs, from, to, options) {
+    if ((options as { by?: { kind: string } } | undefined)?.by?.kind === "import" && ++count === n) {
+      reach();
+      await held;
+    }
+    return rename.call(this, from, to, options);
+  });
+  return { reached, release };
 }
 
 describe("import wizard", () => {
-  it("imports an Obsidian vault end to end: preview numbers, run, report, source untouched", async () => {
-    // What the pipeline itself plans, in a scratch vault, is the truth the preview must show.
+  it("imports an Obsidian vault in five steps: the step line, the scan's numbers, a new folder, the report, source untouched", async () => {
+    // What the pipeline itself plans, in a scratch vault, is the truth the scan must show.
     const scratch = await dirs.dir();
     const { vault: scratchVault } = await openNodeVault(scratch);
     const planned = await ObsidianVaultImporter.open(FIXTURE);
@@ -55,8 +90,17 @@ describe("import wizard", () => {
 
     // Empty Private Space: onboarding offers the import.
     await app.user.click(await screen.findByText(/import from notion or obsidian/i, { selector: "button" }));
-    await walkToPreview(app);
+    await screen.findByRole("heading", { name: "Choose a source" });
+    expect(stepLine()).toEqual({ names: ["Source", "Scan", "Where", "Import", "Done"], current: "Source" });
+    expect(screen.getByText("Import notes · Step 1 of 5")).toBeTruthy();
+    // Two sources; the instructions are part of this step, and the Bear hint shows for a folder of Markdown.
+    expect(screen.getAllByRole("radio").map((r) => r.closest("label")!.querySelector("b")!.textContent)).toEqual(["Notion export", "Obsidian vault or Markdown folder"]);
+    await app.user.click(screen.getByRole("radio", { name: /obsidian/i }));
+    expect(screen.getByText(/A vault, a Bear export, or any folder of \.md files/)).toBeTruthy();
+    expect(screen.getByText(/^From Bear\?/)).toBeTruthy();
+    await toScan(app);
 
+    expect(stepLine().current).toBe("Scan");
     const contents = screen.getByRole("group", { name: "Import contents" });
     expect(stat(contents, "pages")).toBe(expected.pages);
     expect(stat(contents, "attachments")).toBe(expected.attachments);
@@ -68,73 +112,131 @@ describe("import wizard", () => {
     expect(stat(links, "resolved")).toBe(expected.links.resolved);
     expect(stat(links, "unresolved")).toBe(expected.links.unresolved);
     expect(stat(links, "ambiguous")).toBe(expected.links.ambiguous);
-    // Warnings are grouped by code with a human explanation.
-    expect(screen.getByText(/Unreadable frontmatter/)).toBeTruthy();
+    // The three kinds, each warning with what Thoth does about it.
+    const kinds = [...document.querySelectorAll(".wz-kind")].map((s) => s.getAttribute("data-kind"));
+    expect(kinds).toEqual(["skip", "change", "info"]);
+    const changed = screen.getByRole("region", { name: "Comes in differently" });
+    expect(within(changed).getByText("Unreadable frontmatter")).toBeTruthy();
+    expect(within(changed).getByText(/imported verbatim and not edited/)).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Won’t be imported" })).getByText("Obsidian settings skipped")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Good to know" })).getByText("Ambiguous links")).toBeTruthy();
     expect(screen.getByText(/Your source is only read/)).toBeTruthy();
     // Nothing has been written to the Private Space yet.
     expect((await readdir(root)).filter((n) => !n.startsWith("."))).toEqual([]);
 
-    await app.user.click(screen.getByRole("button", { name: "Continue" }));
-    // Destination: Private Space, default Imports/<name>, Workspace disabled.
-    expect((within(screen.getByRole("region", { name: "Import" })).getByRole("textbox") as HTMLInputElement).value).toBe("Imports/obsidian-vault");
-    expect((screen.getByRole("radio", { name: /workspace/i }) as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText("Coming later")).toBeTruthy();
-    await app.user.click(screen.getByRole("button", { name: "Continue" }));
-    // Options.
-    expect(screen.getByRole("radio", { name: /keep both/i })).toBeTruthy();
-    expect(screen.getByRole("radio", { name: /skip it/i })).toBeTruthy();
-    expect(screen.getByRole("checkbox", { name: /identity frontmatter/i })).toBeTruthy();
-    await app.user.click(screen.getByRole("button", { name: /start import/i }));
+    await toWhere(app);
+    expect(stepLine().current).toBe("Where");
+    // Only something new: a new folder (the default) or a new Private Space. No per-file Keep both or Skip.
+    expect(screen.getAllByRole("radio").map((r) => r.closest("label")!.querySelector("b")!.textContent)).toEqual([`A new folder in ${root.split("/").pop()}`, "A new Private Space"]);
+    expect(screen.queryByRole("radio", { name: /keep both|skip/i })).toBeNull();
+    expect((screen.getByRole("textbox", { name: "Folder name" }) as HTMLInputElement).value).toBe("Imports/obsidian-vault");
+    await waitFor(() => expect(screen.getByText("Pages go into Imports / obsidian-vault.")).toBeTruthy());
+    expect(screen.getByRole("checkbox", { name: /Add a Thoth ID/ })).toBeTruthy();
+    expect(await startImport(app)).toBe("obsidian-vault");
 
-    const report = await screen.findByTestId("import-report", {}, { timeout: 15000 });
-    expect(within(report).getByText("Import complete")).toBeTruthy();
+    const report = await done();
+    expect(screen.getByRole("heading", { name: "Import done" })).toBeTruthy();
     const results = within(report).getByRole("group", { name: "Import results" });
     expect(stat(results, "pages imported")).toBe(11);
     expect(stat(results, "attachments")).toBe(2);
     expect(stat(results, "failed")).toBe(0);
     expect(within(report).getByText(/source was only read/i)).toBeTruthy();
+    expect(within(report).queryByRole("button", { name: /Import the other/ })).toBeNull();
 
     // Open the imported folder: the tree shows the pages and the first one is open.
-    await app.user.click(within(report).getByRole("button", { name: /open imported folder/i }));
+    await press(app, within(report).getByRole("button", { name: /open imported folder/i }));
     const tree = await screen.findByRole("tree");
     await waitFor(() => expect(within(tree).getByRole("treeitem", { name: "Imports" })).toBeTruthy());
     expect(await app.read("Imports/obsidian-vault/Welcome.md")).toContain("thoth_id");
     expect(await snapshotTree(FIXTURE)).toEqual(before);
   });
 
-  it("cancels mid-run, lists the job as interrupted, and Resume completes it without duplicates", async () => {
-    await seed(root, { "Existing.md": "# Existing\n" });
-    const gate = createGate();
-    gate.arm();
+  it("never offers an existing folder: a taken name becomes “Name (2)” before Import, and that is the folder used", async () => {
+    await seed(root, { "Imports/obsidian-vault/Mine.md": "# Mine\n", "Journal/Day.md": "# Day\n" });
     const platform = createNodePlatform({ vault: root });
     platform.pickedSource = FIXTURE;
-    const app = await openApp(root, { openImportSource: gate.open }, platform);
-
+    const app = await openApp(root, { openImportSource: nodeOpenImportSource }, platform);
     await screen.findByRole("button", { name: "Settings" });
     await openSettingsAt(app, "Import notes");
     await app.user.click(await screen.findByText(/import from notion or obsidian/i, { selector: "button" }));
-    await walkToPreview(app);
-    await app.user.click(screen.getByRole("button", { name: "Continue" }));
-    await app.user.click(screen.getByRole("button", { name: "Continue" }));
-    await app.user.click(screen.getByRole("button", { name: /start import/i }));
+    await toScan(app);
+    await toWhere(app);
+    // The name the scan suggests is already free; one typed over it is checked as it is typed.
+    const name = screen.getByRole("textbox", { name: "Folder name" }) as HTMLInputElement;
+    expect(name.value).toBe("Imports/obsidian-vault (2)");
+    await app.user.clear(name);
+    await app.user.type(name, "Imports/obsidian-vault");
+    await waitFor(() => expect(screen.getByText("Something called “obsidian-vault” is already there. Thoth never adds to it, so this import goes into “obsidian-vault (2)”.")).toBeTruthy());
+    // A folder at the top level is never added to either, whatever its case.
+    await app.user.clear(name);
+    await app.user.type(name, "journal");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Import into “journal (2)”" })).toBeTruthy());
+    await app.user.clear(name);
+    await waitFor(() => expect(screen.getByText("Give it a name.")).toBeTruthy());
+    expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(true);
+    await app.user.type(name, "Imports/obsidian-vault");
+    expect(await startImport(app)).toBe("obsidian-vault (2)");
+
+    await done();
+    expect(await app.read("Imports/obsidian-vault (2)/Welcome.md")).toContain("thoth_id");
+    // The folder that was there has only what it had.
+    expect(await readdir(join(root, "Imports/obsidian-vault"))).toEqual(["Mine.md"]);
+    expect((await manifests()).map((m) => m.options.destinationRoot)).toEqual(["Imports/obsidian-vault (2)"]);
+  });
+
+  it("Stop part-way keeps what came in, says how many, and “Import the other N” brings in the rest without duplicates", async () => {
+    const hold = holdCommit(5);
+    const { app } = await fromSettings();
+    await toScan(app);
+    await toWhere(app);
+    await startImport(app);
+    await hold.reached;
+    expect(stepLine().current).toBe("Import");
+    await press(app, screen.getByRole("button", { name: "Stop" }));
+    hold.release();
+
+    const report = await done();
+    // 13 items (11 pages, 2 attachments); the fifth was on its way when Stop was pressed, so 5 came in.
+    expect(screen.getByRole("heading", { name: "Imported 5 of 13 items" })).toBeTruthy();
+    expect(within(report).getByText("8 items were not imported. You can import them now.")).toBeTruthy();
+    const imported = async () => (await readdir(join(root, "Imports/obsidian-vault"), { recursive: true })).filter((p) => /\.(md|png|pdf)$/.test(p));
+    expect(await imported()).toHaveLength(5);
+
+    await press(app, within(report).getByRole("button", { name: "Import the other 8" }));
+    const finished = await done();
+    expect(screen.getByRole("heading", { name: "Import done" })).toBeTruthy();
+    expect(stat(within(finished).getByRole("group", { name: "Import results" }), "pages imported")).toBe(11);
+    expect(await imported()).toHaveLength(13);
+    expect((await imported()).some((p) => / 2\.md$/.test(p))).toBe(false);
+    expect(await manifests()).toHaveLength(1);
+  });
+
+  it("cancels mid-run, lists the job as stopped, and Resume completes it without duplicates", async () => {
+    const gate = createGate();
+    gate.arm();
+    const { app } = await fromSettings(gate.open);
+    await toScan(app);
+    await toWhere(app);
+    await startImport(app);
 
     await gate.reached;
-    await app.user.click(screen.getByRole("button", { name: /cancel import/i }));
+    await press(app, screen.getByRole("button", { name: "Stop" }));
     gate.release();
 
-    const report = await screen.findByTestId("import-report", {}, { timeout: 15000 });
-    expect(within(report).getByText("Import cancelled")).toBeTruthy();
-    await app.user.click(within(report).getByRole("button", { name: "Close" }));
+    const report = await done();
+    expect(screen.getByRole("heading", { name: /^Imported 0 of 13 items$/ })).toBeTruthy();
+    await app.user.click(screen.getByRole("button", { name: "Close" }));
 
-    // The job is listed as interrupted, with a Resume action.
+    // The job is listed as stopped, with a Resume action.
     await app.user.click(await screen.findByText(/import from notion or obsidian/i, { selector: "button" }));
     expect(await screen.findByText("Unfinished imports")).toBeTruthy();
-    expect(screen.getByText("Cancelled")).toBeTruthy();
-    await app.user.click(screen.getByRole("button", { name: /resume import of/i }));
+    expect(screen.getByText("Stopped")).toBeTruthy();
+    expect(report.isConnected).toBe(false);
+    await press(app, screen.getByRole("button", { name: /resume import of/i }));
 
-    const done = await screen.findByTestId("import-report", {}, { timeout: 15000 });
-    expect(within(done).getByText("Import complete")).toBeTruthy();
-    const results = within(done).getByRole("group", { name: "Import results" });
+    const finished = await done();
+    expect(screen.getByRole("heading", { name: "Import done" })).toBeTruthy();
+    const results = within(finished).getByRole("group", { name: "Import results" });
     expect(stat(results, "pages imported")).toBe(11);
     expect(stat(results, "attachments")).toBe(2);
 
@@ -148,6 +250,133 @@ describe("import wizard", () => {
     expect(gate.opened()).toBe(2);
   });
 
+  it("leaving mid-import asks first: Esc and a tab change ask, Keep importing stays, Stop stops and lets the tab change", async () => {
+    const gate = createGate();
+    gate.arm();
+    const { app } = await fromSettings(gate.open);
+    await toScan(app);
+    await toWhere(app);
+    await startImport(app);
+    await gate.reached;
+    // No Close while it runs.
+    expect(within(screen.getByRole("region", { name: "Import" })).queryByRole("button", { name: "Close" })).toBeNull();
+
+    // Esc asks; Keep importing has focus and stays.
+    await app.user.keyboard("{Escape}");
+    let dialog = await screen.findByRole("dialog", { name: "Stop importing?" });
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Keep importing" }));
+    expect(within(dialog).getByText(/What’s imported so far stays in “Imports \/ obsidian-vault”/)).toBeTruthy();
+    await app.user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(stepLine().current).toBe("Import");
+
+    // A new tab asks too; Keep importing keeps Settings on screen.
+    const tabBar = () => within(document.querySelector<HTMLElement>(".tablist")!).getAllByRole("tab");
+    const tabs = tabBar().length;
+    await app.user.keyboard("{Meta>}t{/Meta}");
+    dialog = await screen.findByRole("dialog", { name: "Stop importing?" });
+    await app.user.click(within(dialog).getByRole("button", { name: "Keep importing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(tabBar()).toHaveLength(tabs);
+    expect(screen.getByRole("region", { name: "Import" })).toBeTruthy();
+
+    // Stop: the import stops, keeping what came in, and the new tab opens.
+    await app.user.keyboard("{Meta>}t{/Meta}");
+    dialog = await screen.findByRole("dialog", { name: "Stop importing?" });
+    await pastGuard();
+    await app.user.click(within(dialog).getByRole("button", { name: "Stop" }));
+    gate.release();
+    await waitFor(() => expect(tabBar()).toHaveLength(tabs + 1), { timeout: 15000 });
+    expect(screen.queryByRole("region", { name: "Import" })).toBeNull();
+    expect((await manifests()).map((m) => m.state)).toEqual(["cancelled"]);
+  });
+
+  describe("repeated input starts one import", () => {
+    const once = async (act: (app: Harness, button: HTMLElement) => Promise<void>) => {
+      const gate = createGate();
+      gate.arm();
+      const { app } = await fromSettings(gate.open);
+      await toScan(app);
+      await toWhere(app);
+      await act(app, await importButton());
+      await gate.reached;
+      // The Stop button now sits where the second press lands: it must not stop the run either.
+      gate.release();
+      const report = await done();
+      expect(screen.getByRole("heading", { name: "Import done" })).toBeTruthy();
+      expect(stat(within(report).getByRole("group", { name: "Import results" }), "pages imported")).toBe(11);
+      expect(await manifests()).toHaveLength(1);
+    };
+
+    it("a double-click", async () => {
+      await once(async (app, button) => {
+        await pastGuard();
+        await app.user.dblClick(button);
+      });
+    });
+
+    it("a slow second click, landing on Stop", async () => {
+      await once(async (app, button) => {
+        await pastGuard();
+        await app.user.click(button);
+        const stop = await screen.findByRole("button", { name: "Stop" });
+        await new Promise((r) => setTimeout(r, 300));
+        await app.user.click(stop);
+        expect(screen.queryByText("Stopping…")).toBeNull();
+      });
+    });
+
+    it("a second Enter within 500 ms", async () => {
+      await once(async (app, button) => {
+        button.focus();
+        await app.user.keyboard("{Enter}{Enter}");
+        await screen.findByRole("button", { name: "Stop" });
+        await app.user.keyboard("{Enter}");
+        expect(screen.queryByText("Stopping…")).toBeNull();
+      });
+    });
+  });
+
+  it("imports into a new Private Space: only an empty folder, and Open switches to it", async () => {
+    const { app, platform } = await fromSettings();
+    // A folder with something in it is refused when the import starts, and nothing is written into it.
+    const full = await dirs.dir();
+    await writeFile(join(full, "photo.jpg"), "x");
+    platform.pickedVault = full;
+    await toScan(app);
+    await toWhere(app);
+    await app.user.click(screen.getByRole("radio", { name: /A new Private Space/ }));
+    expect(screen.getByText(/Choose an empty folder for the new Private Space/)).toBeTruthy();
+    await press(app, screen.getByRole("button", { name: "Choose an empty folder…" }));
+    await waitFor(() => expect(screen.getByText(`A new Private Space in ${full}.`)).toBeTruthy());
+    await startImport(app);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/already has files in it/));
+    expect((await readdir(full)).filter((n) => n !== ".thoth")).toEqual(["photo.jpg"]);
+    expect(stepLine().current).toBe("Where");
+
+    // This Private Space, or a folder inside it, is never a new one.
+    platform.pickedVault = join(root, "Inside");
+    await mkdir(platform.pickedVault);
+    await press(app, screen.getByRole("button", { name: "Choose another folder…" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/already has files in it/));
+
+    const empty = join(await dirs.dir(), "Recipes");
+    await mkdir(empty);
+    platform.pickedVault = empty;
+    await press(app, screen.getByRole("button", { name: "Choose another folder…" }));
+    expect(await startImport(app)).toBe("Recipes");
+    const report = await done();
+    expect(within(report).getByText(/The pages are in the new Private Space “Recipes”/)).toBeTruthy();
+    expect((await readdir(empty)).sort()).toContain("Welcome.md");
+    expect((await readdir(root)).filter((n) => !n.startsWith("."))).toEqual(["Existing.md", "Inside"]);
+    // The job lives with the import, so it resumes there.
+    expect(await manifests(empty)).toHaveLength(1);
+
+    await press(app, within(report).getByRole("button", { name: "Open “Recipes”" }));
+    await waitFor(() => expect(platform.connections.at(-1)!.root).toBe(empty));
+    await screen.findByRole("treeitem", { name: "Welcome" });
+  });
+
   it("runs in Thai from the first step to the report", async () => {
     localStorage.setItem("thoth.desktop.lang", "th");
     try {
@@ -156,25 +385,22 @@ describe("import wizard", () => {
       platform.pickedSource = FIXTURE;
       const app = await openApp(root, { openImportSource: nodeOpenImportSource }, platform);
       await app.user.click(await screen.findByRole("button", { name: th.onboarding.importFrom }));
-      expect(screen.getByRole("heading", { name: w.titles.source })).toBeTruthy();
-      expect(screen.getByText(w.stepOf(1, 8))).toBeTruthy();
-      await app.user.click(screen.getByRole("radio", { name: /obsidian/i }));
-      await app.user.click(screen.getByRole("button", { name: w.continue }));
-      expect(screen.getByText(w.how.obsidian.title)).toBeTruthy();
-      await app.user.click(screen.getByRole("button", { name: w.ready }));
-      await app.user.click(screen.getByRole("button", { name: w.pick.folder }));
-      await screen.findByText(w.preview.of.trim(), { exact: false });
-      expect(screen.getByRole("group", { name: w.preview.contents })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: w.source.title })).toBeTruthy();
+      expect(screen.getByText(w.stepOf(1, 5))).toBeTruthy();
+      expect([...screen.getByRole("list", { name: w.stepsLabel }).querySelectorAll("li")].map((li) => li.textContent)).toEqual(Object.values(w.steps));
+      await app.user.click(screen.getByRole("radio", { name: new RegExp(w.source.names.obsidian) }));
+      expect(screen.getByText(w.source.bear)).toBeTruthy();
+      await press(app, screen.getByRole("button", { name: w.source.folder }));
+      expect(await screen.findByRole("group", { name: w.preview.contents })).toBeTruthy();
       // A known warning is explained in Thai.
       expect(screen.getByText(w.warnings.malformed_frontmatter!.title)).toBeTruthy();
-      await app.user.click(screen.getByRole("button", { name: w.continue }));
-      expect(screen.getByText(w.destination.later)).toBeTruthy();
+      expect(screen.getByRole("region", { name: w.preview.kinds.change })).toBeTruthy();
+      await press(app, screen.getByRole("button", { name: w.continue }));
       // The default folder is named in Thai too.
-      expect((within(screen.getByRole("region", { name: w.region })).getByRole("textbox") as HTMLInputElement).value).toBe("นำเข้า/obsidian-vault");
-      await app.user.click(screen.getByRole("button", { name: w.continue }));
-      await app.user.click(screen.getByRole("button", { name: w.options.start }));
+      expect((await screen.findByRole("textbox", { name: w.where.name }) as HTMLInputElement).value).toBe("นำเข้า/obsidian-vault");
+      await press(app, await screen.findByRole("button", { name: w.where.start("obsidian-vault") }));
       const report = await screen.findByTestId("import-report", {}, { timeout: 15000 });
-      expect(within(report).getByText(w.report.headline.completed)).toBeTruthy();
+      expect(screen.getByRole("heading", { name: w.report.headline.completed })).toBeTruthy();
       expect(within(report).getByRole("group", { name: w.report.results })).toBeTruthy();
       expect(within(report).getByText(w.report.safe)).toBeTruthy();
     } finally {

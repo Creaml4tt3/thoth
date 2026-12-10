@@ -110,6 +110,11 @@ export interface Session {
   registerFlush(flush: () => Promise<boolean>, name?: string): () => void;
   /** Writes every pending edit. False when something (a conflict, an error) still needs the user. */
   flushAll(): Promise<boolean>;
+  /**
+   * A screen that asks before it is left (an import that runs): `ask` runs before a tab change, a switch of Private
+   * Space or the window's close, and false keeps everything where it is. Returns the unregister function.
+   */
+  registerLeave(ask: () => Promise<boolean>): () => void;
   /** The pages opened last in this Private Space (ADR-0029), for a new tab. */
   recent: RecentStore;
   /** The notification list of this window (ADR-0018), and the user's settings for system notifications. */
