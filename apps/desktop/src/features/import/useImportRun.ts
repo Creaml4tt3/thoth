@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ImportPhase, ImportReport } from "@thoth/importer-core";
 import { useSession } from "../../app/context.ts";
-import type { ImportService, ScanResult } from "./service.ts";
+import type { ImportService, RunHandlers, ScanResult } from "./service.ts";
 
 export type PhaseProgress = Partial<Record<ImportPhase, { done: number; total: number }>>;
 
@@ -27,8 +27,7 @@ const IDLE: RunView = { status: "idle", jobId: null, destinationRoot: "", progre
 export function useImportRun() {
   const { refresh } = useSession();
   const [view, setView] = useState<RunView>(IDLE);
-  const jobId = useRef<string | null>(null);
-  const running = useRef<ImportService | null>(null);
+  const running = useRef<AbortController | null>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -38,24 +37,24 @@ export function useImportRun() {
   }, []);
 
   const drive = useCallback(
-    async (service: ImportService, id: string, destinationRoot: string, go: (handlers: { onProgress(p: { phase: ImportPhase; done: number; total: number }): void }) => Promise<ImportReport>, liveFailures?: () => { sourcePath: string; error: string }[]) => {
-      jobId.current = id;
-      running.current = service;
+    async (id: string, destinationRoot: string, go: (handlers: RunHandlers) => Promise<ImportReport>, options?: { liveFailures?: () => RunView["failed"]; previous?: ImportReport }) => {
+      if (running.current) return;
+      const controller = (running.current = new AbortController());
       setView({ ...IDLE, status: "running", jobId: id, destinationRoot });
       try {
         const report = await go({
+          signal: controller.signal,
           onProgress: (p) => {
             if (!live.current) return;
-            setView((v) => ({ ...v, progress: { ...v.progress, [p.phase]: { done: p.done, total: p.total } }, ...(liveFailures ? { failed: liveFailures() } : {}) }));
+            setView((v) => ({ ...v, progress: { ...v.progress, [p.phase]: { done: p.done, total: p.total } }, ...(options?.liveFailures ? { failed: options.liveFailures() } : {}) }));
           },
         });
         await refresh().catch(() => undefined);
         if (live.current) setView((v) => ({ ...v, status: "finished", report, failed: report.failed, cancelling: false }));
       } catch (error) {
         await refresh().catch(() => undefined);
-        if (live.current) setView((v) => ({ ...v, status: "failed", error: error instanceof Error ? error.message : String(error), cancelling: false }));
+        if (live.current) setView((v) => ({ ...v, status: "failed", report: options?.previous ?? null, error: error instanceof Error ? error.message : String(error), cancelling: false }));
       } finally {
-        jobId.current = null;
         running.current = null;
       }
     },
@@ -64,18 +63,19 @@ export function useImportRun() {
 
   const start = useCallback(
     (scan: ScanResult, service: ImportService) =>
-      drive(service, scan.manifest.jobId, scan.manifest.options.destinationRoot, (h) => service.run(scan, h), () =>
-        scan.manifest.items.filter((i) => i.state === "failed").map((i) => ({ sourcePath: i.sourcePath, error: i.error ?? "unknown error" })),
-      ),
+      drive(scan.manifest.jobId, scan.manifest.options.destinationRoot, (h) => service.run(scan, h), {
+        liveFailures: () => scan.manifest.items.filter((i) => i.state === "failed").map((i) => ({ sourcePath: i.sourcePath, error: i.error ?? "unknown error" })),
+      }),
     [drive],
   );
 
-  const resume = useCallback((id: string, destinationRoot: string, service: ImportService) => drive(service, id, destinationRoot, (h) => service.resume(id, h)), [drive]);
+  const resume = useCallback((id: string, destinationRoot: string, go: (handlers: RunHandlers) => Promise<ImportReport>, previous?: ImportReport) =>
+    drive(id, destinationRoot, go, previous ? { previous } : undefined), [drive]);
 
   const cancel = useCallback(() => {
-    if (!jobId.current || !running.current) return;
+    if (!running.current) return;
     setView((v) => ({ ...v, cancelling: true }));
-    running.current.cancel(jobId.current);
+    running.current.abort();
   }, []);
 
   const reset = useCallback(() => setView(IDLE), []);

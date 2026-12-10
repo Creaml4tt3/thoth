@@ -9,8 +9,8 @@ export const ObsidianVaultImporter: HostImporter<Partial<ScanLimits>> = {
   id: "ObsidianVaultImporter",
   sourceKind: "obsidian-vault",
   hostKind: "directory",
-  async openHost(host, limits) {
-    const source = await openFolderSource(host, limits);
+  async openHost(host, limits, signal) {
+    const source = await openFolderSource(host, limits, signal);
     const vault = source.entries.some((e) => e.path.startsWith(`${OBSIDIAN_DIR}/`));
     return { source, provider: vault ? obsidianProvider() : { ...obsidianProvider(), system: "folder", sourceKind: "folder" } };
   },
@@ -21,7 +21,7 @@ export const ObsidianZipImporter: HostImporter<Partial<ScanLimits>> = {
   id: "ObsidianZipImporter",
   sourceKind: "obsidian-zip",
   hostKind: "file",
-  async openHost(host, limits) {
-    return { source: await openArchiveSource(host, limits), provider: { ...obsidianProvider(), sourceKind: "obsidian-zip", rootPrefix: zippedVaultRoot } };
+  async openHost(host, limits, signal) {
+    return { source: await openArchiveSource(host, limits, signal ? { signal } : undefined), provider: { ...obsidianProvider(), sourceKind: "obsidian-zip", rootPrefix: zippedVaultRoot } };
   },
 };

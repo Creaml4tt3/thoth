@@ -45,9 +45,10 @@ class ArchivePart implements ImportSource {
     this.limits = limits;
   }
 
-  async scan(budget: Budget): Promise<void> {
+  async scan(budget: Budget, signal?: AbortSignal): Promise<void> {
     const seen = new Set<string>();
     for await (const entry of this.zip.entries()) {
+      if (signal?.aborted) throw new ImportCancelledError();
       if (++budget.entries > this.limits.maxEntries)
         throw new ArchiveRejectedError("too_many_entries", `Archive has more than ${this.limits.maxEntries} entries`);
       const name = entry.isDirectory ? entry.name.slice(0, -1) : entry.name;
@@ -212,10 +213,11 @@ export async function hosted(host: SourceHost, open: () => Promise<ImportSource>
   }
 }
 
-async function openPart(label: string, location: string, range: ByteRange, limits: ScanLimits, budget: Budget): Promise<ArchivePart> {
+async function openPart(label: string, location: string, range: ByteRange, limits: ScanLimits, budget: Budget, signal?: AbortSignal): Promise<ArchivePart> {
   try {
+    if (signal?.aborted) throw new ImportCancelledError();
     const part = new ArchivePart(label, location, await ZipReader.open(range), limits);
-    await part.scan(budget);
+    await part.scan(budget, signal);
     return part;
   } catch (error) {
     malformed(error);
@@ -239,11 +241,12 @@ export interface ArchiveSourceOptions {
  */
 export function openArchiveSource(host: SourceHost, limits: Partial<ScanLimits> = {}, options: ArchiveSourceOptions = {}): Promise<ImportSource> {
   return hosted(host, async () => {
+    if (options.signal?.aborted) throw new ImportCancelledError();
     if (host.rootKind !== "file") throw new ArchiveRejectedError("malformed_zip", `${host.label} is not a regular file`);
     const effective = { ...DEFAULT_LIMITS, ...limits };
     const budget: Budget = { entries: 0, bytes: 0, compressed: 0 };
     const file = await host.open("").catch(malformed);
-    const outer = await openPart(host.label, host.location, ByteRange.of(file), effective, budget);
+    const outer = await openPart(host.label, host.location, ByteRange.of(file), effective, budget, options.signal);
     const nested = outer.entries.filter((e) => e.path.toLowerCase().endsWith(".zip"));
     if (effective.maxNestingDepth < 1 || nested.length === 0 || nested.length !== outer.entries.length) return outer;
 
@@ -254,7 +257,7 @@ export function openArchiveSource(host: SourceHost, limits: Partial<ScanLimits> 
       if (entry.size > cap)
         throw new ArchiveRejectedError("nested_archive_too_large", `Nested archive "${entry.path.slice(0, 200)}" exceeds ${cap} bytes; raise maxNestedArchiveBytes to import it`);
       const range = await outer.nestedRange(entry.path, host, cap, options.signal);
-      const part = await openPart(entry.path, `${host.location}!/${entry.path}`, range, { ...effective, maxNestingDepth: 0 }, budget);
+      const part = await openPart(entry.path, `${host.location}!/${entry.path}`, range, { ...effective, maxNestingDepth: 0 }, budget, options.signal);
       parts.push(part);
       if (part.entries.some((e) => e.path.toLowerCase().endsWith(".zip")))
         part.rejected.push({ code: "nested_archive", severity: "warning", message: "Archives nested more than one level deep are not opened", sourcePath: entry.path });

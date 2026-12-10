@@ -2,12 +2,12 @@
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listManifests, planImport } from "@thoth/importer-core";
+import { listManifests, planImport, saveManifest } from "@thoth/importer-core";
 import { ObsidianVaultImporter } from "@thoth/importer-obsidian/node";
 import { NodeVaultFs, openNodeVault } from "@thoth/local-store/node";
 import { snapshotTree } from "../../../tests/helpers/fs.ts";
 import { cleanup, openApp, screen, waitFor, within, openSettingsAt, pastGuard, type Harness } from "./support/render.tsx";
-import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
+import { createFakeWindows, createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { createGate, nodeOpenImportSource } from "./support/import-source.ts";
 import { seed } from "./support/fixtures.ts";
 import { done, importButton, press, startImport, stepLine, toScan, toWhere } from "./support/wizard.ts";
@@ -467,4 +467,193 @@ describe("import wizard", () => {
       localStorage.removeItem("thoth.desktop.lang");
     }
   });
+});
+
+it("keeps an imported page with pending editor edits when its toast is undone", async () => {
+  const { app } = await fromSettings();
+  await toScan(app);
+  await toWhere(app);
+  await startImport(app);
+  await done();
+  const undo = await screen.findByRole("button", { name: "Undo" });
+  undo.closest(".toast")!.dispatchEvent(new MouseEvent("mouseenter"));
+  await app.user.click(await screen.findByRole("treeitem", { name: "Imports" }));
+  await app.user.click(await screen.findByRole("treeitem", { name: "obsidian-vault" }));
+  await app.user.click(await screen.findByRole("treeitem", { name: "Welcome" }));
+  const box = await screen.findByRole("textbox", { name: /page content/i });
+  box.focus();
+  await app.user.keyboard("Private pending line.");
+  expect(box.textContent).toContain("Private pending line.");
+  expect(await app.read("Imports/obsidian-vault/Welcome.md")).not.toContain("Private pending line.");
+  expect(undo.isConnected).toBe(true);
+  undo.click();
+  const status = await screen.findByText(/^Took out \d+ imported items/);
+  expect(status.textContent).toContain("stays");
+  expect(await app.read("Imports/obsidian-vault/Welcome.md")).toContain("Private pending line.");
+});
+
+it("keeps the Scan step visible when starting from a Settings search result", async () => {
+  await seed(root, { "Existing.md": "# Existing\n" });
+  const platform = createNodePlatform({ vault: root });
+  platform.pickedSource = FIXTURE;
+  const app = await openApp(root, { openImportSource: nodeOpenImportSource }, platform);
+  await app.user.click(await screen.findByRole("button", { name: "Settings" }));
+  const search = await screen.findByRole("searchbox", { name: "Find a setting" });
+  await app.user.type(search, "import from notion or obsidian");
+  await app.user.click(await screen.findByText(/import from notion or obsidian/i, { selector: "button" }));
+  await app.user.click(await screen.findByRole("radio", { name: /obsidian/i }));
+  await press(app, screen.getByRole("button", { name: /choose folder/i }));
+  const heading = await screen.findByText(/^What’s in /);
+  await waitFor(() => expect(heading.closest("[hidden]")).toBeNull());
+  expect((search as HTMLInputElement).value).toBe("");
+  expect(screen.getByRole("tab", { name: "Import notes", selected: true })).toBeTruthy();
+});
+
+it("asks before leaving Import via the settings section navigation", async () => {
+  const gate = createGate();
+  gate.arm();
+  const { app } = await fromSettings(gate.open);
+  await toScan(app);
+  await toWhere(app);
+  await startImport(app);
+  await gate.reached;
+  try {
+    await app.user.click(screen.getByRole("tab", { name: "Appearance" }));
+    expect(screen.queryByRole("dialog", { name: "Stop importing?" })).not.toBeNull();
+  } finally {
+    gate.release();
+    await screen.findByText(/^Imported 13 items into/);
+  }
+});
+
+it("cancels a new resume while its source is still opening", async () => {
+  const opened = await ObsidianVaultImporter.open(FIXTURE);
+  const { vault } = await openNodeVault(root);
+  const { manifest } = await planImport({ vault, source: opened.source, provider: opened.provider, options: { destinationRoot: "Delayed" } });
+  await saveManifest(vault.fs, manifest);
+  await opened.source.close();
+  await writeFile(join(root, "Existing.md"), "# Existing\n");
+  await vault.close();
+  let release!: () => void;
+  let reached!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const entered = new Promise<void>((r) => (reached = r));
+  const platform = createNodePlatform({ vault: root });
+  let openingSignal: AbortSignal | undefined;
+  const app = await openApp(root, {
+    openImportSource: async (...args) => {
+      openingSignal = args[3];
+      reached();
+      await gate;
+      openingSignal?.throwIfAborted();
+      return nodeOpenImportSource(...args);
+    },
+  }, platform);
+  await screen.findByRole("button", { name: "Settings" });
+  await openSettingsAt(app, "Import notes");
+  await app.user.click(await screen.findByText(/import from notion or obsidian/i, { selector: "button" }));
+  await press(app, await screen.findByRole("button", { name: /^Resume/ }));
+  await entered;
+  try {
+    await press(app, await screen.findByRole("button", { name: "Stop" }));
+    expect(openingSignal?.aborted).toBe(true);
+  } finally {
+    release();
+  }
+  const report = await done();
+  expect(stat(within(report).getByRole("group", { name: "Import results" }), "pages imported")).toBe(0);
+  expect((await manifests())[0]?.state).toBe("cancelled");
+});
+
+it("asks before the last-tab shortcut closes a window that is running an import", async () => {
+  const gate = createGate();
+  gate.arm();
+  await seed(root, { "Existing.md": "# Existing\n" });
+  localStorage.setItem(`thoth.desktop.tabs.${root}`, JSON.stringify({
+    v: 2, active: 0, panes: [{ active: 0, tabs: [{ k: "settings" }] }],
+  }));
+  const windows = createFakeWindows();
+  windows.others = 1;
+  const platform = createNodePlatform({ vault: root, windows });
+  platform.pickedSource = FIXTURE;
+  const app = await openApp(root, { openImportSource: gate.open }, platform);
+  await app.user.click(await screen.findByRole("tab", { name: "Import notes" }));
+  await app.user.click(await screen.findByText(/import from notion or obsidian/i, { selector: "button" }));
+  await toScan(app);
+  await toWhere(app);
+  await startImport(app);
+  await gate.reached;
+  try {
+    await app.user.keyboard("{Control>}w{/Control}");
+    await waitFor(() => expect(windows.closed === 1 || screen.queryByRole("dialog", { name: "Stop importing?" })).toBeTruthy());
+    expect(windows.closed).toBe(0);
+  } finally {
+    gate.release();
+    await done();
+  }
+});
+
+it("keeps focus in the other pane's editor when the import finishes", async () => {
+  const gate = createGate();
+  gate.arm();
+  await seed(root, { "Existing.md": "# Existing\n\nAn existing note.\n" });
+  localStorage.setItem(`thoth.desktop.tabs.${root}`, JSON.stringify({
+    v: 2, active: 0, panes: [
+      { active: 0, tabs: [{ k: "settings" }] },
+      { active: 0, tabs: [{ k: "page", path: "Existing.md" }] },
+    ],
+  }));
+  const platform = createNodePlatform({ vault: root });
+  platform.pickedSource = FIXTURE;
+  const app = await openApp(root, { openImportSource: gate.open }, platform);
+  try {
+    const section = await screen.findByRole("tab", { name: "Import notes" });
+    await app.user.click(section);
+    await app.user.click(await screen.findByText(/import from notion or obsidian/i, { selector: "button" }));
+    await toScan(app);
+    await toWhere(app);
+    await startImport(app);
+    await gate.reached;
+    const box = await screen.findByRole("textbox", { name: /page content/i });
+    box.focus();
+    expect(document.activeElement).toBe(box);
+    gate.release();
+    await done();
+    expect(document.activeElement).toBe(box);
+  } finally {
+    gate.release();
+    localStorage.clear();
+  }
+});
+
+it("waits for the new Private Space to reopen and shows a reopen failure", async () => {
+  const hold = holdCommit(5);
+  const { app, platform } = await fromSettings();
+  const destination = await dirs.dir();
+  platform.pickedVault = destination;
+  await toScan(app);
+  await toWhere(app);
+  await app.user.click(screen.getByRole("radio", { name: /^A new Private Space/ }));
+  await press(app, screen.getByRole("button", { name: "Choose an empty folder…" }));
+  await startImport(app);
+  await hold.reached;
+  await press(app, screen.getByRole("button", { name: "Stop" }));
+  hold.release();
+
+  const report = await done();
+  const reopen = Promise.withResolvers<never>();
+  // A delayed host open must not send Import back to the previous report.
+  const opening = vi.spyOn(platform, "openVault").mockImplementationOnce(() => reopen.promise);
+  await press(app, within(report).getByRole("button", { name: "Import the other 8" }));
+  try {
+    expect(opening).toHaveBeenCalledWith(destination);
+    expect(stepLine().current).toBe("Import");
+  } finally {
+    reopen.reject(new Error("The Private Space could not be reopened"));
+  }
+  expect((await screen.findByRole("alert")).textContent).toBe("The Private Space could not be reopened");
+  expect(stepLine().current).toBe("Done");
+  await press(app, screen.getByRole("button", { name: "Import the other 8" }));
+  await done();
+  expect(screen.getByRole("heading", { name: "Import done" })).toBeTruthy();
 });

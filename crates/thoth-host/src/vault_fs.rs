@@ -187,6 +187,21 @@ impl VaultFs {
         Ok(())
     }
 
+    /// Unlinks a file or removes an empty directory, without following links or descending into the directory.
+    pub fn unlink(&self, raw: &str, directory: bool) -> HostResult<()> {
+        refuse_index_files(raw)?;
+        let target = match self.target(raw, "unlink") {
+            Ok(target) => target,
+            Err(e) if e.code == "ENOENT" => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let flags = if directory { AtFlags::REMOVEDIR } else { AtFlags::empty() };
+        match unlinkat(&target.dir, target.name.as_str(), flags) {
+            Ok(()) | Err(Errno::NOENT) => Ok(()),
+            Err(e) => Err(HostError::errno(e, "unlink", raw)),
+        }
+    }
+
     pub fn remove(&self, raw: &str) -> HostResult<()> {
         refuse_index_files(raw)?;
         let target = match self.target(raw, "rm") {

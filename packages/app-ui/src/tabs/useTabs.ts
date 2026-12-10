@@ -56,7 +56,7 @@ export interface TabsController {
    * Shows another set of tabs at once (the desktop's spaces, O5). Nothing is written first: the caller has written the
    * pages on screen. A change made in the same event (the sidebar's space) shows in the same render.
    */
-  replace(layout: Layout): void;
+  replace(layout: Layout | ((current: Layout) => Layout)): void;
 }
 
 interface Options {

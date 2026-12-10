@@ -123,7 +123,7 @@ const TransferDialog = lazy(() => import("../transfer/TransferDialog.tsx").then(
  * ground and bar space move the window (`data-tauri-drag-region`, never on a tab or a button).
  */
 export function Shell() {
-  const { platform: host, vault, connection, revision, refresh, watchError, openPage, openSettings, openWorkspacePage, flushAll, tabs, servers, assistant, agents, windowId, switchVault, recent: recentStore, space, switchSpace } = useSession();
+  const { platform: host, vault, connection, revision, refresh, watchError, openPage, openSettings, openWorkspacePage, flushAll, flushToLeave, tabs, servers, assistant, agents, windowId, switchVault, recent: recentStore, space, switchSpace } = useSession();
   const t = useDesktopStrings().shell;
   const sessionTitle = useDesktopStrings().agents.session.tab;
   const desktopStrings = useDesktopStrings();
@@ -296,7 +296,7 @@ export function Shell() {
     if (isPinned(tabs.state, tabs.active.id)) return setTabNotice((n) => ({ text: tt.pinnedNoClose, seq: (n?.seq ?? 0) + 1 }));
     // The last tab of one of two panes closes that pane (ADR-0030); the window's last tab, the window.
     if (!windows || everyTab.length > 1) return tabs.close();
-    void flushAll().then(async (ok) => {
+    void flushToLeave().then(async (ok) => {
       if (!ok) return;
       // The main window always comes back on restart: closed this way, it comes back empty.
       if (windowId === MAIN_WINDOW) saveTabs(connection.root, emptyLayout(), MAIN_WINDOW, space);

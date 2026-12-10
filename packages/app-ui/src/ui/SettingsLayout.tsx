@@ -94,7 +94,7 @@ const requestOf = (request: object | undefined): object | null => request ?? nul
  * otherwise only its parts whose text (labels, hints, options) matches show, under the heading. Nothing to keep in
  * sync: a new setting is searchable by being on the page. Escape clears it and the chosen section comes back.
  */
-export function SettingsLayout({ sections, initial, request, children }: { sections: readonly SettingsSectionLink[]; initial?: string | undefined; request?: object | undefined; children: ReactNode }) {
+export function SettingsLayout({ sections, initial, request, beforeLeave, children }: { sections: readonly SettingsSectionLink[]; initial?: string | undefined; request?: object | undefined; beforeLeave?: (section: string) => Promise<boolean> | undefined; children: ReactNode }) {
   const strings = useStrings();
   const t = strings.settingsNav;
   const s = strings.settingsSearch;
@@ -207,14 +207,23 @@ export function SettingsLayout({ sections, initial, request, children }: { secti
   // The tab that takes Tab focus: the chosen one, or the first while a search hides it.
   const focusable = tabs.some((x) => x.id === current) ? current : (tabs[0]?.id ?? null);
 
+  const navigate = (id: string, focus = false) => {
+    const go = () => {
+      choose(id);
+      if (focus) tabList.current?.querySelector<HTMLElement>(`[id="${id}-tab"]`)?.focus();
+    };
+    const allowed = current !== null && current !== id ? beforeLeave?.(current) : undefined;
+    if (allowed) void allowed.then((ok) => ok && go());
+    else go();
+  };
+
   const onTabKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const last = tabs.length - 1;
     const to = { ArrowDown: index + 1, ArrowRight: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1, Home: 0, End: last }[event.key];
     if (to === undefined || last < 0) return;
     event.preventDefault();
     const next = tabs[(to + tabs.length) % tabs.length]!;
-    choose(next.id);
-    tabList.current?.querySelector<HTMLElement>(`[id="${next.id}-tab"]`)?.focus();
+    navigate(next.id, true);
   };
 
   return (
@@ -228,7 +237,12 @@ export function SettingsLayout({ sections, initial, request, children }: { secti
             aria-label={s.label}
             aria-controls="settings-content"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              const value = e.target.value;
+              const allowed = value.trim() && current !== null ? beforeLeave?.(current) : undefined;
+              if (allowed) void allowed.then((ok) => ok && setQuery(value));
+              else setQuery(value);
+            }}
             onKeyDown={onSearchKey}
           />
           <div ref={tabList} role="tablist" aria-orientation="vertical" aria-label={t} className="settings-nav">
@@ -251,7 +265,7 @@ export function SettingsLayout({ sections, initial, request, children }: { secti
                     aria-describedby={group}
                     tabIndex={x.id === focusable ? 0 : -1}
                     className="settings-tab"
-                    onClick={() => choose(x.id)}
+                    onClick={() => navigate(x.id)}
                     onKeyDown={(event) => onTabKey(event, index)}
                   >
                     <Icon name={x.icon} />

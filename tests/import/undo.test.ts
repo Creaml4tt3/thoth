@@ -1,7 +1,7 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { dirname, join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildReport, listManifests, loadManifest, planImport, resumeImport, runImport, saveManifest, undoImport, writtenFiles } from "@thoth/importer-core";
 import { ObsidianVaultImporter } from "@thoth/importer-obsidian/node";
 import { sha256Hex } from "@thoth/domain";
@@ -61,6 +61,7 @@ describe("one Undo for a whole import (DECISIONS.md, Import)", () => {
     for (const f of listed) expect(sha256Hex(await readFile(join(vaultRoot, f.path)))).toBe(f.hash);
     expect(buildReport(await loadManifest(vault.fs, jobId)).undoable).toBe(true);
 
+    await writeFile(join(vaultRoot, ROOT, ".DS_Store"), "Finder metadata");
     const report = await undoImport(vault, jobId);
     expect(report.removed.sort()).toEqual(imported);
     expect(report.kept).toEqual([]);
@@ -108,4 +109,62 @@ describe("one Undo for a whole import (DECISIONS.md, Import)", () => {
     await expect(undoImport(vault, jobId)).rejects.toThrow(/cannot be undone/);
     expect(await files()).toEqual(before);
   });
+});
+
+it("does not undo a byte-identical file placed at the destination after planning", async () => {
+  const opened = await ObsidianVaultImporter.open(FIXTURE);
+  const { manifest } = await planImport({ vault, source: opened.source, provider: opened.provider, options: { destinationRoot: ROOT } });
+  const asset = manifest.items.find((item) => item.kind === "attachment" && item.destPath)!;
+  const path = join(vaultRoot, asset.destPath!);
+  await mkdir(dirname(path), { recursive: true });
+  const existing = await opened.source.read(asset.sourcePath);
+  await writeFile(path, existing);
+  const report = await runImport(vault, opened.source, manifest).finally(() => opened.source.close());
+  await undoImport(vault, manifest.jobId);
+  expect(await readFile(path)).toEqual(Buffer.from(existing));
+  expect(report.failed).toEqual([expect.objectContaining({ sourcePath: asset.sourcePath })]);
+});
+
+it("keeps a new user file added just before removing an empty import folder", async () => {
+  const job = await importInTwoRuns();
+  const realRemove = vault.fs.remove.bind(vault.fs);
+  const late = join(vaultRoot, ROOT, "User draft.md");
+  const remove = vi.spyOn(vault.fs, "remove").mockImplementation(async (path, ...options) => {
+    if (path === ROOT) await writeFile(late, "Draft written concurrently.");
+    return realRemove(path, ...options);
+  });
+  try {
+    await undoImport(vault, job);
+  } finally {
+    remove.mockRestore();
+  }
+  expect(await readFile(late, "utf8")).toBe("Draft written concurrently.");
+});
+
+it("recovers a rename made before the manifest recorded the commit", async () => {
+  const opened = await ObsidianVaultImporter.open(FIXTURE);
+  const { manifest } = await planImport({ vault, source: opened.source, provider: opened.provider, options: { destinationRoot: ROOT } });
+  const asset = manifest.items.find((item) => item.kind === "attachment" && item.destPath)!;
+  const rename = vault.fs.rename.bind(vault.fs);
+  const interrupted = vi.spyOn(vault.fs, "rename").mockImplementation(async (from, to, options) => {
+    await rename(from, to, options);
+    if (to === asset.destPath) throw new Error("Interrupted after rename");
+  });
+  try {
+    await expect(runImport(vault, opened.source, manifest)).rejects.toThrow("Interrupted after rename");
+  } finally {
+    interrupted.mockRestore();
+    await opened.source.close();
+  }
+  const saved = await loadManifest(vault.fs, manifest.jobId);
+  expect(saved.items.find((item) => item.destPath === asset.destPath)?.state).toBe("staged");
+
+  const reopened = await ObsidianVaultImporter.open(FIXTURE);
+  const read = reopened.source.read.bind(reopened.source);
+  vi.spyOn(reopened.source, "read").mockImplementation((path) =>
+    path === asset.sourcePath ? Promise.reject(new Error("The source attachment is no longer available")) : read(path),
+  );
+  const report = await resumeImport(vault, manifest.jobId, reopened.source).finally(() => reopened.source.close());
+  expect(report.state).toBe("completed");
+  expect((await undoImport(vault, manifest.jobId)).removed).toContain(asset.destPath);
 });

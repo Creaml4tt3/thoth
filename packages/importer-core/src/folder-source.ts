@@ -1,6 +1,7 @@
 import type { ImportWarning } from "@thoth/domain";
 import { hosted } from "./archive-source.ts";
 import { ArchiveRejectedError, DEFAULT_LIMITS, type ScanLimits } from "./limits.ts";
+import { ImportCancelledError } from "./pipeline.ts";
 import type { RandomAccessFile, SourceHost } from "./ports.ts";
 import { isNoiseEntry, type ImportSource, type SourceEntry } from "./source.ts";
 
@@ -31,10 +32,13 @@ class FolderSource implements ImportSource {
     this.limits = limits;
   }
 
-  async scan(): Promise<void> {
+  async scan(signal?: AbortSignal): Promise<void> {
     let total = 0;
     const walk = async (rel: string): Promise<void> => {
-      for (const d of await this.host.list(rel)) {
+      if (signal?.aborted) throw new ImportCancelledError();
+      const entries = await this.host.list(rel);
+      if (signal?.aborted) throw new ImportCancelledError();
+      for (const d of entries) {
         const disk = rel ? `${rel}/${d.name}` : d.name;
         const path = disk.normalize("NFC");
         if (d.kind === "symlink") {
@@ -116,11 +120,11 @@ class FolderSource implements ImportSource {
  * Opens a folder through a directory `SourceHost`. Takes ownership of `host`:
  * it is closed when the returned source is closed, or immediately if the scan fails.
  */
-export function openFolderSource(host: SourceHost, limits: Partial<ScanLimits> = {}): Promise<ImportSource> {
+export function openFolderSource(host: SourceHost, limits: Partial<ScanLimits> = {}, signal?: AbortSignal): Promise<ImportSource> {
   return hosted(host, async () => {
     if (host.rootKind !== "directory") throw new ArchiveRejectedError("not_a_directory", `${host.label} is not a directory`);
     const source = new FolderSource(host, { ...DEFAULT_LIMITS, ...limits });
-    await source.scan();
+    await source.scan(signal);
     return source;
   });
 }

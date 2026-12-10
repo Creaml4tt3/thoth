@@ -71,7 +71,8 @@ export interface VaultFs {
    * history (ADR-0059); a port without history ignores it.
    */
   rename(from: string, to: string, options?: { noReplace?: boolean; replaceHash?: string; by?: Writer }): Promise<void>;
-  remove(path: string): Promise<void>;
+  /** With `only`, remove a single entry of the specified kind without descending into it. */
+  remove(path: string, options?: { only?: "file" | "empty-directory" }): Promise<void>;
 }
 
 export type SqlValue = string | number | bigint | null | Uint8Array;

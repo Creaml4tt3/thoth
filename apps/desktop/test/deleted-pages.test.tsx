@@ -3,7 +3,7 @@
 // writes the chosen version as a new file in its folder, or at the top when the folder is gone, as `<name> (restored).md`
 // when the name is taken, and says which before the click. Its Undo puts the page back in the list and keeps edits made
 // since as "You, before Undo".
-import { access, readFile } from "node:fs/promises";
+import { access, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { caretAtEnd, cleanup, editorBox, openApp, paragraph, screen, waitFor, within, type Harness } from "./support/render.tsx";
@@ -231,4 +231,20 @@ describe("Deleted pages", () => {
     await waitFor(() => expect(within(dialog).queryByRole("region", { name: "The text of this version" })).toBeNull());
     expect(bringBack().disabled).toBe(true);
   });
+});
+
+it("does not trash an unrelated page created at the restored page's former path", async () => {
+  const app = await start();
+  const dialog = await openDeleted(app);
+  await within(dialog).findByRole("region", { name: "The text of this version" });
+  await app.user.click(bringBackButton(dialog));
+  await within(dialog).findByRole("button", { name: "Open “Gone”" });
+  await app.user.keyboard("{Escape}");
+  const toastUndo = await waitFor(() => within(document.querySelector<HTMLElement>(".toast-viewport")!).getByRole("button", { name: "Undo" }));
+  await rename(join(root, "Gone.md"), join(root, "Moved.md"));
+  await writeFile(join(root, "Gone.md"), "# Entirely unrelated page\n");
+  await app.user.click(toastUndo);
+  await screen.findByText("It was moved or replaced, so nothing was undone.");
+  expect(await readFile(join(root, "Gone.md"), "utf8")).toBe("# Entirely unrelated page\n");
+  expect(await readFile(join(root, "Moved.md"), "utf8")).toBe(GONE);
 });

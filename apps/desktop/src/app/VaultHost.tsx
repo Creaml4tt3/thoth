@@ -145,7 +145,10 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
     (next: Space, then: (layout: Layout) => Layout = (layout) => layout) =>
       flushToLeave().then((ok) => {
         if (!ok) return false;
-        if (sameSpace(next, spaceRef.current)) return true;
+        if (sameSpace(next, spaceRef.current)) {
+          replaceTabs.current(then);
+          return true;
+        }
         const layout = then(loadTabs(root, windowId, next));
         spaceRef.current = next;
         setSpace(next);
@@ -406,7 +409,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
     () =>
       createImportService(
         vault,
-        (kind, location) => options.openImportSource(platform, kind, location),
+        (kind, location, signal) => options.openImportSource(platform, kind, location, signal),
         {
           shared: () => connection.isShared?.() ?? Promise.resolve(false),
           onFinished: ({ jobId, destinationRoot, report }) => {
@@ -531,6 +534,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
       reveal,
       registerFlush,
       flushAll,
+      flushToLeave,
       registerLeave,
       recent,
       switchVault: (next?: string) =>

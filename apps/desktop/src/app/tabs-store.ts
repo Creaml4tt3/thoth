@@ -11,8 +11,8 @@
  *
  * Tabs whose page is gone are dropped by the shell once it knows the pages.
  */
-import { allTabs, emptyLayout, parseLayout, removeTab, serializeLayout, type Layout } from "@thoth/app-ui/tabs/layout.ts";
-import { sameTarget, storedTabs, type Tab, type TabTarget } from "@thoth/app-ui/tabs/model.ts";
+import { allTabs, emptyLayout, MAX_PANES, parseLayout, removeTab, serializeLayout, type Layout } from "@thoth/app-ui/tabs/layout.ts";
+import { MAX_TABS, sameTarget, storedTabs, type Tab, type TabTarget } from "@thoth/app-ui/tabs/model.ts";
 import { MAIN_WINDOW } from "./windows.ts";
 
 export const TABS_KEY_PREFIX = "thoth.desktop.tabs.";
@@ -85,17 +85,27 @@ const remove = (match: (key: string) => boolean): void => {
   }
 };
 
-/** `layout` with `tabs` added at the end of its current pane (each target once); a lone empty tab gives way to them. */
+/** Keeps each migrated instance and its pin, reusing matching instances already saved for this space. */
 function withTabs(layout: Layout, tabs: readonly Tab[]): Layout {
   const have = allTabs(layout);
-  const fresh = tabs.filter((t, i) => !have.some((h) => sameTarget(h.target, t.target)) && tabs.findIndex((o) => sameTarget(o.target, t.target)) === i);
+  const unmatched = [...have];
+  const fresh = tabs.filter((tab) => {
+    const match = unmatched.findIndex((saved) => sameTarget(saved.target, tab.target) && Boolean(saved.pinned) === Boolean(tab.pinned));
+    if (match < 0) return true;
+    unmatched.splice(match, 1);
+    return false;
+  });
   if (fresh.length === 0) return layout;
-  const empty = have.length === 1 && have[0]!.target.kind === "blank";
   const extra = storedTabs({ tabs: fresh, active: fresh[0]!.id, seq: 0 }).tabs;
   const stored = JSON.parse(serializeLayout(layout)) as { active: number; panes: { active: number; tabs: unknown[] }[] };
-  const pane = stored.panes[stored.active] ?? stored.panes[0]!;
-  pane.tabs = empty ? extra : [...pane.tabs, ...extra];
-  if (empty) pane.active = 0;
+  const pane = stored.panes[stored.active]!;
+  if (have.length === 1 && have[0]!.target.kind === "blank") pane.tabs = [];
+  pane.tabs.push(...extra.splice(0, MAX_TABS - pane.tabs.length));
+  if (extra.length) {
+    if (stored.panes.length < MAX_PANES) stored.panes.push({ active: 0, tabs: [] });
+    const other = stored.panes.find((candidate) => candidate !== pane)!;
+    other.tabs.push(...extra);
+  }
   return parseDesktopLayout(JSON.stringify(stored)) ?? layout;
 }
 

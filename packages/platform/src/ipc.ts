@@ -197,7 +197,7 @@ export interface Commands {
   /** With `replaceHash`, `to` is replaced only while it still has that SHA-256 (else `CONFLICT`), checked and renamed as one step. */
   /** `by`: who is writing, for the page's history (ADR-0059); "outside" and "first" are refused. */
   "fs.rename": { args: { vault: string; from: string; to: string; noReplace: boolean; replaceHash?: string; by?: Writer }; result: null };
-  "fs.remove": { args: { vault: string; path: string }; result: null };
+  "fs.remove": { args: { vault: string; path: string; only?: "file" | "empty-directory" }; result: null };
 
   "sql.exec": { args: { vault: string; sql: string }; result: null };
   "sql.run": { args: { vault: string; sql: string; params: WireValue[] }; result: { changes: number } };

@@ -527,7 +527,14 @@ impl Host {
                 null()
             }
             "fs.remove" => {
-                self.vault(args)?.fs.remove(str_arg(args, "path")?)?;
+                let vault = self.vault(args)?;
+                let path = str_arg(args, "path")?;
+                match args.get("only") {
+                    None | Some(Value::Null) => vault.fs.remove(path)?,
+                    Some(Value::String(kind)) if kind == "file" => vault.fs.unlink(path, false)?,
+                    Some(Value::String(kind)) if kind == "empty-directory" => vault.fs.unlink(path, true)?,
+                    _ => return Err(HostError::bad_argument("only must be \"file\" or \"empty-directory\"")),
+                }
                 null()
             }
             "sql.exec" => {

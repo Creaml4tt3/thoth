@@ -162,9 +162,15 @@ export class NodeVaultFs implements VaultFs {
     }
   }
 
-  async remove(path: string): Promise<void> {
+  async remove(path: string, { only }: { only?: "file" | "empty-directory" } = {}): Promise<void> {
     await this.assertNoSymlinkAncestors(path);
-    await fs.rm(await this.onDisk(path), { force: true, recursive: true });
+    const entry = await this.onDisk(path);
+    if (!only) return fs.rm(entry, { force: true, recursive: true });
+    try {
+      await (only === "empty-directory" ? fs.rmdir(entry) : fs.unlink(entry));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
   }
 }
 

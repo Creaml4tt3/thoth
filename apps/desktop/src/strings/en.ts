@@ -292,6 +292,7 @@ export const en = {
       undone: (name: string) => `“${name}” is back in Deleted pages. Edits made since are kept as a version.`,
       undoFailed: (message: string) => `Could not undo: ${message}`,
       unsaved: "Some edits could not be saved, so nothing was undone.",
+      moved: "It was moved or replaced, so nothing was undone.",
       trashHint: "It may also be in the system Trash.",
       empty: "No deleted pages have history on this computer.",
       noMatch: "No deleted page matches.",

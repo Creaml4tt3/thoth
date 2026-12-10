@@ -443,14 +443,15 @@ export function BoardView({
     </button>
   );
 
+  const onBoardKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "z") return;
+    if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return;
+    e.preventDefault();
+    (e.shiftKey ? actions.redo : actions.undo)?.();
+  };
+
   const onRegionKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.altKey && e.key.toLowerCase() === "z") {
-      e.preventDefault();
-      (e.shiftKey ? actions.redo : actions.undo)?.();
-      return;
-    }
-    if (mod || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "Escape" && selected !== null) setSelected(null);
     else if (e.key === "+" || e.key === "=") zoomBy(STEP);
     else if (e.key === "-" || e.key === "_") zoomBy(1 / STEP);
@@ -730,7 +731,7 @@ export function BoardView({
 
   if (list) {
     return (
-      <div ref={root} className="board">
+      <div ref={root} className="board" onKeyDown={onBoardKeyDown}>
         {toolbar}
         {hint}
         {emptyNote}
@@ -838,7 +839,7 @@ export function BoardView({
   const moreAt = (p: Point): CSSProperties => ({ left: p.x + NOTE_W - MORE_INSET, top: p.y + MORE_INSET });
 
   return (
-    <div ref={root} className="board">
+    <div ref={root} className="board" onKeyDown={onBoardKeyDown}>
       {toolbar}
       <div className="board-stage">
         <div
@@ -1067,6 +1068,7 @@ export function NotePicker({
   }, []);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (e.key === "Tab") {
       e.stopPropagation(); // not prevented: focus is back on the opener, and Tab moves on from there

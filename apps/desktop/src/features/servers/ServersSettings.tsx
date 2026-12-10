@@ -86,8 +86,7 @@ export function ServerCard({ info, error, directory, starter: given, signInOnly 
 
   /**
    * Sign out and Remove: the edits on screen are written first (a page that cannot save keeps its tab and says why, and
-   * nothing signs out); then this server's workspace tabs close, pinned ones too, through the tabs' own close; then
-   * the host signs out (spec 6.1: signing out closes the team's workspaces). Private Space tabs stay.
+   * nothing signs out). After leaving this server's workspace, the host signs out and its saved workspace tabs are cleared.
    */
   const leave = (kind: "signout" | "remove", work: () => Promise<unknown>) => {
     setConfirmSignOut(false);
@@ -99,13 +98,13 @@ export function ServerCard({ info, error, directory, starter: given, signInOnly 
           // On one of this server's workspaces (O5): back to the Private Space first, Settings still open there.
           if (!(await session.switchSpace(null))) throw new Error(t.notSaved);
           session.openSettings("servers");
-        } else {
-          closeServerTabs(session.tabs, info.id);
         }
-        // Each of its workspaces' saved tabs, in every window; this window is off them now, so nothing saves them again.
-        clearWorkspaceTabs(info.id);
       }
       await work();
+      if (session) {
+        if (session.space?.server !== info.id) closeServerTabs(session.tabs, info.id);
+        clearWorkspaceTabs(info.id);
+      }
     });
   };
 

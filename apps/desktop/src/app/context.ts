@@ -118,6 +118,8 @@ export interface Session {
   registerFlush(flush: () => Promise<boolean>, name?: string): () => void;
   /** Writes every pending edit. False when something (a conflict, an error) still needs the user. */
   flushAll(): Promise<boolean>;
+  /** Asks the current leave guards, then writes pending edits. False keeps the current screen open. */
+  flushToLeave(): Promise<boolean>;
   /**
    * A screen that asks before it is left (an import that runs): `ask` runs before a tab change, a switch of Private
    * Space or the window's close, and false keeps everything where it is. Returns the unregister function.

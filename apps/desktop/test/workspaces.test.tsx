@@ -8,8 +8,8 @@ import { axeViolations } from "../../../tests/helpers/axe.ts";
 import { FakeServers } from "../../../tests/helpers/fake-servers.ts";
 import { ALPHA, seed } from "./support/fixtures.ts";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
-import { caretAtEnd, cleanup, editorBox, openApp, paragraph, screen, waitFor, within } from "./support/render.tsx";
-import { tabsKey } from "../src/app/tabs-store.ts";
+import { caretAtEnd, cleanup, editorBox, openApp, openSettingsAt, paragraph, screen, waitFor, within } from "./support/render.tsx";
+import { loadTabs, parseDesktopLayout, settleTabs, tabsKey } from "../src/app/tabs-store.ts";
 import { MAIN_WINDOW } from "../src/app/windows.ts";
 
 const dirs = tempDirs();
@@ -199,4 +199,53 @@ describe("each space keeps its own tabs", () => {
     expect(onScreen()).toEqual({ tree: "private", tabs: ["Alpha"], page: "Alpha" });
     expect(box.textContent).toContain("Kept on screen.");
   });
+});
+
+it("does not drop duplicates with independent pinned state when splitting the old mixed tab list", async () => {
+  const { server, workspace } = { server: "s1", workspace: "w1" };
+  const page = { k: "ws", server, workspace, page: "p1" };
+  const mixed = parseDesktopLayout(JSON.stringify({
+    v: 2, active: 0, panes: [
+      { active: 0, tabs: [{ k: "page", path: "Alpha.md" }, page] },
+      { active: 0, tabs: [{ ...page, pin: true }] },
+    ],
+  }))!;
+  const original = mixed.panes.flatMap((p) => p.tabs).filter((t) => t.target.kind === "workspace");
+  expect(original).toHaveLength(2);
+  expect(original.some((tab) => tab.pinned)).toBe(true);
+  settleTabs(root, MAIN_WINDOW, null, mixed);
+  const migrated = loadTabs(root, MAIN_WINDOW, { server, workspace }).panes.flatMap((p) => p.tabs);
+  expect(migrated).toHaveLength(2);
+  expect(migrated.map((tab) => Boolean(tab.pinned)).sort()).toEqual([false, true]);
+});
+
+it("applies the second queued workspace page open after the space changes", async () => {
+  const { app, list, servers, ws } = await workspace();
+  servers.writeAsOther(ws, { title: "Budget", markdown: "# Budget\n\nSpend.\n" });
+  await app.user.click(within(list).getByRole("treeitem", { name: /^Design/ }));
+  const roadmap = await within(list).findByRole("treeitem", { name: "Roadmap" });
+  const budget = await within(list).findByRole("treeitem", { name: "Budget" });
+  fireEvent.click(roadmap, { metaKey: true, ctrlKey: true });
+  fireEvent.click(budget, { metaKey: true, ctrlKey: true });
+  const tabNames = () => within(screen.getByRole("tablist", { name: "Open pages" })).getAllByRole("tab").map((tab) => tab.textContent);
+  await waitFor(() => expect(tabNames()).toEqual(expect.arrayContaining(["Roadmap", "Budget"])));
+});
+
+it("keeps saved workspace tabs when signing out fails", async () => {
+  const { app, servers, server, ws, list } = await workspace();
+  await app.user.click(within(list).getByRole("treeitem", { name: /^Design/ }));
+  await app.user.click(await within(list).findByRole("treeitem", { name: "Roadmap" }));
+  const key = tabsKey(root, MAIN_WINDOW, { server, workspace: ws.id });
+  await waitFor(() => expect(localStorage.getItem(key)).toContain(servers.page(ws, "Roadmap").id));
+  await openSettingsAt(app, "Servers");
+  servers.signOut = async () => {
+    throw new Error("Disconnected");
+  };
+  await app.user.click(within(screen.getByRole("article", { name: "Team server" })).getByRole("button", { name: "Sign out" }));
+  const dialog = await screen.findByRole("dialog", { name: "Sign out of Team server?" });
+  const confirm = within(dialog).getByRole("button", { name: "Sign out" });
+  confirm.focus();
+  await app.user.keyboard("{Enter}");
+  await screen.findByText("Disconnected");
+  expect(localStorage.getItem(key)).toContain(servers.page(ws, "Roadmap").id);
 });

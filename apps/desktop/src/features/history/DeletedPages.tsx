@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { basename, dirname, stripExtension } from "@thoth/domain";
 import { decodeText } from "@thoth/content";
-import { ConflictError, type Vault } from "@thoth/local-store";
+import { ConflictError, NotFoundError, type Vault } from "@thoth/local-store";
 import type { DeletedPage, PageHistory, VersionSummary } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
@@ -62,12 +62,12 @@ export function plannedPath(candidates: (n: number) => string, taken: Taken): st
 }
 
 /** Writes `text` at the first of `candidates` no file has, taken exclusively (so a file made since is never written over). */
-export async function bringBack(vault: Vault, candidates: (n: number) => string, text: string, version: VersionSummary): Promise<string> {
+export async function bringBack(vault: Vault, candidates: (n: number) => string, text: string, version: VersionSummary): Promise<{ path: string; hash: string }> {
   for (let n = 0; n < 1000; n++) {
     const candidate = candidates(n);
     try {
-      await vault.writePage(candidate, text, { expectedHash: null, by: { kind: "restore", from: version.id, at: version.saved } });
-      return candidate;
+      const hash = await vault.writePage(candidate, text, { expectedHash: null, by: { kind: "restore", from: version.id, at: version.saved } });
+      return { path: candidate, hash };
     } catch (error) {
       if (!(error instanceof ConflictError)) throw error;
     }
@@ -78,12 +78,15 @@ export async function bringBack(vault: Vault, candidates: (n: number) => string,
 /** The last Bring back, while its Undo can still run. */
 interface Done {
   path: string;
+  hash: string;
+  historyVersion: number | undefined;
   version: VersionSummary;
   said: string;
 }
 
 interface UndoDeps {
   vault: Vault;
+  history: PageHistory;
   trash: NonNullable<Session["connection"]["trash"]>;
   flushAll: Session["flushAll"];
   tabs: Session["tabs"];
@@ -93,15 +96,23 @@ interface UndoDeps {
 /**
  * Takes back a Bring back: every pending edit is written first, then the page goes to the Trash while it is still that
  * text (a later edit makes it a conflict, never a loss). The host keeps the edits made since as "You, before Undo".
- * False: an edit could not be written, so nothing was undone.
  */
-async function undoBringBack({ vault, trash, flushAll, tabs, onWritten }: UndoDeps, done: Done): Promise<boolean> {
-  if (!(await flushAll())) return false;
-  const { hash } = await vault.readPage(done.path);
+async function undoBringBack({ vault, history, trash, flushAll, tabs, onWritten }: UndoDeps, done: Done): Promise<"undone" | "unsaved" | "moved"> {
+  if (!(await flushAll())) return "unsaved";
+  const current = await vault.readPage(done.path).catch((error: unknown) => {
+    if (error instanceof NotFoundError || (error as { code?: unknown }).code === "ENOENT") return null;
+    throw error;
+  });
+  if (!current) return "moved";
+  const { hash } = current;
+  if (hash !== done.hash) {
+    const { versions } = await history.list({ path: done.path });
+    if (versions[0]?.hash !== hash || !versions.some((version) => version.id === done.historyVersion)) return "moved";
+  }
   await trash(done.path, { expectedHash: hash, by: { kind: "restore", from: done.version.id, at: done.version.saved, undo: true } });
   for (const tab of allTabs(tabs.layout)) if (tab.target.kind === "page" && tab.target.path === done.path) tabs.close(tab.id);
   onWritten(done.path);
-  return true;
+  return "undone";
 }
 
 /**
@@ -227,10 +238,13 @@ export function DeletedPages({ history, vault, onOpen, onWritten, onClose }: Pro
     setBusy(true);
     setStatus(null);
     try {
-      const path = await bringBack(vault, place.candidates, text, chosen);
+      const { path, hash } = await bringBack(vault, place.candidates, text, chosen);
+      // The host can reuse the newest version when Bring back writes its exact bytes.
+      const newest = await history.list({ path }).then((list) => list.versions[0], () => undefined);
+      const historyVersion = newest?.hash === hash ? newest.id : undefined;
       onWritten(path);
       focus.current = "undo";
-      setDone({ path, version: chosen, said: `${t.broughtBack(nameOf(path), whereOf(path))}${place.folderGone ? ` ${t.folderGoneAfter(dirname(page.path))}` : ""}${nameOf(path) !== nameOf(page.path) ? ` ${t.renamedAfter(nameOf(page.path))}` : ""}` });
+      setDone({ path, hash, historyVersion, version: chosen, said: `${t.broughtBack(nameOf(path), whereOf(path))}${place.folderGone ? ` ${t.folderGoneAfter(dirname(page.path))}` : ""}${nameOf(path) !== nameOf(page.path) ? ` ${t.renamedAfter(nameOf(page.path))}` : ""}` });
       await load().catch(() => setBroken(true));
     } catch (error) {
       setStatus({ text: t.failed(error instanceof Error ? error.message : String(error)), error: true });
@@ -241,15 +255,17 @@ export function DeletedPages({ history, vault, onOpen, onWritten, onClose }: Pro
   };
 
   const trash = connection.trash?.bind(connection);
-  const deps = trash ? { vault, trash, flushAll, tabs, onWritten } : null;
+  const deps = trash ? { vault, history, trash, flushAll, tabs, onWritten } : null;
   const undo = async () => {
     if (!done || !deps || running.current) return;
     running.current = true;
     setBusy(true);
     setStatus(null);
     try {
-      if (!(await undoBringBack(deps, done))) return setStatus({ text: t.unsaved, error: true });
+      const result = await undoBringBack(deps, done);
+      if (result === "unsaved") return setStatus({ text: t.unsaved, error: true });
       setDone(null);
+      if (result === "moved") return setStatus({ text: t.moved, error: true });
       setFilter("");
       setStatus({ text: t.undone(nameOf(done.path)) });
       focus.current = "list";
@@ -280,7 +296,7 @@ export function DeletedPages({ history, vault, onOpen, onWritten, onClose }: Pro
             undo: true,
             onClick: () =>
               void undoBringBack(last.deps, last.done).then(
-                (ok) => toast(ok ? t.undone(nameOf(last.done.path)) : t.unsaved, { kind: ok ? "info" : "error", id: "bring-back", closeLabel: ui.modal.close }),
+                (result) => toast(result === "undone" ? t.undone(nameOf(last.done.path)) : t[result], { kind: result === "undone" ? "info" : "error", id: "bring-back", closeLabel: ui.modal.close }),
                 (error: unknown) => toast(t.undoFailed(error instanceof Error ? error.message : String(error)), { kind: "error", id: "bring-back", closeLabel: ui.modal.close }),
               ),
           },

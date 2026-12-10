@@ -6,8 +6,8 @@ export const NotionZipImporter: HostImporter<Partial<ScanLimits>> = {
   id: "NotionZipImporter",
   sourceKind: "notion-zip",
   hostKind: "file",
-  async openHost(host, limits) {
-    return { source: await openArchiveSource(host, limits), provider: notionProvider() };
+  async openHost(host, limits, signal) {
+    return { source: await openArchiveSource(host, limits, signal ? { signal } : undefined), provider: notionProvider() };
   },
 };
 
@@ -16,7 +16,7 @@ export const NotionMarkdownCsvImporter: HostImporter<Partial<ScanLimits>> = {
   id: "NotionMarkdownCsvImporter",
   sourceKind: "notion-folder",
   hostKind: "directory",
-  async openHost(host, limits) {
-    return { source: await openFolderSource(host, limits), provider: { ...notionProvider(), sourceKind: "notion-folder" } };
+  async openHost(host, limits, signal) {
+    return { source: await openFolderSource(host, limits, signal), provider: { ...notionProvider(), sourceKind: "notion-folder" } };
   },
 };

@@ -198,6 +198,17 @@ export function vaultFsContract(runtime: PortRuntime): void {
       await expect(fx.fs.mkdirp("x/file/sub")).rejects.toMatchObject({ code: "ENOTDIR" });
     });
 
+    it("removes only empty directories or individual files when requested", async () => {
+      await fx.fs.mkdirp("folder");
+      await fx.fs.writeFile("folder/.DS_Store", text("metadata"));
+      await expect(fx.fs.remove("folder", { only: "empty-directory" })).rejects.toMatchObject({ code: "ENOTEMPTY" });
+      await expect(fx.fs.remove("folder", { only: "file" })).rejects.toThrow();
+      expect(decode(await fx.fs.readFile("folder/.DS_Store"))).toBe("metadata");
+      await fx.fs.remove("folder/.DS_Store", { only: "file" });
+      await fx.fs.remove("folder", { only: "empty-directory" });
+      expect(await fx.fs.stat("folder")).toBeUndefined();
+    });
+
     it("removes recursively without following symlinks", async () => {
       await mkdir(join(fx.root, "tree/inner"), { recursive: true });
       await writeFile(join(fx.root, "tree/inner/a.md"), "a");

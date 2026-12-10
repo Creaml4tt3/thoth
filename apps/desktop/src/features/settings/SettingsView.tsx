@@ -33,7 +33,7 @@ type Rebuild = { state: "idle" } | { state: "running" } | { state: "done"; pages
  * Connections: Servers, the assistant, Connected apps. App: Modules (desktop only), Updates, Help and feedback (with the tour).
  */
 export function SettingsView({ section = "top", request }: { section?: "top" | "servers" | "agents" | "import" | "today" | "modules" | "backup"; request?: object }) {
-  const { connection, vault, refresh, switchVault, openPage, openFolder, openSettings, platform } = useSession();
+  const { connection, vault, refresh, switchVault, openPage, openFolder, openSettings, flushToLeave, platform } = useSession();
   const previews = usePageHost().links;
   const t = useDesktopStrings().settings;
   const modes = useStrings().editor.modes;
@@ -109,7 +109,7 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
   };
 
   return (
-    <SettingsLayout sections={sections} initial={section === "top" ? undefined : `set-${section}`} request={request}>
+    <SettingsLayout sections={sections} initial={section === "top" ? undefined : `set-${section}`} request={request} beforeLeave={(id) => (id === "set-import" && importing ? flushToLeave() : undefined)}>
       <h1 className="page-title">{t.title}</h1>
 
       <section aria-labelledby="set-appearance" className="set-section">
@@ -223,7 +223,7 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
           <>
             <p className="muted">{t.importNote}</p>
             <div className="set-actions">
-              <Button variant="primary" small onClick={() => setImporting(true)}>
+              <Button variant="primary" small onClick={() => openSettings("import")}>
                 {t.importFrom}
               </Button>
               {platform.connectedApps && (

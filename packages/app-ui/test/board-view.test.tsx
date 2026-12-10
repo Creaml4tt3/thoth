@@ -960,3 +960,31 @@ describe("BoardView, the note's \"…\" (0.15 Board look)", () => {
     expect(zoom.closest(".board-stage")).toBe(region.closest(".board-stage"));
   });
 });
+
+it("supports Undo from the focus target after removing a note in List view", async () => {
+  const { user, actions } = setup({ actions: { unpin: vi.fn(), undo: vi.fn(), redo: vi.fn() } });
+  await user.click(screen.getByRole("button", { name: "List view" }));
+  const more = screen.getByRole("button", { name: "Note: A" });
+  await user.click(more);
+  await user.click(await screen.findByRole("menuitem", { name: /remove/i }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "List view" }));
+  await user.keyboard("{Control>}z{/Control}");
+  expect(actions.undo).toHaveBeenCalledTimes(1);
+  await user.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+  expect(actions.redo).toHaveBeenCalledTimes(1);
+});
+
+it("lets the IME consume Enter in the Link to picker", async () => {
+  const { user, actions } = setup({ actions: { drawLink: vi.fn().mockResolvedValue("linked") } });
+  noteButton(/^A,/).focus();
+  await user.keyboard("{Shift>}{F10}{/Shift}");
+  await user.click(await screen.findByRole("menuitem", { name: /link to/i }));
+  const picker = await screen.findByRole("combobox");
+  fireEvent.compositionStart(picker);
+  fireEvent.keyDown(picker, { key: "Enter", isComposing: true, keyCode: 229 });
+  expect(actions.drawLink).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(picker);
+  fireEvent.compositionEnd(picker);
+  await user.keyboard("{Enter}");
+  expect(actions.drawLink).toHaveBeenCalledTimes(1);
+});

@@ -57,8 +57,8 @@ export function headline(report: ImportReport, t: DesktopStrings["wizard"]["repo
  * step (`useStepGuard`), and a pick, a start or a resume runs one at a time.
  */
 export function ImportWizard({ onClose, onOpenFolder }: Props) {
-  const { platform, importService: service, revision, vault, connection, registerLeave, switchVault, refresh } = useSession();
-  const w = useDesktopStrings().wizard;
+  const { platform, importService: service, revision, vault, connection, registerLeave, switchVault, refresh, flushAll } = useSession();
+  const { wizard: w, pageHistory } = useDesktopStrings();
   const { view, start, resume, cancel, reset } = useImportRun();
   const [step, setStep] = useState<Step>("source");
   const guard = useStepGuard(step);
@@ -84,18 +84,19 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
   const settled = useRef<Promise<void>>(Promise.resolve());
   const leave = useRef<{ answer: Promise<boolean>; resolve(stop: boolean): void } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const wizard = useRef<HTMLDivElement>(null);
 
   const live = useRef(true);
 
   // An unrun scan holds the source open; release it when the wizard goes away.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true;
+    return () => {
       live.current = false;
       const held = scanRef.current;
       if (held && held.manifest.state === "planned") void service.discard(held);
-    },
-    [service],
-  );
+    };
+  }, [service]);
   // Focus goes to the step's heading: when the wizard opens, after the opener is done with focus (a closing palette
   // gives it back); on each new step, in that step's own commit, so a key pressed on its button is never taken by a
   // late focus move.
@@ -105,7 +106,8 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
     shown.current = true;
   }, []);
   useLayoutEffect(() => {
-    if (shown.current) heading.current?.focus();
+    const focused = document.activeElement;
+    if (shown.current && (focused === document.body || wizard.current?.contains(focused))) heading.current?.focus();
   }, [step]);
 
   const drop = useCallback(async () => {
@@ -200,6 +202,14 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
     }
   };
 
+  const showRun = (attempt: Promise<void>) => {
+    setStep("run");
+    settled.current = attempt.then(() => {
+      if (live.current) setStep("done");
+    });
+    return settled.current;
+  };
+
   const begin = async () => {
     const held = scanRef.current;
     if (!held || busy.current || !final?.ok) return;
@@ -224,10 +234,9 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
       target.current = run;
       setInto(run);
       setScan(planned);
-      setStep("run");
       const close = opened?.close;
       opened = null;
-      settled.current = start(planned, on).finally(() => close?.());
+      await showRun(start(planned, on).finally(() => close?.()));
     } catch (e) {
       await opened?.close();
       setError(message(e));
@@ -239,20 +248,28 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
 
   const resumeJob = async (job: ImportManifest) => {
     if (busy.current || view.status === "running") return;
-    await drop();
-    const run: Target = { kind: "folder", root: job.options.destinationRoot };
-    target.current = run;
-    setInto(run);
-    setStep("run");
-    settled.current = resume(job.jobId, job.options.destinationRoot, service);
+    busy.current = true;
+    try {
+      await drop();
+      const run: Target = { kind: "folder", root: job.options.destinationRoot };
+      target.current = run;
+      setInto(run);
+      await showRun(resume(job.jobId, job.options.destinationRoot, (handlers) => service.resume(job.jobId, handlers)));
+    } finally {
+      busy.current = false;
+    }
   };
 
-  const importOther = () => {
+  const importOther = async () => {
     const run = target.current;
     const jobId = view.jobId;
-    if (!run || !jobId || view.status === "running") return;
-    setStep("run");
-    settled.current = withService(run, (on) => resume(jobId, view.destinationRoot, on)).catch(() => undefined);
+    if (!run || !jobId || busy.current || view.status === "running") return;
+    busy.current = true;
+    try {
+      await showRun(resume(jobId, view.destinationRoot, (handlers) => withService(run, (on) => on.resume(jobId, handlers)), view.report ?? undefined));
+    } finally {
+      busy.current = false;
+    }
   };
 
   /**
@@ -263,6 +280,10 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
     const id = `import:${jobId}`;
     toast(w.undo.working, { kind: "loading", id });
     try {
+      if (!(await flushAll())) {
+        toast(pageHistory.deleted.unsaved, { kind: "error", id });
+        return;
+      }
       const report = await withService(run, (on) => on.undo(jobId));
       await refresh().catch(() => undefined);
       const names = report.kept.map((path) => stripExtension(tail(path)));
@@ -291,11 +312,6 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
     offered.current = report.jobId;
     toast(w.undo.done(total, whereText(run)), { kind: "success", id: `import:${report.jobId}`, actions: [{ label: w.undo.undo, undo: true, onClick: () => void takeOut(run, report.jobId) }] });
   });
-
-  // Move to Done when a run settles.
-  useEffect(() => {
-    if (step === "run" && (view.status === "finished" || view.status === "failed")) setStep("done");
-  }, [step, view.status]);
 
   // Leaving while it runs asks first (DECISIONS.md, Import): a tab change, a switch of Private Space. A closing window is
   // locked (nothing can be clicked), so there the import stops at the next item, keeping what came in, and it closes.
@@ -375,6 +391,7 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
               : w.report.headline.other;
   return (
     <div
+      ref={wizard}
       className="wizard"
       role="region"
       aria-label={w.region}
@@ -453,7 +470,7 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
               openName={into?.kind === "space" ? w.report.openSpace(tail(into.root)) : w.report.open(into?.root ? tail(into.root) : null)}
               openLabel={into?.kind === "space" ? w.report.openSpace(tail(into.root)) : w.report.openLabel(into?.root || null)}
               onOpen={open}
-              onOther={importOther}
+              onOther={() => void importOther()}
               onAgain={() => void again()}
               {...(view.report.undoable ? { onRemove: () => setRemoving(true) } : {})}
               guard={guard}

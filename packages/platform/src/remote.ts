@@ -120,8 +120,8 @@ export class RemoteVaultFs implements VaultFs {
     });
   }
 
-  async remove(path: string): Promise<void> {
-    await this.transport.call("fs.remove", { vault: this.vault, path });
+  async remove(path: string, { only }: { only?: "file" | "empty-directory" } = {}): Promise<void> {
+    await this.transport.call("fs.remove", { vault: this.vault, path, ...(only ? { only } : {}) });
   }
 }
 
