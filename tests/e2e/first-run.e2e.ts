@@ -16,6 +16,7 @@ import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
 import { pickSpace } from "./pick-space.ts";
 import { TOUR_STEPS } from "../../apps/desktop/src/features/tour/steps.ts";
+import { GUARD_MS } from "../../packages/app-ui/src/ui/guards.ts";
 
 const SHOTS = process.env.THOTH_SHOTS ?? join(REPO, "tests", ".tmp", "first-run");
 const WELCOME = join(REPO, "apps", "desktop", "src", "features", "onboarding", "welcome");
@@ -156,7 +157,12 @@ test("the tour, by keyboard from the first step to Done, light and dark; then it
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(1280);
     expect(box.y + box.height).toBeLessThanOrEqual(860);
-    if (step === 1) await expectAccessible(page, ".tour");
+    if (step === 1) {
+      // axe reads colours: not while the step fades in, nor with the pointer (left on Start writing) hovering Next.
+      await page.mouse.move(0, 0);
+      await settled(page);
+      await expectAccessible(page, ".tour");
+    }
     await shoot(page, `tour-${step}`);
     await page.keyboard.press("Enter");
   }
@@ -179,6 +185,8 @@ test("Skip tour ends it at once; Settings shows it again", async ({ page }) => {
   await tourShown(page);
   await page.keyboard.press("Enter");
   await expect(tour(page).locator(".tour-progress")).toHaveText(/^2 of/);
+  // As the tour appears its buttons ignore the pointer for 500 ms (ui/guards.ts); keys act at once.
+  await page.waitForTimeout(GUARD_MS);
   await tour(page).getByRole("button", { name: "Skip tour" }).click();
   await expect(tour(page)).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("thoth.desktop.tour"))).toBe("skipped");
@@ -189,6 +197,25 @@ test("Skip tour ends it at once; Settings shows it again", async ({ page }) => {
   await expect(tour(page)).toBeVisible();
   await expect(tour(page).locator("h2")).toHaveText("Your pages");
   await expect(tour(page).getByRole("button", { name: "Next" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(tour(page)).toHaveCount(0);
+});
+
+test("the tour's mistake-proofing: a double click on Next moves one step, and Back too", async ({ page }) => {
+  await tourShown(page);
+  const progress = tour(page).locator(".tour-progress");
+  await expect(progress).toHaveText(/^1 of/);
+  await page.waitForTimeout(GUARD_MS);
+  await tour(page).getByRole("button", { name: "Next" }).dblclick();
+  await expect(progress).toHaveText(/^2 of/);
+  await tour(page).getByRole("button", { name: "Next" }).dblclick();
+  await expect(progress).toHaveText(/^3 of/);
+  await tour(page).getByRole("button", { name: "Back" }).dblclick();
+  await expect(progress).toHaveText(/^2 of/);
+  // The ring is on the step's control, inside its edge.
+  expect(await page.locator("[data-tour-anchor]").evaluate((el) => getComputedStyle(el).outlineOffset)).toBe("-2px");
+  // The popover moved to the next control between the two clicks, so the second may have landed beside it.
+  await tour(page).getByRole("button", { name: "Next" }).focus();
   await page.keyboard.press("Escape");
   await expect(tour(page)).toHaveCount(0);
 });

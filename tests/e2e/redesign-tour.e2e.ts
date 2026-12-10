@@ -191,8 +191,12 @@ for (const variant of VARIANTS) {
 
     // First run: a new Private Space, its Welcome pages and the tour.
     await launch(page, variant);
+    await expect(page.getByRole("button", { name: d.onboarding.startNew })).toBeVisible({ timeout: 20_000 });
+    await shoot("first-run", ".onboarding");
     await page.getByRole("button", { name: d.onboarding.startNew }).click();
-    await page.getByRole("button", { name: d.onboarding.startWriting }).click({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: d.onboarding.startWriting })).toBeVisible({ timeout: 20_000 });
+    await shoot("first-run-ready", ".onboarding");
+    await page.getByRole("button", { name: d.onboarding.startWriting }).click();
     const tour = page.locator(".tour");
     await expect(tour).toBeVisible({ timeout: 20_000 });
     await shoot("first-run-tour", ".tour");
@@ -429,6 +433,51 @@ test("reduced motion, reduced transparency, more contrast and forced colours: th
   }
   // Reduced transparency has no Playwright emulation: only Chromium (through its DevTools protocol) can check it here.
   expect(problems.filter((p) => !(browserName !== "chromium" && p === "reduced-transparency: not emulated in " + browserName))).toEqual([]);
+});
+
+test("the first screen and Ready at 1280 to 400 px, with reduced motion and in forced colours: nothing is cut sideways", async ({ page }) => {
+  test.setTimeout(120_000);
+  const { d } = strings("en");
+  const problems: string[] = [];
+  // The window may scroll down on a short window (the page is taller), never sideways; every control is in its width.
+  const check = (at: string) =>
+    page.evaluate((at) => {
+      const out: string[] = [];
+      if (document.documentElement.scrollWidth > innerWidth) out.push(`${at}: the window scrolls sideways (${document.documentElement.scrollWidth} in ${innerWidth})`);
+      for (const el of document.querySelectorAll(".onboarding :is(button, h1, h2, p)")) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0) continue;
+        if (r.left < -1 || r.right > innerWidth + 1) out.push(`${at}: <${el.tagName.toLowerCase()} class="${(el as HTMLElement).className}"> is cut at ${Math.round(r.left)}..${Math.round(r.right)}`);
+      }
+      return out;
+    }, at);
+  await launch(page, VARIANTS[0]);
+  const start = page.getByRole("button", { name: d.onboarding.startNew });
+  await expect(start).toBeVisible({ timeout: 20_000 });
+  for (const width of [1280, 1024, 860, 600, 400]) {
+    await page.setViewportSize({ width, height: 800 });
+    await settled(page);
+    problems.push(...(await check(`first screen at ${width}`)));
+    await page.screenshot({ path: join(shots, `width-${width}-first-run.png`) });
+  }
+  await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+  await settled(page);
+  // Forced colours drop fills and shadows: the page and the two ways in keep an edge; nothing moves.
+  expect(await page.locator(".onboarding-panel").evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("solid");
+  expect(await start.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("solid");
+  expect(await page.locator(".onboarding-panel").evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  problems.push(...(await axe(page, ".onboarding", "first screen, forced colours")));
+  await page.screenshot({ path: join(shots, "a11y-forced-colors-first-run.png") });
+  await page.emulateMedia({ forcedColors: null, reducedMotion: null });
+  await start.click();
+  await expect(page.getByRole("button", { name: d.onboarding.startWriting })).toBeVisible({ timeout: 20_000 });
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 800 });
+    await settled(page);
+    problems.push(...(await check(`Ready at ${width}`)));
+    await page.screenshot({ path: join(shots, `width-${width}-first-run-ready.png`) });
+  }
+  expect(problems).toEqual([]);
 });
 
 test("widths 1280, 1024, 860, 600 and 400 px and 200% zoom: the frame, Settings and the Board never scroll the window and cut nothing", async ({ page }) => {
