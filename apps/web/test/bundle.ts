@@ -71,6 +71,7 @@ export const DESKTOP_ONLY = [
   "mcp.skillLinks",
   "mcp.install",
   "mcp.setupStatus",
+  "mcp.terminal",
   "thoth:mcp-memories",
   "mcp-memories",
 ];

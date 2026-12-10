@@ -15,6 +15,7 @@ import type {
   SetupApp,
   SetupState,
   SkillLinksReport,
+  TerminalReport,
 } from "@thoth/platform";
 
 export const SIDECAR = "/Applications/Thoth.app/Contents/MacOS/thoth-mcp";
@@ -149,6 +150,18 @@ export class FakeConnectedApps implements ConnectedApps {
     }
     const linked = (this.state.skillLinks ?? []).includes(root);
     return { on: linked, ...(linked ? this.linkReport : { linked: [], skipped: [] , folders: [] }) };
+  }
+  /** `thoth` on PATH (`terminal`), as the host reports it; `terminalRefuses` makes the next switch fail as the host would. */
+  terminalState: TerminalReport = { available: true, on: false, how: "link", path: "/Users/someone/.local/bin/thoth", onPath: false, profile: "/Users/someone/.zshrc", line: 'export PATH="$HOME/.local/bin:$PATH"' };
+  terminalRefuses: Error | null = null;
+  async terminal(on?: boolean) {
+    this.calls.push(on === undefined ? ["terminal"] : ["terminal", on]);
+    if (on === undefined) return structuredClone(this.terminalState);
+    if (this.terminalRefuses) throw this.terminalRefuses;
+    const was = this.terminalState.on;
+    this.terminalState = { ...this.terminalState, on };
+    const changed = on ? (was ? "already" : this.terminalState.how === "path" ? "added" : "linked") : was ? "removed" : "nothing";
+    return { ...structuredClone(this.terminalState), changed, madeFolder: on && !was && this.terminalState.how !== "path" } as TerminalReport;
   }
   /** The name agents use for a shared Space, as the host labels it (folder name, then "(2)"…). */
   labels: Record<string, string> = {};

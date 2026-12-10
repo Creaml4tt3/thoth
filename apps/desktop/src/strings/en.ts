@@ -734,6 +734,22 @@ export const en = {
       off: "The links are removed.",
       failed: (message: string) => `Could not link the skills: ${message}`,
     },
+    terminal: {
+      title: "Terminal",
+      toggle: "Use Thoth from the terminal",
+      hint: "Adds the thoth command, for you and for scripts and agents without MCP. Thoth asks once whether to let “Thoth CLI” read your notes, and every page change it makes waits for your review.",
+      linked: (path: string) => `Added ${path}, a link to Thoth's thoth command.`,
+      copied: (path: string) => `Copied Thoth's thoth command to ${path}.`,
+      added: (folder: string) => `Added ${folder} to your PATH, for you only. Open a new terminal to use thoth.`,
+      already: (path: string) => `thoth is already there: ${path}.`,
+      madeFolder: (folder: string) => `Made the folder ${folder}.`,
+      removed: (path: string) => `Removed ${path}.`,
+      removedPath: (folder: string) => `Removed ${folder} from your PATH.`,
+      nothing: "Nothing to remove: Thoth had not added thoth.",
+      notOnPath: (profile: string) => `Your terminal does not look in ~/.local/bin yet. Add this line to ${profile}, then open a new terminal:`,
+      failed: (message: string) => `Could not change it: ${message}`,
+      unavailable: "This copy of Thoth has no thoth command. The installed app has it.",
+    },
     folderPrompt: {
       title: "Which folder should agents use for memory?",
       body: (space: string) =>
