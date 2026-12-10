@@ -1323,6 +1323,10 @@ export const en = {
     linkFilter: "Find a note on this board",
     linkNone: "No other note matches.",
     linkFailed: "Couldn’t add the link.",
+    /** A string dropped where no other note shows: on paper, a card, a toast or the zoom bar. */
+    nothingToLink: "Nothing to link here.",
+    /** Add note on a filtered board, when the filter would hide the new note. */
+    filterOff: "The filter is off, so the new note shows.",
     /** The tab's header (Task 8): the board switcher, filters, dialogs and what a board that cannot be shown says. */
     switcher: "Board",
     filterTag: "Tag",

@@ -7,11 +7,20 @@ import { decodeText, encodeText } from "@thoth/content";
 import { collisionKey, extname, sha256Hex } from "@thoth/domain";
 import { ConflictError, entryNameProblem, NotFoundError, type Vault } from "@thoth/local-store";
 import { applyChanges, CanvasError, parseCanvas, serializeCanvas, type BoardChange, type CanvasFile, type CanvasNode } from "@thoth/app-ui/board/canvas.ts";
+import type { BoardKeep } from "@thoth/app-ui/board/BoardView.tsx";
 import { RenameError } from "../shell/rename.ts";
 
 export interface Board {
   canvas: CanvasFile;
   hash: string;
+}
+
+/** Each board's view, selection and List view for the session, per Private Space and board (the Overview is ""). */
+const kept = new Map<string, BoardKeep>();
+/** What the board at `path` (undefined: the Overview) keeps across remounts: one object per Space and board. */
+export function boardKeep(root: string, path: string | undefined): BoardKeep {
+  const key = `${root}\n${path ?? ""}`;
+  return kept.get(key) ?? (kept.set(key, {}), kept.get(key)!);
 }
 
 export function boardStore(vault: Vault) {

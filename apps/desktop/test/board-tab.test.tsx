@@ -174,7 +174,7 @@ describe("BoardTab", () => {
     const { user } = setup("Zeta.canvas");
     await user.click(await screen.findByRole("button", { name: "Add note" }));
     fake(); // user-event waits on timers: synchronous events from here on
-    const find = screen.getByRole("textbox", { name: "Find a page" });
+    const find = screen.getByRole("combobox", { name: "Find a page" });
     fireEvent.change(find, { target: { value: "dee" } });
     fireEvent.keyDown(find, { key: "Enter" });
     expect(note(/^Deep,/).getAttribute("data-state")).toBe("pinned");
@@ -425,6 +425,84 @@ describe("BoardTab: saves and history across tabs and windows", () => {
     await until(async () => (await nodes(BOARD))[0]!.x === 8);
     expect((await nodes(BOARD))[1]).toMatchObject({ file: "B.md", y: 200 });
     await until(() => note(/^B,/).style.top === "200px");
+  });
+
+  it("another board and back: the zoom, pan and selection are as they were (spec 6.2)", async () => {
+    const { unmount, remount, user } = setup(BOARD);
+    await selectA(user);
+    const region = screen.getByRole("application", { name: "Alpha board" });
+    fireEvent.keyDown(region, { key: "+" });
+    fireEvent.keyDown(region, { key: "+" });
+    const transform = region.querySelector<HTMLElement>(".board-plane")!.style.transform;
+    unmount(); // the tab shows another board (BoardTab is keyed by its board), then this one again
+    remount();
+    await until(() => screen.queryByRole("button", { name: /^A,/ })?.getAttribute("aria-pressed") === "true");
+    expect(screen.getByRole("application", { name: "Alpha board" }).querySelector<HTMLElement>(".board-plane")!.style.transform).toBe(transform);
+    expect(screen.getByText("156%")).toBeTruthy();
+  });
+
+  it("removing the last note keeps focus on the board, and Cmd/Ctrl+Z brings it back", async () => {
+    const { user } = setup(BOARD); // A is its only note
+    (await screen.findByRole("button", { name: /^A,/ })).focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.click(screen.getByRole("menuitem", { name: "Remove from board" }));
+    const region = screen.getByRole("application", { name: "Alpha board" });
+    await until(() => screen.queryByRole("button", { name: /^A,/ })?.getAttribute("data-state") !== "pinned");
+    expect(document.activeElement).toBe(region);
+    await user.keyboard("{Control>}z{/Control}");
+    await until(() => screen.queryByRole("button", { name: /^A,/ })?.getAttribute("data-state") === "pinned");
+    await until(async () => (await nodes(BOARD)).length === 1);
+  });
+
+  it("a click on empty canvas clears the selection and keeps focus on the board", async () => {
+    const { user } = setup(BOARD);
+    await selectA(user);
+    const region = screen.getByRole("application", { name: "Alpha board" });
+    await user.pointer({ keys: "[MouseLeft]", target: region });
+    expect(document.activeElement).toBe(region);
+    expect(note(/^A,/).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("a flushAll mid-drag (a space or screen switch) cancels the drag: the note stays and nothing is written", async () => {
+    const { flushAll } = setup(BOARD);
+    const a = await screen.findByRole("button", { name: /^A,/ });
+    const writes = vi.spyOn(vault, "writeFileAtomic");
+    fireEvent.pointerDown(a, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(window, { clientX: 90, clientY: 70 });
+    expect(a.style.left).toBe("80px");
+    await act(async () => void (await flushAll()));
+    fireEvent.pointerUp(window, { clientX: 90, clientY: 70 });
+    expect(note(/^A,/).style.left).toBe("0px");
+    await new Promise((r) => setTimeout(r, 700));
+    expect(writes).not.toHaveBeenCalled();
+    expect((await nodes(BOARD))[0]).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it("Add note is a picker under its button: Esc and Tab close it back on the button, so does a press outside", async () => {
+    const { user } = setup(BOARD);
+    const add = await screen.findByRole("button", { name: "Add note" });
+    await user.click(add);
+    const picker = screen.getByRole("dialog", { name: "Add note" });
+    expect(picker.getAttribute("aria-modal")).toBeNull();
+    expect(document.activeElement).toBe(within(picker).getByRole("combobox", { name: "Find a page" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(add);
+    await user.click(add);
+    await user.keyboard("{Tab}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    await user.click(add);
+    await user.pointer({ keys: "[MouseLeft]", target: screen.getByRole("application", { name: "Alpha board" }) });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // A press on Add note while it is open closes it, and does not open it again.
+    await user.click(add);
+    await user.click(add);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // A page found by its folder.
+    await user.click(add);
+    await user.keyboard("research");
+    expect(within(screen.getByRole("dialog")).getAllByRole("option").map((o) => o.textContent)).toEqual(["DeepResearch"]);
   });
 
   it("a drawn link's outcome resolves only after the session was refreshed", async () => {

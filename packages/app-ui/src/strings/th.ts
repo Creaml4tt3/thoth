@@ -1198,6 +1198,8 @@ export const th: Strings = {
     linkFilter: "ค้นหาโน้ตบนบอร์ดนี้", // REVIEW
     linkNone: "ไม่มีโน้ตอื่นที่ตรงกัน", // REVIEW
     linkFailed: "เพิ่มลิงก์ไม่สำเร็จ", // REVIEW
+    nothingToLink: "ไม่มีโน้ตให้ลิงก์ตรงนี้", // REVIEW
+    filterOff: "ปิดตัวกรองแล้ว เพื่อให้เห็นโน้ตใหม่", // REVIEW
     switcher: "บอร์ด", // REVIEW
     filterTag: "แท็ก", // REVIEW
     filterFolder: "โฟลเดอร์", // REVIEW
