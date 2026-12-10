@@ -227,7 +227,7 @@ for (const scheme of ["light", "dark"] as const) {
 
     // A new tab lists the recent pages and favorites (ADR-0029, amendment of 2026-10-29).
     await page.keyboard.press("ControlOrMeta+t");
-    await expect(page.getByRole("heading", { level: 1, name: "Welcome back" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
     await expect(page.getByRole("list", { name: "Recent" }).locator(".home-row-title")).toHaveText(["Beta", "Alpha"]);
     await page.mouse.move(1100, 700);
     await settled(page);

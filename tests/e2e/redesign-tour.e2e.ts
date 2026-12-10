@@ -223,6 +223,8 @@ for (const variant of VARIANTS) {
     // Home and Timeline.
     await view(page, 0).click();
     await expect(view(page, 0)).toHaveAttribute("aria-pressed", "true");
+    // Home's three parts: the greeting, New page in with its cards, then Recent.
+    await expect(page.locator(".tab-panel:not([hidden]) .home-start .home-card").first()).toBeVisible();
     await shoot("home", ".tab-panel:not([hidden])");
     await view(page, 1).click();
     await expect(view(page, 1)).toHaveAttribute("aria-pressed", "true");
@@ -238,6 +240,8 @@ for (const variant of VARIANTS) {
     await page.keyboard.press("Enter");
     const picker = page.getByRole("dialog", { name: u.templates.title });
     await expect(picker).toBeVisible();
+    // The preview of the highlighted template is drawn before the shot.
+    await expect(picker.locator(".template-sheet > *").first()).toBeVisible();
     await shoot("templates", ".modal");
     await page.keyboard.press("Escape");
     await expect(picker).toBeHidden();

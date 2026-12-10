@@ -145,7 +145,7 @@ async function typeAtEnd(page: Page, text: string) {
 test("with the keyboard only: create, rename, move, format, switch tab, change theme, open Settings, and come back to the same tabs", async ({ page }) => {
   await pickSpace(page, { keyboard: true });
   await press(page, /start writing/i);
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome back" })).toBeVisible(); // an empty Private Space: a new tab
+  await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible(); // an empty Private Space: a new tab
   expect(await tabNames(page)).toEqual(["New tab"]);
 
   // 1. Create two pages: one in a folder (so there is somewhere to move to), then the one we work on. The new folder's
