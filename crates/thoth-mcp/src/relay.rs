@@ -48,10 +48,9 @@ pub fn closed(socket: Option<&Path>, app: Option<&str>, tool: &str, arguments: &
     thoth_host::mcp::closed::serve(dir, app, tool, arguments).map(|answer| answer.map_err(|e| Failure::coded(e.message, Some(e.code))))
 }
 
-/// An alternate endpoint cannot enter closed mode while the app's own endpoint in the same folder is listening.
+/// Only the canonical endpoint can fall back to closed mode.
 pub fn closed_for_cli(socket: Option<&Path>, app: Option<&str>, tool: &str, arguments: &Value) -> Option<Result<Value, Failure>> {
-    let canonical = socket?.with_file_name(SOCKET);
-    if running(Some(&canonical)) {
+    if socket?.file_name()? != SOCKET {
         return None;
     }
     closed(socket, app, tool, arguments)

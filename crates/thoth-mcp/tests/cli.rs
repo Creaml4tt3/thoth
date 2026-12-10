@@ -245,7 +245,7 @@ fn the_cli_cannot_discover_team_memory_in_closed_mode() {
 }
 
 #[test]
-fn a_missing_alternate_socket_cannot_enter_closed_mode_while_thoths_socket_listens() {
+fn only_the_canonical_socket_can_enter_closed_mode() {
     let app = app(|_| unreachable!("the alternate socket may not send a request to the canonical one"));
     settings(
         app.dir.path(),
@@ -255,6 +255,14 @@ fn a_missing_alternate_socket_cannot_enter_closed_mode_while_thoths_socket_liste
     );
     let ran = thoth(&app.dir.path().join("alternate.sock"), &["recall"], None);
     assert_eq!(ran.code, 2);
+    let dir = temp();
+    settings(
+        dir.path(),
+        json!({ "enabled": true, "closed": true, "apps": [
+        { "name": "Thoth CLI", "allowed": false, "decidedAt": "2026-12-10T00:00:00Z" }
+    ] }),
+    );
+    assert_eq!(thoth(&dir.path().join("alternate.sock"), &["recall"], None).code, 2);
 }
 
 #[test]

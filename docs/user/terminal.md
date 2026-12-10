@@ -60,4 +60,5 @@ thoth recall "release steps" --project thoth --json
 ## While Thoth is closed
 
 Only `status` and `open` work, unless you turned on **Let agents use my memory folder while Thoth is closed**. Then
-`recall`, `memories` and `remember` (a new memory) work too, as they do for other agents.
+`recall`, `memories` and `remember` (a new memory) work too, as they do for other agents. An alternate socket specified
+with `--socket` is for live connections only.
