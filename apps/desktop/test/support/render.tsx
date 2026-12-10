@@ -1,6 +1,7 @@
 import "../../../../tests/helpers/jsdom-shims.ts";
 import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
+import { expect, vi } from "vitest";
 import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { App, DEFAULT_OPTIONS } from "../../src/app/App.tsx";
@@ -54,6 +55,45 @@ export async function openApp(root: string, options: Partial<AppOptions> = {}, p
 export async function pastGuard(): Promise<void> {
   window.dispatchEvent(new MouseEvent("pointermove", { clientX: 4000, clientY: 4000 }));
   await new Promise((resolve) => setTimeout(resolve, GUARD_MS + 50));
+}
+
+/**
+ * Proves a risky question's guards (spec 6.1) with the clock held still: `open` asks it by a pointer click; Cancel has
+ * focus; a pointer click on `confirm` 400 ms in does nothing, nor 600 ms in with the pointer still where the opener was
+ * pressed; once the pointer has moved away, the click works and `acted` turns true.
+ */
+export async function provesConfirmGuard(app: Harness, question: { open(): Promise<void>; dialog: string | RegExp; cancel: string; confirm: string; acted(): boolean }): Promise<void> {
+  const t0 = Date.now();
+  let now = t0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    await question.open();
+    const ask = await screen.findByRole("dialog", { name: question.dialog });
+    expect(document.activeElement).toBe(within(ask).getByRole("button", { name: question.cancel }));
+    const confirm = within(ask).getByRole("button", { name: question.confirm });
+    now = t0 + 400;
+    await app.user.click(confirm);
+    expect(question.acted(), "a click at 400 ms").toBe(false);
+    now = t0 + 600;
+    await app.user.click(confirm);
+    expect(question.acted(), "a click at 600 ms on the opener's spot").toBe(false);
+    expect(screen.getByRole("dialog", { name: question.dialog })).toBe(ask);
+    window.dispatchEvent(new MouseEvent("pointermove", { clientX: 4000, clientY: 4000 }));
+    await app.user.click(confirm);
+  } finally {
+    clock.mockRestore();
+  }
+  await waitFor(() => expect(question.acted()).toBe(true));
+}
+
+/** Enter on the confirm button, reached by Tab from Cancel, acts at once (no pointer guard for keys). */
+export async function confirmsByKey(app: Harness, question: { open(): Promise<void>; dialog: string | RegExp; confirm: string; acted(): boolean }): Promise<void> {
+  await question.open();
+  const ask = await screen.findByRole("dialog", { name: question.dialog });
+  await app.user.tab();
+  expect(document.activeElement).toBe(within(ask).getByRole("button", { name: question.confirm }));
+  await app.user.keyboard("{Enter}");
+  await waitFor(() => expect(question.acted()).toBe(true));
 }
 
 export const editorBox = () => screen.findByRole("textbox", { name: /page content/i });

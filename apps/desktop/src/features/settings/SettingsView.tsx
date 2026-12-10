@@ -17,7 +17,7 @@ import { UpdateSettings } from "../updates/UpdateSettings.tsx";
 import { ModulesSettings } from "../modules/ModulesSettings.tsx";
 import { MeaningScopeSetting } from "./MeaningScopeSetting.tsx";
 import { usePageHost } from "@thoth/app-ui/editor/host.ts";
-import { SettingsLayout, type SettingsSectionLink } from "@thoth/app-ui/ui/SettingsLayout.tsx";
+import { SettingRow, SettingsLayout, type SettingsSectionLink } from "@thoth/app-ui/ui/SettingsLayout.tsx";
 import { EDITOR_MODES, defaultEditorMode, setDefaultEditorMode, type EditorMode } from "@thoth/app-ui/editor/mode.ts";
 import { THEMES, useTheme } from "@thoth/app-ui/ui/theme.ts";
 import { desktopTheme } from "./theme.ts";
@@ -28,8 +28,9 @@ import { FeedbackSettings } from "../feedback/Feedback.tsx";
 type Rebuild = { state: "idle" } | { state: "running" } | { state: "done"; pages: number } | { state: "error"; message: string };
 
 /**
- * Settings, most used first: Appearance (theme, language), Editor, the Private Space (its folder and search index),
- * Today (the daily notes setting), Import, Servers, the assistant, Modules (OCR, desktop only), Connected apps, Notifications, Updates, and Help and feedback (with the tour).
+ * Settings in four groups (spec 6.1). You: Appearance (theme, language), Editor, Notifications. This Private Space: the
+ * Private Space (its folder, search index, meaning search and page history), Backup, Today (the daily note), Import.
+ * Connections: Servers, the assistant, Connected apps. App: Modules (desktop only), Updates, Help and feedback (with the tour).
  */
 export function SettingsView({ section = "top", request }: { section?: "top" | "servers" | "agents" | "import" | "today" | "modules" | "backup"; request?: object }) {
   const { connection, vault, refresh, switchVault, openPage, openFolder, openSettings, platform } = useSession();
@@ -72,21 +73,22 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
   };
 
   const d = useDesktopStrings();
-  // Every section's heading id, in page order; the list leaves out those this build does not show.
+  // Every section's heading id, in page order, in four groups (spec 6.1); the list leaves out those this build does not show.
+  const g = t.groups;
   const sections: SettingsSectionLink[] = [
-    { id: "set-appearance", label: t.appearance, icon: "moon" },
-    { id: "set-editor", label: t.editor, icon: "pen" },
-    { id: "set-vault", label: t.privateSpace, icon: "folder" },
-    ...(connection.backups ? [{ id: "set-backup", label: d.backups.title, icon: "archive" } as const] : []),
-    { id: "set-today", label: d.daily.title, icon: "sun" },
-    { id: "set-import", label: t.importExport, icon: "import" },
-    { id: "set-servers", label: d.servers.title, icon: "server" },
-    { id: "set-agents", label: d.agents.title, icon: "sparkle" },
-    ...(platform.modules ? [{ id: "set-modules", label: d.modules.title, icon: "module" } as const] : []),
-    { id: "set-connected-apps", label: d.connectedApps.title, icon: "plug" },
-    { id: "set-notifications", label: d.notifications.title, icon: "bell" },
-    { id: "set-general", label: d.updates.general, icon: "gear" },
-    { id: "set-feedback", label: d.helpFeedback.title, icon: "speech" },
+    { id: "set-appearance", label: t.appearance, icon: "moon", group: g.you },
+    { id: "set-editor", label: t.editor, icon: "pen", group: g.you },
+    { id: "set-notifications", label: d.notifications.title, icon: "bell", group: g.you },
+    { id: "set-vault", label: t.privateSpace, icon: "folder", group: g.space },
+    ...(connection.backups ? [{ id: "set-backup", label: d.backups.title, icon: "archive", group: g.space } as const] : []),
+    { id: "set-today", label: d.daily.title, icon: "sun", group: g.space },
+    { id: "set-import", label: t.importExport, icon: "import", group: g.space },
+    { id: "set-servers", label: d.servers.title, icon: "server", group: g.connections },
+    { id: "set-agents", label: d.agents.title, icon: "sparkle", group: g.connections },
+    { id: "set-connected-apps", label: d.connectedApps.title, icon: "plug", group: g.connections },
+    ...(platform.modules ? [{ id: "set-modules", label: d.modules.title, icon: "module", group: g.app } as const] : []),
+    { id: "set-general", label: d.updates.general, icon: "gear", group: g.app },
+    { id: "set-feedback", label: d.helpFeedback.title, icon: "speech", group: g.app },
   ];
 
   /**
@@ -112,17 +114,13 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
 
       <section aria-labelledby="set-appearance" className="set-section">
         <h2 id="set-appearance">{t.appearance}</h2>
-        <div className="field set-language">
-          <span className="set-field-name">{t.theme}</span>
-          <span id="set-theme-hint" className="muted">{t.themeHint}</span>
+        <SettingRow name={t.theme} hint={t.themeHint} hintId="set-theme-hint">
           <Select aria-label={t.theme} aria-describedby="set-theme-hint" value={theme} onChange={setTheme} options={THEMES.map((choice) => ({ value: choice, label: themeNames[choice] }))} />
-        </div>
-        <div className="field set-language">
-          <span className="set-field-name">{t.language}</span>
-          <span id="set-language-hint" className="muted">{t.languageHint}</span>
+        </SettingRow>
+        <SettingRow name={t.language} hint={t.languageHint} hintId="set-language-hint">
           {/* Each language is named in itself, so it can be found whatever the UI language is. */}
           <Select<LangPreference> aria-label={t.language} aria-describedby="set-language-hint" value={preference} onChange={setPreference} options={LANG_PREFERENCES.map((choice) => (choice === "system" ? { value: choice, label: t.system } : { value: choice, label: STRINGS[choice].name, lang: choice }))} />
-        </div>
+        </SettingRow>
       </section>
 
       <section aria-labelledby="set-editor" className="set-section">
@@ -152,19 +150,25 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
         {platform.links && <LinkPreviewSettings links={platform.links} {...(previews ? { onCleared: () => previews.clear() } : {})} />}
       </section>
 
+      <NotificationSettings />
+
       <section aria-labelledby="set-vault" className="set-section">
         <h2 id="set-vault">{t.privateSpace}</h2>
         {/* One part for the search: the folder, its path and its buttons stay together. */}
         <div className="set-group">
-          <p>
-            <b>{connection.label}</b> <span className="badge badge-private">{t.local}</span>
-          </p>
-          {/* Short and without the user's name (screenshots); the full path is the tooltip. */}
-          <p className="mono muted set-path" data-testid="vault-location" title={connection.root}>
-            {displayPath(connection.root)}
-          </p>
-          <p className="muted">{t.vaultNote}</p>
-          <div className="set-actions">
+          <SettingRow
+            name={
+              <>
+                {connection.label} <span className="badge badge-private">{t.local}</span>
+              </>
+            }
+            // Short and without the user's name (screenshots); the full path is the tooltip.
+            hint={
+              <span className="mono set-path" data-testid="vault-location" title={connection.root}>
+                {displayPath(connection.root)}
+              </span>
+            }
+          >
             {reveal && (
               <Button variant="ghost" small onClick={() => void showFolder()}>
                 {t.reveal[currentOs()]}
@@ -173,7 +177,8 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
             <Button variant="ghost" small onClick={() => void switchVault()}>
               {t.switchSpace}
             </Button>
-          </div>
+          </SettingRow>
+          <p className="muted">{t.vaultNote}</p>
           {revealError && (
             <p role="alert" className="alert alert-danger">
               {revealError}
@@ -181,16 +186,14 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
           )}
         </div>
         <div className="set-sub">
-          <h3>{t.index}</h3>
-          <p className="muted">{t.indexNote}</p>
-          <div className="set-actions">
-            <Button variant="ghost" small disabled={rebuild.state === "running"} onClick={() => void rebuildIndex()}>
-              {rebuild.state === "running" ? t.rebuilding : t.rebuild}
-            </Button>
+          <SettingRow name={t.index} hint={t.indexNote}>
             <span role="status" className="muted">
               {rebuild.state === "done" ? t.rebuilt(rebuild.pages) : ""}
             </span>
-          </div>
+            <Button variant="ghost" small disabled={rebuild.state === "running"} onClick={() => void rebuildIndex()}>
+              {rebuild.state === "running" ? t.rebuilding : t.rebuild}
+            </Button>
+          </SettingRow>
           {rebuild.state === "error" && (
             <p role="alert" className="alert alert-danger">
               {rebuild.message}
@@ -237,11 +240,9 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
 
       <AgentSettings />
 
-      {platform.modules && <ModulesSettings host={platform.modules} />}
-
       {platform.connectedApps && <ConnectedAppsSettings connectedApps={platform.connectedApps} />}
 
-      <NotificationSettings />
+      {platform.modules && <ModulesSettings host={platform.modules} />}
 
       <UpdateSettings />
 

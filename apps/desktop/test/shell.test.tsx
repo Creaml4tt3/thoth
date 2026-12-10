@@ -266,8 +266,8 @@ describe("settings", () => {
     await app.user.click(screen.getByRole("button", { name: "Settings" }));
     const list = await screen.findByRole("tablist", { name: "Settings sections" });
     const names = within(list).getAllByRole("tab").map((a) => a.textContent);
-    // Most used first; the folder's own upkeep (the search index) and the tour are parts of their sections now.
-    expect(names.slice(0, 6)).toEqual(["Appearance", "Editor", "Private Space", "Today", "Import notes", "Servers"]);
+    // In the four groups of spec 6.1; the folder's own upkeep (the search index) and the tour are parts of their sections.
+    expect(names.slice(0, 7)).toEqual(["Appearance", "Editor", "Notifications", "Private Space", "Today", "Import notes", "Servers"]);
     expect(names.at(-1)).toBe("Help and feedback");
     expect(names).not.toContain("Search index");
     // Each tab shows a section with a heading.
@@ -284,7 +284,7 @@ describe("searching settings", () => {
     const app = await openApp(root);
     await screen.findByRole("tree");
     await app.user.click(screen.getByRole("button", { name: "Settings" }));
-    const search = await screen.findByRole("searchbox", { name: "Search settings" });
+    const search = await screen.findByRole("searchbox", { name: "Find a setting" });
     const nav = screen.getByRole("tablist", { name: "Settings sections" });
     const names = () => within(nav).getAllByRole("tab").map((a) => a.textContent);
     await app.user.click(within(nav).getByRole("tab", { name: "Appearance" }));

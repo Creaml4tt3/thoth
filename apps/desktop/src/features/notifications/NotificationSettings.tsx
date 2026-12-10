@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
-import type { NotificationKind } from "@thoth/app-ui/notifications/core.ts";
+import { WAITING_KINDS, type NotificationKind } from "@thoth/app-ui/notifications/core.ts";
+import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
+import { SettingRow } from "@thoth/app-ui/ui/SettingsLayout.tsx";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import "./notifications.css";
@@ -12,7 +14,11 @@ const GROUPS: { id: "agent" | "transfer" | "import" | "editor"; kinds: Notificat
   { id: "editor", kinds: ["saveConflict"] },
 ];
 
-/** Settings → Notifications (ADR-0018): system notifications on or off, and per kind. The user's own settings. */
+/**
+ * Settings → Notifications (ADR-0018): system notifications on or off, and per kind. The user's own settings. What waits
+ * for an answer cannot be turned off (spec 6.1): the list under the bell always has it, and changes ready for review
+ * always get a system notification while those are on.
+ */
 export function NotificationSettings() {
   const { notificationPrefs: store, agents, platform } = useSession();
   const t = useDesktopStrings().notifications;
@@ -20,6 +26,12 @@ export function NotificationSettings() {
   return (
     <section aria-labelledby="set-notifications" className="set-section notif-settings" data-testid="notification-settings">
       <h2 id="set-notifications">{t.title}</h2>
+      <SettingRow name={t.bellList} hint={t.bellListHint}>
+        <span className="notif-always">
+          <Icon name="done" />
+          {t.alwaysOn}
+        </span>
+      </SettingRow>
       <div className="set-toggle">
         <input id="notif-system" type="checkbox" role="switch" checked={prefs.system} onChange={(e) => store.setSystem(e.target.checked)} aria-describedby="notif-system-hint" />
         <label htmlFor="notif-system">{t.system}</label>
@@ -39,12 +51,24 @@ export function NotificationSettings() {
         {GROUPS.filter((g) => !g.agents || agents).map((group) => (
           <fieldset key={group.id} className="notif-group">
             <legend className="label">{t.groups[group.id]}</legend>
-            {group.kinds.map((kind) => (
-              <label key={kind} className="notif-kind">
-                <input type="checkbox" checked={prefs.kinds[kind]} onChange={(e) => store.setKind(kind, e.target.checked)} />
-                <span>{t.kind[kind]}</span>
-              </label>
-            ))}
+            {group.kinds.map((kind) =>
+              WAITING_KINDS.includes(kind) ? (
+                <div key={kind}>
+                  <label className="notif-kind">
+                    <input type="checkbox" checked disabled aria-describedby={`notif-${kind}-why`} />
+                    <span>{t.kind[kind]}</span>
+                  </label>
+                  <small id={`notif-${kind}-why`} className="muted notif-why">
+                    {t.waits}
+                  </small>
+                </div>
+              ) : (
+                <label key={kind} className="notif-kind">
+                  <input type="checkbox" checked={prefs.kinds[kind]} onChange={(e) => store.setKind(kind, e.target.checked)} />
+                  <span>{t.kind[kind]}</span>
+                </label>
+              ),
+            )}
           </fieldset>
         ))}
       </fieldset>

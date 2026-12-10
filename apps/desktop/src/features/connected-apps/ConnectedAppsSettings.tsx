@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import type { ConnectedApps, ConnectedAppsLogEntry, ConnectedAppsSettings as Settings, SetupApp, SetupState } from "@thoth/platform";
 import { listSkills, loadMemories, MEMORY_FOLDER, NotFoundError } from "@thoth/local-store";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
+import { once } from "@thoth/app-ui/ui/guards.ts";
 import { copyText } from "@thoth/app-ui/editor/link-cards.ts";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
@@ -270,7 +271,8 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
                 </span>
               )}
               <span className="mcp-app-actions">
-                <Button variant="ghost" small onClick={() => void change(() => connectedApps.decide(app.name, !app.allowed))}>
+                {/* Flips in place: the second click of a double-click must not flip it back (spec 6.1). */}
+                <Button variant="ghost" small onClick={once(() => void change(() => connectedApps.decide(app.name, !app.allowed)))}>
                   {app.allowed ? t.revoke : t.allow}
                 </Button>
                 <Button variant="quiet" small onClick={() => void change(() => connectedApps.forget(app.name))}>

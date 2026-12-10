@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Vault } from "@thoth/local-store";
 import type { HistoryStatus, PageHistory } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
-import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
+import { Confirm } from "@thoth/app-ui/ui/Confirm.tsx";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { DeletedPages } from "./DeletedPages.tsx";
@@ -92,18 +92,10 @@ export function HistorySettings({ history, vault, onOpen, onWritten }: { history
       )}
       {dialog === "deleted" && <DeletedPages history={history} vault={vault} onOpen={onOpen} onWritten={onWritten} onClose={() => setDialog(null)} />}
       {dialog === "clear" && (
-        <Modal title={t.clearTitle} onClose={() => setDialog(null)}>
+        <Confirm title={t.clearTitle} cancel={t.cancel} confirm={t.clearConfirm} busy={busy} onClose={() => setDialog(null)} onConfirm={() => void clear()}>
           <p>{t.clearBody}</p>
           {deletedCount > 0 && <p>{t.clearDeleted(deletedCount, deletedCount >= DELETED_LISTED)}</p>}
-          <div className="modal-actions">
-            <Button variant="ghost" data-autofocus="" onClick={() => setDialog(null)}>
-              {t.cancel}
-            </Button>
-            <Button variant="danger" disabled={busy} onClick={() => void clear()}>
-              {t.clearConfirm}
-            </Button>
-          </div>
-        </Modal>
+        </Confirm>
       )}
     </div>
   );

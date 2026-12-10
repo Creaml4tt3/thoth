@@ -13,6 +13,8 @@ export type NotificationStrings = Strings["notifications"];
 
 export const NOTIFICATION_KINDS = ["agentReview", "agentFinished", "agentFailed", "agentLimit", "transferDone", "transferFailed", "importDone", "importFailed", "saveConflict", "update", "memories", "backupStale"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+/** Kinds that wait for the person's answer: their system notification cannot be turned off per kind (spec 6.1). */
+export const WAITING_KINDS: readonly NotificationKind[] = ["agentReview"];
 
 /** What an entry opens. */
 export type NotificationTarget =
@@ -339,7 +341,7 @@ export function createNotificationCenter(options: NotificationCenterOptions): No
     // And a stale backup (ADR-0059): one quiet line, never a system notification.
     if (event.kind === "update" || event.kind === "memories" || event.kind === "backupStale") return;
     const settings = options.settings?.() ?? DEFAULT_NOTIFICATION_SETTINGS;
-    if (!settings.system || settings.kinds[event.kind] === false) return;
+    if (!settings.system || (settings.kinds[event.kind] === false && !WAITING_KINDS.includes(event.kind))) return;
     if (!(options.background?.() ?? false)) return;
     void notifier.show(settings.sound ? { ...text, sound: true } : text).catch(() => false);
   };

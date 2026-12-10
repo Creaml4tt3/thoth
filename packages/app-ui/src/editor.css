@@ -145,12 +145,28 @@
 .settings-tab:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
 .settings-tab[aria-selected="true"] { background: var(--thoth-bg-active); color: var(--thoth-ink-primary); font-weight: 500; }
 .settings-tab:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 1px; }
+/* A group's label in the list (You, This Private Space, Connections, App), as the sidebar's. */
+.settings-group { padding: var(--thoth-space-4) 10px var(--thoth-space-1); font: var(--thoth-text-label); letter-spacing: var(--thoth-tracking-label); text-transform: var(--thoth-label-case); color: var(--thoth-ink-tertiary); }
+.settings-group:first-child { padding-top: var(--thoth-space-2); }
+/* One setting (SettingRow): name and hint on the left, controls on the right; the controls wrap below before the name is
+   squeezed under 240px. */
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--thoth-space-2) var(--thoth-space-4); min-width: 0; }
+.set-row-text { flex: 1 1 240px; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.set-row-name { font-weight: 550; color: var(--thoth-ink-primary); }
+.set-row-hint { font: var(--thoth-text-small); }
+.set-row-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--thoth-space-2); max-width: 100%; min-width: 0; margin-left: auto; }
+/* In a narrow Settings the controls always sit below the name, from the same left edge. */
+@container (max-width: 600px) {
+  .set-row-text { flex-basis: 100%; }
+  .set-row-controls { justify-content: flex-start; margin-left: 0; }
+}
 @container (max-width: 844px) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--thoth-space-4); }
   .settings-layout > .page-col, .settings-side { width: 100%; max-width: var(--thoth-content-width); margin: 0 auto; }
   .settings-side { position: static; padding-top: var(--thoth-space-2); }
   .settings-nav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
   .settings-tab { flex: none; white-space: nowrap; }
+  .settings-group { display: none; }
 }
 @media (forced-colors: active) {
   .settings-tab[aria-selected="true"] { outline: 2px solid Highlight; }

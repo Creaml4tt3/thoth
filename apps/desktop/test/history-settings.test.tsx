@@ -2,7 +2,7 @@
 // Settings → Private Space → Page history (ADR-0059): how much it keeps, the first copy's progress, a full or broken
 // store, and Delete page history after asking.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, editorBox, openApp, openSettingsAt, screen, waitFor, within, type Harness } from "./support/render.tsx";
+import { cleanup, confirmsByKey, editorBox, openApp, openSettingsAt, pastGuard, provesConfirmGuard, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { ALPHA, seed } from "./support/fixtures.ts";
 import { FakeHistory } from "./support/history.ts";
@@ -57,9 +57,23 @@ describe("Page history in Settings", () => {
     await app.user.click(within(ask).getByRole("button", { name: "Cancel" }));
     expect(history.cleared).toBe(0);
     await app.user.click(within(block).getByRole("button", { name: "Delete page history…" }));
+    await pastGuard();
     await app.user.click(within(await screen.findByRole("dialog", { name: "Delete page history?" })).getByRole("button", { name: "Delete page history" }));
     await waitFor(() => expect(history.cleared).toBe(1));
     expect(await within(block).findByText("Page history deleted.")).toBeTruthy();
+  });
+
+  it("Delete page history: Cancel has focus, the confirm click waits out the guard, Enter works at once (spec 6.1)", async () => {
+    const { app, block } = await settings();
+    const question = {
+      open: () => app.user.click(within(block).getByRole("button", { name: "Delete page history…" })),
+      dialog: "Delete page history?",
+      cancel: "Cancel",
+      confirm: "Delete page history",
+    };
+    await provesConfirmGuard(app, { ...question, acted: () => history.cleared === 1 });
+    await within(block).findByText("Page history deleted.");
+    await confirmsByKey(app, { ...question, acted: () => history.cleared === 2 });
   });
 
   it("says how many deleted pages go with it", async () => {

@@ -476,6 +476,37 @@ describe("Settings → Notifications", () => {
     return shown[0]!;
   }
 
+  it("what waits for an answer cannot be turned off, and the rows say why (spec 6.1)", async () => {
+    await seed(root, { "Alpha.md": ALPHA });
+    const app = await openApp(root, { notifier }, createNodePlatform({ vault: root, agents: { dataDir: data, searchDirs: [FAKE_CLAUDE_DIR] } }));
+    await screen.findByRole("tree", { name: "Pages in this Private Space" });
+    await openSettingsAt(app, "Notifications");
+    await screen.findByRole("tabpanel", { name: "Notifications" });
+    const list = within(section()).getByText("The list under the bell").closest(".set-row") as HTMLElement;
+    expect(list.textContent).toContain("Changes ready for review and apps asking permission wait there");
+    expect(list.textContent).toContain("Always on");
+    const review = within(section()).getByRole("checkbox", { name: "Changes ready for review" }) as HTMLInputElement;
+    expect([review.checked, review.disabled]).toEqual([true, true]);
+    expect(document.getElementById(review.getAttribute("aria-describedby")!)!.textContent).toBe("Waits for your answer, so it stays on.");
+    await app.user.click(review);
+    expect(review.checked).toBe(true);
+    expect(localStorage.getItem(NOTIFICATION_PREFS_KEY)).toBeNull();
+  });
+
+  it("a double-click on a switch flips it once (spec 6.1)", async () => {
+    await seed(root, { "Alpha.md": ALPHA });
+    const app = await openApp(root, { notifier });
+    await screen.findByRole("tree", { name: "Pages in this Private Space" });
+    await openSettingsAt(app, "Notifications");
+    await screen.findByRole("tabpanel", { name: "Notifications" });
+    const sound = within(section()).getByRole("switch", { name: "Play a sound" }) as HTMLInputElement;
+    await app.user.dblClick(sound);
+    expect(sound.checked).toBe(true);
+    expect(JSON.parse(localStorage.getItem(NOTIFICATION_PREFS_KEY)!).sound).toBe(true);
+    await app.user.dblClick(within(section()).getByText("Play a sound"));
+    expect(sound.checked).toBe(false);
+  });
+
   it("Play a sound is off by default, shown only while system notifications are on, and kept", async () => {
     await seed(root, { "Alpha.md": ALPHA });
     const app = await openApp(root, { notifier });
