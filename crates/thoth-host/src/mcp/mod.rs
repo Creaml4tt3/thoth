@@ -62,6 +62,8 @@ pub const MAX_REQUEST: usize = 2 * MAX_RESPONSE + 64 * 1024;
 pub const MAX_RESPONSE: usize = 1024 * 1024;
 /// Requests answered at once; more are told to try again.
 pub const MAX_CONNECTIONS: usize = 8;
+/// App name used by the terminal CLI (ADR-0064).
+pub const CLI_APP: &str = "Thoth CLI";
 /// Apps remembered (allowed or denied) plus apps waiting for an answer.
 const MAX_APPS: usize = 64;
 /// Apps waiting for an answer at once.
@@ -543,7 +545,7 @@ impl Relay {
         }
         // As `list_pages` sees them: every shared Private Space open in a window, labelled as agents name them.
         let every = Call::ListPages { folder: String::new(), limit: 1, space: None };
-        let targets = match self.inner.targets(&every) {
+        let targets = match self.inner.targets(UNNAMED, &every) {
             Err(e) if e.code == "NO_SPACE" => vec![],
             other => other?,
         };
@@ -806,7 +808,7 @@ impl Inner {
         if call.is_proposal() {
             self.permit_propose(&app)?;
         }
-        let targets = self.targets(&call)?;
+        let targets = self.targets(&app, &call)?;
         entry.spaces = targets.iter().map(|t| t.label.clone()).collect();
         if targets[0].workspace.is_some() {
             let answer = self.team_memory(&app, &call, &targets[0])?;
@@ -1057,7 +1059,7 @@ impl Inner {
 
     /// The shared Private Spaces that are open in a window, and which window answers for each (`main` first: the
     /// window the user started with).
-    fn targets(&self, call: &Call) -> HostResult<Vec<Target>> {
+    fn targets(&self, app: &str, call: &Call) -> HostResult<Vec<Target>> {
         let shared = self.state().settings.spaces.clone();
         let open = (self.spaces)();
         let mut targets: Vec<Target> = Vec::new();
@@ -1080,7 +1082,7 @@ impl Inner {
         }
         // A memory call naming a shared workspace (and no Private Space of that name) goes to its Team memory, through
         // a window (`main` first), which calls the server as the signed-in user.
-        if let Some(space) = call.space().filter(|s| call.is_memory() && !targets.iter().any(|t| t.label == *s)) {
+        if let Some(space) = call.space().filter(|s| app != CLI_APP && call.is_memory() && !targets.iter().any(|t| t.label == *s)) {
             let shared = self.state().settings.workspaces.iter().find(|w| w.name == space).cloned();
             if let Some(shared) = shared {
                 let mut owners: Vec<String> = open.iter().map(|o| o.owner.clone()).collect();
@@ -1104,7 +1106,12 @@ impl Inner {
         let names = || targets.iter().map(|t| format!("{:?}", t.label)).collect::<Vec<_>>().join(", ");
         if let Some(space) = call.space() {
             if !targets.iter().any(|t| t.label == space) {
-                return Err(HostError::new("NO_SPACE", format!("No shared Private Space is called {space:?}. Shared and open now: {}", names())));
+                let message = if app == CLI_APP {
+                    format!("No such shared Private Space. Shared and open now: {}", names())
+                } else {
+                    format!("No shared Private Space is called {space:?}. Shared and open now: {}", names())
+                };
+                return Err(HostError::new("NO_SPACE", message));
             }
             targets.retain(|t| t.label == space);
         } else if call.one_space() && targets.len() > 1 {
@@ -1421,14 +1428,14 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> HostResult<()> {
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let written = options.open(&tmp).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    });
+    let error = |e| HostError::io(&e, "write", &path.to_string_lossy());
+    let mut file = options.open(&tmp).map_err(error)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
     let renamed = written.and_then(|()| std::fs::rename(&tmp, path));
     renamed.map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        HostError::io(&e, "write", &path.to_string_lossy())
+        error(e)
     })
 }
 
