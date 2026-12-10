@@ -8,7 +8,10 @@
 **/coverage
 test-results
 tests/.tmp
-crates
+# Only the two crates crates/thoth-mcp/Dockerfile builds.
+crates/*
+!crates/thoth-host
+!crates/thoth-mcp
 design
 apps/desktop
 tests/e2e
