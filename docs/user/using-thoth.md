@@ -247,6 +247,8 @@ Thoth must be running, with the Private Space open in a window, for an app to re
   waits under the bell until you apply it.
 - **Requests.** **Show requests** lists every request of the last 30 days: when, which app, what it asked for and
   which pages. It is kept on this computer only, and never holds what a page says or what was searched for.
+- **Terminal.** Turn on **Use Thoth from the terminal** to get the `thoth` command, for you and for scripts and
+  agents without MCP. See [Use Thoth from the terminal](terminal.md).
 
 ### First steps with your agent
 
