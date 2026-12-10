@@ -14,7 +14,7 @@
 //! also starts its download in the background, and the shell installs it as the app quits (`Updates::install_at_quit`).
 //! The quit leaves a note (`QUIT_FILE`); a next start that is still the old version says the update did not install.
 use crate::error::{HostError, HostResult};
-use crate::install::{InApp, Installer, NoInstaller};
+use crate::install::{InApp, InstallTiming, Installer, NoInstaller};
 use crate::links::Clock;
 use crate::links::fetch::{Fetcher, Lookup, SystemLookup, TIMEOUT, Want, mime};
 use serde_json::{Map, Value, json};
@@ -436,7 +436,7 @@ impl Updates {
         }
         let _one = locked(&self.checking);
         let now = secs((self.options.clock)());
-        let (skipped, in_app, on_quit) = {
+        {
             let mut state = locked(&self.state);
             if !state.notify {
                 return json!({ "state": "off" });
@@ -448,12 +448,12 @@ impl Updates {
             state.asked_this_run = Some(now);
             state.last_check = Some(now);
             self.save(&state);
-            (state.skipped.clone(), state.install && self.can_install(), self.on_quit(&state))
-        };
+        }
         let Some(current) = &self.current else { return json!({ "state": "unavailable" }) };
         let fetched = self.fetch();
         // Turned off while the answer was on its way: it tells of nothing (no popup comes of a choice already made).
-        if !locked(&self.state).notify {
+        let state = locked(&self.state);
+        if !state.notify {
             return json!({ "state": "off" });
         }
         let Some(latest) = fetched else { return json!({ "state": "failed", "checkedAt": now }) };
@@ -469,13 +469,13 @@ impl Updates {
         if let Some(notes) = latest.notes {
             update.insert("notesUrl".into(), Value::String(notes));
         }
-        let skipped = skipped.is_some_and(|s| latest.version <= s);
+        let skipped = state.skipped.as_ref().is_some_and(|s| &latest.version <= s);
+        let in_app = state.install && self.can_install();
         update.insert("skipped".into(), Value::Bool(skipped));
         update.insert("inApp".into(), Value::Bool(in_app));
         // "Install updates when you quit": the download starts now, in the background, and is checked as Update's is.
         // Never for a skipped version, nor over an update under way, ready, or failed (a failure waits for Try again).
-        if on_quit && !skipped && self.in_app.idle() {
-            self.in_app.start();
+        if self.on_quit(&state) && !skipped && self.in_app.start(InstallTiming::OnQuit).0 {
             update.insert("background".into(), Value::Bool(true));
         }
         json!({ "state": "available", "checkedAt": now, "update": update })
@@ -493,7 +493,7 @@ impl Updates {
             return Err(HostError::not_allowed("Updates in the app are turned off in Settings"));
         }
         drop(state);
-        Ok(self.in_app.start())
+        Ok(self.in_app.start(InstallTiming::Now).1)
     }
 
     /// `update.cancel`: stops the download going, if one is.
