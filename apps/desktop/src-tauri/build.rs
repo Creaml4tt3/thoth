@@ -48,6 +48,8 @@ pub const TAURI_COMMANDS: &[&str] = &[
     "mcp_install", "mcp_setupStatus",
     // The name agents use for this window's Private Space, for the import prompt (read only).
     "mcp_spaceLabel",
+    // "Use Thoth from the terminal" (ADR-0064): the host puts `thoth` on the user's PATH and says what it changed.
+    "mcp_terminal",
     // Problem reports (ADR-0040): the webview reports its uncaught errors to the host's local log and reads the redacted
     // log back; no log plugin permission.
     "diag_report", "diag_collect", "diag_settings",

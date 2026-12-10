@@ -137,6 +137,11 @@ first recall after a minute's pause takes a second or two longer while it starts
 An agent that can read files can also read the memory folder directly: `Memory/README.md` explains the format.
 With Thoth running, use the tools instead of editing the files.
 
+## Agents without MCP
+
+An agent or script that has a shell but no MCP can use the `thoth` command instead, with the same rules: see
+[Use Thoth from the terminal](terminal.md).
+
 ## If something fails
 
 - **"Thoth is not running, or Connected apps is off"**: ask the person to open Thoth and turn on connected apps.

@@ -24,7 +24,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 thiserror = "2"
 # Windows host file layer, Agent Hub process control and the Connected apps pipe (crates/thoth-host/src/win,
-# agent/kill_windows.rs, mcp/pipe.rs).
+# agent/kill_windows.rs, mcp/pipe.rs), and the user's PATH for the thoth CLI (mcp/terminal.rs).
 # Exact pin; the same version the Tauri stack already locks.
 windows-sys = { version = "=0.61.2", features = [
   "Wdk_Foundation",
@@ -37,8 +37,10 @@ windows-sys = { version = "=0.61.2", features = [
   "Win32_System_IO",
   "Win32_System_JobObjects",
   "Win32_System_Pipes",
+  "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_System_WindowsProgramming",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 unicode-normalization = "0.1"
 # Thai cut into words with ICU's dictionary, as the window's Intl.Segmenter does (recall with Thoth closed); same release as

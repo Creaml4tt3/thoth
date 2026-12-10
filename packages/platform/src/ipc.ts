@@ -422,6 +422,8 @@ export interface Commands {
   "mcp.skillLinks": { args: { root: string; on?: boolean }; result: SkillLinksReport };
   /** The name agents use for this window's shared Private Space now, and how many they see. `NOT_FOUND` when not shared. */
   "mcp.spaceLabel": { args: { root: string }; result: { label: string; shared: number } };
+  /** "Use Thoth from the terminal" (ADR-0064): `thoth` on the user's PATH (`on`), or off it; without `on`, what is there. */
+  "mcp.terminal": { args: { on?: boolean }; result: TerminalReport };
   "mcp.memoryHistory": { args: { id?: string }; result: { changes: MemoryHistoryChange[] } | MemoryHistoryText };
   /** Every proposed change remembered (no page text), oldest first, and how many wait for review. */
   "mcp.proposals": { args: Record<string, never>; result: { proposals: ConnectedAppProposal[]; open: number } };
@@ -678,6 +680,24 @@ export interface OpenedFileInfo {
   folder: string;
   mtimeMs: number;
   size: number;
+}
+
+/**
+ * `thoth` on PATH (`mcp.terminal`). `how`: `link` (`~/.local/bin/thoth`, macOS and Linux), `copy` (the same place,
+ * Linux AppImage) or `path` (the app's folder in the user's PATH, Windows). `path` is that link, copy or folder.
+ * `changed` (after a switch): what was done. `onPath` false: `line` is what to add to `profile`. `available` false:
+ * this copy of Thoth has no `thoth` (a development build).
+ */
+export interface TerminalReport {
+  available: boolean;
+  on?: boolean;
+  how?: "link" | "copy" | "path";
+  path?: string;
+  changed?: "linked" | "copied" | "added" | "already" | "removed" | "nothing";
+  madeFolder?: boolean;
+  onPath?: boolean;
+  profile?: string;
+  line?: string;
 }
 
 /** What `mcp.skillLinks` did: the skills linked, those not linked (a file or folder of that name was there), and where. */

@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
-import type { ConnectedApps, ConnectedAppsLogEntry, ConnectedAppsSettings as Settings, SetupApp, SetupState } from "@thoth/platform";
+import type { ConnectedApps, ConnectedAppsLogEntry, ConnectedAppsSettings as Settings, SetupApp, SetupState, TerminalReport } from "@thoth/platform";
 import { listSkills, loadMemories, MEMORY_FOLDER, NotFoundError } from "@thoth/local-store";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { once } from "@thoth/app-ui/ui/guards.ts";
 import { copyText } from "@thoth/app-ui/editor/link-cards.ts";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
-import { displayPath } from "../settings/path.ts";
+import { displayPath, withTilde } from "../settings/path.ts";
 import { folderName } from "./names.ts";
 import { TeamMemorySettings } from "./TeamMemory.tsx";
 import { installThothSkills, skillPath, skillState, THOTH_SKILLS } from "./thoth-skills.ts";
@@ -223,6 +223,8 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
 
       <SkillLinks connectedApps={connectedApps} on={settings.skillLinks?.includes(connection.root) ?? false} onChange={() => void reload()} />
 
+      <TerminalCommand connectedApps={connectedApps} />
+
       <h3 id="set-mcp-apps">{t.apps}</h3>
       <p className="muted small">{t.selfReported}</p>
       <p id="mcp-propose-hint" className="muted small">
@@ -398,6 +400,79 @@ function SkillLinks({ connectedApps, on, onChange }: { connectedApps: ConnectedA
         <p role="alert" className="alert alert-danger small">
           {said.text}
         </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * "Use Thoth from the terminal" (ADR-0064): the host puts the bundled `thoth` on the user's PATH (a link or copy in
+ * ~/.local/bin, or the app's folder in the Windows user PATH), says exactly what it changed, and undoes only that.
+ */
+function TerminalCommand({ connectedApps }: { connectedApps: ConnectedApps }) {
+  const t = useDesktopStrings().connectedApps.terminal;
+  const [report, setReport] = useState<TerminalReport | null>(null);
+  const [said, setSaid] = useState<{ text: string; alert?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void connectedApps.terminal().then(
+      (r) => live && setReport(r),
+      () => live && setReport({ available: false }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [connectedApps]);
+  if (!report) return null;
+  const turn = async (on: boolean) => {
+    setBusy(true);
+    try {
+      const done = await connectedApps.terminal(on);
+      setReport(done);
+      const path = withTilde(done.path ?? "");
+      const folder = path.replace(/[\/][^\/]*$/, "");
+      const lines = [
+        done.madeFolder ? t.madeFolder(folder) : "",
+        { linked: t.linked(path), copied: t.copied(path), added: t.added(path), already: t.already(path), removed: done.how === "path" ? t.removedPath(path) : t.removed(path), nothing: t.nothing }[done.changed ?? "nothing"],
+      ];
+      setSaid({ text: lines.filter(Boolean).join(" ") });
+    } catch (error) {
+      setSaid({ text: t.failed(error instanceof Error ? error.message : String(error)), alert: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const missing = report.on && report.onPath === false && report.how !== "path" && report.line;
+  return (
+    <>
+      <h3 id="set-mcp-terminal">{t.title}</h3>
+      {report.available ? (
+        <div className="set-toggle">
+          <input id="mcp-terminal" type="checkbox" role="switch" checked={report.on === true} disabled={busy} onChange={(e) => void turn(e.target.checked)} aria-describedby="mcp-terminal-hint" />
+          <label htmlFor="mcp-terminal">{t.toggle}</label>
+          <small id="mcp-terminal-hint" className="muted">
+            {t.hint}
+          </small>
+        </div>
+      ) : (
+        <p className="muted small">{t.unavailable}</p>
+      )}
+      <p role="status" className="muted small">
+        {said && !said.alert ? said.text : ""}
+      </p>
+      {said?.alert && (
+        <p role="alert" className="alert alert-danger small">
+          {said.text}
+        </p>
+      )}
+      {missing && (
+        <>
+          <p className="muted small">{t.notOnPath(withTilde(report.profile ?? ""))}</p>
+          <pre className="mcp-setup mono" data-testid="mcp-terminal-line" tabIndex={0}>
+            {report.line}
+          </pre>
+        </>
       )}
     </>
   );

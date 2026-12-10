@@ -432,6 +432,51 @@ describe("Skills (ADR-0052 rule 7)", () => {
   });
 });
 
+describe("Use Thoth from the terminal (ADR-0064)", () => {
+  it("puts thoth on PATH, says exactly what changed and the line to add, and undoes it", async () => {
+    const app = await open();
+    const section = await openSettings(app);
+    const toggle = await section.findByRole("switch", { name: "Use Thoth from the terminal" });
+    expect(checked(toggle)).toBe(false);
+    expect(section.queryByTestId("mcp-terminal-line")).toBeNull();
+    await app.user.click(toggle);
+    await waitFor(() => expect(checked(toggle)).toBe(true));
+    expect(apps.calls).toContainEqual(["terminal", true]);
+    expect(section.getByText("Made the folder ~/.local/bin. Added ~/.local/bin/thoth, a link to Thoth's thoth command.")).toBeTruthy();
+    // ~/.local/bin is not on PATH: the line for the shell's profile.
+    expect(section.getByText("Your terminal does not look in ~/.local/bin yet. Add this line to ~/.zshrc, then open a new terminal:")).toBeTruthy();
+    expect(section.getByTestId("mcp-terminal-line").textContent).toBe('export PATH="$HOME/.local/bin:$PATH"');
+
+    await app.user.click(toggle);
+    await waitFor(() => expect(checked(toggle)).toBe(false));
+    expect(apps.calls).toContainEqual(["terminal", false]);
+    expect(section.getByText("Removed ~/.local/bin/thoth.")).toBeTruthy();
+    expect(section.queryByTestId("mcp-terminal-line")).toBeNull();
+  });
+
+  it("on Windows names the PATH entry, and shows a refusal as the host said it", async () => {
+    apps.terminalState = { available: true, on: false, how: "path", path: "C:\\Users\\someone\\AppData\\Local\\Thoth", onPath: false };
+    apps.terminalRefuses = null;
+    const app = await open();
+    const section = await openSettings(app);
+    const toggle = await section.findByRole("switch", { name: "Use Thoth from the terminal" });
+    await app.user.click(toggle);
+    await waitFor(() => expect(section.getByText("Added ~\\AppData\\Local\\Thoth to your PATH, for you only. Open a new terminal to use thoth.")).toBeTruthy());
+    expect(section.queryByTestId("mcp-terminal-line")).toBeNull();
+    apps.terminalRefuses = Object.assign(new Error("~/.local/bin/thoth is already there and is not Thoth's"), { code: "EEXIST" });
+    await app.user.click(toggle);
+    await waitFor(() => expect(section.getByRole("alert").textContent).toBe("Could not change it: ~/.local/bin/thoth is already there and is not Thoth's"));
+  });
+
+  it("says so in a copy of Thoth without the thoth command", async () => {
+    apps.terminalState = { available: false };
+    const app = await open();
+    const section = await openSettings(app);
+    expect(await section.findByText("This copy of Thoth has no thoth command. The installed app has it.")).toBeTruthy();
+    expect(section.queryByRole("switch", { name: "Use Thoth from the terminal" })).toBeNull();
+  });
+});
+
 describe("A window answers from its open Vault", () => {
   async function seeded() {
     const app = await open();

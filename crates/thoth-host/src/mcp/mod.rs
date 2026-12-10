@@ -24,6 +24,7 @@ pub mod proposals;
 pub mod skill_resources;
 pub mod skills;
 mod socket;
+pub mod terminal;
 pub mod tools;
 
 use crate::EventSink;
@@ -502,6 +503,27 @@ impl Relay {
             status[app]["memories"] = memories::count(app, home, codex_home.as_deref()).json();
         }
         Ok(status)
+    }
+
+    /// `mcp.terminal { on? }` (ADR-0064): `thoth` put on the user's PATH, or taken off it, saying what changed; without
+    /// `on`, what is there now.
+    pub fn terminal(&self, on: Option<bool>, home: Option<&Path>) -> HostResult<Value> {
+        let dir = self.inner.dir.as_deref().ok_or_else(|| HostError::new("UNAVAILABLE", "Connected apps need the app data folder"))?;
+        let home = home.ok_or_else(|| HostError::new("UNAVAILABLE", "Thoth could not find your home folder"))?;
+        let Some(place) = terminal_place(dir, home) else { return Ok(json!({ "available": false })) };
+        match on {
+            None => Ok(terminal::status(&place, user_path())),
+            Some(on) => terminal::turn(&place, on, user_path()),
+        }
+    }
+
+    /// With the AppImage, the copy of `thoth` follows the app's own after an update (on each start, while it is on).
+    pub fn refresh_terminal(&self, home: Option<&Path>) {
+        if let (Some(dir), Some(home)) = (self.inner.dir.as_deref(), home)
+            && let Some(place) = terminal_place(dir, home)
+        {
+            terminal::refresh(&place);
+        }
     }
 
     fn install_setup<'a>(&self, home: Option<&'a Path>) -> HostResult<(install::Setup, &'a Path)> {
@@ -1335,6 +1357,38 @@ fn load(dir: &Path) -> Settings {
     settings.apps.truncate(MAX_APPS);
     settings.spaces.truncate(MAX_SPACES);
     settings
+}
+
+/// What `thoth status` reads while Thoth may be closed (ADR-0064): the switches in `dir`'s `settings.json`, and whether
+/// `app` was allowed (`null`: not asked yet). Never a Private Space.
+pub fn switches(dir: &Path, app: &str) -> Value {
+    let settings = load(dir);
+    let allowed = settings.apps.iter().find(|a| a.name == app).map(|a| a.allowed);
+    json!({ "enabled": settings.enabled, "closed": settings.closed, "memories": settings.memories, "allowed": allowed })
+}
+
+/// The bundled `thoth` next to this program, and this app's own AppImage on Linux.
+fn terminal_place<'a>(dir: &'a Path, home: &'a Path) -> Option<terminal::Place<'a>> {
+    let exe = std::env::current_exe().ok()?;
+    let appimage = if cfg!(target_os = "linux") { std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file()) } else { None };
+    Some(terminal::Place {
+        home,
+        dir,
+        program: exe.parent()?.join(terminal::PROGRAM),
+        appimage,
+        path: std::env::var_os("PATH"),
+        shell: std::env::var("SHELL").ok(),
+    })
+}
+
+#[cfg(windows)]
+fn user_path() -> &'static dyn terminal::UserPath {
+    &terminal::Registry
+}
+
+#[cfg(not(windows))]
+fn user_path() -> &'static dyn terminal::UserPath {
+    &terminal::NoUserPath
 }
 
 /// Makes `dir` (and its parents) and checks it is a real folder of this user, readable by nobody else (`0700`).

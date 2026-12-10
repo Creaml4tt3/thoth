@@ -118,6 +118,7 @@
     "allow-mcp-install",
     "allow-mcp-setupStatus",
     "allow-mcp-spaceLabel",
+    "allow-mcp-terminal",
     "allow-diag-report",
     "allow-diag-collect",
     "allow-diag-settings",

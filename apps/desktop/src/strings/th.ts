@@ -701,6 +701,22 @@ export const th: DesktopStrings = {
       off: "ลบลิงก์แล้ว", // REVIEW
       failed: (message) => `ลิงก์สกิลไม่ได้: ${message}`, // REVIEW
     },
+    terminal: {
+      title: "เทอร์มินัล", // REVIEW
+      toggle: "ใช้ Thoth จากเทอร์มินัล", // REVIEW
+      hint: "เพิ่มคำสั่ง thoth ให้คุณ และให้สคริปต์หรือเอเจนต์ที่ไม่มี MCP ใช้ได้ Thoth จะถามครั้งเดียวว่าให้ “Thoth CLI” อ่านโน้ตของคุณไหม และทุกการแก้หน้าจะรอให้คุณตรวจก่อน", // REVIEW
+      linked: (path) => `เพิ่ม ${path} แล้ว เป็นลิงก์ไปยังคำสั่ง thoth ของ Thoth`, // REVIEW
+      copied: (path) => `คัดลอกคำสั่ง thoth ของ Thoth ไปไว้ที่ ${path} แล้ว`, // REVIEW
+      added: (folder) => `เพิ่ม ${folder} ใน PATH ของคุณแล้ว (เฉพาะบัญชีคุณ) เปิดเทอร์มินัลใหม่เพื่อใช้ thoth`, // REVIEW
+      already: (path) => `มี thoth อยู่แล้วที่ ${path}`, // REVIEW
+      madeFolder: (folder) => `สร้างโฟลเดอร์ ${folder} แล้ว`, // REVIEW
+      removed: (path) => `ลบ ${path} แล้ว`, // REVIEW
+      removedPath: (folder) => `เอา ${folder} ออกจาก PATH ของคุณแล้ว`, // REVIEW
+      nothing: "ไม่มีอะไรให้ลบ Thoth ยังไม่ได้เพิ่ม thoth", // REVIEW
+      notOnPath: (profile) => `เทอร์มินัลของคุณยังไม่หาคำสั่งใน ~/.local/bin เพิ่มบรรทัดนี้ใน ${profile} แล้วเปิดเทอร์มินัลใหม่:`, // REVIEW
+      failed: (message) => `เปลี่ยนไม่ได้: ${message}`, // REVIEW
+      unavailable: "Thoth ชุดนี้ไม่มีคำสั่ง thoth แอปที่ติดตั้งแล้วมี", // REVIEW
+    },
     folderPrompt: {
       title: "จะให้เอเจนต์ใช้โฟลเดอร์ไหนเก็บความจำ", // REVIEW
       body: (space) =>
