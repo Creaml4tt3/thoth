@@ -35,7 +35,24 @@ export const en = {
       open: "Open",
       another: "Choose another folder",
     },
-    recent: "Recent",
+    /**
+     * Where to next? (0.15.0): the screen after leaving a Private Space, or at a launch with recent ones and none open.
+     * The groups, server states and Connect to a server are the space switcher's words (shell.switcher).
+     */
+    whereNext: {
+      title: "Where to next?",
+      lede: "Your Private Spaces on this computer and the workspaces you share with a team.",
+      /** Beside the Private Space this window just closed. */
+      justLeft: "Just left",
+      newSpace: "New Private Space",
+      openFolder: "Open a folder",
+      /** A server's group, for screen readers: its name and its state. */
+      server: (name: string, state: string) => `${name}, ${state}`,
+      /** The one row of a signed-out server. */
+      signIn: (server: string) => `Sign in to ${server}`,
+      connectLede: "Enter the address your team gave you. You sign in on the next step.",
+      connectButton: "Connect",
+    },
     ready: "Ready",
     /** "<b>folder</b> is now a Private Space. …" */
     readyLede: " is now a Private Space. Everything you write here is a Markdown file in that folder.",

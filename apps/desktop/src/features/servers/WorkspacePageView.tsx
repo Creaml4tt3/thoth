@@ -19,7 +19,7 @@ import { ServerCard } from "./ServersSettings.tsx";
  * signing in again over the open page through the host, and copying or moving the page into the Private Space.
  */
 export function WorkspacePageView({ target, onTransfer }: { target: WorkspacePageRef; onTransfer?: (target: TransferTarget) => void }) {
-  const { servers, openWorkspacePage, openSettings, notifications } = useSession();
+  const { servers, openWorkspacePage, openSettings, notifications, options } = useSession();
   const t = useDesktopStrings().servers;
   const tt = useDesktopStrings().transfer;
   const directory = useSyncExternalStore(servers.subscribe, servers.getState);
@@ -80,7 +80,7 @@ export function WorkspacePageView({ target, onTransfer }: { target: WorkspacePag
       {signingIn && signedOut && entry && (
         <Modal title={t.signInTo(entry.info.label)} onClose={() => setSigningIn(false)}>
           <p className="muted">{t.editsStay}</p>
-          <ServerCard info={entry.info} error={null} directory={servers} signInOnly />
+          <ServerCard info={entry.info} error={null} directory={servers} starter={options.starterServer} signInOnly />
         </Modal>
       )}
     </>
