@@ -1462,6 +1462,21 @@ export const en = {
       space: (name: string) => `the new Private Space “${name}”`,
     },
 
+    /** "Remove what was imported" (asks first) and Undo after Done: one for the whole import; pages edited since stay. */
+    undo: {
+      remove: "Remove what was imported…",
+      title: (n: number) => (n === 1 ? "Remove the imported item?" : `Remove the ${n} imported items?`),
+      body: (where: string) => `Thoth takes out only what this import added to ${where}. Pages you edited since stay. Your other pages and the source are not touched.`,
+      keep: "Keep them",
+      confirm: (n: number) => (n === 1 ? "Remove 1 item" : `Remove ${n} items`),
+      done: (n: number, where: string) => (n === 1 ? `Imported 1 item into ${where}.` : `Imported ${n} items into ${where}.`),
+      undo: "Undo",
+      working: "Taking out the import…",
+      removed: (n: number) => (n === 1 ? "Took out 1 imported item." : `Took out ${n} imported items.`),
+      kept: (names: string[], more: number) => `${names.length + more === 1 ? "A page you edited since stays" : "Pages you edited since stay"}: ${names.map((n) => `“${n}”`).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`,
+      failed: (message: string) => `The import could not be taken out: ${message}`,
+    },
+
     /** Explanations for the warning codes the importers and pipeline emit. */
     warnings: {
       unresolved_link: { title: "Links to pages that are not in the import", explanation: "These links point at something that was not part of the export. They are left exactly as written and will work if you import that page later." },

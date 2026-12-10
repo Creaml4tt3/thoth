@@ -17,6 +17,8 @@ import {
   type ImportProvider,
   type ImportReport,
   type ImportSource,
+  undoImport,
+  type UndoReport,
 } from "@thoth/importer-core";
 import type { ImportSourceKind } from "@thoth/domain";
 import type { Vault } from "@thoth/local-store";
@@ -53,6 +55,8 @@ export interface ImportService {
   cancel(jobId: string): void;
   /** Jobs that did not finish (any state but `completed`). */
   listJobs(): Promise<ImportManifest[]>;
+  /** Takes the whole job back out: every file it wrote that is unchanged since; edited ones stay (`kept`). */
+  undo(jobId: string): Promise<UndoReport>;
   /** The same service on another Private Space: an import into a new one runs there. */
   forVault(vault: Vault): ImportService;
 }
@@ -134,6 +138,8 @@ export function createImportService(vault: Vault, openSource: OpenSource, option
       if (await (options.shared?.() ?? false)) return [];
       return (await listManifests(vault.fs)).filter((m) => m.state !== "completed").sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
     },
+
+    undo: (jobId) => undoImport(vault, jobId),
 
     // A new Private Space is open in this window only, so it is never shared.
     forVault: (other) => createImportService(other, openSource, { ...(onFinished ? { onFinished } : {}) }),

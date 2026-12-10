@@ -4,6 +4,8 @@ import { folderExists, freeImportRoot, type ImportManifest, type ImportReport } 
 import { Vault } from "@thoth/local-store";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
+import { toast } from "@thoth/app-ui/ui/toast.ts";
+import { stripExtension } from "@thoth/domain";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings, type DesktopStrings } from "../../strings/index.ts";
 import { checkDestination, sourceKindFor, STEPS, type Format, type Step, type System } from "./model.ts";
@@ -22,14 +24,15 @@ interface Props {
   onOpenPage(path: string): void;
 }
 
-/** Where a run writes: a folder of this Private Space, or a new Private Space opened for it (closed with the wizard). */
+/** Where a run writes: a folder of this Private Space, or a new Private Space (opened for each run, resume or undo). */
 interface Target {
   kind: DestKind;
-  /** The vault folder ("" is a new space's top level), or the new space's folder on disk. */
+  /** The vault folder, or the new space's folder on disk (the import goes to its top level). */
   root: string;
-  service: ImportService;
-  close?: () => Promise<void>;
 }
+
+/** Edited pages a message names; the rest are counted. */
+const NAMED = 3;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** `a` is `b`, or one holds the other: a new Private Space must not sit inside this one, nor around it. */
@@ -54,7 +57,7 @@ export function headline(report: ImportReport, t: DesktopStrings["wizard"]["repo
  * step (`useStepGuard`), and a pick, a start or a resume runs one at a time.
  */
 export function ImportWizard({ onClose, onOpenFolder }: Props) {
-  const { platform, importService: service, revision, vault, connection, registerLeave, switchVault } = useSession();
+  const { platform, importService: service, revision, vault, connection, registerLeave, switchVault, refresh } = useSession();
   const w = useDesktopStrings().wizard;
   const { view, start, resume, cancel, reset } = useImportRun();
   const [step, setStep] = useState<Step>("source");
@@ -71,6 +74,7 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
   const [preparing, setPreparing] = useState(false);
   const [into, setInto] = useState<Target | null>(null);
   const [asking, setAsking] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const scanRef = useRef<ScanResult | null>(null);
   scanRef.current = scan;
   const target = useRef<Target | null>(null);
@@ -81,21 +85,16 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
   const leave = useRef<{ answer: Promise<boolean>; resolve(stop: boolean): void } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
-  const release = useCallback(async () => {
-    const held = target.current;
-    target.current = null;
-    await settled.current;
-    await held?.close?.().catch(() => undefined);
-  }, []);
+  const live = useRef(true);
 
-  // An unrun scan holds the source open, and a new Private Space is open for the run: both close with the wizard.
+  // An unrun scan holds the source open; release it when the wizard goes away.
   useEffect(
     () => () => {
+      live.current = false;
       const held = scanRef.current;
       if (held && held.manifest.state === "planned") void service.discard(held);
-      void release();
     },
-    [service, release],
+    [service],
   );
   // Focus goes to the step's heading: when the wizard opens, after the opener is done with focus (a closing palette
   // gives it back); on each new step, in that step's own commit, so a key pressed on its button is never taken by a
@@ -171,25 +170,33 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
     }
   };
 
-  /** Opens the new Private Space for the run. Nothing is written into a folder that holds anything. */
-  const openSpace = async (root: string): Promise<Target> => {
+  /** Opens a new Private Space for one run, resume or undo. A `fresh` one must be empty: nothing is added to a folder that holds anything. */
+  const openSpace = async (root: string, fresh: boolean): Promise<{ service: ImportService; close(): Promise<void> }> => {
     const opened = await platform.openVault(root);
     try {
-      const entries = (await opened.fs.list("")).filter((e) => e.name !== ".thoth" && e.name !== ".DS_Store");
-      if (entries.length > 0 || opened.shared) throw new Error(w.where.notEmpty);
-      const { vault: other } = await Vault.open({ fs: opened.fs, sql: opened.sql });
+      const entries = fresh ? (await opened.fs.list("")).filter((e) => e.name !== ".thoth" && e.name !== ".DS_Store") : [];
+      if (entries.length > 0 || (fresh && opened.shared)) throw new Error(w.where.notEmpty);
+      // Recovery is for whoever opens the space to work in it; this handle only runs the import's own steps.
+      const { vault: other } = await Vault.open({ fs: opened.fs, sql: opened.sql, recover: false });
       return {
-        kind: "space",
-        root,
         service: service.forVault(other),
         close: async () => {
           await other.close().catch(() => undefined);
-          await opened.close();
+          await opened.close().catch(() => undefined);
         },
       };
     } catch (e) {
       await opened.close().catch(() => undefined);
       throw e;
+    }
+  };
+  const withService = async <T,>(run: Target, act: (on: ImportService) => Promise<T>): Promise<T> => {
+    if (run.kind === "folder") return act(service);
+    const opened = await openSpace(run.root, false);
+    try {
+      return await act(opened.service);
+    } finally {
+      await opened.close();
     }
   };
 
@@ -199,23 +206,30 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
     busy.current = true;
     setError(null);
     setPreparing(true);
-    let run: Target | null = null;
+    let opened: Awaited<ReturnType<typeof openSpace>> | null = null;
     try {
+      let on = service;
+      let run: Target;
       if (dest === "folder") {
         // Checked again at the press: if the name was taken meanwhile, the new name shows and nothing starts.
         const root = await freeImportRoot(exists, final.want);
         if (root !== final.root) return setFinal({ ok: true, root, want: final.want });
-        run = { kind: "folder", root, service };
-      } else run = await openSpace(final.root);
-      const planned = await run.service.replan(held, { destinationRoot: run.kind === "folder" ? run.root : "", conflictPolicy: "rename", addIdentityFrontmatter: identity });
-      await release();
+        run = { kind: "folder", root };
+      } else {
+        opened = await openSpace(final.root, true);
+        on = opened.service;
+        run = { kind: "space", root: final.root };
+      }
+      const planned = await on.replan(held, { destinationRoot: run.kind === "folder" ? run.root : "", conflictPolicy: "rename", addIdentityFrontmatter: identity });
       target.current = run;
       setInto(run);
       setScan(planned);
       setStep("run");
-      settled.current = start(planned, run.service);
+      const close = opened?.close;
+      opened = null;
+      settled.current = start(planned, on).finally(() => close?.());
     } catch (e) {
-      if (run !== null && target.current !== run) await run.close?.().catch(() => undefined);
+      await opened?.close();
       setError(message(e));
     } finally {
       setPreparing(false);
@@ -226,8 +240,7 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
   const resumeJob = async (job: ImportManifest) => {
     if (busy.current || view.status === "running") return;
     await drop();
-    await release();
-    const run: Target = { kind: "folder", root: job.options.destinationRoot, service };
+    const run: Target = { kind: "folder", root: job.options.destinationRoot };
     target.current = run;
     setInto(run);
     setStep("run");
@@ -236,10 +249,48 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
 
   const importOther = () => {
     const run = target.current;
-    if (!run || !view.jobId || view.status === "running") return;
+    const jobId = view.jobId;
+    if (!run || !jobId || view.status === "running") return;
     setStep("run");
-    settled.current = resume(view.jobId, view.destinationRoot, run.service);
+    settled.current = withService(run, (on) => resume(jobId, view.destinationRoot, on)).catch(() => undefined);
   };
+
+  /**
+   * Takes the whole import back out (one Undo, over every run of the job; DECISIONS.md, Import): only files that still
+   * have the bytes it wrote. Pages edited since stay and are named. The wizard, if it still shows that job, starts over.
+   */
+  const takeOut = async (run: Target, jobId: string) => {
+    const id = `import:${jobId}`;
+    toast(w.undo.working, { kind: "loading", id });
+    try {
+      const report = await withService(run, (on) => on.undo(jobId));
+      await refresh().catch(() => undefined);
+      const names = report.kept.map((path) => stripExtension(tail(path)));
+      const kept = names.length > 0 ? w.undo.kept(names.slice(0, NAMED), Math.max(0, names.length - NAMED)) : "";
+      toast([w.undo.removed(report.removed.length), kept].filter(Boolean).join(" "), { kind: "info", id });
+      if (live.current && target.current === run) void again();
+    } catch (e) {
+      toast(w.undo.failed(message(e)), { kind: "error", id });
+    }
+  };
+  const remove = () => {
+    const run = target.current;
+    setRemoving(false);
+    if (run && view.jobId) void takeOut(run, view.jobId);
+  };
+
+  // A whole import that came in offers Undo, on a toast that names where it went. A newer choice about it (Undo, Remove)
+  // takes the toast's id, so this Undo cannot run twice.
+  const offered = useRef<string | null>(null);
+  useEffect(() => {
+    const report = view.report;
+    const run = target.current;
+    if (!report || !run || report.state !== "completed" || !report.undoable || offered.current === report.jobId) return;
+    const total = report.imported.pages + report.imported.attachments + report.imported.databases;
+    if (total === 0) return;
+    offered.current = report.jobId;
+    toast(w.undo.done(total, whereText(run)), { kind: "success", id: `import:${report.jobId}`, actions: [{ label: w.undo.undo, undo: true, onClick: () => void takeOut(run, report.jobId) }] });
+  });
 
   // Move to Done when a run settles.
   useEffect(() => {
@@ -285,8 +336,8 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
   const again = async () => {
     reset();
     setInto(null);
+    target.current = null;
     await drop();
-    await release();
     setSpace(null);
     setDest("folder");
     setError(null);
@@ -404,6 +455,7 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
               onOpen={open}
               onOther={importOther}
               onAgain={() => void again()}
+              {...(view.report.undoable ? { onRemove: () => setRemoving(true) } : {})}
               guard={guard}
             />
           ) : (
@@ -425,6 +477,22 @@ export function ImportWizard({ onClose, onOpenFolder }: Props) {
               </Button>
               <Button variant="danger" data-guard="" onClick={() => answerLeave(true)}>
                 {w.leave.stop}
+              </Button>
+            </div>
+          </Modal>,
+          document.body,
+        )}
+      {removing &&
+        view.report &&
+        createPortal(
+          <Modal title={w.undo.title(view.report.imported.pages + view.report.imported.attachments + view.report.imported.databases)} onClose={() => setRemoving(false)}>
+            <p>{w.undo.body(whereText(into))}</p>
+            <div className="modal-actions">
+              <Button variant="quiet" data-autofocus="" onClick={() => setRemoving(false)}>
+                {w.undo.keep}
+              </Button>
+              <Button variant="danger" data-guard="" onClick={remove}>
+                {w.undo.confirm(view.report.imported.pages + view.report.imported.attachments + view.report.imported.databases)}
               </Button>
             </div>
           </Modal>,

@@ -7,9 +7,10 @@ import type { Guard } from "../guard.ts";
 
 /**
  * Step 5, Done: the report, and what is next. A run that stopped or failed part-way keeps what came in and offers
- * "Import the other N" (a resume of the same job). The source was only read.
+ * "Import the other N" (a resume of the same job), and "Remove what was imported…" (asks first). The source was only
+ * read.
  */
-export function Report({ report, where, openLabel, openName, onOpen, onOther, onAgain, guard }: {
+export function Report({ report, where, openLabel, openName, onOpen, onOther, onAgain, onRemove, guard }: {
   report: ImportReport;
   /** Where the import went, as it reads in a sentence. */
   where: string;
@@ -18,6 +19,8 @@ export function Report({ report, where, openLabel, openName, onOpen, onOther, on
   onOpen(): void;
   onOther(): void;
   onAgain(): void;
+  /** Absent where the job's record cannot say what it wrote. */
+  onRemove?: () => void;
   guard: Guard;
 }) {
   const w = useDesktopStrings().wizard;
@@ -52,6 +55,11 @@ export function Report({ report, where, openLabel, openName, onOpen, onOther, on
       <WarningKinds warnings={report.warnings} {...(report.left > 0 ? { extra: { skip: t.notYet(report.left) } } : {})} />
       <p className="wz-safe">{t.safe}</p>
       <div className="wz-actions">
+        {onRemove && total > 0 && report.left > 0 && (
+          <Button variant="ghost" onClick={guard(onRemove)}>
+            {w.undo.remove}
+          </Button>
+        )}
         <Button variant="ghost" onClick={guard(onAgain)}>
           {t.again}
         </Button>

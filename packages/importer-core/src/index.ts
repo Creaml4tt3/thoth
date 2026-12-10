@@ -9,4 +9,5 @@ export * from "./pipeline.ts";
 export * from "./provider.ts";
 export * from "./source.ts";
 export * from "./ports.ts";
+export * from "./undo.ts";
 export * from "./zip/index.ts";

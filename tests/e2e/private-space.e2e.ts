@@ -161,6 +161,14 @@ test("import an Obsidian ZIP through the wizard, cancel a second import and resu
   };
   expect(await list(join(vault, "Imports/Second"))).toEqual(await list(join(vault, "Imports/First")));
   expect(Buffer.compare(await readFile(join(scratch, "source")), sourceBefore)).toBe(0);
+
+  // One Undo takes out the whole second import, both its runs, through the host: its folder goes, the first stays.
+  const first = await list(join(vault, "Imports/First"));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText(/^Took out \d+ imported items\.$/)).toBeVisible({ timeout: 30_000 });
+  expect((await readdir(join(vault, "Imports"))).sort()).toEqual(["First"]);
+  expect(await list(join(vault, "Imports/First"))).toEqual(first);
+  expect(Buffer.compare(await readFile(join(scratch, "source")), sourceBefore)).toBe(0);
 });
 
 test("Plain mode: type real keystrokes, switch modes, save exact bytes", async ({ page }) => {

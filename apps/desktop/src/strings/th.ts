@@ -1382,6 +1382,20 @@ export const th: DesktopStrings = {
       space: (name) => `Private Space ใหม่ “${name}”`, // REVIEW
     },
 
+    undo: {
+      remove: "เอาสิ่งที่นำเข้าออก…", // REVIEW
+      title: (n) => `เอา ${count(n)} รายการที่นำเข้าออกไหม`, // REVIEW
+      body: (where) => `Thoth จะเอาออกเฉพาะสิ่งที่การนำเข้านี้เพิ่มไว้ใน ${where} หน้าที่คุณแก้ไขหลังจากนั้นจะยังอยู่ หน้าอื่น ๆ และแหล่งที่มาไม่ถูกแตะต้อง`, // REVIEW
+      keep: "เก็บไว้", // REVIEW
+      confirm: (n) => `เอาออก ${count(n)} รายการ`, // REVIEW
+      done: (n, where) => `นำเข้า ${count(n)} รายการไปที่ ${where} แล้ว`, // REVIEW
+      undo: "เลิกทำ", // REVIEW
+      working: "กำลังเอาสิ่งที่นำเข้าออก…", // REVIEW
+      removed: (n) => `เอาออกแล้ว ${count(n)} รายการ`, // REVIEW
+      kept: (names, more) => `หน้าที่คุณแก้ไขหลังนำเข้ายังอยู่: ${names.map((n) => `“${n}”`).join(", ")}${more > 0 ? ` และอีก ${count(more)} หน้า` : ""}`, // REVIEW
+      failed: (message) => `เอาสิ่งที่นำเข้าออกไม่ได้: ${message}`, // REVIEW
+    },
+
     warnings: {
       unresolved_link: { title: "ลิงก์ไปยังหน้าที่ไม่ได้อยู่ในการนำเข้า", explanation: "ลิงก์เหล่านี้ชี้ไปยังสิ่งที่ไม่ได้อยู่ในไฟล์ส่งออก จึงเก็บไว้ตามที่เขียน และจะใช้ได้ถ้านำเข้าหน้านั้นทีหลัง" },
       ambiguous_link: { title: "ลิงก์ที่ตรงกับหลายหน้า", explanation: "ลิงก์เหล่านี้ตรงกับไฟล์มากกว่าหนึ่งไฟล์ Thoth จึงไม่เดา และเก็บไว้ตามเดิม" },

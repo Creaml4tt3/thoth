@@ -31,6 +31,7 @@ import {
 } from "./manifest.ts";
 import type { ImportProvider } from "./provider.ts";
 import { isHiddenEntry, type ImportSource } from "./source.ts";
+import { writtenFiles } from "./undo.ts";
 
 /** Top-level metadata folders never imported regardless of provider (compared case-insensitively). */
 const ALWAYS_SKIP = new Set([".thoth", ".git"]);
@@ -65,6 +66,8 @@ export interface ImportReport {
   failed: { sourcePath: string; error: string }[];
   /** Items not in the vault yet that a resume would bring in (failed ones included): "Import the other N". */
   left: number;
+  /** The job's record lists every file it wrote, with its hash, so the whole import can be taken back out. */
+  undoable: boolean;
   links: LinkStats | undefined;
   warnings: ImportWarning[];
   warningCounts: Record<string, number>;
@@ -672,6 +675,7 @@ export function buildReport(manifest: ImportManifest): ImportReport {
     skipped: manifest.items.filter((i) => i.state === "skipped").length,
     failed: manifest.items.filter((i) => i.state === "failed").map((i) => ({ sourcePath: i.sourcePath, error: i.error ?? "unknown error" })),
     left: manifest.items.filter((i) => i.state !== "committed" && i.state !== "skipped").length,
+    undoable: writtenFiles(manifest) !== null,
     links: manifest.links,
     warnings,
     warningCounts: countWarnings(warnings),

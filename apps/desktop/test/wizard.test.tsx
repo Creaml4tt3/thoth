@@ -209,6 +209,66 @@ describe("import wizard", () => {
     expect(await imported()).toHaveLength(13);
     expect((await imported()).some((p) => / 2\.md$/.test(p))).toBe(false);
     expect(await manifests()).toHaveLength(1);
+
+    // One Undo, on the toast, takes out the whole import: both runs. The page that was there stays, and so does the job's
+    // source; the empty import folder goes.
+    await app.user.click(await screen.findByRole("button", { name: "Undo" }));
+    await screen.findByText("Took out 13 imported items.");
+    expect(await readdir(join(root, "Imports"))).toEqual([]);
+    expect((await readdir(root)).filter((n) => !n.startsWith("."))).toEqual(["Existing.md", "Imports"]);
+    expect(await manifests()).toEqual([]);
+    expect(stepLine().current).toBe("Source");
+  });
+
+  it("Undo after Done keeps a page edited since, names it, and keeps the folder it is in", async () => {
+    const { app } = await fromSettings();
+    await toScan(app);
+    await toWhere(app);
+    await startImport(app);
+    await done();
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    expect(screen.getByText("Imported 13 items into “Imports / obsidian-vault”.")).toBeTruthy();
+    await app.external("Imports/obsidian-vault/Welcome.md", "# Welcome\n\nMine now.\n");
+    await app.user.click(undo);
+    await screen.findByText("Took out 12 imported items. A page you edited since stays: “Welcome”.");
+    expect(await app.read("Imports/obsidian-vault/Welcome.md")).toBe("# Welcome\n\nMine now.\n");
+    expect(await readdir(join(root, "Imports/obsidian-vault"))).toEqual(["Welcome.md"]);
+  });
+
+  it("“Remove what was imported” asks first, with Keep them focused, then takes out exactly what came in", async () => {
+    const hold = holdCommit(5);
+    const { app } = await fromSettings();
+    await toScan(app);
+    await toWhere(app);
+    await startImport(app);
+    await hold.reached;
+    await press(app, screen.getByRole("button", { name: "Stop" }));
+    hold.release();
+    const report = await done();
+    // Stop kept what came in.
+    expect(screen.getByRole("heading", { name: "Imported 5 of 13 items" })).toBeTruthy();
+    // A file someone added meanwhile, in the import's own folder, stays, and so does the folder.
+    await app.external("Imports/obsidian-vault/Added.md", "# Added\n");
+
+    await press(app, within(report).getByRole("button", { name: "Remove what was imported…" }));
+    let dialog = await screen.findByRole("dialog", { name: "Remove the 5 imported items?" });
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Keep them" }));
+    // The confirm ignores a click that lands at once, where the opener was pressed.
+    await app.user.click(within(dialog).getByRole("button", { name: "Remove 5 items" }));
+    expect(screen.getByRole("dialog", { name: "Remove the 5 imported items?" })).toBeTruthy();
+    await app.user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((await readdir(join(root, "Imports/obsidian-vault"), { recursive: true })).filter((p) => /\.(md|png|pdf)$/.test(p))).toHaveLength(6);
+
+    await press(app, within(report).getByRole("button", { name: "Remove what was imported…" }));
+    dialog = await screen.findByRole("dialog", { name: "Remove the 5 imported items?" });
+    await pastGuard();
+    await app.user.click(within(dialog).getByRole("button", { name: "Remove 5 items" }));
+    await screen.findByText("Took out 5 imported items.");
+    expect(await readdir(join(root, "Imports/obsidian-vault"))).toEqual(["Added.md"]);
+    expect(await manifests()).toEqual([]);
+    expect(stepLine().current).toBe("Source");
+    expect(screen.queryByText("Unfinished imports")).toBeNull();
   });
 
   it("cancels mid-run, lists the job as stopped, and Resume completes it without duplicates", async () => {
