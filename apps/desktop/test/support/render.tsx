@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { App, DEFAULT_OPTIONS } from "../../src/app/App.tsx";
 import type { AppOptions } from "../../src/app/context.ts";
 import { createNodePlatform, type NodePlatform } from "./node-platform.ts";
+import { GUARD_MS } from "@thoth/app-ui/ui/guards.ts";
 
 export interface Harness {
   platform: NodePlatform;
@@ -43,6 +44,16 @@ export async function openApp(root: string, options: Partial<AppOptions> = {}, p
     },
     mtime: async (path) => (await stat(join(root, path))).mtimeMs,
   };
+}
+
+/**
+ * A confirm button that just appeared (the folder note's Open, the tour's buttons) takes a pointer click only after
+ * GUARD_MS and once the pointer has left where it was last pressed (ui/guards.ts `armAfter`). user-event never moves
+ * the pointer, so this moves it away and waits the guard out.
+ */
+export async function pastGuard(): Promise<void> {
+  window.dispatchEvent(new MouseEvent("pointermove", { clientX: 4000, clientY: 4000 }));
+  await new Promise((resolve) => setTimeout(resolve, GUARD_MS + 50));
 }
 
 export const editorBox = () => screen.findByRole("textbox", { name: /page content/i });

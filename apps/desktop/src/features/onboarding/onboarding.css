@@ -1,76 +1,113 @@
-.onboarding { min-height: 100%; display: grid; place-items: center; padding: var(--thoth-space-12) var(--thoth-space-6); background: var(--thoth-bg); color: var(--thoth-ink-primary); text-align: center; }
-.onboarding-inner { max-width: 620px; display: grid; gap: var(--thoth-space-4); justify-items: center; animation: thoth-rise-in var(--thoth-dur-slow) var(--thoth-ease-out); }
-.onboarding-wizard { place-items: start center; text-align: left; }
-.display { font: var(--thoth-text-display); letter-spacing: var(--thoth-tracking-display); display: flex; gap: 0.22em; justify-content: center; align-items: center; flex-wrap: wrap; }
-.onboarding-title { margin-bottom: var(--thoth-space-2); }
-.lede { max-width: 540px; font: var(--thoth-text-body); color: var(--thoth-ink-secondary); }
-.ctas { display: flex; gap: var(--thoth-space-3); justify-content: center; margin: var(--thoth-space-2) 0; flex-wrap: wrap; }
-/* The two ways in are the shared buttons at the top bar's height. */
-.onboarding .btn { min-height: var(--thoth-bar); padding: 0 var(--thoth-space-6); }
-/* A group label; Thai gets no tracking and no capitals (the tokens, spec 3.2). */
+/* The first screen, the Ready screen and the import before the first page (0.15.0): one rounded page floating on the
+   tinted, grained sidebar ground, like the frame's page. 4 px grid, 32 px buttons (the shared .btn), 12 px page
+   corners, the wide press for the wide rows, no pointing hand. The ibis stands under tonight's moon; Moon is kept for
+   the one main action. */
+.onboarding { box-sizing: border-box; min-height: 100%; display: grid; padding: var(--thoth-space-2); background: var(--thoth-bg-sidebar) url("@thoth/app-ui/textures/grain-paper.png") 0 0 / 128px 128px; color: var(--thoth-ink-primary); font: var(--thoth-text-ui); --first-glow: none; --first-moon-lit: color-mix(in srgb, var(--thoth-accent) 24%, var(--thoth-bg)); --first-moon-dark: color-mix(in srgb, var(--thoth-ink-primary) 4%, transparent); }
+[data-theme="night"] .onboarding { background-image: url("@thoth/app-ui/textures/grain-night.png"); --first-glow: radial-gradient(60% 50% at 50% 34%, color-mix(in srgb, var(--thoth-moon) 9%, transparent), transparent 70%); --first-moon-lit: color-mix(in srgb, var(--thoth-ink-primary) 92%, transparent); --first-moon-dark: color-mix(in srgb, var(--thoth-ink-primary) 5%, transparent); }
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] .onboarding { background-image: url("@thoth/app-ui/textures/grain-night.png"); --first-glow: radial-gradient(60% 50% at 50% 34%, color-mix(in srgb, var(--thoth-moon) 9%, transparent), transparent 70%); --first-moon-lit: color-mix(in srgb, var(--thoth-ink-primary) 92%, transparent); --first-moon-dark: color-mix(in srgb, var(--thoth-ink-primary) 5%, transparent); }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active), print { .onboarding { background-image: none !important; --first-glow: none !important; } }
+/* macOS draws the window buttons over the page (ADR-0063): they sit on the ground, above the page. */
+html[data-titlebar="overlay"] .onboarding { padding-top: var(--thoth-bar); }
+
+/* The page: its content fades in once (no rise, no slide). */
+.onboarding-panel { min-width: 0; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg); box-shadow: var(--thoth-shadow-panel); animation: thoth-fade-in var(--thoth-dur-base) var(--thoth-ease-out) both; }
+
+/* A group label; Thai gets no tracking and no capitals (the tokens, spec 3.2). Shared with the import wizard. */
 .label { font: var(--thoth-text-label); letter-spacing: var(--thoth-tracking-label); text-transform: var(--thoth-label-case); color: var(--thoth-ink-tertiary); }
-.recent { width: min(520px, 100%); text-align: left; display: grid; gap: var(--thoth-space-2); margin-top: var(--thoth-space-6); }
-.recent ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--thoth-space-1); }
-/* Hover shows at once and fades out; a pointer press shrinks it like a wide control (spec 3.5). */
-.recent-item { width: 100%; display: grid; gap: var(--thoth-space-1); text-align: left; padding: var(--thoth-space-2) var(--thoth-space-3); border-radius: var(--thoth-radius-md); border: 1px solid var(--thoth-outline); background: var(--thoth-bg-container); transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
-.recent-item:hover:not(:disabled) { background: var(--thoth-bg-hover); transition: transform var(--thoth-dur-release) var(--thoth-ease-out); }
-.recent-item:active:not(:disabled, :focus-visible) { transform: scale(var(--thoth-press-wide)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
-.recent-item b { font-weight: 550; }
-.recent-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* First screen (2026-11-16): the site's hero in the app. The hooded ibis stands on a Moon stage with its moon behind
-   it; the copy beside it is the site's headline and the two ways in as cards. Follows the theme (paper or black), with
-   the same grain as the shell. Under 860px the stage sits above the copy. */
-.onboarding-first { display: grid; grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.1fr); gap: clamp(28px, 5vw, 72px); align-items: center; place-items: center stretch; padding: clamp(28px, 5vh, 64px) max(clamp(20px, 5vw, 64px), calc((100% - 1180px) / 2)); text-align: left; background-image: url("@thoth/app-ui/textures/grain-paper.png"); background-size: 128px 128px; }
-[data-theme="night"] .onboarding-first { background-image: url("@thoth/app-ui/textures/grain-night.png"); }
-@media (prefers-color-scheme: dark) { [data-theme="system"] .onboarding-first { background-image: url("@thoth/app-ui/textures/grain-night.png"); } }
-
-.first-stage { position: relative; align-self: stretch; min-height: 420px; max-height: 640px; border-radius: var(--thoth-radius-xl); overflow: hidden; background: var(--thoth-stage); box-shadow: var(--thoth-shadow-stage); animation: thoth-fade-in var(--thoth-dur-slow) var(--thoth-ease-out); }
-.first-moon { position: absolute; width: 78%; aspect-ratio: 1; left: 50%; top: 14%; translate: -50% 0; border-radius: 50%; background: var(--thoth-stage-moon); }
-.first-ibis { position: absolute; left: 50%; bottom: -2%; height: 92%; width: auto; translate: -50% 0; filter: drop-shadow(var(--thoth-shadow-ibis)); animation: thoth-ibis-in var(--thoth-dur-slow) var(--thoth-ease-out) both; }
-@keyframes thoth-ibis-in { from { opacity: 0; transform: translateY(calc(var(--thoth-shift) * 3)); } }
-
-.first-copy { display: grid; gap: var(--thoth-space-4); justify-items: start; max-width: 560px; animation: thoth-rise-in var(--thoth-dur-slow) var(--thoth-ease-out) both; }
-.first-brand { display: inline-flex; align-items: center; gap: var(--thoth-space-2); font: var(--thoth-text-h3); line-height: 1; letter-spacing: var(--thoth-tracking-heading); color: var(--thoth-ink-primary); }
+/* First screen: the copy on the left, the stage on the right; under 860 px the stage is a band above the copy. */
+.first-panel { display: grid; grid-template-columns: minmax(0, 520px) minmax(300px, 480px); justify-content: center; gap: var(--thoth-space-16); align-items: center; padding: var(--thoth-space-10); }
+.first-copy { display: grid; gap: var(--thoth-space-4); justify-items: start; min-width: 0; }
+.first-brand { display: inline-flex; align-items: center; gap: var(--thoth-space-2); margin: 0; font: 600 14px / 20px var(--thoth-font-sans); letter-spacing: var(--thoth-tracking-heading); }
 .first-brand .mark { color: var(--thoth-accent); }
-.first-title { margin: var(--thoth-space-1) 0 0; font: var(--thoth-text-display); font-weight: 700; letter-spacing: var(--thoth-tracking-display); color: var(--thoth-ink-primary); }
+.first-title { margin: var(--thoth-space-2) 0 0; font: 600 clamp(36px, 4.4vw, 48px) / 1.08 var(--thoth-font-sans); letter-spacing: var(--thoth-tracking-h1); color: var(--thoth-ink-primary); }
 .first-title span { display: block; }
-.first-title span + span { color: var(--thoth-accent); }
-.first-lede { max-width: 480px; font: var(--thoth-text-body); color: var(--thoth-ink-secondary); }
+.first-title span + span { color: var(--thoth-ink-tertiary); }
+.first-lede { margin: 0; max-width: 460px; font: 400 15px / 1.6 var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
+.first-lede b { font-weight: 600; color: var(--thoth-ink-primary); }
 
-.first-choices { width: 100%; display: grid; gap: var(--thoth-space-2); margin-top: var(--thoth-space-1); }
-/* A card: hover lifts it at once and fades out; a pointer press shrinks it like a wide control (spec 3.5). */
-.first-choice { position: relative; display: grid; gap: var(--thoth-space-1); padding: var(--thoth-space-4) var(--thoth-space-12) var(--thoth-space-4) var(--thoth-space-6); border-radius: var(--thoth-radius-lg); border: 1px solid var(--thoth-border-strong); background: var(--thoth-bg-container); color: var(--thoth-ink-primary); transition: transform var(--thoth-dur-hover) var(--thoth-ease-out), border-color var(--thoth-dur-hover) var(--thoth-ease-out); }
-.first-choice:has(.first-choice-title:hover:not(:disabled)) { transform: translateY(-1px); border-color: var(--thoth-accent); transition: none; }
-.first-choice:has(.first-choice-title:active:not(:disabled, :focus-visible)) { transform: scale(var(--thoth-press-wide)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
-.first-choice[data-busy] { opacity: 0.6; }
-.first-choice-main { background: var(--thoth-accent); border-color: var(--thoth-accent); color: var(--thoth-on-accent); }
-/* The button is the title; its ::after covers the card so the whole card is the target. */
-.first-choice-title { all: unset; font: var(--thoth-text-body); font-weight: 600; }
-.first-choice-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.first-choice-title:disabled { cursor: progress; }
-.first-choice:has(.first-choice-title:focus-visible) { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
-.first-choice-main:has(.first-choice-title:focus-visible) { outline-color: var(--thoth-ink-primary); }
-.first-choice-note { font: var(--thoth-text-ui); color: var(--thoth-ink-secondary); }
-.first-choice-main .first-choice-note { color: inherit; opacity: 0.88; }
-.first-choice-arrow { position: absolute; right: var(--thoth-space-6); top: 50%; translate: 0 -50%; font: var(--thoth-text-h3); transition: transform var(--thoth-dur-hover) var(--thoth-ease-out); }
-.first-choice:has(.first-choice-title:hover:not(:disabled)) .first-choice-arrow { transform: translateX(var(--thoth-space-1)); transition: none; }
+/* The two ways in: wide rows, the main one in Moon. The whole row is the button; its name is the title only. Hover
+   shows at once and fades out; a pointer press shrinks it like a wide control (spec 3.5). */
+.first-choices { width: 100%; display: grid; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); }
+.first-choice { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--thoth-space-3); min-height: 64px; padding: var(--thoth-space-3) var(--thoth-space-4) var(--thoth-space-3) var(--thoth-space-3); border: 0; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); font: inherit; text-align: start; transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), opacity var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.first-choice:hover:not(:disabled) { background: var(--thoth-bg-active); transition: transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.first-choice:active:not(:disabled, :focus-visible) { transform: scale(var(--thoth-press-wide)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
+.first-choice:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
+.first-choice:disabled { opacity: 0.6; }
+.first-choice-main { background: var(--thoth-accent); color: var(--thoth-on-accent); }
+.first-choice-main:hover:not(:disabled) { background: var(--thoth-accent); opacity: 0.9; }
+.first-choice-main:focus-visible { outline-color: var(--thoth-ink-primary); }
+.first-choice-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg); color: var(--thoth-ink-secondary); }
+.first-choice-main .first-choice-icon { background: color-mix(in srgb, var(--thoth-on-accent) 16%, transparent); color: inherit; }
+.first-choice-text { display: grid; gap: 2px; min-width: 0; }
+.first-choice-title { font: 600 14px / 20px var(--thoth-font-sans); }
+.first-choice-note { font: 450 13px / 18px var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
+.first-choice-main .first-choice-note { color: inherit; opacity: 0.86; }
+.first-alert { margin: 0; width: 100%; box-sizing: border-box; }
 
-.first-promise { list-style: none; margin: var(--thoth-space-1) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--thoth-space-2) var(--thoth-space-4); font: var(--thoth-text-chrome); color: var(--thoth-ink-tertiary); }
+/* Recent: like the space switcher's "On this Mac" group, name over path, quiet hover, no lines. The rows' hover chip
+   reaches past the edge so their icons and the label sit on the page's one left edge. */
+.recent { box-sizing: border-box; width: calc(100% + var(--thoth-space-4)); display: grid; gap: var(--thoth-space-1); margin: var(--thoth-space-2) calc(var(--thoth-space-2) * -1) 0; }
+.recent-label { margin: 0; padding: 0 var(--thoth-space-2); }
+.recent ul { list-style: none; margin: 0 calc(var(--thoth-space-2) * -1) 0 0; padding: 0 var(--thoth-space-2) 0 0; display: grid; gap: 2px; max-height: 180px; overflow-y: auto; }
+.recent-item { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--thoth-space-3); min-height: 40px; padding: var(--thoth-space-1) var(--thoth-space-2); border: 0; border-radius: var(--thoth-radius-md); background: transparent; color: var(--thoth-ink-secondary); font: inherit; text-align: start; transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.recent-item:hover:not(:disabled) { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); transition: transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.recent-item:active:not(:disabled, :focus-visible) { transform: scale(var(--thoth-press-wide)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
+.recent-item:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
+.recent-item:disabled { opacity: 0.6; }
+.recent-item .icon { flex: none; }
+.recent-text { display: grid; min-width: 0; }
+.recent-text b { font: 550 13px / 18px var(--thoth-font-sans); color: var(--thoth-ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-text span { font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.first-promise { list-style: none; margin: var(--thoth-space-1) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--thoth-space-1) var(--thoth-space-4); font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
 .first-promise li { display: inline-flex; align-items: center; gap: var(--thoth-space-2); }
-.first-promise li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--thoth-accent); }
-.first-label { font: var(--thoth-text-chrome); font-weight: 600; color: var(--thoth-ink-secondary); }
-.onboarding-first .recent { margin-top: var(--thoth-space-2); width: 100%; }
+.first-promise li::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+
+/* The stage: a quiet tinted sheet, tonight's moon, the ibis in front. Moonlight at night only. */
+.first-stage { position: relative; align-self: stretch; min-height: 440px; max-height: 640px; border-radius: var(--thoth-radius-lg); overflow: hidden; background: var(--first-glow), var(--thoth-bg-sidebar); }
+.first-moon { position: absolute; left: 50%; top: 12%; width: 76%; height: auto; aspect-ratio: 1; translate: -50% 0; }
+.moon-disc-lit { fill: var(--first-moon-lit); }
+.moon-disc-dark { fill: var(--first-moon-dark); }
+.first-ibis { position: absolute; left: 50%; bottom: -2%; height: 88%; width: auto; translate: -50% 0; filter: drop-shadow(var(--thoth-shadow-ibis)); }
 
 @media (max-width: 860px) {
-  .onboarding-first { grid-template-columns: 1fr; align-content: start; }
-  .first-stage { min-height: 260px; height: 34vh; width: 100%; }
-  .first-copy { max-width: none; }
+  .first-panel { grid-template-columns: minmax(0, 1fr); justify-content: stretch; align-content: start; gap: var(--thoth-space-6); padding: var(--thoth-space-6); }
+  .first-stage { order: -1; min-height: 0; height: clamp(180px, 30vh, 260px); }
+  .first-moon { top: 8%; width: auto; height: 84%; }
+  .first-ibis { height: 96%; }
 }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active), print { .onboarding-first { background-image: none !important; } }
-@media (forced-colors: active) { .first-stage { background: Canvas; border: 1px solid CanvasText; } .first-choice { border: 1px solid ButtonText; } .first-choice:has(.first-choice-title:focus-visible) { outline-color: Highlight; } }
-/* Thai stacks marks above and below the line: give the big headline room. */
-:lang(th) .first-title { line-height: 1.22; letter-spacing: 0; }
-:lang(th) .first-choice-note, :lang(th) .first-lede { line-height: 1.7; }
-/* macOS draws the window buttons over the page (ADR-0063): the first screen starts under them. */
-html[data-titlebar="overlay"] .onboarding-first { padding-top: max(clamp(28px, 5vh, 64px), calc(var(--thoth-space-2) + var(--thoth-bar))); }
+@media (max-width: 480px) {
+  .first-panel { padding: var(--thoth-space-4); }
+}
+
+/* Ready: one centred column on the same page; the mark sits on tonight's moon. */
+.ready-panel { display: grid; place-items: center; padding: var(--thoth-space-10) var(--thoth-space-6); text-align: center; }
+.ready-inner { display: grid; gap: var(--thoth-space-4); justify-items: center; max-width: 560px; }
+.ready-inner .first-lede { max-width: none; }
+.ready-mark { position: relative; display: grid; place-items: center; width: 88px; height: 88px; color: var(--thoth-accent); }
+.ready-moon { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ready-mark .mark { position: relative; }
+.ready-title { margin: 0; }
+.ready-ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); }
+
+/* The import before the first page, on the same page. */
+.wizard-panel { display: grid; place-items: start center; padding: var(--thoth-space-10) var(--thoth-space-6); text-align: start; overflow: auto; }
+
+/* The folder note, on these screens: the same parts, its two paragraphs spaced on the grid. */
+.onboarding .folder-note p { margin: 0 0 var(--thoth-space-2); color: var(--thoth-ink-secondary); }
+
+/* Thai stacks marks above and below the line: room for them, and no tracking (the tokens). */
+:lang(th) .first-title { line-height: 1.24; }
+:lang(th) .first-lede, :lang(th) .first-choice-note { line-height: 1.7; }
+:lang(th) .first-choice-title, :lang(th) .recent-text b { line-height: 22px; }
+:lang(th) .recent-text span { line-height: 20px; }
+
+@media (forced-colors: active) {
+  .onboarding-panel { border: 1px solid CanvasText; }
+  .first-choice { border: 1px solid ButtonText; }
+  .first-stage { border: 1px solid CanvasText; }
+  .first-choice:focus-visible, .recent-item:focus-visible { outline-color: Highlight; }
+}

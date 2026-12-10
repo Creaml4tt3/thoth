@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildTree } from "../src/features/shell/tree.ts";
 import { displayPath } from "../src/features/settings/path.ts";
 import { createUnavailablePlatform, selectPlatform } from "../src/platform/select.ts";
-import { cleanup, editorBox, openApp, screen, waitFor, within, openSettingsAt } from "./support/render.tsx";
+import { cleanup, editorBox, openApp, pastGuard, screen, waitFor, within, openSettingsAt } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { ALPHA, BETA, seed } from "./support/fixtures.ts";
 import { WELCOME_RECORD } from "../src/features/onboarding/welcome.ts";
@@ -131,7 +131,9 @@ describe("onboarding", () => {
     expect(platform.connections).toHaveLength(0);
     // Open opens it.
     await user.click(screen.getByRole("button", { name: "Start a new Private Space" }));
-    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Open" }));
+    const open = within(await screen.findByRole("dialog")).getByRole("button", { name: "Open" });
+    await pastGuard(); // a click on Open as it appears is the tail of the one on the choice
+    await user.click(open);
     await screen.findByRole("tree", { name: "Pages in this Private Space" });
     expect(platform.connections.map((c) => c.root)).toEqual([root]);
   });
