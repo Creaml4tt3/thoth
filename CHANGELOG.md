@@ -8,6 +8,21 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [0.16.0] - 2026-12-11
+
+### Added
+
+- The `thoth` command. Turn on **Use Thoth from the terminal** in Settings → Connected apps, and scripts and agents without MCP can search, read, recall and remember. It follows the same rules as any connected app, and every page change waits for your review.
+- Settings → Updates → "Install updates when you quit" (off by default): Thoth downloads a new version in the background, checks its signature, and installs it when you quit, after your changes are saved, without opening again. Restart now still works. Not with the Windows .msi installer, which asks for administrator rights.
+
+### Changed
+
+- Each workspace now keeps its own tabs. Choosing a workspace in the space switcher shows its pages, its tabs and its page together, and your Private Space's tabs are waiting when you come back.
+- Settings is one screen in four groups (You, This Private Space, Connections, App) with "Find a setting" on top. Rows keep the name on the left and drop the controls below it in a narrow window. Sign out, Remove server and Delete page history ask first and ignore a stray click, and signing out closes that server's workspace tabs.
+- Import takes five steps: Source, Scan, Where, Import and Done. It always makes a new folder or Private Space and shows its final name ("Recipes (2)") before you start. Stop keeps what came in, and leaving mid-import asks first. One Undo takes out the whole import, even after "Import the other N", and keeps pages you edited since.
+- Deleted pages and Versions say what will happen before you click. Bring back never writes over a page: a taken name comes back as "Name (restored)", and a page whose folder is gone comes back at the top. Every Bring back has Undo, and edits made before an Undo are kept as a "You, before Undo" version.
+- Board: a string dropped where no note shows (on paper, a toast or a card) links nothing and says "Nothing to link here". Each board keeps its zoom and selection when you come back, and "Link to…" and Add note open beside their button and close on Tab, Esc or a click outside.
+
 ## [0.15.1] - 2026-12-10
 
 ### Fixed
@@ -571,6 +586,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
+[0.16.0]: https://github.com/Creaml4tt3/thoth/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/Creaml4tt3/thoth/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/Creaml4tt3/thoth/compare/v0.14.3...v0.15.0
 [0.14.3]: https://github.com/Creaml4tt3/thoth/compare/v0.14.2...v0.14.3
