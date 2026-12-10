@@ -1,0 +1,171 @@
+/* Mock-up (`pnpm proto` only): the first screen and the Ready screen in the 0.15.0 frame. Everything is scoped to
+   `pfr-` classes so it can be deleted with its folder. Values from the 0.15.0 spec, parts 3 and 4: 4 px grid, 32 px
+   buttons, 13 px chrome text, 12 px page corners, press scale .985 for wide controls, no pointing hand. */
+.pfr-ground {
+  --pfr-shadow-panel: 0 0 0 1px rgb(var(--thoth-ink) / 0.07), 0 1px 2px rgb(var(--thoth-ink) / 0.05), 0 8px 28px -12px rgb(var(--thoth-ink) / 0.16);
+  --pfr-moon-lit: color-mix(in srgb, var(--thoth-accent) 24%, var(--thoth-bg));
+  --pfr-moon-dark: rgb(var(--thoth-ink) / 0.035);
+  --pfr-glow: none;
+  --pfr-ease-out: var(--thoth-ease-out);
+  box-sizing: border-box;
+  min-height: 100vh;
+  display: grid;
+  padding: var(--thoth-space-2);
+  background: var(--thoth-bg-sidebar) url("@thoth/app-ui/textures/grain-paper.png") 0 0 / 128px 128px;
+  color: var(--thoth-ink-primary);
+  font: var(--thoth-text-ui);
+}
+[data-theme="night"] .pfr-ground {
+  --pfr-shadow-panel: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 30px -12px rgb(0 0 0 / 0.7);
+  --pfr-moon-lit: rgb(255 243 228 / 0.9);
+  --pfr-moon-dark: rgb(255 255 255 / 0.045);
+  --pfr-glow: radial-gradient(60% 50% at 50% 34%, rgb(255 140 95 / 0.085), transparent 70%);
+  background-image: url("@thoth/app-ui/textures/grain-night.png");
+}
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] .pfr-ground {
+    --pfr-shadow-panel: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 30px -12px rgb(0 0 0 / 0.7);
+    --pfr-moon-lit: rgb(255 243 228 / 0.9);
+    --pfr-moon-dark: rgb(255 255 255 / 0.045);
+    --pfr-glow: radial-gradient(60% 50% at 50% 34%, rgb(255 140 95 / 0.085), transparent 70%);
+    background-image: url("@thoth/app-ui/textures/grain-night.png");
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active), print {
+  .pfr-ground { background-image: none !important; --pfr-glow: none !important; }
+}
+
+/* The page: one rounded sheet floating on the ground, its content faded in once (no rise, no slide). */
+.pfr-panel { min-width: 0; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg); box-shadow: var(--pfr-shadow-panel); animation: thoth-fade-in var(--thoth-dur-base) var(--pfr-ease-out) both; }
+
+/* First screen: copy on the left, the stage on the right; under 860 px the stage is a band above the copy. */
+.pfr-first { display: grid; grid-template-columns: minmax(0, 520px) minmax(300px, 480px); justify-content: center; gap: var(--thoth-space-16); align-items: center; padding: var(--thoth-space-10, 40px); }
+.pfr-copy { display: grid; gap: var(--thoth-space-4); justify-items: start; min-width: 0; }
+.pfr-brand { display: inline-flex; align-items: center; gap: var(--thoth-space-2); margin: 0; font: 600 14px / 20px var(--thoth-font-sans); letter-spacing: -0.01em; }
+.pfr-brand .mark { color: var(--thoth-accent); }
+.pfr-title { margin: var(--thoth-space-2) 0 0; font: 600 clamp(36px, 4.4vw, 48px) / 1.08 var(--thoth-font-sans); letter-spacing: -0.022em; color: var(--thoth-ink-primary); }
+.pfr-title span { display: block; }
+.pfr-title span + span { color: var(--thoth-ink-tertiary); }
+.pfr-lede { margin: 0; max-width: 460px; font: 400 15px / 1.6 var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
+.pfr-lede b { font-weight: 600; color: var(--thoth-ink-primary); }
+
+/* The two ways in: wide rows, the main one in Moon. The whole row is the button; its name is the title only. */
+.pfr-choices { width: 100%; display: grid; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); }
+.pfr-choice { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--thoth-space-3); min-height: 64px; padding: var(--thoth-space-3) var(--thoth-space-4) var(--thoth-space-3) var(--thoth-space-3); border: 0; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); font: inherit; text-align: start; cursor: default; transition: background-color 120ms var(--pfr-ease-out), filter 120ms var(--pfr-ease-out), transform 160ms var(--pfr-ease-out); }
+.pfr-choice:hover:not(:disabled) { background: var(--thoth-bg-active); transition-duration: 0s, 0s, 160ms; }
+.pfr-choice:active:not(:disabled) { transform: scale(0.985); transition-duration: 0s, 0s, 100ms; }
+.pfr-choice:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
+.pfr-choice:disabled { opacity: 0.6; }
+.pfr-choice-main { background: var(--thoth-accent); color: var(--thoth-on-accent); }
+.pfr-choice-main:hover:not(:disabled) { background: var(--thoth-accent); filter: brightness(1.06); }
+.pfr-choice-main:focus-visible { outline-color: var(--thoth-ink-primary); }
+.pfr-choice-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg); color: var(--thoth-ink-secondary); }
+.pfr-choice-main .pfr-choice-icon { background: rgb(255 255 255 / 0.16); color: inherit; }
+.pfr-choice-text { display: grid; gap: 2px; min-width: 0; }
+.pfr-choice-title { font: 600 14px / 20px var(--thoth-font-sans); }
+.pfr-choice-note { font: 450 13px / 18px var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
+.pfr-choice-main .pfr-choice-note { color: inherit; opacity: 0.86; }
+.pfr-alert { margin: 0; width: 100%; box-sizing: border-box; }
+
+/* Recent: like the space switcher's "On this Mac" group, name over path, quiet hover, no lines. */
+.pfr-recent { box-sizing: border-box; width: calc(100% + var(--thoth-space-4)); display: grid; gap: var(--thoth-space-1); margin: var(--thoth-space-2) calc(var(--thoth-space-2) * -1) 0; }
+/* The rows' hover chip reaches past the edge so their icons and the label sit on the page's one left edge. */
+.pfr-label { margin: 0; padding: 0 var(--thoth-space-2); font: 600 11px / 16px var(--thoth-font-sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--thoth-ink-tertiary); }
+:lang(th) .pfr-label { letter-spacing: 0; text-transform: none; font-size: 12px; }
+.pfr-recent ul { list-style: none; margin: 0 calc(var(--thoth-space-2) * -1) 0 0; padding: 0 var(--thoth-space-2) 0 0; display: grid; gap: 2px; max-height: 180px; overflow-y: auto; }
+.pfr-row { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--thoth-space-3); min-height: 40px; padding: var(--thoth-space-1) var(--thoth-space-2); border: 0; border-radius: var(--thoth-radius-md); background: transparent; color: var(--thoth-ink-secondary); font: inherit; text-align: start; cursor: default; transition: background-color 120ms var(--pfr-ease-out), transform 160ms var(--pfr-ease-out); }
+.pfr-row:hover:not(:disabled) { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); transition-duration: 0s, 160ms; }
+.pfr-row:active:not(:disabled) { transform: scale(0.985); transition-duration: 0s, 100ms; }
+.pfr-row:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
+.pfr-row:disabled { opacity: 0.6; }
+.pfr-row svg { flex: none; }
+.pfr-row-text { display: grid; min-width: 0; }
+.pfr-row-text b { font: 550 13px / 18px var(--thoth-font-sans); color: var(--thoth-ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pfr-row-text span { font: 450 12px / 16px var(--thoth-font-sans); color: var(--thoth-ink-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pfr-promise { list-style: none; margin: var(--thoth-space-1) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--thoth-space-1) var(--thoth-space-4); font: 450 12px / 16px var(--thoth-font-sans); color: var(--thoth-ink-tertiary); }
+.pfr-promise li { display: inline-flex; align-items: center; gap: var(--thoth-space-2); }
+.pfr-promise li::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+
+/* The stage: a quiet tinted sheet, tonight's moon, the ibis in front. Moonlight at night only. */
+.pfr-stage { position: relative; align-self: stretch; min-height: 440px; max-height: 640px; border-radius: var(--thoth-radius-lg); overflow: hidden; background: var(--pfr-glow), var(--thoth-bg-sidebar); }
+.pfr-stage-moon { position: absolute; left: 50%; top: 12%; width: 76%; height: auto; aspect-ratio: 1; translate: -50% 0; }
+.pfr-moon-lit { fill: var(--pfr-moon-lit); }
+.pfr-moon-dark { fill: var(--pfr-moon-dark); }
+.pfr-ibis { position: absolute; left: 50%; bottom: -2%; height: 88%; width: auto; translate: -50% 0; filter: drop-shadow(0 16px 20px rgb(60 20 0 / 0.22)); }
+
+@media (max-width: 860px) {
+  .pfr-first { grid-template-columns: minmax(0, 1fr); justify-content: stretch; align-content: start; gap: var(--thoth-space-6); padding: var(--thoth-space-6); }
+  .pfr-stage { order: -1; min-height: 0; height: clamp(180px, 30vh, 260px); }
+  .pfr-stage-moon { top: 8%; width: auto; height: 84%; }
+  .pfr-ibis { height: 96%; }
+  .pfr-copy { max-width: none; }
+}
+
+/* Ready: one centred column on the same page. */
+.pfr-ready { display: grid; place-items: center; padding: var(--thoth-space-10, 40px) var(--thoth-space-6); text-align: center; }
+.pfr-ready-inner { display: grid; gap: var(--thoth-space-4); justify-items: center; max-width: 560px; }
+.pfr-ready-mark { position: relative; display: grid; place-items: center; width: 88px; height: 88px; color: var(--thoth-accent); }
+.pfr-ready-moon { position: absolute; inset: 0; }
+.pfr-ready-mark .mark { position: relative; }
+.pfr-ready-title { margin: 0; }
+.pfr-ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); }
+
+.pfr-wizard { display: grid; place-items: start center; padding: var(--thoth-space-10, 40px) var(--thoth-space-6); text-align: start; overflow: auto; }
+
+/* Buttons on these screens, and in the folder note: 32 px pills, the 0.15.0 press and hover, no pointing hand. */
+.pfr-ground .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--thoth-space-2); height: 32px; padding: 0 var(--thoth-space-4); font: 550 14px / 1 var(--thoth-font-sans); cursor: default; transition: background-color 120ms var(--pfr-ease-out), filter 120ms var(--pfr-ease-out), transform 160ms var(--pfr-ease-out); }
+.pfr-ground .btn:active:not(:disabled) { transform: scale(0.97); transition-duration: 0s, 0s, 100ms; }
+.pfr-ground .btn-primary:hover:not(:disabled) { opacity: 1; filter: brightness(1.06); }
+.pfr-ground .btn-quiet { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
+.pfr-ground .btn-quiet:hover:not(:disabled) { background: var(--thoth-bg-active); }
+.pfr-ground .btn:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
+.pfr-ground .btn-primary:focus-visible { outline-color: var(--thoth-ink-primary); }
+.pfr-ground .btn:disabled { cursor: default; }
+
+/* Working: a small moon that fills once, in place of a spinner. Reduced motion shows it full. */
+.pfr-fill { position: relative; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; overflow: hidden; }
+.pfr-fill::after { content: ""; position: absolute; inset: 0; background: currentColor; clip-path: inset(0 0 0 0); animation: pfr-fill 1.2s var(--pfr-ease-out) both; }
+@keyframes pfr-fill { from { clip-path: inset(0 100% 0 0); } }
+
+/* The folder note, on these screens: raised paper, the same parts. */
+.pfr-ground .modal { gap: var(--thoth-space-4); padding: var(--thoth-space-6); }
+.pfr-ground .modal .folder-note p { margin: 0 0 var(--thoth-space-2); color: var(--thoth-ink-secondary); }
+.pfr-ground .modal .icon-btn { cursor: default; }
+
+/* Thai stacks marks above and below the line. */
+:lang(th) .pfr-title { line-height: 1.24; letter-spacing: -0.005em; }
+:lang(th) .pfr-lede, :lang(th) .pfr-choice-note { line-height: 1.7; }
+:lang(th) .pfr-choice-title, :lang(th) .pfr-row-text b { line-height: 22px; }
+
+@media (forced-colors: active) {
+  .pfr-panel { border: 1px solid CanvasText; }
+  .pfr-choice { border: 1px solid ButtonText; }
+  .pfr-choice:focus-visible, .pfr-row:focus-visible { outline-color: Highlight; }
+}
+
+/* Coming back (0.15.0 space picker): the same groups as the space switcher, as a page. On this computer first, the
+   space just left on top; then each server with its state and its workspaces; then the three ways to add a place. */
+.pfr-title-back { font-size: clamp(30px, 3.4vw, 38px); }
+.pfr-places { width: 100%; display: grid; gap: var(--thoth-space-4); margin-top: var(--thoth-space-2); }
+.pfr-places .pfr-recent { margin-top: 0; }
+.pfr-places .pfr-recent ul { max-height: 200px; }
+.pfr-server { display: flex; align-items: center; gap: var(--thoth-space-2); }
+.pfr-state { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 12px; color: var(--thoth-ink-tertiary); }
+.pfr-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--thoth-success, #3c9a5f); }
+.pfr-badge { margin-inline-start: auto; flex: none; padding: 1px 8px; border-radius: 999px; background: var(--thoth-bg-hover); font: 500 11px / 18px var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
+.pfr-row:hover .pfr-badge { background: var(--thoth-bg); }
+.pfr-actions { display: flex; flex-wrap: wrap; gap: var(--thoth-space-2); padding-top: var(--thoth-space-3); border-top: 1px solid rgb(var(--thoth-ink) / 0.07); }
+.pfr-actions .btn svg { flex: none; }
+.pfr-choice-quiet { background: transparent; box-shadow: inset 0 0 0 1px rgb(var(--thoth-ink) / 0.08); }
+.pfr-choice-quiet .pfr-choice-icon { background: var(--thoth-bg-hover); }
+/* Walking ibis, mirrored so it walks toward the list (a figure faces into the page); a little smaller so the page in
+   its hands stays in the sheet. */
+.pfr-ibis-walk { height: 80%; bottom: 0; translate: -54% 0; scale: -1 1; }
+.pfr-connect { display: grid; gap: var(--thoth-space-4); }
+.pfr-connect p { margin: 0; color: var(--thoth-ink-secondary); }
+.pfr-connect .field { display: grid; gap: var(--thoth-space-1); }
+.pfr-connect-actions { justify-content: space-between; }
+@media (max-width: 860px) {
+  .pfr-ibis-walk { height: 92%; }
+}

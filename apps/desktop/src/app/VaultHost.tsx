@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Vault } from "@thoth/local-store";
 import type { Platform, VaultConnection } from "@thoth/platform";
 import { Intro } from "../features/onboarding/Intro.tsx";
+import { ProtoIntro } from "../features/onboarding/proto/ProtoIntro.tsx";
+import { isProto } from "../platform/proto.ts";
 import { createImportService } from "../features/import/service.ts";
 import { createTransferService } from "../features/transfer/service.ts";
 import { createAgentsService } from "../features/agents/service.ts";
@@ -474,11 +476,13 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
     [platform, connection, vault, options, importService, revision, changedPaths, reveal, registerFlush, flushAll, recent, switchVault, watchError, bump, servers, transfers, agents, assistant, tabs, openFolder, notifications, notificationPrefs, openNotification, updates, windowId, alone, windows],
   );
 
+  const ReadyScreen = isProto() ? ProtoIntro : Intro;
   return (
     <SessionContext.Provider value={session}>
       <PageHostContext.Provider value={pageHost}>
         {showIntro ? (
-          <Intro
+          // The 0.15.0 Ready screen is a mock-up, in the browser prototype only (docs/dev/prototype.md).
+          <ReadyScreen
             onContinue={(welcome) => {
               if (welcome) {
                 // The Welcome pages were just written (ADR-0032): open the first, then the tour, unless it was seen.

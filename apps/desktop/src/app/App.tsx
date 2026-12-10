@@ -4,6 +4,8 @@ import type { Platform, VaultConnection } from "@thoth/platform";
 import { STRINGS, StringsContext } from "@thoth/app-ui/strings/index.ts";
 import { DESKTOP_STRINGS, DesktopStringsContext, LangPreferenceContext, langPreference, resolveLang, setLangPreference, systemLanguages, type LangPreference } from "../strings/index.ts";
 import { Onboarding } from "../features/onboarding/Onboarding.tsx";
+import { ProtoOnboarding } from "../features/onboarding/proto/ProtoOnboarding.tsx";
+import { isProto } from "../platform/proto.ts";
 import { openImportSource } from "../features/import/open-source.ts";
 import { STARTER_SERVER } from "@thoth/app-ui/workspace/starter.ts";
 import { NO_SYSTEM_NOTIFIER } from "@thoth/app-ui/notifications/core.ts";
@@ -174,7 +176,11 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
     [],
   );
 
-  if (!host) return <Onboarding platform={platform} busy={busy} error={error} left={left} onOpen={openRoot} />;
+  if (!host) {
+    // The 0.15.0 first screen is a mock-up, in the browser prototype only (docs/dev/prototype.md).
+    const First = isProto() ? ProtoOnboarding : Onboarding;
+    return <First platform={platform} busy={busy} error={error} left={left} onOpen={openRoot} />;
+  }
   return (
     <>
       <VaultHost

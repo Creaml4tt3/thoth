@@ -1,0 +1,63 @@
+/* Mock-up (`pnpm proto` only): the first-run tour in the 0.15.0 look. Raised paper, 12 px corners, the 0.15.0 menu
+   shadow and no border; 13 px text; 32 px buttons; in at 140 ms from scale .98, a 100 ms fade between steps, no rise
+   or slide. Reduced motion turns both off (ui.css). */
+.ptour {
+  --ptour-shadow: 0 0 0 1px rgb(var(--thoth-ink) / 0.07), 0 10px 30px -8px rgb(var(--thoth-ink) / 0.22);
+  position: fixed;
+  z-index: 65;
+  box-sizing: border-box;
+  width: min(304px, calc(100vw - 16px));
+  padding: var(--thoth-space-4);
+  background: var(--thoth-bg-container);
+  color: var(--thoth-ink-primary);
+  border-radius: var(--thoth-radius-lg);
+  box-shadow: var(--ptour-shadow);
+  font: 450 13px / 20px var(--thoth-font-sans);
+  transform-origin: var(--ptour-origin, top center);
+  animation: ptour-in var(--thoth-dur-fast) var(--thoth-ease-out);
+}
+[data-theme="night"] .ptour { --ptour-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 14px 36px -8px rgb(0 0 0 / 0.75); }
+@media (prefers-color-scheme: dark) { [data-theme="system"] .ptour { --ptour-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 14px 36px -8px rgb(0 0 0 / 0.75); } }
+/* It grows from the side that faces the control. */
+.ptour[data-side="top"] { --ptour-origin: bottom center; }
+.ptour[data-side="right"] { --ptour-origin: center left; }
+.ptour[data-side="left"] { --ptour-origin: center right; }
+@keyframes ptour-in { from { opacity: 0; transform: scale(0.98); } }
+/* Calmer (owner 2026-12-08, "a bit flashy"): the text changes in place with no fade, and the card glides to the next
+   control instead of popping there. Only the first appearance animates. */
+.ptour-step { display: grid; gap: var(--thoth-space-2); }
+.ptour[data-moving] { transition: top 180ms var(--thoth-ease-out), left 180ms var(--thoth-ease-out); }
+
+.ptour-progress { display: flex; align-items: center; gap: var(--thoth-space-2); margin: 0; font: 450 12px / 16px var(--thoth-font-sans); color: var(--thoth-ink-tertiary); font-variant-numeric: tabular-nums; }
+.ptour-moon { flex: none; overflow: visible; }
+.ptour-moon .pfr-moon-dark { fill: none; stroke: currentColor; stroke-width: 1.5px; opacity: 0.7; }
+.ptour-moon .pfr-moon-lit { fill: color-mix(in srgb, var(--thoth-moon) 72%, transparent); }
+.ptour-title { margin: 0; font: 600 14px / 20px var(--thoth-font-sans); letter-spacing: -0.005em; }
+.ptour-body { margin: 0; color: var(--thoth-ink-secondary); overflow-wrap: anywhere; }
+
+.ptour-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); flex-wrap: wrap; }
+.ptour-nav { display: flex; gap: var(--thoth-space-2); margin-inline-start: auto; }
+.ptour .btn { display: inline-flex; align-items: center; height: 32px; padding: 0 var(--thoth-space-4); font: 550 13px / 1 var(--thoth-font-sans); cursor: default; transition: background-color 120ms var(--thoth-ease-out), filter 120ms var(--thoth-ease-out), transform 160ms var(--thoth-ease-out); }
+.ptour .btn:active:not(:disabled) { transform: scale(0.97); transition-duration: 0s, 0s, 100ms; }
+.ptour .btn-primary:hover:not(:disabled) { opacity: 1; filter: brightness(1.06); }
+.ptour .btn-ghost { background: var(--thoth-bg-hover); }
+.ptour .btn-ghost:hover:not(:disabled) { background: var(--thoth-bg-active); }
+.ptour .ptour-skip { padding: 0 var(--thoth-space-3); margin-inline-start: calc(var(--thoth-space-3) * -1); color: var(--thoth-ink-tertiary); }
+.ptour .ptour-skip:hover { color: var(--thoth-ink-primary); }
+.ptour .btn:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
+.ptour .btn-primary:focus-visible { outline-color: var(--thoth-ink-primary); }
+
+/* The control the step is about: a quiet Moon ring just inside its edge (outside would be clipped in the tab strip), no
+   fill. !important: some controls (the tab strip's house) turn their outline off with a more specific rule. */
+[data-ptour-anchor] { outline: 2px solid color-mix(in srgb, var(--thoth-accent) 45%, transparent) !important; outline-offset: -2px !important; border-radius: var(--thoth-radius-md); }
+
+:lang(th) .ptour { line-height: 22px; }
+:lang(th) .ptour-title { line-height: 22px; }
+@media (forced-colors: active) { .ptour { border: 1px solid CanvasText; } [data-ptour-anchor] { outline-color: Highlight; } }
+
+/* Mock-up: the ending card, centred in the window, so the tour closes with a clear "done" instead of vanishing. */
+.ptour-end { top: 50% !important; left: 50% !important; translate: -50% -50%; width: min(340px, calc(100vw - 32px)); padding: var(--thoth-space-6); text-align: center; --ptour-origin: center; }
+.ptour-end .ptour-step { justify-items: center; }
+.ptour-end .ptour-title { font-size: 17px; line-height: 24px; }
+.ptour-end .ptour-actions { justify-content: center; width: 100%; }
+.ptour-end-moon { margin-bottom: var(--thoth-space-1); }

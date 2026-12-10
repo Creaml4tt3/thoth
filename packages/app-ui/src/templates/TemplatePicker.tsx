@@ -3,7 +3,7 @@
  * as the search palette's combobox. Up, Down, Home and End move the highlight, Enter uses it, Escape closes. Options
  * hold no controls, so "Edit" is one button for the highlighted template, after the list.
  */
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Modal } from "../ui/Modal.tsx";
 import { Button } from "../ui/Button.tsx";
 import { searchable } from "../ui/SettingsLayout.tsx";
@@ -27,9 +27,14 @@ interface Props {
   onClose(): void;
   /** Why the last action failed (Edit could not write the starter), shown in the dialog. */
   error?: string | null;
+  /**
+   * Mock-up only (`pnpm proto`, apps/desktop/src/features/templates/proto/): a wide dialog with a preview of the
+   * highlighted template beside the list, the keys under it and a Use button. Absent in the app.
+   */
+  proto?: { aside(current: PickerItem | undefined): ReactNode; use(name: string): string; keys: string };
 }
 
-export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggleStarters, onClose, error = null }: Props) {
+export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggleStarters, onClose, error = null, proto }: Props) {
   const t = useStrings().templates;
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -108,7 +113,7 @@ export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggle
   };
 
   return (
-    <Modal title={t.title} onClose={onClose}>
+    <Modal title={t.title} onClose={onClose} wide={proto !== undefined}>
       <input
         data-autofocus
         className="input template-filter"
@@ -123,11 +128,25 @@ export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggle
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onKeyDown}
       />
-      <div id={listId} role="listbox" aria-label={t.title} className="template-list">
-        {group("yours", t.yours)}
-        {group("starters", t.starters)}
-      </div>
-      {shown.length === 0 && <p className="muted">{items.length === 0 ? t.empty : t.none}</p>}
+      {(() => {
+        const list = (
+          <>
+            <div id={listId} role="listbox" aria-label={t.title} className="template-list">
+              {group("yours", t.yours)}
+              {group("starters", t.starters)}
+            </div>
+            {shown.length === 0 && <p className="muted">{items.length === 0 ? t.empty : t.none}</p>}
+          </>
+        );
+        return proto ? (
+          <div className="tplp-body">
+            <div className="tplp-list">{list}</div>
+            {proto.aside(current)}
+          </div>
+        ) : (
+          list
+        );
+      })()}
       {error && (
         <p role="alert" className="alert alert-danger">
           {error}
@@ -142,6 +161,18 @@ export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggle
         <Button variant="quiet" small onClick={onToggleStarters}>
           {startersHidden ? t.show : t.hide}
         </Button>
+        {proto && (
+          <>
+            <span className="tplp-keys" aria-hidden="true">
+              {proto.keys}
+            </span>
+            {current && (
+              <Button variant="primary" small onClick={() => onPick(current.id)}>
+                {proto.use(current.name)}
+              </Button>
+            )}
+          </>
+        )}
       </div>
     </Modal>
   );

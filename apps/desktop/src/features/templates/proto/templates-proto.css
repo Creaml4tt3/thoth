@@ -1,0 +1,128 @@
+/* Mock-up only (`pnpm proto`): the template picker with a preview, and the row on a new page. Every rule is under a
+   .tplp-* class, which only the mock-up renders, so the app's look is unchanged. Tokens only (Papyrus Black). */
+
+/* The picker: list on the left, the page it would start on the right. */
+/* A fixed height, so the dialog never jumps as the preview's length changes. */
+.modal:has(.tplp-body) { width: min(820px, 100%); gap: var(--thoth-space-3); }
+.tplp-body { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: var(--thoth-space-4); height: min(56vh, 460px); }
+.tplp-list { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.tplp-list .template-list { max-height: none; height: 100%; gap: var(--thoth-space-2); align-content: start; }
+/* No transition on the highlight: it follows the pointer at once, so quick moves never leave a trail. */
+.tplp-list .result { padding: 6px 8px; border-radius: var(--thoth-radius-md); cursor: default; }
+.tplp-list .result:hover { background: var(--thoth-bg-hover); }
+/* Raised paper chip for the highlighted template (DECISIONS.md), not a filled bar. */
+.tplp-list .result[aria-selected="true"] { background: var(--thoth-bg); box-shadow: 0 0 0 1px var(--thoth-border), 0 1px 2px rgb(var(--thoth-ink) / 0.08); }
+.tplp-list .result-title { font-weight: 550; }
+.tplp-list .template-description { padding: 0; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.tplp-list .palette-label { padding: 8px 8px 4px; }
+
+.tplp-preview { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--thoth-space-2); }
+.tplp-sheet { min-height: 0; overflow: auto; padding: 20px 24px; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg); box-shadow: 0 0 0 1px var(--thoth-border); color: var(--thoth-ink-primary); font: 400 13px/1.55 var(--thoth-font-sans); }
+/* "Loading" only if a read takes a while (first open of a big template), never as a flash. */
+.tplp-sheet[data-loading] > .tplp-muted { animation: thoth-fade-in 120ms var(--thoth-ease-out) 300ms both; }
+.tplp-sheet > * { margin: 0; }
+.tplp-sheet > * + * { margin-top: 4px; }
+.tplp-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 8px; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.tplp-tag { color: var(--thoth-link); }
+.tplp-h1 { font: 650 19px/1.3 var(--thoth-font-sans); letter-spacing: var(--thoth-tracking-heading); margin-bottom: 6px; }
+.tplp-h2 { font: 600 14px/1.4 var(--thoth-font-sans); margin-top: 14px !important; }
+.tplp-h3 { font: 600 13px/1.4 var(--thoth-font-sans); margin-top: 10px !important; color: var(--thoth-ink-secondary); }
+.tplp-bullet, .tplp-todo { display: flex; align-items: center; gap: 8px; min-height: 20px; color: var(--thoth-ink-secondary); }
+.tplp-bullet::before { content: ""; flex: none; width: 4px; height: 4px; margin: 0 4px; border-radius: 50%; background: currentColor; opacity: 0.6; }
+.tplp-box { flex: none; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--thoth-outline); }
+.tplp-quote { padding-left: 10px; box-shadow: inset 2px 0 0 var(--thoth-border-strong); color: var(--thoth-ink-secondary); min-height: 20px; }
+.tplp-text b { font-weight: 600; }
+/* A starter's preview is a filled-in example: the line on what it is for above, a small "Example" tag on the sheet. */
+.tplp-preview { grid-template-rows: auto minmax(0, 1fr) auto; }
+/* Two lines kept, so a short or long line doesn't move the sheet. */
+.tplp-goodfor { margin: 0; padding: 0 4px; min-height: calc(2 * 1.45em); font: 550 14px/1.45 var(--thoth-font-sans); color: var(--thoth-ink-primary); text-wrap: pretty; }
+.tplp-sheet[data-example] { position: relative; }
+.tplp-badge { position: absolute; top: 12px; right: 12px; padding: 2px 8px; border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-hover); color: var(--thoth-ink-tertiary); font: var(--thoth-text-small); }
+.tplp-todo[data-done] { color: var(--thoth-ink-tertiary); text-decoration: line-through; text-decoration-color: rgb(var(--thoth-ink) / 0.3); }
+.tplp-todo[data-done] .tplp-box { background: var(--thoth-accent); box-shadow: none; }
+.tplp-todo[data-done] .tplp-box::after { content: ""; display: block; width: 6px; height: 3px; margin: 3px 0 0 3px; border: solid var(--thoth-on-accent); border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg); }
+.tplp-bullet[data-n]::before { content: attr(data-n) "."; width: auto; height: auto; margin: 0 2px 0 0; border-radius: 0; background: none; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.tplp-muted, .tplp-note { color: var(--thoth-ink-tertiary); font: var(--thoth-text-small); }
+.tplp-note { margin: 0; padding: 0 4px; min-height: calc(2 * 16px); }
+
+.template-footer:has(.tplp-keys) { align-items: center; justify-content: flex-start; gap: var(--thoth-space-2); }
+.tplp-keys { margin-left: auto; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+
+/* Narrow windows: the preview goes under the list, shorter. */
+@media (max-width: 720px) {
+  .tplp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 30vh minmax(0, 1fr); height: min(70vh, 640px); }
+  .tplp-sheet { padding: 14px 16px; }
+  .tplp-keys { display: none; }
+}
+
+/* The row on a page just made: quiet chips on the page's left edge, the first one a touch stronger. */
+.tplp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 20px; }
+.tplp-row .template-row-label { margin-right: 4px; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.tplp-row .btn { min-height: 28px; padding: 4px 12px; font-size: 13px; font-weight: 500; background: var(--thoth-bg-container); color: var(--thoth-ink-primary); box-shadow: 0 0 0 1px var(--thoth-border); }
+.tplp-row .btn:hover:not(:disabled) { background: var(--thoth-bg-hover); }
+.tplp-row .tplp-more { background: transparent; box-shadow: none; color: var(--thoth-ink-secondary); }
+.tplp-row kbd { margin-left: 6px; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+
+/* An empty page keeps the editor's 40vh, so the row sat far under the title: while the row shows, the editor is short
+   and the row sits right under it. */
+div:has(> [data-editor-mode]):has(> .tplp-row) .prose,
+div:has(> [data-editor-mode]):has(> .tplp-row) .plain-editor .cm-content { min-height: 0; padding-bottom: var(--thoth-space-2); }
+
+/* ---- Mock-up: the new tab, re-laid out (owner 2026-12-08: "very crowded"). One 640 px column, three parts with
+   48 px between them, one heading style, no empty-state filler. ---- */
+.ntab { height: 100%; overflow: auto; padding: 56px 24px 48px; }
+.ntab-inner { container: ntab / inline-size; max-width: 640px; margin: 0 auto; display: grid; gap: 40px; }
+.ntab-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+.ntab-hello { margin: 0; font: 600 28px/1.2 var(--thoth-font-sans); letter-spacing: -0.02em; color: var(--thoth-ink-primary); }
+.ntab-moon { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.ntab-moon-disc .pfr-moon-dark { fill: none; stroke: currentColor; stroke-width: 1.2px; opacity: 0.6; }
+.ntab-moon-disc .pfr-moon-lit { fill: color-mix(in srgb, var(--thoth-moon) 72%, transparent); }
+.ntab-link { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--thoth-radius-md); background: none; color: var(--thoth-ink-secondary); font: 500 13px/1 var(--thoth-font-sans); cursor: default; }
+.ntab-link:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
+.ntab-link:focus-visible, .ntab-place:focus-visible, .ntab-card:focus-visible, .ntab-row:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
+
+.ntab-section { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.ntab-h2 { margin: 0; font: 600 13px/18px var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
+.ntab-note { margin: 0; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+
+/* "New page in [place ▾]": the place reads as part of the sentence, and is the one control that changes where. */
+.ntab-where { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ntab-place { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 100%; padding: 0 8px; border: 0; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); font: 600 13px/1 var(--thoth-font-sans); cursor: default; }
+.ntab-place:hover { background: var(--thoth-bg-active); }
+.ntab-place-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntab-place-kind { font-weight: 450; color: var(--thoth-ink-tertiary); white-space: nowrap; }
+.ntab-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--thoth-private); }
+.ntab-dot-shared { background: var(--thoth-workspace); }
+/* Who will see it: said before anything is made, in the workspace colour. */
+.ntab-shared { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; border-radius: var(--thoth-radius-md); background: var(--thoth-secondary-container); color: var(--thoth-on-secondary-container); font: var(--thoth-text-small); }
+
+.ntab-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@container ntab (max-width: 560px) { .ntab-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ntab-card { display: grid; grid-template-rows: auto auto auto; justify-items: start; gap: 4px; min-height: 104px; padding: 12px; border: 0; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-container); color: var(--thoth-ink-primary); text-align: start; font: inherit; cursor: default; box-shadow: 0 0 0 1px var(--thoth-border); transition: background-color 120ms var(--thoth-ease-out), box-shadow 120ms var(--thoth-ease-out), transform 160ms var(--thoth-ease-out); }
+.ntab-card > svg { color: var(--thoth-ink-tertiary); margin-bottom: 4px; }
+.ntab-card-blank > svg { color: var(--thoth-accent); }
+.ntab-card:hover { background: var(--thoth-bg); box-shadow: 0 0 0 1px var(--thoth-border-strong), 0 2px 6px -2px rgb(var(--thoth-ink) / 0.12); }
+.ntab-card:active { transform: scale(0.985); }
+.ntab-card-name { font: 600 13.5px/18px var(--thoth-font-sans); }
+.ntab-card-line { font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ntab-all { justify-self: start; margin-left: -8px; }
+
+/* Continue: Recent and Favorites side by side when both have pages. */
+.ntab-continue { display: grid; gap: 32px; }
+.ntab-continue.ntab-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ntab-list { list-style: none; margin: 0 0 0 -8px; padding: 0; display: grid; gap: 1px; }
+.ntab-row { display: grid; width: 100%; gap: 1px; padding: 6px 8px; border: 0; border-radius: var(--thoth-radius-md); background: none; color: var(--thoth-ink-primary); text-align: start; font: inherit; cursor: default; }
+.ntab-row:hover { background: var(--thoth-bg-hover); }
+.ntab-row-title { font: 500 13.5px/18px var(--thoth-font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntab-row-where { font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntab-row-where:empty { display: none; }
+.ntab-row[data-unavailable] .ntab-row-title { color: var(--thoth-ink-tertiary); }
+
+@media (max-width: 640px) {
+  .ntab { padding: 32px 16px; }
+  .ntab-continue.ntab-two { grid-template-columns: minmax(0, 1fr); }
+  .ntab-head { align-items: start; flex-direction: column; }
+  .ntab-link:first-of-type { margin-left: -8px; }
+}
+@media (prefers-reduced-motion: reduce) { .ntab-card { transition: none; } }
+.ntab-chev { flex: none; color: var(--thoth-ink-tertiary); }
