@@ -149,7 +149,7 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
     try {
       const text = given ?? (await read(target.id));
       const before = current;
-      const outcome = await source.restore(target, text);
+      const outcome = await source.restore(target, text, undo ? { undo: true } : {});
       if (typeof outcome === "object" && "replaced" in outcome) {
         texts.current.clear();
         onRestored?.();
@@ -315,6 +315,8 @@ export function HistoryDialog({ title, source, canRestore, onClose, onRestored, 
           )}
         </div>
       </div>
+      {/* What Restore will do, said before the click (spec 6.3). */}
+      {canRestore && entry && !entry.current && !broken && <p className="history-action">{t.goBackLine(when(entry.at))}</p>}
       <div className="modal-actions">
         <Button variant="quiet" disabled={!shown || shown.id !== entry?.id} onClick={() => shown && void copyText(shown.text).then(() => setStatus({ text: t.copied }))}>
           {t.copy}

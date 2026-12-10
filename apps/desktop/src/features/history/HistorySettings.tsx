@@ -85,6 +85,7 @@ export function HistorySettings({ history, vault, onOpen, onWritten }: { history
           </div>
         </>
       )}
+      <p className="muted">{t.workspaces}</p>
       {note && (
         <p role={note.error ? "alert" : "status"} className={note.error ? "alert alert-danger" : "muted"}>
           {note.text}

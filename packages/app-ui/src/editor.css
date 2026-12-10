@@ -394,12 +394,18 @@
 .history-switch-btn[aria-pressed="true"] { background: var(--thoth-bg-active); color: var(--thoth-ink-primary); border-color: var(--thoth-border-strong); }
 .history-summary { margin: 0; color: var(--thoth-ink-secondary); }
 .history-status { margin: 0; }
+.history-action { margin: var(--thoth-space-3) 0 0; color: var(--thoth-ink-secondary); }
 .diff-fold { display: block; width: 100%; text-align: left; padding: 0 12px 0 calc(12px + 1ch + 8px); border: 0; background: transparent; color: var(--thoth-ink-tertiary); font: inherit; }
 .diff-fold:hover { color: var(--thoth-ink-secondary); }
 @media (max-width: 640px) { .history { grid-template-columns: minmax(0, 1fr); } }
-.history-versions { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 18vh; overflow: auto; }
+/* Deleted pages: the chosen page's versions as chips, newest first (spec 6.3). */
+.history-versions { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--thoth-space-2); max-height: 18vh; overflow: auto; }
 .history-versions legend { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); margin-bottom: 4px; }
-.history-version { display: flex; gap: 8px; align-items: baseline; }
+.history-version { position: relative; display: inline-flex; gap: 8px; align-items: baseline; border: 1px solid var(--thoth-border); border-radius: var(--thoth-radius-pill); padding: 2px 12px; }
+.history-version input { position: absolute; inset: 0; margin: 0; opacity: 0; }
+.history-version:has(input:checked) { background: var(--thoth-bg-active); color: var(--thoth-ink-primary); border-color: var(--thoth-border-strong); }
+.history-version:has(input:focus-visible) { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
+@media (forced-colors: active) { .history-version:has(input:checked) { outline: 2px solid Highlight; } }
 .history-option-page > span { grid-column: 1 / -1; }
 .page-info-link { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .page-info-link:hover { color: var(--thoth-ink-primary); }

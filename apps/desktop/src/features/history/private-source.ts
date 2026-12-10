@@ -18,6 +18,6 @@ export function privateHistorySource(history: PageHistory, path: string, session
       return { entries: historyEntries(list.versions, strings.history, locale), next: null, ...(list.tooLarge ? { tooLarge: true } : {}) };
     },
     read: async (id) => decodeText(await history.read(Number(id))).text,
-    restore: (entry, text) => session.restore(text, { kind: "restore", from: Number(entry.id), at: entry.at }),
+    restore: (entry, text, options) => session.restore(text, { kind: "restore", from: Number(entry.id), at: entry.at, ...(options?.undo ? { undo: true as const } : {}) }),
   };
 }

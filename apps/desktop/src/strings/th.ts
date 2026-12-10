@@ -206,6 +206,7 @@ export const th: DesktopStrings = {
     capped: "พื้นที่ประวัติเต็ม Thoth จึงเก็บฉบับเก่าไว้น้อยลง",
     broken: (date) => `ประวัติของหน้าหยุดทำงานเมื่อ ${date} และเริ่มใหม่แล้ว ข้อมูลเดิมเก็บแยกไว้ในโฟลเดอร์ข้อมูลของ Thoth`,
     off: "ประวัติของหน้าปิดอยู่บนเครื่องนี้ เพราะ Thoth ไม่มีโฟลเดอร์ของตัวเองให้เก็บ",
+    workspaces: "หน้าในเวิร์กสเปซเก็บประวัติไว้บนเซิร์ฟเวอร์ของเวิร์กสเปซนั้น ไม่ใช่บนเครื่องนี้", // REVIEW
     deletedPages: "หน้าที่ลบแล้ว…",
     clear: "ลบประวัติของหน้า…",
     clearTitle: "ลบประวัติของหน้าหรือไม่",
@@ -224,8 +225,18 @@ export const th: DesktopStrings = {
       outside: "นอก Thoth",
       versions: "ฉบับต่าง ๆ",
       text: "ข้อความของฉบับนี้",
-      bringBack: "นำกลับมา",
-      broughtBack: (path) => `นำกลับมาเป็น ${path} แล้ว`,
+      bringBack: "นำฉบับนี้กลับมา", // REVIEW
+      comesBack: (where) => `หน้านี้จะกลับมาที่ ${where}`, // REVIEW
+      folderGone: (folder, space) => `โฟลเดอร์ ${folder} ของหน้านี้ไม่อยู่แล้ว จึงจะกลับมาที่ชั้นบนสุดของ ${space}`, // REVIEW
+      renamed: (name, restored) => `มีหน้าชื่อ “${name}” อยู่แล้ว หน้านี้จึงจะกลับมาเป็น “${restored}” ไม่มีอะไรถูกเขียนทับ`, // REVIEW
+      restoredName: (name, n) => (n === 1 ? `${name} (กู้คืน)` : `${name} (กู้คืน ${n})`), // REVIEW
+      broughtBack: (name, where) => `นำ “${name}” กลับมาที่ ${where} แล้ว`, // REVIEW
+      folderGoneAfter: (folder) => `โฟลเดอร์ ${folder} ไม่อยู่แล้ว`, // REVIEW
+      renamedAfter: (name) => `มีหน้าชื่อ “${name}” อยู่แล้ว หน้านี้จึงได้ชื่อใหม่`, // REVIEW
+      open: (name) => `เปิด “${name}”`, // REVIEW
+      undone: (name) => `“${name}” กลับไปอยู่ในหน้าที่ลบแล้ว สิ่งที่แก้ไขหลังจากนั้นเก็บไว้เป็นฉบับหนึ่ง`, // REVIEW
+      undoFailed: (message) => `เลิกทำไม่ได้: ${message}`, // REVIEW
+      unsaved: "บันทึกการแก้ไขบางส่วนไม่ได้ จึงยังไม่ได้เลิกทำอะไร", // REVIEW
       trashHint: "หน้านี้อาจยังอยู่ในถังขยะของระบบด้วย",
       empty: "ยังไม่มีหน้าที่ลบแล้วซึ่งมีประวัติบนเครื่องนี้",
       noMatch: "ไม่มีหน้าที่ลบแล้วที่ตรงกัน",

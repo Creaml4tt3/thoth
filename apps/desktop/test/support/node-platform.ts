@@ -191,11 +191,12 @@ export function createNodePlatform(
         ...(options.history ? { history: options.history } : {}),
         ...(options.backups ? { backups: options.backups } : {}),
         ...(options.meaning ? { meaning: options.meaning } : {}),
-        async trash(path, options) {
-          if (options?.expectedHash !== undefined && sha256Hex(await fs.readFile(path).catch(() => new Uint8Array())) !== options.expectedHash)
+        async trash(path, asked) {
+          if (asked?.expectedHash !== undefined && sha256Hex(await fs.readFile(path).catch(() => new Uint8Array())) !== asked.expectedHash)
             throw Object.assign(new Error(`"${path}" changed since`), { code: "CONFLICT" });
           platform.trashed.push(path);
           await fs.remove(path);
+          options.history?.trashed(path, asked?.by);
         },
         async watch(listener) {
           listeners.add(listener);

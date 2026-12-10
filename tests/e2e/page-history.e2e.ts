@@ -1,8 +1,8 @@
 /**
  * Page history of a Private Space (ADR-0059) on the real desktop UI in Chromium against the real Rust host: versions by
  * who wrote them, History opened by its button and by Alt+Shift+V, a compare, Restore and its Undo, a restore that meets a
- * newer write and writes nothing, and a deleted page brought back from Deleted pages. axe in light and dark on both
- * dialogs.
+ * newer write and writes nothing, and a deleted page brought back from Deleted pages, edited, and taken back by Undo
+ * (the edit kept as "You, before Undo"). axe in light and dark on both dialogs.
  *
  * Versions are made by different writers (you, then a change outside Thoth, then you again), so each save is its own
  * version without waiting out the 5-minute grouping window.
@@ -159,9 +159,31 @@ test("a page deleted in the tree comes back from Deleted pages, with its text", 
   await gone.click();
   await expect(dialog.getByRole("region", { name: "The text of this version" })).toContainText("The beta page.");
   await axeBoth(page);
-  await dialog.getByRole("button", { name: "Bring back" }).click();
-  await expect(dialog).toHaveCount(0);
+  // The line under the text says where it comes back, before the click.
+  await expect(dialog.getByText("It comes back to Vault.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Bring back this version" }).click();
   await expect.poll(() => disk("Beta.md")).toContain("The beta page.");
+  await expect(dialog.getByRole("button", { name: "Undo" })).toBeFocused();
   await expect(row(page, "Beta")).toBeVisible();
+  await dialog.getByRole("button", { name: "Open “Beta”" }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("tablist", { name: "Open pages" }).getByRole("tab", { selected: true })).toHaveText("Beta");
+
+  // An edit, then Undo from the toast the dialog left: the page goes, and the real host keeps the edit as a version
+  // named "You, before Undo".
+  await editorOf(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(" Edited after it came back.");
+  await page.locator(".toast-viewport").getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => trashed.length).toBe(2);
+  await expect(row(page, "Beta")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Private Space" }).click();
+  await page.getByRole("button", { name: "Deleted pages…" }).click();
+  await gone.click();
+  const kept = dialog.getByRole("radio", { name: /You, before Undo/ });
+  await expect(kept).toBeVisible();
+  await kept.check();
+  await expect(dialog.getByRole("region", { name: "The text of this version" })).toContainText("Edited after it came back.");
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { compare, groupByDay, sameTextAs, type HistoryEntry } from "../src/history/model.ts";
+import { compare, groupByDay, sameTextAs, writerLabel, type HistoryEntry } from "../src/history/model.ts";
+import { en } from "../src/strings/en.ts";
 
 const entry = (id: string, at: Date, hash = id): HistoryEntry => ({ id, at: at.getTime(), label: "You", size: 1, hash, current: false });
 
@@ -54,5 +55,13 @@ describe("sameTextAs", () => {
     const at = new Date(2026, 0, 1);
     const same = sameTextAs([entry("3", at, "h1"), entry("2", at, "h2"), entry("1", at, "h1")]);
     expect([...same.entries()].map(([id, older]) => [id, older.id])).toEqual([["3", "1"]]);
+  });
+});
+
+describe("writerLabel", () => {
+  it("names the edits an Undo kept, and an Undo's own write as a restore", () => {
+    const when = () => "1 Dec";
+    expect(writerLabel({ kind: "beforeUndo" }, en.history.by, when)).toBe("You, before Undo");
+    expect(writerLabel({ kind: "restore", from: 1, at: 0, undo: true }, en.history.by, when)).toBe("You restored the version of 1 Dec");
   });
 });

@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, editorBox, openApp, screen, waitFor, within, type Harness } from "./support/render.tsx";
+import { caretAtEnd, cleanup, editorBox, openApp, paragraph, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { ALPHA, BETA, seed } from "./support/fixtures.ts";
 import { FakeHistory } from "./support/history.ts";
@@ -121,5 +121,32 @@ describe("History of a Private Space page", () => {
     await waitFor(async () => expect((await labels())[0]).toMatch(/^You restored the version of /));
     await app.user.click(within(await dialog()).getByRole("button", { name: "Undo" }));
     await waitFor(async () => expect(await disk()).toBe(ALPHA));
+    // The Undo says it is one, so the host keeps edits made since as "You, before Undo".
+    expect(history.versions.at(-1)?.by).toMatchObject({ kind: "restore", undo: true });
+  });
+
+  it("going back saves the current text as a version first, and says what it will do before the click", async () => {
+    const app = await start();
+    const box = await editorBox();
+    box.focus();
+    caretAtEnd(paragraph(box, ALPHA.split("\n\n")[1]!.trim()));
+    await app.user.keyboard(" Not saved yet.");
+    await app.user.click(await screen.findByRole("button", { name: "History" }));
+    const shown = await dialog();
+    await app.user.click(within(shown).getAllByRole("option")[2]!);
+    await within(shown).findByText(/^The page gets the text from .+\. The text it has now is saved as a version first\.$/);
+    await app.user.click(within(shown).getByRole("button", { name: "Restore this version" }));
+    await waitFor(async () => expect(await disk()).toBe(EARLIER));
+    const [before, restored] = history.versions.slice(-2);
+    expect(before).toMatchObject({ by: { kind: "you" } });
+    expect(before!.text).toContain("Not saved yet.");
+    expect(restored).toMatchObject({ by: { kind: "restore", from: 1 } });
+  });
+
+  it("labels the edits an Undo kept \"You, before Undo\"", async () => {
+    history.record("Alpha.md", ALPHA + "\nTyped after a Go back.\n", { kind: "beforeUndo" });
+    const app = await start();
+    await app.user.click(await screen.findByRole("button", { name: "History" }));
+    expect((await labels())[0]).toBe("You, before Undo");
   });
 });

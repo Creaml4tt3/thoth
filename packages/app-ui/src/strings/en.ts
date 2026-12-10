@@ -237,6 +237,8 @@ export const en = {
     copy: "Copy text",
     copied: "Copied the text of this version.",
     restored: (date: string) => `Restored the version from ${date}.`,
+    /** The line above Restore: what it will do. */
+    goBackLine: (date: string) => `The page gets the text from ${date}. The text it has now is saved as a version first.`,
     undo: "Undo",
     conflict: "The page changed while restoring, so nothing was restored.",
     failed: "Could not restore this version. Your page is as it was.",
@@ -262,6 +264,8 @@ export const en = {
       outside: "Changed outside Thoth",
       closed: "Changed while Thoth was closed",
       first: "First version Thoth saw",
+      /** Edits made after a Bring back or Go back, kept when it was undone. */
+      beforeUndo: "You, before Undo",
       formerMember: "A former member",
     },
     wasFolder: "This version was a folder, so it can't replace a page.",
