@@ -8,10 +8,23 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
-## [Unreleased]
+## [0.15.0] - 2026-12-10
 
 ### Added
 
+- A new look: the page floats on the sidebar like a sheet of paper, with a slim top bar, a line of sky that follows the time of day, the Inter typeface and calmer controls. Reduced motion, more contrast and the high-contrast modes are kept.
+- The sidebar starts with your space's button, then Home, Timeline and Board as one switch, and Pages with one New page button (Cmd/Ctrl+N).
+- The space menu lists this computer's Private Spaces with their folders and each server with its state and workspaces. Type a name to jump to it.
+- A new first screen, Ready screen and tour. After you leave a Private Space, "Where to next?" lists this computer's spaces, your servers and their workspaces, and lets you start, open or connect.
+- Home shows a greeting with tonight's moon, then "New page in" this Private Space or one of your workspaces, with Blank, Today's page and your templates as cards, then Recent and Favorites side by side.
+- The template picker shows a preview of each template, filled in as you would use it, and what each one is for. Using a template shows a toast with Undo.
+- What waits for you (an agent's changes, a connected app's proposals or a request to read or propose) is one card at the bottom of the page instead of a dialog, with Undo after Apply all, Decline or Allow.
+- The bell lists what waits first, and Cmd/Ctrl+K offers "Show what is waiting for you" with its count, and "Ask the Assistant".
+- Thoth, the Assistant, lives in the sidebar's footer and comes out to the page when you ask. With "Doze when quiet" (on by default) it closes its eyes after 30 seconds and goes home.
+- The Board has a new look, a "…" menu on every note and in List view, and "Remove from board" says the page stays.
+- Settings → Notifications → "Play a sound", and Settings → This Private Space → "Daily note" to turn Home's Today card and its shortcut off.
+- Backups: after "Stop backing up", "Turn back on" uses the same folder again.
+- Modules: removing an OCR model is instant and offers Undo.
 - Agents find your memories even when they ask in other words: a memory can hold up to five other ways to ask for it, and recall ranks memories by how many of the question's words they share. When nothing matches, it says so.
 - An agent can say a memory replaces an older one, or give an end date for something true "for now". Recall puts the newer one first and marks the old one replaced or ended; the Board and Show memories fade them like memories past their check age.
 - Agents can pass the project they work in, so recall leaves out other projects' work and says how many it held back. Saving the same memory twice no longer makes a copy.
@@ -19,7 +32,18 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 ### Changed
 
+- Tabs are as wide as their title, and the close button shows on the current tab and under the pointer.
+- Toasts sit at the bottom of the page, wait while you point at them, and a newer choice about the same setting replaces an older Undo.
+- "All Private Spaces" is now "Browse Private Spaces", and "Open a folder you already use…" is now "Add a Private Space".
 - The first time you open Thoth after updating, it rebuilds the search index once. In a big Private Space this can take a moment.
+
+### Fixed
+
+- Switching a page between Blocks and Plain, or leaving its tab and coming back, keeps the caret and the scroll where they were.
+- Deleted pages with nothing in it keeps focus in the dialog, so Escape still closes it.
+- In Thai, labels no longer cut off the marks above and below the letters, and titles and badges are no longer letter-spaced.
+- With the system's high-contrast colours on, buttons, the current tab, the Blocks/Plain switch and Board notes keep a visible edge.
+- Settings → Agents: the list of places searched for Claude Code or Codex can be scrolled with the keyboard.
 
 ## [0.14.3] - 2026-12-08
 
@@ -538,7 +562,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
-[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.14.3...HEAD
+[0.15.0]: https://github.com/Creaml4tt3/thoth/compare/v0.14.3...v0.15.0
 [0.14.3]: https://github.com/Creaml4tt3/thoth/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/Creaml4tt3/thoth/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/Creaml4tt3/thoth/compare/v0.14.0...v0.14.1

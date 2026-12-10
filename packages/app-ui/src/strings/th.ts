@@ -1262,6 +1262,6 @@ export const th: Strings = {
     none: "ไม่พบแม่แบบที่ตรงกัน",
     empty: "ยังไม่มีแม่แบบ เพิ่มหน้าในโฟลเดอร์ Templates หรือแสดงแม่แบบเริ่มต้นของ Thoth",
     use: (name) => `ใช้ ${name}`, // REVIEW
-    keys: "↑ ↓ เลื่อน · Enter ใช้ · Esc ปิด", // REVIEW
+    keys: "↑ ↓ เลือกแม่แบบ · Enter ใช้ · Esc ปิด", // REVIEW
   },
 };
