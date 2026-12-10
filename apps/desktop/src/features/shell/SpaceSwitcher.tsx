@@ -5,7 +5,7 @@ import { Mark } from "@thoth/app-ui/ui/Mark.tsx";
 import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
 import { tip } from "@thoth/app-ui/ui/Tooltip.tsx";
 import { useShortcutHint } from "@thoth/app-ui/keyboard/hints.ts";
-import { workspaceKey, type ServerEntry } from "@thoth/app-ui/workspace/directory.ts";
+import { workspaceKey, type ServerDirectory, type ServerEntry } from "@thoth/app-ui/workspace/directory.ts";
 import { isStarter } from "@thoth/app-ui/workspace/starter.ts";
 import { requestShowSidebar, type SidebarHidden } from "@thoth/app-ui/ui/sidebar-hidden.ts";
 import { useSession } from "../../app/context.ts";
@@ -20,6 +20,26 @@ const leaf = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop()
 const SHOWN = 6;
 /** The menu opens this far under its button (spec 5.4). */
 const GAP = 4;
+
+/**
+ * Shows a workspace in the sidebar of the Private Space at `root`: its server's section and the workspace open, focus on
+ * its row. The space switcher's way, and Where to next?'s once that Private Space is open.
+ */
+export function showWorkspace(root: string, servers: ServerDirectory, server: string, workspace: string): void {
+  requestShowSidebar();
+  const section = serverSection(server);
+  const collapsed = loadSidebarLayout(root).collapsed;
+  if (collapsed.includes(section)) saveSectionCollapsed(root, collapsed.filter((id) => id !== section));
+  servers.expand(server, workspace);
+  focusTreeItemSoon(`${workspaceKey(server, workspace)}\n`);
+}
+
+/** A server's state beside its name (the switcher's groups, Where to next?): lit only when its workspaces are listed. */
+export function serverState(entry: ServerEntry, t: { connected: string; signedOut: string; unreachable: string; connecting: string }): { note: string; live: boolean } {
+  if (entry.workspaces !== null) return { note: t.connected, live: true };
+  if (entry.info.auth === "signed-out") return { note: t.signedOut, live: false };
+  return { note: entry.error !== null ? t.unreachable : t.connecting, live: false };
+}
 
 const tile = (name: string) => <span className="ctx-tile">{[...name][0]?.toLocaleUpperCase() ?? ""}</span>;
 
@@ -57,18 +77,8 @@ export function SpaceSwitcher({ onHome, onSwitch, sidebar }: { onHome(): void; o
     if (had) sidebar.showRef.current?.focus();
   }, [sidebar.hidden, isOpen, sidebar.showRef]);
 
-  /** Shows a workspace in the sidebar: its server's section and the workspace open, focus on its row. */
-  const goTo = (server: string, workspace: string) => {
-    requestShowSidebar();
-    const section = serverSection(server);
-    const collapsed = loadSidebarLayout(connection.root).collapsed;
-    if (collapsed.includes(section)) saveSectionCollapsed(connection.root, collapsed.filter((id) => id !== section));
-    servers.expand(server, workspace);
-    focusTreeItemSoon(`${workspaceKey(server, workspace)}\n`);
-  };
-
-  const state = (entry: ServerEntry): { note: string; live: boolean } =>
-    entry.workspaces !== null ? { note: t.switcher.connected, live: true } : entry.info.auth === "signed-out" ? { note: t.switcher.signedOut, live: false } : entry.error !== null ? { note: t.switcher.unreachable, live: false } : { note: t.switcher.connecting, live: false };
+  const goTo = (server: string, workspace: string) => showWorkspace(connection.root, servers, server, workspace);
+  const state = (entry: ServerEntry) => serverState(entry, t.switcher);
 
   const items = (recent: readonly string[]): MenuEntry[] => {
     const demo = options.starterServer && !directory.servers.some((s) => isStarter(options.starterServer, s.info.url));

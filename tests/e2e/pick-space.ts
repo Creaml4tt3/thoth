@@ -1,8 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 import { GUARD_MS } from "../../packages/app-ui/src/ui/guards.ts";
 
-/** The onboarding's main button (ADR-0051 rule 3). */
-export const START = /start a new private space/i;
+/** The onboarding's main button (ADR-0051 rule 3); on Where to next? (a host that lists recent spaces) its New Private Space. */
+export const START = /^(start a new private space|new private space)$/i;
 
 /**
  * Presses "Start a new Private Space" (by click, or by focus and Enter with `keyboard`) and, when the folder already

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // First run (ADR-0032): a new, empty Private Space starts on the Welcome pages, in the UI language.
 import { readFile } from "node:fs/promises";
+import { fireEvent } from "@testing-library/react";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLangPreference } from "../src/strings/index.ts";
@@ -11,6 +12,11 @@ import { TOUR_STEPS, anchorOf, availableSteps } from "../src/features/tour/steps
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { FAKE_CLAUDE_DIR } from "../../../tests/helpers/agent.ts";
 import { seed } from "./support/fixtures.ts";
+import { FakeServers, type FakeServerConfig } from "../../../tests/helpers/fake-servers.ts";
+import { STARTER_SERVER } from "@thoth/app-ui/workspace/starter.ts";
+import type { AppOptions } from "../src/app/context.ts";
+import { axeViolations } from "../../../tests/helpers/axe.ts";
+import { displayPath } from "../src/features/settings/path.ts";
 
 const dirs = tempDirs();
 let root: string;
@@ -225,20 +231,35 @@ describe("the first-run tour", () => {
   });
 });
 
+async function launch(platform: ReturnType<typeof createNodePlatform>, options: Partial<AppOptions> = {}) {
+  const { App } = await import("../src/app/App.tsx");
+  const { render } = await import("@testing-library/react");
+  const { userEvent } = await import("@testing-library/user-event");
+  render(<App platform={platform} options={{ reopenLast: false, starterServer: null, ...options }} />);
+  return { platform, user: userEvent.setup() };
+}
+
+/** A launch with no Private Space open and none listed: the first screen. */
+async function firstScreen(platform = createNodePlatform({ vault: root })) {
+  const app = await launch(platform);
+  await screen.findByRole("button", { name: "Start a new Private Space" });
+  return app;
+}
+
+/** A launch with recent Private Spaces and none open: Where to next?. */
+async function whereNext(platform: ReturnType<typeof createNodePlatform>, options: Partial<AppOptions> = {}) {
+  const app = await launch(platform, options);
+  await screen.findByRole("heading", { level: 1, name: "Where to next?" });
+  return app;
+}
+
 describe("the first screen and the Ready screen (0.15.0)", () => {
-  async function firstScreen(platform = createNodePlatform({ vault: root })) {
-    const { App } = await import("../src/app/App.tsx");
-    const { render } = await import("@testing-library/react");
-    const { userEvent } = await import("@testing-library/user-event");
-    render(<App platform={platform} options={{ reopenLast: false, starterServer: null }} />);
-    await screen.findByRole("button", { name: "Start a new Private Space" });
-    return { platform, user: userEvent.setup() };
-  }
 
   it("is one page on the ground: the two ways in are one button each, named by their title and described by their note", async () => {
     const platform = createNodePlatform({ vault: root });
-    platform.recent = [root];
     await firstScreen(platform);
+    // A first run: the welcome, not Where to next?.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Your notes. Your files.");
     expect(document.querySelector(".onboarding .onboarding-panel")).not.toBeNull();
     const main = screen.getByRole("button", { name: "Start a new Private Space" });
     expect(main.closest(".first-choice-main")).not.toBeNull();
@@ -247,10 +268,6 @@ describe("the first screen and the Ready screen (0.15.0)", () => {
     expect(document.getElementById(main.getAttribute("aria-describedby")!)!.textContent).toBe("An empty folder, with a few pages that show you around.");
     const other = screen.getByRole("button", { name: "Open a folder you already use" });
     expect(document.getElementById(other.getAttribute("aria-describedby")!)!.textContent).toContain("Nothing is copied or moved.");
-    // Recent: the folder's name over its path, the full path as a tooltip.
-    const row = await screen.findByRole("button", { name: new RegExp(root.split("/").pop()!) });
-    expect(row.querySelector("b")!.textContent).toBe(root.split("/").pop());
-    expect(row.getAttribute("title")).toBe(root);
     // The stage is decoration only.
     expect(document.querySelector(".first-stage")!.getAttribute("aria-hidden")).toBe("true");
   });
@@ -271,15 +288,15 @@ describe("the first screen and the Ready screen (0.15.0)", () => {
     expect(picks).toHaveBeenCalledTimes(2);
   });
 
-  it("one open at a time: a double click on a Recent row opens it once, and a failed open may be tried again", async () => {
+  it("one open at a time: a double click on a row of Where to next? opens it once, and a failed open may be tried again", async () => {
     const platform = createNodePlatform({ vault: root });
     platform.recent = [root];
     const opens = vi.fn(async () => {
       throw new Error("The folder could not be found");
     });
     platform.openVault = opens;
-    const { user } = await firstScreen(platform);
-    const row = await screen.findByRole("button", { name: new RegExp(root.split("/").pop()!) });
+    const { user } = await whereNext(platform);
+    const row = await screen.findByRole("button", { name: new RegExp(`^${root.split("/").pop()!} `) });
     await user.dblClick(row);
     expect((await screen.findByRole("alert")).textContent).toContain("could not be found");
     expect(opens).toHaveBeenCalledTimes(1);
@@ -328,6 +345,158 @@ describe("the first screen and the Ready screen (0.15.0)", () => {
     await waitFor(async () => expect((await rowNames()).filter((name) => name === "Welcome to Thoth")).toHaveLength(1));
     expect(JSON.parse(await app.read(WELCOME_RECORD))).toMatchObject({ version: 1 });
     await skipTourIfShown(app);
+  });
+});
+
+const TEAM: FakeServerConfig = { url: "http://127.0.0.1:8080", name: "Team server", tokens: ["thoth_pat_good"], account: { id: "usr_me", displayName: "Ada" } };
+const STUDIO: FakeServerConfig = { url: "http://127.0.0.1:8081", name: "Studio", providers: [{ id: "google", name: "Google" }], tokens: ["thoth_pat_studio"] };
+const places = () => screen.getByRole("heading", { level: 1, name: "Where to next?" }).closest("main")!;
+const here = () => screen.getByRole("region", { name: /^On this (Mac|computer)$/ });
+
+describe("Where to next? (0.15.0)", () => {
+  it("leaving a Private Space shows it, the space just left first and focused, then this computer's others", async () => {
+    await seed(root, { "Notes.md": "# Notes\n" });
+    localStorage.setItem(TOUR_KEY, "finished");
+    const app = await openApp(root, {}, createNodePlatform({ vault: root, recent: ["/elsewhere/Other", root] }));
+    await screen.findByRole("heading", { level: 1, name: "Notes" });
+    await app.user.keyboard("{Alt>}{Shift>}H{/Shift}{/Alt}");
+    await screen.findByRole("heading", { level: 1, name: "Where to next?" });
+    const rows = within(here()).getAllByRole("button");
+    const name = root.split("/").pop()!;
+    // The folder's name over its path, the full path as a tooltip; the visible words are the name (WCAG 2.5.3).
+    expect(rows.map((r) => r.querySelector("b")!.textContent)).toEqual([name, "Other"]);
+    expect(rows[0]!.getAttribute("title")).toBe(root);
+    expect(screen.getByRole("button", { name: `${name} ${displayPath(root, 64)} Just left` })).toBe(rows[0]);
+    expect(screen.getByRole("button", { name: `Other ${displayPath("/elsewhere/Other", 64)}` })).toBe(rows[1]);
+    await waitFor(() => expect(document.activeElement).toBe(rows[0]));
+    // The walking ibis is decoration; New Private Space, Open a folder and Connect to a server come last.
+    expect(places().querySelector(".first-stage")!.getAttribute("aria-hidden")).toBe("true");
+    expect(places().querySelector(".next-actions")!.textContent).toBe("New Private SpaceOpen a folderConnect to a server");
+    expect(await axeViolations(places())).toEqual([]);
+  });
+
+  it("lists each server the host knows with its state and its workspaces, from the host, not made up", async () => {
+    const servers = new FakeServers();
+    const team = servers.connect(TEAM);
+    servers.addWorkspace(team, { name: "Design", members: [{ userId: "usr_me", displayName: "Ada", role: "owner" }, { userId: "usr_bo", displayName: "Bo", role: "editor" }] });
+    servers.addWorkspace(team, { name: "Research" });
+    servers.connect(STUDIO, { signedIn: false });
+    await whereNext(createNodePlatform({ vault: root, servers, recent: [root] }));
+    const teamGroup = await screen.findByRole("region", { name: "Team server, Connected" });
+    expect(within(teamGroup).getAllByRole("button").map((r) => r.textContent)).toEqual(["Design Workspace · 2 people", "Research Workspace · 1 person"]);
+    expect(teamGroup.querySelector(".next-dot[data-live]")).not.toBeNull();
+    // Signed out: its state, no workspaces, and a way to sign in.
+    const studio = screen.getByRole("region", { name: "Studio, Signed out" });
+    expect(within(studio).getAllByRole("button").map((b) => b.textContent)).toEqual(["Sign in to Studio"]);
+    expect(studio.querySelector(".next-dot[data-live]")).toBeNull();
+    expect(await axeViolations(places())).toEqual([]);
+  });
+
+  it("choosing a workspace opens the Private Space listed first and shows the workspace in its sidebar, focus on its row", async () => {
+    await seed(root, { "Notes.md": "# Notes\n" });
+    localStorage.setItem(TOUR_KEY, "finished");
+    const servers = new FakeServers();
+    const ws = servers.addWorkspace(servers.connect(TEAM), { name: "Design" });
+    servers.writeAsOther(ws, { title: "Plan", markdown: "# Plan\n" });
+    const opens = vi.fn();
+    const platform = createNodePlatform({ vault: root, servers, recent: [root] });
+    const openVault = platform.openVault.bind(platform);
+    platform.openVault = async (picked) => (opens(picked), openVault(picked));
+    const { user } = await whereNext(platform);
+    await user.dblClick(await screen.findByRole("button", { name: "Design Workspace · 1 person" }));
+    const row = await within(await screen.findByRole("tree", { name: "Workspaces on Team server" })).findByRole("treeitem", { name: /^Design/ });
+    await waitFor(() => expect(document.activeElement).toBe(row));
+    await waitFor(() => expect(row.getAttribute("aria-expanded")).toBe("true"));
+    expect(await screen.findByRole("treeitem", { name: "Plan" })).toBeTruthy();
+    // One open for the double click.
+    expect(opens.mock.calls).toEqual([[root]]);
+  });
+
+  it("Connect to a server takes Settings › Servers' steps: the address is added, then the server's own sign-in", async () => {
+    const servers = new FakeServers();
+    servers.define(STUDIO);
+    const { user } = await whereNext(createNodePlatform({ vault: root, servers, recent: [root] }));
+    await user.click(screen.getByRole("button", { name: "Connect to a server" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect to a server" });
+    expect(document.activeElement).toBe(within(dialog).getByRole("textbox", { name: "Server address" }));
+    // A double click opens it once: the second press lands on the backdrop (a press with detail 2), which keeps it.
+    fireEvent.mouseDown(dialog.parentElement!, { detail: 2 });
+    expect(screen.getByRole("dialog", { name: "Connect to a server" })).toBe(dialog);
+    await pastGuard();
+    await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+    expect(within(dialog).getByRole("alert").textContent).toMatch(/Enter the server's address/);
+    await user.type(within(dialog).getByRole("textbox", { name: "Server address" }), STUDIO.url);
+    await user.keyboard("{Enter}");
+    // Added, signed out: the server card's sign-in, the same as in Settings.
+    await within(dialog).findByRole("button", { name: "Sign in with Google" });
+    expect(await screen.findByRole("region", { name: "Studio, Signed out" })).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Sign in with Google" }));
+    // Signed in, it closes, and the server's state says so.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByRole("region", { name: "Studio, Connected" })).toBeTruthy();
+  });
+
+  it("offers the free demo server until it is added", async () => {
+    const servers = new FakeServers();
+    servers.define({ url: STARTER_SERVER.url, name: STARTER_SERVER.name, providers: [{ id: "google", name: "Google" }] });
+    const { user } = await whereNext(createNodePlatform({ vault: root, servers, recent: [root] }), { starterServer: STARTER_SERVER });
+    await user.click(screen.getByRole("button", { name: "Connect to a server" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect to a server" });
+    await pastGuard();
+    await user.click(within(dialog).getByRole("button", { name: "Or try the free demo server" }));
+    // Its caution, as in Settings › Servers.
+    expect(await within(dialog).findByText(/free demo for trying Thoth/)).toBeTruthy();
+    expect(await screen.findByRole("region", { name: /^Thoth demo server, / })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Connect to a server" }));
+    expect(within(await screen.findByRole("dialog", { name: "Connect to a server" })).queryByRole("button", { name: "Or try the free demo server" })).toBeNull();
+  });
+
+  it("the keyboard: arrow keys and Tab go through the rows in order, Home and End to the ends, Enter opens", async () => {
+    const other = await dirs.dir();
+    const servers = new FakeServers();
+    servers.addWorkspace(servers.connect(TEAM), { name: "Design" });
+    const platform = createNodePlatform({ vault: root, servers, recent: [root, other] });
+    const { user } = await whereNext(platform);
+    await screen.findByRole("button", { name: /^Design / });
+    const order = [root.split("/").pop(), other.split("/").pop(), "Design", "New Private Space", "Open a folder", "Connect to a server"];
+    const label = (el: Element | null) => el!.querySelector("b")?.textContent ?? el!.textContent;
+    within(here()).getAllByRole("button")[0]!.focus();
+    const seen = [label(document.activeElement)];
+    for (let i = 1; i < order.length; i++) {
+      await user.keyboard("{ArrowDown}");
+      seen.push(label(document.activeElement));
+    }
+    expect(seen).toEqual(order);
+    await user.keyboard("{ArrowDown}");
+    expect(label(document.activeElement)).toBe("Connect to a server");
+    await user.keyboard("{Home}");
+    expect(label(document.activeElement)).toBe(order[0]);
+    await user.keyboard("{End}");
+    expect(label(document.activeElement)).toBe("Connect to a server");
+    await user.keyboard("{ArrowUp}");
+    expect(label(document.activeElement)).toBe("Open a folder");
+    // Tab goes the same way.
+    within(here()).getAllByRole("button")[0]!.focus();
+    const tabbed = [label(document.activeElement)];
+    for (let i = 1; i < order.length; i++) {
+      await user.tab();
+      tabbed.push(label(document.activeElement));
+    }
+    expect(tabbed).toEqual(order);
+    // Enter on a row opens it.
+    within(here()).getAllByRole("button")[0]!.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(platform.connections.map((c) => c.root)).toEqual([root]));
+  });
+
+  it("in Thai: its own words and the switcher's", async () => {
+    setLangPreference("th");
+    await launch(createNodePlatform({ vault: root, recent: [root] }));
+    expect(await screen.findByRole("heading", { level: 1, name: "ไปที่ไหนต่อ" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Private Space ใหม่" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "เปิดโฟลเดอร์" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "ในคอมพิวเตอร์เครื่องนี้" })).toBeTruthy();
   });
 });
 

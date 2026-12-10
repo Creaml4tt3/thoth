@@ -42,7 +42,7 @@ describe("onboarding", () => {
     expect(await screen.findByRole("tree")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /open a folder you already use/i })).toBeNull();
     await user.keyboard("{Alt>}{Shift>}H{/Shift}{/Alt}");
-    await screen.findByRole("button", { name: /open a folder you already use/i });
+    await screen.findByRole("button", { name: "Open a folder" });
     second.unmount();
 
     // Left on purpose: the next launch shows the picker.
@@ -61,13 +61,14 @@ describe("onboarding", () => {
     const { render } = await import("@testing-library/react");
     render(<App platform={platform} />);
     expect((await screen.findByRole("alert")).textContent).toContain("could not be found");
-    expect(screen.getByRole("button", { name: /open a folder you already use/i })).toBeTruthy();
+    // Where to next?, the folder that is gone first: it may be back once the drive is.
+    expect(screen.getByRole("button", { name: "Open a folder" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: /^On this (Mac|computer)$/ }).textContent).toContain("gone");
     expect(loadLastSpace()).toBeNull();
   });
 
-  it("explains the local-first promise and lists recent Private Spaces", async () => {
+  it("explains the local-first promise on a first run", async () => {
     const platform = createNodePlatform({ vault: null });
-    platform.recent = [root];
     const { render } = await import("@testing-library/react");
     const { App } = await import("../src/app/App.tsx");
     render(<App platform={platform} />);
@@ -75,8 +76,6 @@ describe("onboarding", () => {
     // It follows the app's theme now (2026-11-16), so nothing on it forces Night.
     expect(document.querySelector('.onboarding [data-theme], .onboarding[data-theme]')).toBeNull();
     expect(screen.getByRole("button", { name: "Start a new Private Space" }).getAttribute("aria-describedby")).toBeTruthy();
-    const recent = await screen.findByRole("button", { name: new RegExp(root.split("/").pop()!) });
-    expect(recent).toBeTruthy();
   });
 
   it("opens the vault the picker returns, and shows an error when opening fails", async () => {

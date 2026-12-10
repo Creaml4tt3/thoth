@@ -2,7 +2,7 @@
  * First run (ADR-0032), on the real Rust host in Chromium: a new, empty Private Space gets the Welcome pages (three
  * pages, one in a folder) and opens the Welcome page, which renders every block it has (no "Image not found", no
  * Markdown left over as text); then the tour, by keyboard to Done and by Skip tour, and again from Settings. Light and
- * dark screenshots of the first screen, Start writing, the Welcome page and every step go to tests/.tmp/first-run/
+ * dark screenshots of the first screen, Start writing, the Welcome page, Where to next? and every step go to tests/.tmp/first-run/
  * (or $THOTH_SHOTS).
  */
 import { AxeBuilder } from "@axe-core/playwright";
@@ -131,6 +131,18 @@ test("a new Private Space shows the three Welcome pages, and the Welcome page re
   await expect(box.locator('.wikilink[data-state="resolved"]').first()).toBeVisible();
   await expect(box.locator('.wikilink:not([data-state="resolved"])')).toHaveCount(0);
   await shoot(page, "linking");
+
+  // Leaving it (Browse Private Spaces): Where to next?, not the first screen, with this Private Space first and focused.
+  await page.locator("aside.sidebar .ws-home").click();
+  await page.getByRole("menu", { name: "Switch space" }).getByRole("menuitem", { name: /^Browse Private Spaces/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Where to next?" })).toBeVisible({ timeout: 20_000 });
+  const here = page.getByRole("region", { name: /^On this (Mac|computer)$/ }).getByRole("button");
+  await expect(here.first()).toBeFocused();
+  await expect(here.first()).toContainText("Vault");
+  await expect(page.getByRole("button", { name: /start a new private space/i })).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await expectAccessible(page, ".onboarding");
+  await shoot(page, "where-next");
 });
 
 test("the tour, by keyboard from the first step to Done, light and dark; then it stays away", async ({ page }) => {

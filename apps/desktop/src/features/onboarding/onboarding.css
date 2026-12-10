@@ -85,6 +85,35 @@ html[data-titlebar="overlay"] .onboarding { padding-top: var(--thoth-bar); }
   .first-panel { padding: var(--thoth-space-4); }
 }
 
+/* Where to next? (0.15.0): the space switcher's groups as a page, on the first screen's page. On this computer first,
+   the space just left on top; then each server with its state and its workspaces; then the three ways to add a place. */
+.next-title { font-size: clamp(30px, 3.4vw, 38px); }
+.next-places { width: 100%; display: grid; gap: var(--thoth-space-4); margin-top: var(--thoth-space-2); }
+.next-places .recent { margin-top: 0; }
+.next-places .recent ul { max-height: 200px; }
+.next-server { display: flex; flex-wrap: wrap; align-items: center; gap: var(--thoth-space-1) var(--thoth-space-2); }
+.next-server-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.next-state { display: inline-flex; align-items: center; gap: 6px; font: var(--thoth-text-small); letter-spacing: 0; text-transform: none; color: var(--thoth-ink-tertiary); }
+.next-dot { flex: none; width: 6px; height: 6px; border-radius: var(--thoth-radius-pill); background: var(--thoth-ink-faint); }
+.next-dot[data-live] { background: var(--thoth-success); }
+.next-badge { margin-inline-start: auto; flex: none; padding: 1px var(--thoth-space-2); border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-hover); font: 500 11px / 18px var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
+.recent-item:hover:not(:disabled) .next-badge { background: var(--thoth-bg); }
+.next-actions { display: flex; flex-wrap: wrap; gap: var(--thoth-space-2); padding-top: var(--thoth-space-3); border-top: 1px solid var(--thoth-border); }
+.next-actions .btn { display: inline-flex; align-items: center; gap: var(--thoth-space-2); }
+.next-actions .btn .icon { flex: none; }
+/* The walking ibis, mirrored so it walks toward the list (a figure faces into the page); a little smaller so the page in
+   its hands stays in the sheet. */
+.next-ibis { height: 80%; bottom: 0; translate: -54% 0; scale: -1 1; }
+@media (max-width: 860px) {
+  .next-ibis { height: 92%; }
+}
+
+/* Connect to a server, from Where to next?: the address, or the demo server; then the server's sign-in card. */
+.connect-server { display: grid; gap: var(--thoth-space-4); }
+.connect-server > p { margin: 0; color: var(--thoth-ink-secondary); }
+.connect-server .field { display: grid; gap: var(--thoth-space-1); }
+.connect-server-actions { justify-content: space-between; flex-wrap: wrap; }
+
 /* Ready: one centred column on the same page; the mark sits on tonight's moon. */
 .ready-panel { display: grid; place-items: center; padding: var(--thoth-space-10) var(--thoth-space-6); text-align: center; }
 .ready-inner { display: grid; gap: var(--thoth-space-4); justify-items: center; max-width: 560px; }
@@ -109,6 +138,7 @@ html[data-titlebar="overlay"] .onboarding { padding-top: var(--thoth-bar); }
 :lang(th) .first-lede, :lang(th) .first-choice-note { line-height: 1.7; }
 :lang(th) .first-choice-button, :lang(th) .recent-text b { line-height: 22px; }
 :lang(th) .recent-text span { line-height: 20px; }
+:lang(th) .next-badge, :lang(th) .next-state { line-height: 20px; }
 
 @media (forced-colors: active) {
   .onboarding-panel { border: 1px solid CanvasText; }
@@ -117,4 +147,8 @@ html[data-titlebar="overlay"] .onboarding { padding-top: var(--thoth-bar); }
   .first-promise li::before { forced-color-adjust: none; background: CanvasText; }
   .first-stage { border: 1px solid CanvasText; }
   .first-choice:has(.first-choice-button:focus-visible), .recent-item:focus-visible { outline-color: Highlight; }
+  .next-dot { forced-color-adjust: none; background: GrayText; }
+  .next-dot[data-live] { background: CanvasText; }
+  .next-badge { border: 1px solid CanvasText; }
+  .next-actions { border-top-color: CanvasText; }
 }

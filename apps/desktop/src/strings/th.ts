@@ -24,7 +24,17 @@ export const th: DesktopStrings = {
       open: "เปิด", // REVIEW
       another: "เลือกโฟลเดอร์อื่น", // REVIEW
     },
-    recent: "ล่าสุด",
+    whereNext: {
+      title: "ไปที่ไหนต่อ", // REVIEW
+      lede: "Private Space ในเครื่องนี้ และเวิร์กสเปซที่คุณใช้ร่วมกับทีม", // REVIEW
+      justLeft: "เพิ่งออกมา", // REVIEW
+      newSpace: "Private Space ใหม่", // REVIEW
+      openFolder: "เปิดโฟลเดอร์", // REVIEW
+      server: (name, state) => `${name}, ${state}`,
+      signIn: (server) => `เข้าสู่ระบบ ${server}`, // REVIEW
+      connectLede: "ใส่ที่อยู่ที่ทีมให้มา แล้วเข้าสู่ระบบในขั้นถัดไป", // REVIEW
+      connectButton: "เชื่อมต่อ", // REVIEW
+    },
     ready: "พร้อมแล้ว",
     readyLede: " เป็น Private Space แล้ว ทุกอย่างที่คุณเขียนที่นี่คือไฟล์ Markdown ในโฟลเดอร์นั้น",
     startWriting: "เริ่มเขียน",

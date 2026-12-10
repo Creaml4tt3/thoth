@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Platform } from "@thoth/platform";
 import { Mark } from "@thoth/app-ui/ui/Mark.tsx";
 import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
-import { tipIfClipped } from "@thoth/app-ui/ui/Tooltip.tsx";
+import type { StarterServer } from "@thoth/app-ui/workspace/starter.ts";
 import { moonAge } from "@thoth/app-ui/home/moon.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
-import { displayPath } from "../settings/path.ts";
 import { useFolderPicker } from "./FolderNote.tsx";
 import { MoonDisc } from "./MoonDisc.tsx";
+import { WhereNext, type WorkspaceChoice } from "./WhereNext.tsx";
 import ibis from "./art/ibis.webp";
 import { dragRegion } from "../../platform/window-glass.ts";
 
@@ -15,33 +15,30 @@ interface Props {
   platform: Platform;
   busy: boolean;
   error: string | null;
-  /** The Private Space this window just closed: first in Recent, and focus starts on the main button. */
+  /** The Private Space this window just closed: first on Where to next?, and focus starts on it. */
   left?: string | null;
-  onOpen(root: string): void;
+  /** AppOptions.starterServer: offered by Connect to a server until it is added. */
+  starter?: StarterServer | null;
+  /** Opens a Private Space; with `workspace`, shows that workspace in its sidebar once it is open. */
+  onOpen(root: string, workspace?: WorkspaceChoice): void;
 }
 
-const leaf = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-
 /**
- * First screen, and the screen a window shows after it leaves a Private Space: choose or create the folder that
- * becomes a Private Space. One rounded page floating on the grained sidebar ground (0.15.0): the headline, the two ways
- * in as wide rows (ADR-0051 rule 3: the same in-place picker behind both; the words say what each person is doing),
- * Moon only on the main one, the error, Recent with the space just left first, the promise; beside it the ibis under
- * tonight's moon.
+ * The screen a window shows with no Private Space open. A first run (no recent Private Space, none just left) gets the
+ * first screen: one rounded page floating on the grained sidebar ground (0.15.0), the headline, the two ways in as wide
+ * rows (ADR-0051 rule 3: the same in-place picker behind both; the words say what each person is doing), Moon only on
+ * the main one, the error, the promise; beside it the ibis under tonight's moon. Anyone with a Private Space gets
+ * Where to next? (WhereNext.tsx).
  *
- * One open at a time: a double click on a Recent row opens it once. A failed open comes back with busy off, and the
- * next press may try again.
+ * One open at a time: a double click on a row opens it once. A failed open comes back with busy off, and the next
+ * press may try again.
  */
-export function Onboarding({ platform, busy, error, left = null, onOpen }: Props) {
+export function Onboarding({ platform, busy, error, left = null, starter = null, onOpen }: Props) {
   const t = useDesktopStrings().onboarding;
-  const [recent, setRecent] = useState<string[]>([]);
-  const choose = useRef<HTMLButtonElement>(null);
+  /** Null until the host has said: neither screen is drawn before it is known which one it is. */
+  const [recent, setRecent] = useState<string[] | null>(null);
   const opening = useRef(false);
   const age = useMemo(() => moonAge(new Date()), []);
-  // Back from a Private Space: focus was on a control that is gone.
-  useEffect(() => {
-    if (left !== null) choose.current?.focus();
-  }, [left]);
   useEffect(() => {
     if (!busy) opening.current = false;
   }, [busy]);
@@ -51,20 +48,29 @@ export function Onboarding({ platform, busy, error, left = null, onOpen }: Props
     platform
       .recentVaults()
       .then((list) => live && setRecent(list))
-      .catch(() => undefined);
+      .catch(() => live && setRecent([]));
     return () => {
       live = false;
     };
   }, [platform]);
 
-  const open = (root: string) => {
+  const open = (root: string, workspace?: WorkspaceChoice) => {
     if (opening.current) return;
     opening.current = true;
-    onOpen(root);
+    onOpen(root, workspace);
   };
   const picker = useFolderPicker(platform, open);
   const shown = error ?? picker.error;
-  const listed = left === null ? recent : [left, ...recent.filter((root) => root !== left)];
+  const listed = left === null ? (recent ?? []) : [left, ...(recent ?? []).filter((root) => root !== left)];
+
+  if (recent === null && left === null) return <main className="onboarding" {...dragRegion()} />;
+  if (listed.length > 0)
+    return (
+      <>
+        <WhereNext platform={platform} busy={busy} shown={shown} listed={listed} left={left} starter={starter} onOpen={open} onPick={() => void picker.pick()} />
+        {picker.dialog}
+      </>
+    );
 
   return (
     <main className="onboarding onboarding-first" {...dragRegion()}>
@@ -81,7 +87,7 @@ export function Onboarding({ platform, busy, error, left = null, onOpen }: Props
               the line under it is its description, outside the button so the name is the words on the button. */}
           <div className="first-choices" aria-busy={busy || undefined}>
             <div className="first-choice first-choice-main" data-busy={busy || undefined}>
-              <button ref={choose} type="button" className="first-choice-button" onClick={() => void picker.pick()} disabled={busy} data-autofocus aria-describedby="first-new-note">
+              <button type="button" className="first-choice-button" onClick={() => void picker.pick()} disabled={busy} data-autofocus aria-describedby="first-new-note">
                 <span className="first-choice-icon" aria-hidden="true">
                   <Icon name="folder-plus" size={18} />
                 </span>
@@ -107,26 +113,6 @@ export function Onboarding({ platform, busy, error, left = null, onOpen }: Props
             <p role="alert" className="alert alert-danger first-alert">
               {shown}
             </p>
-          )}
-          {listed.length > 0 && (
-            <section aria-labelledby="recent-heading" className="recent">
-              <h2 id="recent-heading" className="label recent-label">
-                {t.recent}
-              </h2>
-              <ul>
-                {listed.map((root) => (
-                  <li key={root}>
-                    <button type="button" className="recent-item" disabled={busy} onClick={() => open(root)} title={root} {...tipIfClipped(root)}>
-                      <Icon name="folder" size={16} />
-                      <span className="recent-text">
-                        <b>{leaf(root)}</b>
-                        <span>{displayPath(root, 64)}</span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
           )}
           <ul className="first-promise">
             {t.promise.map((item) => (

@@ -85,9 +85,10 @@ export function Modal({ title, onClose, theme = "paper", wide, palette, children
       ref={scrim}
       className={`modal-scrim${palette ? " modal-scrim-palette" : ""}`}
       data-theme={theme === "night" ? "night" : undefined}
-      // Only a press that starts on the backdrop itself closes: a text selection dragged out of the dialog does not.
+      // Only a press that starts on the backdrop itself closes: a text selection dragged out of the dialog does not, nor
+      // the second press of the double click that opened the dialog.
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close.current?.();
+        if (event.target === event.currentTarget && event.detail <= 1) close.current?.();
       }}
     >
       <div

@@ -14,7 +14,7 @@ import { tipIfClipped } from "@thoth/app-ui/ui/Tooltip.tsx";
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** Host errors carry a code; turn the two server ones into plain words. */
-function addError(error: unknown, t: DesktopStrings["servers"]): string {
+export function addError(error: unknown, t: DesktopStrings["servers"]): string {
   const code = (error as { code?: unknown } | null)?.code;
   const detail = message(error);
   if (code === "SERVER_UNREACHABLE") return t.unreachable(detail);
@@ -25,19 +25,21 @@ function addError(error: unknown, t: DesktopStrings["servers"]): string {
 export { describeLimits };
 
 /** The built-in demo server is shown with its name and caution in the UI language; any other starter as given. */
-function localStarter(starter: StarterServer | null, t: DesktopStrings["servers"]): StarterServer | null {
+export function localStarter(starter: StarterServer | null, t: DesktopStrings["servers"]): StarterServer | null {
   if (!starter || starter.url !== STARTER_SERVER.url || starter.name !== STARTER_SERVER.name) return starter;
   return { url: starter.url, ...t.starter };
 }
 
 type Busy = null | { kind: "browser"; provider: string } | { kind: "token" | "signout" | "remove" };
 
-/** One server: account, limits, sign-in (browser or token), sign out, remove. `signInOnly` hides sign out and remove (sign-in prompt over an open page). */
-export function ServerCard({ info, error, directory, signInOnly = false }: { info: ServerInfo; error: string | null; directory: ServerDirectory; signInOnly?: boolean }) {
-  const { options } = useSession();
+/**
+ * One server: account, limits, sign-in (browser or token), sign out, remove. `signInOnly` hides sign out and remove (sign-in
+ * prompt over an open page, or Where to next?'s Connect). `starter` (AppOptions.starterServer) gets its caution shown.
+ */
+export function ServerCard({ info, error, directory, starter: given, signInOnly = false }: { info: ServerInfo; error: string | null; directory: ServerDirectory; starter: StarterServer | null; signInOnly?: boolean }) {
   const t = useDesktopStrings().servers;
   const limitsText = useStrings().limits;
-  const starter = localStarter(options.starterServer, t);
+  const starter = localStarter(given, t);
   const caution = isStarter(starter, info.url) ? starter?.caution : undefined;
   const [busy, setBusy] = useState<Busy>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -296,7 +298,7 @@ export function ServersSettings() {
         </p>
       )}
       {state.servers.map((entry) => (
-        <ServerCard key={entry.info.id} info={entry.info} error={entry.error} directory={servers} />
+        <ServerCard key={entry.info.id} info={entry.info} error={entry.error} directory={servers} starter={options.starterServer} />
       ))}
       {suggestStarter && (
         <div className="server-starter" role="group" aria-labelledby="server-starter-name">
@@ -336,7 +338,7 @@ export function ServersSettings() {
           {error}
         </p>
       )}
-      <JoinInvite directory={servers} signIn={(info) => <ServerCard info={info} error={null} directory={servers} signInOnly />} />
+      <JoinInvite directory={servers} signIn={(info) => <ServerCard info={info} error={null} directory={servers} starter={options.starterServer} signInOnly />} />
     </section>
   );
 }

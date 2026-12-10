@@ -4,6 +4,7 @@ import type { Platform, VaultConnection } from "@thoth/platform";
 import { STRINGS, StringsContext } from "@thoth/app-ui/strings/index.ts";
 import { DESKTOP_STRINGS, DesktopStringsContext, LangPreferenceContext, langPreference, resolveLang, setLangPreference, systemLanguages, type LangPreference } from "../strings/index.ts";
 import { Onboarding } from "../features/onboarding/Onboarding.tsx";
+import type { WorkspaceChoice } from "../features/onboarding/WhereNext.tsx";
 import { openImportSource } from "../features/import/open-source.ts";
 import { STARTER_SERVER } from "@thoth/app-ui/workspace/starter.ts";
 import { NO_SYSTEM_NOTIFIER } from "@thoth/app-ui/notifications/core.ts";
@@ -114,6 +115,8 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
 
   // A window the app opened on a Private Space shows it at once, with the tabs it was given (only the first time).
   const [launchTabs, setLaunchTabs] = useState(launch.tabs);
+  /** A workspace chosen on Where to next?: shown in the sidebar of the Private Space it opened, once. */
+  const [startWorkspace, setStartWorkspace] = useState<WorkspaceChoice | null>(null);
   const launched = useRef(false);
   useEffect(() => {
     if (launched.current || launch.root === null) return;
@@ -174,7 +177,20 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
     [],
   );
 
-  if (!host) return <Onboarding platform={platform} busy={busy} error={error} left={left} onOpen={openRoot} />;
+  if (!host)
+    return (
+      <Onboarding
+        platform={platform}
+        busy={busy}
+        error={error}
+        left={left}
+        starter={merged.starterServer}
+        onOpen={(root, workspace) => {
+          setStartWorkspace(workspace ?? null);
+          void openRoot(root);
+        }}
+      />
+    );
   return (
     <>
       <VaultHost
@@ -188,7 +204,11 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
         windowId={launch.id}
         startTabs={host.connection.root === launch.root ? launchTabs : null}
         startPage={host.connection.root === launch.root ? (launch.page ?? null) : null}
-        onStarted={() => setLaunchTabs(null)}
+        startWorkspace={startWorkspace}
+        onStarted={() => {
+          setLaunchTabs(null);
+          setStartWorkspace(null);
+        }}
         flushOnClose={flushOnClose}
       />
       {unsaved && <CloseUnsaved pages={unsaved} windows={windows} onDismiss={dismiss} />}

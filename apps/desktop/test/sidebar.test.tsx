@@ -99,7 +99,7 @@ describe("the sidebar's buttons (spec 5.2)", () => {
     await app.user.keyboard("{Escape}");
     expect(await paletteOptions(app, "> back to private")).toContainEqual(expect.stringMatching(/^Back to Private Spaces/));
     await app.user.keyboard("{Alt>}{Shift>}H{/Shift}{/Alt}");
-    expect(await screen.findByRole("button", { name: "Start a new Private Space" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Where to next?" })).toBeTruthy();
   });
 
   it("Home, Timeline and Board are one switch: toggle buttons with aria-pressed, each opening its view", async () => {

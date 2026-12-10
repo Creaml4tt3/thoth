@@ -32,6 +32,8 @@ import { MemoriesView } from "../features/connected-apps/MemoriesView.tsx";
 import { forgetWindow, rememberWindow, windowsOn } from "./windows-store.ts";
 import { requestShowSidebar } from "@thoth/app-ui/ui/sidebar-hidden.ts";
 import { createRecentStore } from "@thoth/app-ui/home/recent.ts";
+import { showWorkspace } from "../features/shell/SpaceSwitcher.tsx";
+import type { WorkspaceChoice } from "../features/onboarding/WhereNext.tsx";
 import type { TabsController } from "@thoth/app-ui/tabs/useTabs.ts";
 
 /** The recent pages of a Private Space (ADR-0029): this prefix and its folder. */
@@ -50,13 +52,15 @@ interface Props {
   startTabs?: string | null;
   /** A page the system asked this window to open (Open With, ADR-0057): opened as a tab once; null for none. */
   startPage?: string | null;
+  /** A workspace chosen on Where to next?: shown in the sidebar once the servers are listed; once. */
+  startWorkspace?: WorkspaceChoice | null;
   onStarted?(): void;
   /** Set to this window's `flushAll` while it is shown: the app calls it before the window closes (its close button). */
   flushOnClose?: { current: () => Promise<CloseFlush> };
 }
 
 /** Owns the live Session of one open Private Space: revision counter, watcher, import service. */
-export function VaultHost({ platform, connection, vault, options, intro, switchVault, windowId = MAIN_WINDOW, startTabs = null, startPage = null, onStarted, flushOnClose }: Props) {
+export function VaultHost({ platform, connection, vault, options, intro, switchVault, windowId = MAIN_WINDOW, startTabs = null, startPage = null, startWorkspace = null, onStarted, flushOnClose }: Props) {
   // The revision and what it changed, in one state: bumps React renders together add their paths up (null wins).
   const [{ revision, changedPaths }, setRevision] = useState<{ revision: number; changedPaths: readonly string[] | null }>({ revision: 0, changedPaths: null });
   const [reveal, setReveal] = useState<Session["reveal"]>(null);
@@ -317,6 +321,11 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   useEffect(() => {
     if (alone && serversReady) void transfers.recover();
   }, [transfers, alone, serversReady]);
+  // onStarted clears the prop at once: the workspace chosen on Where to next? is kept from the first render.
+  const [workspaceAtStart] = useState(startWorkspace);
+  useEffect(() => {
+    if (serversReady && workspaceAtStart) showWorkspace(connection.root, servers, workspaceAtStart.server, workspaceAtStart.workspace);
+  }, [serversReady, workspaceAtStart, connection.root, servers]);
 
   // Agent runs: only where the host can run CLIs. Working directories an earlier session left are deleted and its
   // unfinished runs marked interrupted (ADR-0007, cleanup on next start).
