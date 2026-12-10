@@ -77,34 +77,31 @@ export function Onboarding({ platform, busy, error, left = null, onOpen }: Props
             <span>{t.headline[0]}</span> <span>{t.headline[1]}</span>
           </h1>
           <p className="first-lede">{t.lede}</p>
-          {/* Each way in is one button; its name is its title only, and the line under it is its description. */}
+          {/* Each way in is a wide row. Its button holds the icon and the title (its name) and covers the whole row;
+              the line under it is its description, outside the button so the name is the words on the button. */}
           <div className="first-choices" aria-busy={busy || undefined}>
-            <button ref={choose} type="button" className="first-choice first-choice-main" onClick={() => void picker.pick()} disabled={busy} data-autofocus aria-labelledby="first-new-title" aria-describedby="first-new-note">
-              <span className="first-choice-icon" aria-hidden="true">
-                <Icon name="folder-plus" size={18} />
-              </span>
-              <span className="first-choice-text">
-                <span className="first-choice-title" id="first-new-title">
-                  {busy ? t.opening : t.startNew}
+            <div className="first-choice first-choice-main" data-busy={busy || undefined}>
+              <button ref={choose} type="button" className="first-choice-button" onClick={() => void picker.pick()} disabled={busy} data-autofocus aria-describedby="first-new-note">
+                <span className="first-choice-icon" aria-hidden="true">
+                  <Icon name="folder-plus" size={18} />
                 </span>
-                <span className="first-choice-note" id="first-new-note">
-                  {t.startNewNote}
-                </span>
+                {busy ? t.opening : t.startNew}
+              </button>
+              <span className="first-choice-note" id="first-new-note">
+                {t.startNewNote}
               </span>
-            </button>
-            <button type="button" className="first-choice" onClick={() => void picker.pick()} disabled={busy} aria-labelledby="first-open-title" aria-describedby="first-open-note">
-              <span className="first-choice-icon" aria-hidden="true">
-                <Icon name="folder" size={18} />
-              </span>
-              <span className="first-choice-text">
-                <span className="first-choice-title" id="first-open-title">
-                  {t.openExisting}
+            </div>
+            <div className="first-choice" data-busy={busy || undefined}>
+              <button type="button" className="first-choice-button" onClick={() => void picker.pick()} disabled={busy} aria-describedby="first-open-note">
+                <span className="first-choice-icon" aria-hidden="true">
+                  <Icon name="folder" size={18} />
                 </span>
-                <span className="first-choice-note" id="first-open-note">
-                  {t.openExistingNote}
-                </span>
+                {t.openExisting}
+              </button>
+              <span className="first-choice-note" id="first-open-note">
+                {t.openExistingNote}
               </span>
-            </button>
+            </div>
           </div>
           {shown && (
             <p role="alert" className="alert alert-danger first-alert">

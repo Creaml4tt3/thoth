@@ -26,11 +26,13 @@
 .tour-moon .moon-disc-dark { fill: none; stroke: currentColor; stroke-width: 1.2px; opacity: 0.7; }
 .tour-moon .moon-disc-lit { fill: color-mix(in srgb, var(--thoth-moon) 72%, transparent); }
 .tour-title { margin: 0; font: 600 14px / 20px var(--thoth-font-sans); letter-spacing: var(--thoth-tracking-heading); }
-.tour-body { margin: 0; color: var(--thoth-ink-secondary); overflow-wrap: anywhere; }
+.tour-body { margin: 0; color: var(--thoth-ink-secondary); overflow-wrap: anywhere; text-wrap: pretty; }
 
 .tour-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); flex-wrap: wrap; }
 .tour-nav { display: flex; gap: var(--thoth-space-2); margin-inline-start: auto; }
 .tour .btn { font-size: 13px; }
+/* Brighter, not fainter: an opacity hover would take the white text under 4.5:1 on Moon. */
+.tour .btn-primary:hover:not(:disabled) { opacity: 1; filter: brightness(1.06); }
 .tour .tour-skip { padding: 0 var(--thoth-space-3); margin-inline-start: calc(var(--thoth-space-3) * -1); color: var(--thoth-ink-tertiary); }
 .tour .tour-skip:hover:not(:disabled) { color: var(--thoth-ink-primary); }
 

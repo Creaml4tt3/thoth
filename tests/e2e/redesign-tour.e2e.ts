@@ -464,7 +464,7 @@ test("the first screen and Ready at 1280 to 400 px, with reduced motion and in f
   await settled(page);
   // Forced colours drop fills and shadows: the page and the two ways in keep an edge; nothing moves.
   expect(await page.locator(".onboarding-panel").evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("solid");
-  expect(await start.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("solid");
+  expect(await start.evaluate((el) => getComputedStyle(el.closest(".first-choice")!).borderTopStyle)).toBe("solid");
   expect(await page.locator(".onboarding-panel").evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
   problems.push(...(await axe(page, ".onboarding", "first screen, forced colours")));
   await page.screenshot({ path: join(shots, "a11y-forced-colors-first-run.png") });

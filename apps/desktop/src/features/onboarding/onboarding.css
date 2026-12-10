@@ -25,25 +25,27 @@ html[data-titlebar="overlay"] .onboarding { padding-top: var(--thoth-bar); }
 .first-title { margin: var(--thoth-space-2) 0 0; font: 600 clamp(36px, 4.4vw, 48px) / 1.08 var(--thoth-font-sans); letter-spacing: var(--thoth-tracking-h1); color: var(--thoth-ink-primary); }
 .first-title span { display: block; }
 .first-title span + span { color: var(--thoth-ink-tertiary); }
-.first-lede { margin: 0; max-width: 460px; font: 400 15px / 1.6 var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
+.first-lede { margin: 0; max-width: 460px; font: 400 15px / 1.6 var(--thoth-font-sans); color: var(--thoth-ink-secondary); text-wrap: pretty; }
 .first-lede b { font-weight: 600; color: var(--thoth-ink-primary); }
 
-/* The two ways in: wide rows, the main one in Moon. The whole row is the button; its name is the title only. Hover
-   shows at once and fades out; a pointer press shrinks it like a wide control (spec 3.5). */
+/* The two ways in: wide rows, the main one in Moon. The row's button holds the icon and the title (its name); its
+   ::after covers the row, so the whole row is the target, and the note under it is its description. Hover shows at
+   once and fades out; a pointer press shrinks the row like a wide control (spec 3.5). */
 .first-choices { width: 100%; display: grid; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); }
-.first-choice { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--thoth-space-3); min-height: 64px; padding: var(--thoth-space-3) var(--thoth-space-4) var(--thoth-space-3) var(--thoth-space-3); border: 0; border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); font: inherit; text-align: start; transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), opacity var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
-.first-choice:hover:not(:disabled) { background: var(--thoth-bg-active); transition: transform var(--thoth-dur-release) var(--thoth-ease-out); }
-.first-choice:active:not(:disabled, :focus-visible) { transform: scale(var(--thoth-press-wide)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
-.first-choice:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
-.first-choice:disabled { opacity: 0.6; }
+.first-choice { position: relative; box-sizing: border-box; width: 100%; display: grid; gap: 2px; align-content: center; min-height: 64px; padding: var(--thoth-space-3) var(--thoth-space-4) var(--thoth-space-3) calc(var(--thoth-space-3) * 2 + 40px); border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); text-align: start; transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.first-choice:has(.first-choice-button:hover:not(:disabled)) { background: var(--thoth-bg-active); transition: transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.first-choice:has(.first-choice-button:active:not(:disabled, :focus-visible)) { transform: scale(var(--thoth-press-wide)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
+.first-choice:has(.first-choice-button:focus-visible) { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
+.first-choice[data-busy] { opacity: 0.6; }
 .first-choice-main { background: var(--thoth-accent); color: var(--thoth-on-accent); }
-.first-choice-main:hover:not(:disabled) { background: var(--thoth-accent); opacity: 0.9; }
-.first-choice-main:focus-visible { outline-color: var(--thoth-ink-primary); }
-.first-choice-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg); color: var(--thoth-ink-secondary); }
+/* Brighter, not fainter: an opacity hover would take the white text under 4.5:1 on Moon. */
+.first-choice-main:has(.first-choice-button:hover:not(:disabled)) { background: var(--thoth-accent); filter: brightness(1.06); }
+.first-choice-main:has(.first-choice-button:focus-visible) { outline-color: var(--thoth-ink-primary); }
+.first-choice-button { all: unset; display: block; cursor: default; font: 600 14px / 20px var(--thoth-font-sans); }
+.first-choice-button::after { content: ""; position: absolute; inset: 0; border-radius: var(--thoth-radius-lg); }
+.first-choice-icon { position: absolute; inset-inline-start: var(--thoth-space-3); top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg); color: var(--thoth-ink-secondary); }
 .first-choice-main .first-choice-icon { background: color-mix(in srgb, var(--thoth-on-accent) 16%, transparent); color: inherit; }
-.first-choice-text { display: grid; gap: 2px; min-width: 0; }
-.first-choice-title { font: 600 14px / 20px var(--thoth-font-sans); }
-.first-choice-note { font: 450 13px / 18px var(--thoth-font-sans); color: var(--thoth-ink-secondary); }
+.first-choice-note { font: 450 13px / 18px var(--thoth-font-sans); color: var(--thoth-ink-secondary); text-wrap: pretty; }
 .first-choice-main .first-choice-note { color: inherit; opacity: 0.86; }
 .first-alert { margin: 0; width: 100%; box-sizing: border-box; }
 
@@ -67,7 +69,7 @@ html[data-titlebar="overlay"] .onboarding { padding-top: var(--thoth-bar); }
 .first-promise li::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 
 /* The stage: a quiet tinted sheet, tonight's moon, the ibis in front. Moonlight at night only. */
-.first-stage { position: relative; align-self: stretch; min-height: 440px; max-height: 640px; border-radius: var(--thoth-radius-lg); overflow: hidden; background: var(--first-glow), var(--thoth-bg-sidebar); }
+.first-stage { position: relative; align-self: center; height: clamp(440px, calc(100vh - 96px), 640px); border-radius: var(--thoth-radius-lg); overflow: hidden; background: var(--first-glow), var(--thoth-bg-sidebar); }
 .first-moon { position: absolute; left: 50%; top: 12%; width: 76%; height: auto; aspect-ratio: 1; translate: -50% 0; }
 .moon-disc-lit { fill: var(--first-moon-lit); }
 .moon-disc-dark { fill: var(--first-moon-dark); }
@@ -96,18 +98,23 @@ html[data-titlebar="overlay"] .onboarding { padding-top: var(--thoth-bar); }
 /* The import before the first page, on the same page. */
 .wizard-panel { display: grid; place-items: start center; padding: var(--thoth-space-10) var(--thoth-space-6); text-align: start; overflow: auto; }
 
+/* Buttons on these screens: brighter on hover, not fainter (an opacity hover takes the text under 4.5:1 on Moon). */
+.onboarding .btn-primary:hover:not(:disabled) { opacity: 1; filter: brightness(1.06); }
+
 /* The folder note, on these screens: the same parts, its two paragraphs spaced on the grid. */
 .onboarding .folder-note p { margin: 0 0 var(--thoth-space-2); color: var(--thoth-ink-secondary); }
 
 /* Thai stacks marks above and below the line: room for them, and no tracking (the tokens). */
 :lang(th) .first-title { line-height: 1.24; }
 :lang(th) .first-lede, :lang(th) .first-choice-note { line-height: 1.7; }
-:lang(th) .first-choice-title, :lang(th) .recent-text b { line-height: 22px; }
+:lang(th) .first-choice-button, :lang(th) .recent-text b { line-height: 22px; }
 :lang(th) .recent-text span { line-height: 20px; }
 
 @media (forced-colors: active) {
   .onboarding-panel { border: 1px solid CanvasText; }
   .first-choice { border: 1px solid ButtonText; }
+  .first-choice-main { border-width: 2px; }
+  .first-promise li::before { forced-color-adjust: none; background: CanvasText; }
   .first-stage { border: 1px solid CanvasText; }
-  .first-choice:focus-visible, .recent-item:focus-visible { outline-color: Highlight; }
+  .first-choice:has(.first-choice-button:focus-visible), .recent-item:focus-visible { outline-color: Highlight; }
 }
