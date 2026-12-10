@@ -27,12 +27,12 @@ export const th: DesktopStrings = {
     whereNext: {
       title: "ไปที่ไหนต่อ", // REVIEW
       lede: "Private Space ในเครื่องนี้ และเวิร์กสเปซที่คุณใช้ร่วมกับทีม", // REVIEW
-      justLeft: "เพิ่งออกมา", // REVIEW
+      justLeft: "เพิ่งปิด", // REVIEW
       newSpace: "Private Space ใหม่", // REVIEW
       openFolder: "เปิดโฟลเดอร์", // REVIEW
       server: (name, state) => `${name}, ${state}`,
       signIn: (server) => `เข้าสู่ระบบ ${server}`, // REVIEW
-      connectLede: "ใส่ที่อยู่ที่ทีมให้มา แล้วเข้าสู่ระบบในขั้นถัดไป", // REVIEW
+      connectLede: "ใส่ที่อยู่เซิร์ฟเวอร์ที่ทีมให้มา แล้วค่อยเข้าสู่ระบบ", // REVIEW
       connectButton: "เชื่อมต่อ", // REVIEW
     },
     ready: "พร้อมแล้ว",
@@ -1474,11 +1474,11 @@ export const th: DesktopStrings = {
     previewOf: (name) => `ตัวอย่างของ ${name}`, // REVIEW
     untitled: "ไม่มีชื่อ", // REVIEW
     loading: "กำลังโหลดตัวอย่าง…", // REVIEW
-    unreadable: "Thoth อ่านแม่แบบนี้ไม่ได้ แต่ยังใช้ได้", // REVIEW
+    unreadable: "Thoth โหลดตัวอย่างของแม่แบบนี้ไม่ได้ คุณยังใช้แม่แบบได้", // REVIEW
     blank: "แม่แบบนี้ว่างเปล่า", // REVIEW
     starterNote: "Thoth จะเพิ่มแม่แบบนี้ในโฟลเดอร์ Templates เมื่อคุณใช้ครั้งแรก", // REVIEW
     example: "ตัวอย่าง", // REVIEW
-    exampleNote: "หน้าตาหลังใช้ไปหนึ่งสัปดาห์ คุณจะเริ่มจากโครงที่ยังว่างอยู่", // REVIEW
+    exampleNote: "หลังใช้ไปหนึ่งสัปดาห์ หน้าจะออกมาประมาณนี้ ตอนเริ่มใช้ คุณจะได้โครงเปล่าไว้กรอก", // REVIEW
   },
 
   newPage: {
@@ -1486,11 +1486,11 @@ export const th: DesktopStrings = {
     privateSpace: "Private Space",
     thisSpace: "Private Space นี้", // REVIEW
     readOnly: "คุณอ่านเวิร์กสเปซนี้ได้อย่างเดียว", // REVIEW
-    sharedWith: (workspace, server, people) => `แชร์ใน ${workspace} บน ${server} ${people}เห็นหน้านี้ได้`, // REVIEW
+    sharedWith: (workspace, server, people) => `หน้านี้จะแชร์ในเวิร์กสเปซ ${workspace} บนเซิร์ฟเวอร์ ${server} มี ${people} ที่เปิดดูได้`, // REVIEW
     people: (n) => `${n.toLocaleString()} คน`, // REVIEW
-    noTemplatesYet: "แม่แบบในเวิร์กสเปซกำลังจะมา ตอนนี้เริ่มจากหน้าว่างก่อน", // REVIEW
+    noTemplatesYet: "จะใช้แม่แบบในเวิร์กสเปซได้เร็ว ๆ นี้ ตอนนี้เริ่มจากหน้าว่างได้เลย", // REVIEW
     blank: "หน้าว่าง", // REVIEW
-    blankLine: "หน้าเปล่า มีแค่ชื่อ", // REVIEW
+    blankLine: "มีแค่ชื่อหน้า", // REVIEW
     yourTemplate: "แม่แบบของคุณ", // REVIEW
     all: "แม่แบบทั้งหมด…", // REVIEW
     failed: (detail) => `สร้างหน้าไม่ได้: ${detail}`, // REVIEW
