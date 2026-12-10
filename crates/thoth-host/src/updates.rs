@@ -9,6 +9,10 @@
 //!
 //! From 0.2.3 (ADR-0034) a copy that can replace itself also downloads and installs the new version, but only when the
 //! person clicks Update and only with "Download and install updates in the app" on (`crate::install`).
+//!
+//! "Install updates when you quit" (ADR-0063, O3; off by default): a check that finds an update this copy can install
+//! also starts its download in the background, and the shell installs it as the app quits (`Updates::install_at_quit`).
+//! The quit leaves a note (`QUIT_FILE`); a next start that is still the old version says the update did not install.
 use crate::error::{HostError, HostResult};
 use crate::install::{InApp, Installer, NoInstaller};
 use crate::links::Clock;
@@ -31,6 +35,8 @@ pub const MAX_BYTES: usize = 64 * 1024;
 pub const INTERVAL_SECS: u64 = 24 * 60 * 60;
 /// The file in the app data folder that keeps the person's choice, the skipped version and the time of the last check.
 pub const STATE_FILE: &str = "update.json";
+/// The version a quit installs, written just before; read and removed by the next start.
+pub const QUIT_FILE: &str = "update-quit.json";
 
 // --------------------------------------------------------------------------------------------------- versions
 
@@ -244,6 +250,8 @@ struct State {
     notify: bool,
     /// "Download and install updates in the app" (ADR-0034); on by default.
     install: bool,
+    /// "Install updates when you quit" (ADR-0063, O3); off by default, as it changes what Quit does.
+    install_on_quit: bool,
     last_check: Option<u64>,
     skipped: Option<Version>,
     /// When this run of the app last asked. Only this holds back the next check; it is never written, so a new start
@@ -253,7 +261,7 @@ struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { notify: true, install: true, last_check: None, skipped: None, asked_this_run: None }
+        Self { notify: true, install: true, install_on_quit: false, last_check: None, skipped: None, asked_this_run: None }
     }
 }
 
@@ -263,6 +271,7 @@ impl State {
         Self {
             notify: o.get("notify").and_then(Value::as_bool).unwrap_or(true),
             install: o.get("install").and_then(Value::as_bool).unwrap_or(true),
+            install_on_quit: o.get("installOnQuit").and_then(Value::as_bool).unwrap_or(false),
             last_check: o.get("lastCheck").and_then(Value::as_u64),
             skipped: o.get("skipped").and_then(Value::as_str).and_then(Version::parse),
             asked_this_run: None,
@@ -270,7 +279,7 @@ impl State {
     }
 
     fn to_json(&self) -> Value {
-        json!({ "v": 1, "notify": self.notify, "install": self.install, "lastCheck": self.last_check, "skipped": self.skipped.as_ref().map(ToString::to_string) })
+        json!({ "v": 1, "notify": self.notify, "install": self.install, "installOnQuit": self.install_on_quit, "lastCheck": self.last_check, "skipped": self.skipped.as_ref().map(ToString::to_string) })
     }
 }
 
@@ -301,7 +310,44 @@ impl Updates {
         let fetcher = Fetcher { lookup: options.lookup.clone(), allow_loopback: options.allow_loopback };
         let current = Version::parse(&options.current);
         let in_app = InApp::new(options.installer.clone(), options.events.clone());
-        Self { options, current, path, fetcher, state: Mutex::new(state), in_app, checking: Mutex::new(()) }
+        let updates = Self { options, current, path, fetcher, state: Mutex::new(state), in_app, checking: Mutex::new(()) };
+        updates.after_quit();
+        updates.in_app.set_on_quit(updates.on_quit(&locked(&updates.state)));
+        updates
+    }
+
+    /// The last quit meant to install a version (`QUIT_FILE`): this start says whether it did, once.
+    fn after_quit(&self) {
+        // The host's first `Updates` has no notice (`UpdateOptions::off`): the note waits for the real one.
+        if !self.enabled() {
+            return;
+        }
+        let Some(path) = self.path.as_ref().map(|p| p.with_file_name(QUIT_FILE)) else { return };
+        let Ok(text) = std::fs::read_to_string(&path) else { return };
+        let _ = std::fs::remove_file(&path);
+        let meant = serde_json::from_str::<Value>(&text).ok().and_then(|v| Version::parse(v.get("version")?.as_str()?));
+        if let (Some(current), Some(meant)) = (&self.current, meant)
+            && current < &meant
+        {
+            self.in_app.missed_at_quit();
+        }
+    }
+
+    /// "Install updates when you quit" applies: the switch, in-app updates and the notice on, on a system that can.
+    fn on_quit(&self, state: &State) -> bool {
+        state.install_on_quit && state.install && state.notify && self.can_install() && self.in_app.installs_on_quit()
+    }
+
+    /// The app is quitting, after every window wrote its edits (the shell calls this only then). True: the ready
+    /// update installs now, quietly; the note for the next start is written first. False: Quit stays a plain quit.
+    pub fn install_at_quit(&self) -> bool {
+        let state = locked(&self.state);
+        let Some(fetched) = self.in_app.ready().filter(|_| self.on_quit(&state)) else { return false };
+        if let Some(path) = self.path.as_ref().map(|p| p.with_file_name(QUIT_FILE)) {
+            // Without the note the update still installs; only a failure would go untold.
+            let _ = write_private(&path, json!({ "version": fetched.version }).to_string().as_bytes());
+        }
+        true
     }
 
     fn enabled(&self) -> bool {
@@ -326,6 +372,8 @@ impl Updates {
             "notify": state.notify,
             "install": state.install,
             "canInstall": self.can_install(),
+            "installOnQuit": state.install_on_quit,
+            "canInstallOnQuit": self.can_install() && self.in_app.installs_on_quit(),
             "skipped": state.skipped.as_ref().map(ToString::to_string),
             "lastChecked": state.last_check,
         })
@@ -341,6 +389,7 @@ impl Updates {
         };
         let notify = flag("notify")?;
         let install = flag("install")?;
+        let install_on_quit = flag("installOnQuit")?;
         let skip = match args.get("skip") {
             None => None,
             Some(Value::Null) => Some(None),
@@ -348,7 +397,7 @@ impl Updates {
             Some(_) => return Err(HostError::bad_argument("skip must be a version or null")),
         };
         let mut state = locked(&self.state);
-        if notify.is_some() || install.is_some() || skip.is_some() {
+        if notify.is_some() || install.is_some() || install_on_quit.is_some() || skip.is_some() {
             if let Some(notify) = notify {
                 state.notify = notify;
             }
@@ -358,7 +407,11 @@ impl Updates {
             if let Some(skip) = skip {
                 state.skipped = skip;
             }
+            if let Some(on) = install_on_quit {
+                state.install_on_quit = on;
+            }
             self.save(&state);
+            self.in_app.set_on_quit(self.on_quit(&state));
         }
         Ok(self.settings_json(&state))
     }
@@ -383,7 +436,7 @@ impl Updates {
         }
         let _one = locked(&self.checking);
         let now = secs((self.options.clock)());
-        let (skipped, in_app) = {
+        let (skipped, in_app, on_quit) = {
             let mut state = locked(&self.state);
             if !state.notify {
                 return json!({ "state": "off" });
@@ -395,7 +448,7 @@ impl Updates {
             state.asked_this_run = Some(now);
             state.last_check = Some(now);
             self.save(&state);
-            (state.skipped.clone(), state.install && self.can_install())
+            (state.skipped.clone(), state.install && self.can_install(), self.on_quit(&state))
         };
         let Some(current) = &self.current else { return json!({ "state": "unavailable" }) };
         let fetched = self.fetch();
@@ -416,8 +469,15 @@ impl Updates {
         if let Some(notes) = latest.notes {
             update.insert("notesUrl".into(), Value::String(notes));
         }
-        update.insert("skipped".into(), Value::Bool(skipped.is_some_and(|s| latest.version <= s)));
+        let skipped = skipped.is_some_and(|s| latest.version <= s);
+        update.insert("skipped".into(), Value::Bool(skipped));
         update.insert("inApp".into(), Value::Bool(in_app));
+        // "Install updates when you quit": the download starts now, in the background, and is checked as Update's is.
+        // Never for a skipped version, nor over an update under way, ready, or failed (a failure waits for Try again).
+        if on_quit && !skipped && self.in_app.idle() {
+            self.in_app.start();
+            update.insert("background".into(), Value::Bool(true));
+        }
         json!({ "state": "available", "checkedAt": now, "update": update })
     }
 
@@ -441,8 +501,9 @@ impl Updates {
         self.in_app.cancel()
     }
 
-    /// `update.status`: `idle`, `downloading` (`received`, `total` when known), `ready` (`version`, `installed`),
-    /// `failed` (`reason`: `offline`, `verify`, `disk`, `cancelled` or `failed`) or `restarting`.
+    /// `update.status`: `idle`, `downloading` (`received`, `total` when known), `ready` (`version`, `installed`, and
+    /// `onQuit` when quitting installs it), `failed` (`reason`: `offline`, `verify`, `disk`, `cancelled`, `failed`, or
+    /// `quit` when the last quit did not install it) or `restarting`.
     pub fn status(&self) -> Value {
         self.in_app.status()
     }

@@ -1,6 +1,8 @@
 //! In-app updates (ADR-0034): when the person clicks Update, the host downloads the new version that `latest.json`
 //! names, checks its signature against the public key built into the app, installs it where the platform installs in
-//! place (macOS, the AppImage), and waits for the person to restart. Nothing is downloaded before that click.
+//! place (macOS, the AppImage), and waits for the person to restart. Nothing is downloaded before that click, unless the
+//! person turned on "Install updates when you quit" (ADR-0063, O3): then a check that finds an update downloads it in the
+//! background (`crate::updates`), and the shell installs it as the app quits, without opening it again.
 //!
 //! The work is the `Installer`'s: the desktop shell's is the Tauri updater plugin's Rust API (the webview gets no
 //! plugin permission, ADR-0008); this module keeps one update at a time for the whole app (every window sees the same
@@ -27,6 +29,8 @@ pub enum Failure {
     Cancelled,
     /// Anything else (the installer could not run, the archive was not one).
     Failed,
+    /// It was to install as Thoth quit, and the next start is still the old version (told once, at that start).
+    Quit,
 }
 
 impl Failure {
@@ -37,6 +41,7 @@ impl Failure {
             Self::Disk => "disk",
             Self::Cancelled => "cancelled",
             Self::Failed => "failed",
+            Self::Quit => "quit",
         }
     }
 }
@@ -61,6 +66,11 @@ pub trait Installer: Send + Sync {
     fn fetch(&self, progress: &mut dyn FnMut(u64, Option<u64>), cancel: &AtomicBool) -> Result<Fetched, Failure>;
     /// Starts the restart into the new version. The windows write their edits first (the shell asks them, as for Quit).
     fn restart(&self) -> HostResult<()>;
+    /// Whether a ready update can be installed as the app quits, with nothing asked of the person and without opening
+    /// the app again ("Install updates when you quit"). False: that system keeps "Restart now" only.
+    fn installs_on_quit(&self) -> bool {
+        false
+    }
 }
 
 /// The installer of a copy that cannot update itself: the notice only.
@@ -114,6 +124,8 @@ pub(crate) struct InApp {
     phase: Mutex<Phase>,
     cancel: AtomicBool,
     events: Sink,
+    /// "Install updates when you quit" is on and this system can: a ready update says so (`onQuit`).
+    on_quit: AtomicBool,
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -122,7 +134,51 @@ fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl InApp {
     pub(crate) fn new(installer: Arc<dyn Installer>, events: Option<Sink>) -> Arc<Self> {
-        Arc::new(Self { installer, phase: Mutex::new(Phase::Idle), cancel: AtomicBool::new(false), events: events.unwrap_or_else(|| Arc::new(|_, _| {})) })
+        Arc::new(Self {
+            installer,
+            phase: Mutex::new(Phase::Idle),
+            cancel: AtomicBool::new(false),
+            events: events.unwrap_or_else(|| Arc::new(|_, _| {})),
+            on_quit: AtomicBool::new(false),
+        })
+    }
+
+    pub(crate) fn installs_on_quit(&self) -> bool {
+        self.installer.installs_on_quit()
+    }
+
+    /// The state as `update.status` and `update.progress` give it.
+    fn view(&self, phase: &Phase) -> Value {
+        let mut value = phase.to_json();
+        if matches!(phase, Phase::Ready(_)) && self.on_quit.load(Ordering::SeqCst) {
+            value["onQuit"] = Value::Bool(true);
+        }
+        value
+    }
+
+    /// The switch changed (or was read at start): every window hears the state again.
+    pub(crate) fn set_on_quit(&self, on: bool) {
+        if self.on_quit.swap(on, Ordering::SeqCst) != on {
+            (self.events)(PROGRESS_EVENT, self.status());
+        }
+    }
+
+    /// Nothing under way, ready or failed: the only state a background download starts from.
+    pub(crate) fn idle(&self) -> bool {
+        matches!(*locked(&self.phase), Phase::Idle)
+    }
+
+    /// The update downloaded, its signature checked, waiting for a restart or a quit.
+    pub(crate) fn ready(&self) -> Option<Fetched> {
+        match &*locked(&self.phase) {
+            Phase::Ready(fetched) => Some(fetched.clone()),
+            _ => None,
+        }
+    }
+
+    /// The last quit was to install an update and this start is not it: the person is told once, here.
+    pub(crate) fn missed_at_quit(&self) {
+        *locked(&self.phase) = Phase::Failed(Failure::Quit);
     }
 
     pub(crate) fn supported(&self) -> bool {
@@ -130,11 +186,11 @@ impl InApp {
     }
 
     pub(crate) fn status(&self) -> Value {
-        locked(&self.phase).to_json()
+        self.view(&locked(&self.phase))
     }
 
     fn set(&self, phase: Phase) {
-        let value = phase.to_json();
+        let value = self.view(&phase);
         *locked(&self.phase) = phase;
         (self.events)(PROGRESS_EVENT, value);
     }
@@ -143,7 +199,7 @@ impl InApp {
     pub(crate) fn start(self: &Arc<Self>) -> Value {
         let mut phase = locked(&self.phase);
         if matches!(*phase, Phase::Downloading { .. } | Phase::Ready(_) | Phase::Restarting(_)) {
-            return phase.to_json();
+            return self.view(&phase);
         }
         *phase = Phase::Downloading { received: 0, total: None };
         let started = phase.to_json();
@@ -186,7 +242,7 @@ impl InApp {
         if matches!(*phase, Phase::Downloading { .. }) {
             self.cancel.store(true, Ordering::SeqCst);
         }
-        phase.to_json()
+        self.view(&phase)
     }
 
     /// Restarts into the ready update. `running`: the assistant runs going now; unless `even_if_running`, the answer is
@@ -217,7 +273,7 @@ impl InApp {
         let mut phase = locked(&self.phase);
         let Phase::Restarting(fetched) = &*phase else { return false };
         *phase = Phase::Ready(fetched.clone());
-        let value = phase.to_json();
+        let value = self.view(&phase);
         drop(phase);
         (self.events)(PROGRESS_EVENT, value);
         true
@@ -239,6 +295,7 @@ pub struct ScriptedInstaller {
     /// Set when a fetch stopped because of a cancel.
     pub saw_cancel: AtomicBool,
     on_restart: Option<Box<dyn Fn() + Send + Sync>>,
+    on_quit: bool,
 }
 
 impl ScriptedInstaller {
@@ -252,6 +309,7 @@ impl ScriptedInstaller {
             restarts: AtomicUsize::new(0),
             saw_cancel: AtomicBool::new(false),
             on_restart: None,
+            on_quit: false,
         }
     }
 
@@ -274,6 +332,13 @@ impl ScriptedInstaller {
     #[must_use]
     pub fn on_restart(mut self, f: impl Fn() + Send + Sync + 'static) -> Self {
         self.on_restart = Some(Box::new(f));
+        self
+    }
+
+    /// This system installs a ready update quietly as the app quits.
+    #[must_use]
+    pub fn installs_on_quit(mut self, on: bool) -> Self {
+        self.on_quit = on;
         self
     }
 
@@ -311,6 +376,10 @@ impl Installer for ScriptedInstaller {
             f();
         }
         Ok(())
+    }
+
+    fn installs_on_quit(&self) -> bool {
+        self.on_quit
     }
 }
 

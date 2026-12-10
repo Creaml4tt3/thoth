@@ -359,7 +359,11 @@ export const th: DesktopStrings = {
     bodyInApp: (date) => `${date ? `เผยแพร่เมื่อ ${date} ` : ""}ปุ่มอัปเดตจะดาวน์โหลด ตรวจว่า Thoth เป็นผู้ลงนาม แล้วติดตั้งให้ คุณเลือกได้ว่าจะรีสตาร์ตเมื่อไร`, // REVIEW
     update: "อัปเดต", // REVIEW
     install: "ดาวน์โหลดและติดตั้งอัปเดตในแอป", // REVIEW
-    installHint: "เฉพาะเมื่อคุณกดอัปเดต: Thoth จะดาวน์โหลดเวอร์ชันใหม่จาก download.thothnotes.com ตรวจลายเซ็น แล้วติดตั้งให้ ถ้าปิดไว้ ปุ่มดาวน์โหลดจะเปิดหน้าดาวน์โหลดแทน", // REVIEW
+    installHint: "เมื่อคุณกดอัปเดต Thoth จะดาวน์โหลดเวอร์ชันใหม่จาก download.thothnotes.com ตรวจลายเซ็น แล้วติดตั้งให้ ถ้าปิดไว้ ปุ่มดาวน์โหลดจะเปิดหน้าดาวน์โหลดแทน", // REVIEW
+    installOnQuit: "ติดตั้งอัปเดตเมื่อออกจาก Thoth", // REVIEW
+    installOnQuitHint:
+      "เมื่อพบเวอร์ชันใหม่ Thoth จะดาวน์โหลดไว้เบื้องหลังและตรวจลายเซ็น แล้วติดตั้งตอนที่คุณออกจากแอป หลังบันทึกการแก้ไขของคุณแล้ว Thoth จะไม่เปิดขึ้นมาเองอีก ปุ่มรีสตาร์ตเดี๋ยวนี้ยังใช้ได้เหมือนเดิม", // REVIEW
+    installOnQuitUnsupported: "Thoth ชุดนี้ติดตั้งด้วยตัวติดตั้งที่ต้องขอสิทธิ์ผู้ดูแลระบบ จึงติดตั้งอัปเดตเองตอนออกจากแอปไม่ได้ ใช้ปุ่มรีสตาร์ตเดี๋ยวนี้แทน", // REVIEW
     downloadingTitle: (version) => `กำลังอัปเดตเป็น Thoth ${version}`, // REVIEW
     downloading: "กำลังดาวน์โหลด…", // REVIEW
     progressLabel: "ความคืบหน้าการดาวน์โหลด", // REVIEW
@@ -371,6 +375,7 @@ export const th: DesktopStrings = {
     readyTitle: (version) => `Thoth ${version} พร้อมแล้ว`, // REVIEW
     readyInstalled: "ติดตั้งแล้ว รีสตาร์ต Thoth เพื่อใช้งาน การแก้ไขของคุณจะถูกบันทึกก่อน", // REVIEW
     readyOnRestart: "จะติดตั้งเมื่อ Thoth รีสตาร์ต Thoth จะปิดไปครู่หนึ่ง การแก้ไขของคุณจะถูกบันทึกก่อน", // REVIEW
+    readyOnQuit: "จะติดตั้งเมื่อคุณออกจาก Thoth หลังบันทึกการแก้ไขของคุณแล้ว หรือรีสตาร์ตเดี๋ยวนี้เพื่อใช้งานทันที", // REVIEW
     restartNow: "รีสตาร์ตเดี๋ยวนี้", // REVIEW
     restarting: "กำลังรีสตาร์ต…", // REVIEW
     saveFailed: "บันทึกการแก้ไขบางส่วนไม่ได้ Thoth จึงยังไม่รีสตาร์ต ตรวจดูปัญหาในหน้านั้นแล้วลองใหม่", // REVIEW
@@ -385,6 +390,7 @@ export const th: DesktopStrings = {
       disk: "พื้นที่ดิสก์ไม่พอสำหรับอัปเดต ลบไฟล์ที่ไม่ใช้แล้วลองใหม่ หรือดาวน์โหลดจากเว็บไซต์", // REVIEW
       cancelled: "ยกเลิกอัปเดตแล้ว ไม่ได้ติดตั้งอะไร", // REVIEW
       failed: "ติดตั้งอัปเดตไม่ได้ ดาวน์โหลดจากเว็บไซต์แทน", // REVIEW
+      quit: "ไม่ได้ติดตั้งตอนที่ Thoth ปิด คุณจึงยังใช้เวอร์ชันเดิมอยู่ ลองอีกครั้ง หรือดาวน์โหลดจากเว็บไซต์", // REVIEW
     },
     announceProgress: (version, percent) => `กำลังดาวน์โหลด Thoth ${version}: ${percent}%`, // REVIEW
     announceReady: (version) => `Thoth ${version} พร้อมแล้ว รีสตาร์ตเพื่อใช้งาน`, // REVIEW

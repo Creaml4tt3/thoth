@@ -1530,6 +1530,12 @@ impl Host {
         }
     }
 
+    /// "Install updates when you quit" (ADR-0063, O3): the app is quitting after every window wrote its edits. True: the
+    /// shell installs the ready update now, quietly, without opening the app again.
+    pub fn install_at_quit(&self) -> bool {
+        self.updates.install_at_quit()
+    }
+
     /// Closes every vault (stopping watchers) and source (deleting temp files), cancels server sign-ins, and stops
     /// every agent run (deleting its working directory), and stops listening for connected apps (ADR-0021; their
     /// settings are kept for the next start).

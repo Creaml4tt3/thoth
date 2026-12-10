@@ -58,7 +58,7 @@ export function InstallPanel({ service, state, messageId, extra }: { service: Up
     }
     case "ready":
       message =
-        problem?.kind === "save" ? t.saveFailed : problem?.kind === "stopped" ? t.stopped : problem?.kind === "busy" ? t.busy(problem.runs) : install.installed ? t.readyInstalled : t.readyOnRestart;
+        problem?.kind === "save" ? t.saveFailed : problem?.kind === "stopped" ? t.stopped : problem?.kind === "busy" ? t.busy(problem.runs) : install.onQuit ? t.readyOnQuit : install.installed ? t.readyInstalled : t.readyOnRestart;
       actions =
         problem?.kind === "busy" ? (
           <Button variant="primary" onClick={() => void service.restart({ evenIfRunning: true })}>

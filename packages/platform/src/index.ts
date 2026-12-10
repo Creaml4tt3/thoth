@@ -152,6 +152,8 @@ export interface Updates {
   skip(version: string): Promise<UpdateSettings>;
   /** "Download and install updates in the app" on or off (ADR-0034). */
   setInstall(on: boolean): Promise<UpdateSettings>;
+  /** "Install updates when you quit" on or off (ADR-0063). */
+  setInstallOnQuit(on: boolean): Promise<UpdateSettings>;
   /** Update: the host downloads, checks the signature and installs (ADR-0034). */
   install(): Promise<InstallState>;
   cancel(): Promise<InstallState>;

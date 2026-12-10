@@ -7,6 +7,8 @@
 
 /* Settings → Updates (UpdateSettings.tsx). */
 .update-settings .set-actions { align-items: center; }
+/* "Install updates when you quit" greyed where it cannot apply; its hint stays readable, as it says why. */
+.update-settings .set-toggle:has(> input:disabled) > :is(input, label) { opacity: 0.55; cursor: default; }
 
 /* In-app updates (InstallPanel.tsx, ADR-0034): the progress bar and the states after Update, in the popup and Settings. */
 .update-install { display: grid; gap: var(--thoth-space-2); }

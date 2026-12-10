@@ -89,6 +89,16 @@ fn updates_in_app(bundle: Option<tauri::utils::config::BundleType>, exe: &std::p
     }
 }
 
+/// "Install updates when you quit" (ADR-0063, O3): where a ready update can go in place as Thoth quits, asking nothing
+/// and not opening Thoth again. macOS and the AppImage already put it in place once it is downloaded and checked
+/// (`fetch`), so the quit has nothing left to do and the next start is the new version. Windows' NSIS installer is per
+/// user and runs in the configured passive mode (a progress bar, no question), told not to start Thoth after it. The MSI
+/// installs per machine and asks for administrator rights (UAC), so it keeps "Restart now" only.
+fn installs_on_quit(bundle: Option<tauri::utils::config::BundleType>, os: &str) -> bool {
+    use tauri::utils::config::BundleType;
+    matches!((os, bundle), ("macos", Some(BundleType::App)) | ("linux", Some(BundleType::AppImage)) | ("windows", Some(BundleType::Nsis)))
+}
+
 /// The update file must come from where `latest.json` is: the same scheme, host and port, no credentials.
 fn same_origin(url: &tauri::Url, endpoint: &tauri::Url) -> bool {
     url.scheme() == endpoint.scheme()
@@ -153,6 +163,18 @@ impl PluginInstaller {
         }
         tauri::process::restart(&app.env());
     }
+
+    /// "Install updates when you quit", as the app exits after every window wrote its edits: Windows runs the
+    /// downloaded installer without starting Thoth after it; elsewhere the update is already in place. A failure here
+    /// is told by the next start, which is still the old version (`thoth_host::updates::QUIT_FILE`).
+    fn finish_on_quit(&self) {
+        if let Some((update, bytes)) = locked(&self.pending).take() {
+            // Exits the process once the installer has started.
+            if update.restart_after_install(false).install(bytes).is_err() {
+                log::warn!("the update did not start installing at quit");
+            }
+        }
+    }
 }
 
 impl Installer for PluginInstaller {
@@ -163,6 +185,10 @@ impl Installer for PluginInstaller {
         #[cfg(not(target_os = "linux"))]
         let appimage = false;
         updates_in_app(tauri::utils::platform::bundle_type(), &exe, appimage, std::env::consts::OS)
+    }
+
+    fn installs_on_quit(&self) -> bool {
+        self.supported() && installs_on_quit(tauri::utils::platform::bundle_type(), std::env::consts::OS)
     }
 
     fn fetch(&self, progress: &mut dyn FnMut(u64, Option<u64>), cancel: &AtomicBool) -> Result<Fetched, Failure> {
@@ -944,6 +970,10 @@ static EXITING: AtomicBool = AtomicBool::new(false);
 static CLOSING: Mutex<Closing> = Mutex::new(Closing::new());
 /// Set by "Restart now" (ADR-0034): when the app exits, it starts the new version (`PluginInstaller::finish`).
 static RESTARTING: AtomicBool = AtomicBool::new(false);
+/// Set when the app is asked to exit with no window left: every window wrote its edits and closed (Quit, or the last
+/// window's close button). Not set by an exit that skips the windows (macOS's Dock Quit, logging out, Windows shutting
+/// down), so those never install an update at quit.
+static SAVED_EXIT: AtomicBool = AtomicBool::new(false);
 static INSTALLER: OnceLock<Arc<PluginInstaller>> = OnceLock::new();
 /// Releases still ending in the background: the app waits for them before it exits, so no agent run outlives it.
 static RELEASING: Mutex<Vec<tauri::async_runtime::JoinHandle<()>>> = Mutex::new(Vec::new());
@@ -1520,6 +1550,7 @@ pub fn run(files: Vec<PathBuf>) {
                     quit(app);
                 } else {
                     EXITING.store(true, Ordering::SeqCst);
+                    SAVED_EXIT.store(true, Ordering::SeqCst);
                 }
             }
             if let tauri::RunEvent::Exit = event {
@@ -1536,6 +1567,18 @@ pub fn run(files: Vec<PathBuf>) {
                     && let Some(installer) = INSTALLER.get()
                 {
                     installer.finish(app);
+                }
+                // "Install updates when you quit" (ADR-0063, O3), only after an exit the windows saved for. Checked in
+                // tao 0.37: Cmd+Q is Thoth's own Quit item, so it saves and reaches ExitRequested and then Exit. macOS's
+                // Dock Quit and logging out end the app through `applicationWillTerminate`, which reaches Exit but not
+                // ExitRequested, without the windows saving; Windows' shutdown (WM_ENDSESSION) does the same. Those leave
+                // SAVED_EXIT unset and install nothing here; on macOS the update is already in place after its download.
+                if !RESTARTING.load(Ordering::SeqCst)
+                    && SAVED_EXIT.load(Ordering::SeqCst)
+                    && let (Some(host), Some(installer)) = (HOST.get(), INSTALLER.get())
+                    && host.install_at_quit()
+                {
+                    installer.finish_on_quit();
                 }
             }
         });
@@ -2095,6 +2138,21 @@ mod tests {
         // Not bundled (cargo run, tauri dev): never.
         assert!(!updates_in_app(None, app, false, "macos"));
         assert!(!updates_in_app(None, elsewhere, false, "windows"));
+    }
+
+    #[test]
+    fn install_on_quit_only_where_the_update_goes_in_place_without_asking() {
+        use tauri::utils::config::BundleType;
+        // Already in place after the download: the quit has nothing to ask.
+        assert!(installs_on_quit(Some(BundleType::App), "macos"));
+        assert!(installs_on_quit(Some(BundleType::AppImage), "linux"));
+        // The per-user NSIS installer, passive: yes. The per-machine MSI asks for administrator rights: no.
+        assert!(installs_on_quit(Some(BundleType::Nsis), "windows"));
+        assert!(!installs_on_quit(Some(BundleType::Msi), "windows"));
+        // No in-app updates at all there.
+        assert!(!installs_on_quit(Some(BundleType::Deb), "linux"));
+        assert!(!installs_on_quit(Some(BundleType::Rpm), "linux"));
+        assert!(!installs_on_quit(None, "macos"));
     }
 
     #[test]

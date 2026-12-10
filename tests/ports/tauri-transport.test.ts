@@ -96,6 +96,7 @@ describe("TauriTransport", () => {
     expect(await updates.restart()).toEqual({ state: "busy", runs: 1 });
     await updates.restart({ evenIfRunning: true });
     await updates.setInstall(false);
+    await updates.setInstallOnQuit(true);
     const heard: unknown[] = [];
     await updates.onProgress((state) => heard.push(state));
     expect(calls.map((c) => [c[0], c[1]])).toEqual([
@@ -105,6 +106,7 @@ describe("TauriTransport", () => {
       ["update_restart", { args: {} }],
       ["update_restart", { args: { evenIfRunning: true } }],
       ["update_settings", { args: { install: false } }],
+      ["update_settings", { args: { installOnQuit: true } }],
       ["listen", "thoth:update-progress"],
     ]);
     expect(heard).toHaveLength(1);
