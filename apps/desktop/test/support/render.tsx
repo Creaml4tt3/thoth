@@ -29,8 +29,8 @@ export const TEST_OPTIONS: Partial<AppOptions> = { autosaveMs: 0, reconcileDebou
 export async function openApp(root: string, options: Partial<AppOptions> = {}, platform = createNodePlatform({ vault: root })): Promise<Harness> {
   const user = userEvent.setup();
   render(<App platform={platform} options={{ ...DEFAULT_OPTIONS, ...TEST_OPTIONS, ...options }} />);
-  // English or Thai, whichever the test set up.
-  await user.click(await screen.findByRole("button", { name: /start a new private space|เริ่ม Private Space ใหม่/i }));
+  // English or Thai, whichever the test set up; Where to next? when the platform lists recent Private Spaces.
+  await user.click(await screen.findByRole("button", { name: /^(start a new private space|new private space|เริ่ม Private Space ใหม่|Private Space ใหม่)$/i }));
   return {
     platform,
     root,

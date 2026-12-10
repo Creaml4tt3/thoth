@@ -31,8 +31,8 @@ const tabNames = () => screen.queryAllByRole("tab").map((t) => t.textContent);
 const current = () => screen.queryAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true")?.textContent;
 const row = async (name: string) => within(await screen.findByRole("tree", { name: "Pages in this Private Space" })).getByRole("treeitem", { name });
 const leaf = () => root.split("/").pop()!;
-const picker = () => screen.findByRole("button", { name: "Start a new Private Space" });
-const recentSpaces = async () => within(await screen.findByRole("region", { name: "Recent" })).getAllByRole("button");
+const picker = () => screen.findByRole("heading", { level: 1, name: "Where to next?" });
+const recentSpaces = async () => within(await screen.findByRole("region", { name: /^On this (Mac|computer)$/ })).getAllByRole("button");
 
 async function start(): Promise<Harness> {
   const app = await openApp(root);
@@ -40,12 +40,13 @@ async function start(): Promise<Harness> {
   return app;
 }
 
-/** The picker is shown, with this Private Space first in Recent, and focus on its main button. */
+/** Where to next? is shown, with this Private Space first on this computer, and focus on it. */
 async function onPicker() {
-  const choose = await picker();
+  await picker();
   expect(screen.queryByRole("tablist")).toBeNull();
   await waitFor(async () => expect((await recentSpaces())[0]!.textContent).toContain(leaf()));
-  await waitFor(() => expect(document.activeElement).toBe(choose));
+  const first = (await recentSpaces())[0]!;
+  await waitFor(() => expect(document.activeElement).toBe(first));
 }
 
 /** Browse Private Spaces from the space button's menu (the tab bar's house is gone, spec 5.2). */
@@ -64,7 +65,7 @@ async function editAlpha(app: Harness) {
 }
 
 describe("Back to Private Spaces", () => {
-  it("Browse Private Spaces in the logo's menu closes this Private Space and shows the picker, with it first in Recent", async () => {
+  it("Browse Private Spaces in the logo's menu closes this Private Space and shows Where to next?, with it first", async () => {
     // The host lists another Private Space first (opened later in another window): the one just left still leads.
     const app = await openApp(root, {}, createNodePlatform({ vault: root, recent: ["/elsewhere/Other", root] }));
     await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
@@ -116,7 +117,7 @@ describe("Back to Private Spaces", () => {
     await leave(app);
     await screen.findByRole("dialog", { name: /changed on disk/i });
     expect(await screen.findByText(/this Private Space stays open/i)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Start a new Private Space" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Where to next?" })).toBeNull();
     expect(tabNames()).toEqual(["Alpha"]);
     expect(box.textContent).toContain("Typed before leaving.");
   });

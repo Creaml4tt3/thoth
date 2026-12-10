@@ -14,7 +14,7 @@ import { REPO } from "../ports/harness.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
-import { pickSpace, START } from "./pick-space.ts";
+import { pickSpace } from "./pick-space.ts";
 
 let built: { dist: string; bridgeDir: string; binary: string };
 let scratch: string;
@@ -209,11 +209,12 @@ for (const scheme of ["light", "dark"] as const) {
     expect(await axe(page, ".ctx-menu")).toEqual([]);
     await page.screenshot({ path: join(SHOTS, `switcher-${scheme}.png`), clip: { x: 0, y: 0, width: 420, height: 320 } });
     await switcher.getByRole("menuitem", { name: /^Browse Private Spaces/ }).click();
-    const choose = page.getByRole("button", { name: START });
-    await expect(choose).toBeFocused();
+    // Where to next? (0.15.0): this Private Space first on this computer, and focus on it.
+    await expect(page.getByRole("heading", { level: 1, name: "Where to next?" })).toBeVisible();
+    const recent = page.getByRole("region", { name: /^On this (Mac|computer)$/ }).getByRole("button");
+    await expect(recent.first()).toBeFocused();
     await expect(page.getByRole("tablist")).toHaveCount(0);
     expect(await readFile(join(vault, "Beta.md"), "utf8")).toContain("Written before leaving.");
-    const recent = page.getByRole("region", { name: "Recent" }).getByRole("button");
     await expect(recent.first()).toContainText("Vault");
     await settled(page);
     expect(await axe(page)).toEqual([]);

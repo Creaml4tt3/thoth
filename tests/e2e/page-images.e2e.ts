@@ -144,7 +144,8 @@ test("an Obsidian folder: the note before it opens, then ![[…]] pictures show 
   await rm(join(vault, ".thoth"), { recursive: true, force: true });
   await fresh.addInitScript(bridge.initScript);
   await fresh.goto(bridge.url);
-  await fresh.getByRole("button", { name: "Open a folder you already use" }).click();
+  // The first screen, or Where to next? where the host lists the folder as recent.
+  await fresh.getByRole("button", { name: /^Open a folder( you already use)?$/ }).click();
   const note = fresh.getByRole("dialog", { name: "Open this folder where it is?" });
   await expect(note).toContainText("changes a file only when you edit it");
   await expect(note).toContainText("Thoth never changes Obsidian's settings.");
