@@ -156,15 +156,16 @@ impl Store {
             return Ok(None);
         }
         let newest = self.newest(page)?;
-        if newest.as_ref().is_some_and(|n| n.hash == hash) {
+        // Bring back and Go back mark a boundary even when their text is already current.
+        if !matches!(by, Writer::Restore { undo: false, .. }) && newest.as_ref().is_some_and(|n| n.hash == hash) {
             tx.commit().map_err(sql_error)?;
             return Ok(None);
         }
         self.put_blob(&hash, bytes)?;
         let writer = serde_json::to_string(by).map_err(|e| HostError::internal(e.to_string()))?;
         let restore = matches!(by, Writer::Restore { .. });
-        if matches!(by, Writer::Restore { undo: true, .. }) {
-            self.label_before_undo(page)?;
+        if let Writer::Restore { from, undo: true, .. } = by {
+            self.label_before_undo(page, *from)?;
         }
         if let Some(n) = newest.filter(|n| !restore && !n.sealed && n.writer == writer && now - n.saved < GROUP_IDLE_MS && now - n.started < GROUP_LONG_MS) {
             tx.execute("UPDATE versions SET hash = ?1, saved = ?2, path = ?3 WHERE id = ?4", params![hash, now, path, n.id]).map_err(sql_error)?;
@@ -420,10 +421,10 @@ impl Store {
 
     /// The page at `path`, or every page under the folder `path`, was deleted by `by`. Its versions stay.
     pub fn deleted(&self, path: &str, by: &Writer, now: i64) -> HostResult<u64> {
-        if matches!(by, Writer::Restore { undo: true, .. })
+        if let Writer::Restore { from, undo: true, .. } = by
             && let Some(page) = self.live_page(path)?
         {
-            self.label_before_undo(page)?;
+            self.label_before_undo(page, *from)?;
         }
         let writer = serde_json::to_string(by).map_err(|e| HostError::internal(e.to_string()))?;
         let prefix = format!("{path}/");
@@ -470,11 +471,27 @@ impl Store {
 
     /// An Undo is about to replace or delete `page`: its newest version, when it is your edits since the Bring back or Go
     /// back it takes back, becomes "You, before Undo", sealed, so the Undo's write is a version of its own after it.
-    fn label_before_undo(&self, page: i64) -> HostResult<()> {
-        let (you, before) = (serde_json::to_string(&Writer::You), serde_json::to_string(&Writer::BeforeUndo));
-        let (you, before) = (you.map_err(|e| HostError::internal(e.to_string()))?, before.map_err(|e| HostError::internal(e.to_string()))?);
-        if let Some(n) = self.newest(page)?.filter(|n| n.writer == you) {
-            self.conn.execute("UPDATE versions SET writer = ?1, sealed = 1 WHERE id = ?2", params![before, n.id]).map_err(sql_error)?;
+    fn label_before_undo(&self, page: i64, from: i64) -> HostResult<()> {
+        let Some(newest) = self.newest(page)? else { return Ok(()) };
+        if newest.writer != r#"{"kind":"you"}"# {
+            return Ok(());
+        }
+        // Undo names the version it goes back to. Its Bring back or Go back must be between that version and these
+        // edits, and this must be the first Undo since that restore.
+        let restore: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT writer FROM versions WHERE page = ?1 AND id > ?2 AND id < ?3
+             AND CASE WHEN json_valid(writer) THEN json_extract(writer, '$.kind') END = 'restore'
+             ORDER BY id DESC LIMIT 1",
+                params![page, from, newest.id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(sql_error)?;
+        if restore.is_some_and(|writer| matches!(parse_writer(&writer), Writer::Restore { undo: false, .. })) {
+            let before = serde_json::to_string(&Writer::BeforeUndo).map_err(|e| HostError::internal(e.to_string()))?;
+            self.conn.execute("UPDATE versions SET writer = ?1, sealed = 1 WHERE id = ?2", params![before, newest.id]).map_err(sql_error)?;
         }
         Ok(())
     }
@@ -747,6 +764,18 @@ pub(super) mod tests {
         s.deleted("a.md", &Writer::Restore { from: first, at: T0, undo: true }, T0 + 3 * MIN).unwrap();
         let page = s.deleted_pages(10).unwrap()[0].page;
         assert!(!s.list_page(page).unwrap().2.iter().any(|v| v.by == Writer::BeforeUndo));
+    }
+
+    #[test]
+    fn an_identical_bring_back_is_an_undo_boundary() {
+        let (_d, s) = store();
+        let first = s.record("a.md", b"same", &Writer::You, T0).unwrap().unwrap();
+        let restore = Writer::Restore { from: first, at: T0, undo: false };
+        s.record("a.md", b"same", &restore, T0 + MIN).unwrap();
+        let undo = Writer::Restore { from: first, at: T0, undo: true };
+        s.deleted("a.md", &undo, T0 + 2 * MIN).unwrap();
+        let versions = s.list_page(s.deleted_pages(10).unwrap()[0].page).unwrap().2;
+        assert_eq!(versions.into_iter().map(|v| v.by).collect::<Vec<_>>(), [restore, Writer::You]);
     }
 
     #[test]
