@@ -612,6 +612,8 @@ html[data-os-effect] .shell:not([data-frame]) > .sidebar { background-color: var
    raised (spec 5.3). */
 .shell[data-frame] .tab { margin-bottom: 0; border: 0; border-radius: var(--thoth-radius-md); }
 .shell[data-frame] .tab[data-selected] { box-shadow: var(--thoth-selected-shadow); }
+/* Forced colours drop the shadow that marks the current tab. */
+@media (forced-colors: active) { .shell[data-frame] .tab[data-selected] { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* The bar's empty space after the new-tab button: the window's drag region on macOS (TabBar.tsx), never under a tab. */
 .tab-fill { flex: 1 0 var(--thoth-space-6); align-self: stretch; }
 /* The bottom of the panel: the card, and the toasts 10px above it (spec 5.8 and 5.12, ui.css). Empty until something

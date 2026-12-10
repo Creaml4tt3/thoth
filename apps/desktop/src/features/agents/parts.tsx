@@ -65,7 +65,8 @@ export function Status({ provider, status, checking, onCheck }: { provider: Agen
       {body.list && body.list.length > 0 && (
         <div className="small">
           {body.listLabel && <p className="muted">{body.listLabel}</p>}
-          <ul className="xfer-list mono">
+          {/* It scrolls past 9.5em (transfer.css): focusable, so the keyboard can scroll it too. */}
+          <ul className="xfer-list mono" tabIndex={0} aria-label={body.listLabel ?? t.name}>
             {body.list.map((item) => (
               <li key={item}>{item}</li>
             ))}

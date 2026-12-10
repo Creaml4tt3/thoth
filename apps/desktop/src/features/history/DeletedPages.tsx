@@ -41,6 +41,14 @@ export async function bringBack(vault: Vault, path: string, text: string, versio
   throw new Error("Could not find a free name");
 }
 
+/**
+ * The list, which had focus while loading, goes when there is nothing to list or it failed to load: focus moves to what
+ * took its place, so it stays in the dialog and Escape still closes it.
+ */
+const keepFocus = (el: HTMLElement | null) => {
+  if (el && el.closest(".modal")?.contains(document.activeElement) === false) el.focus();
+};
+
 export function DeletedPages({ history, vault, onOpen, onWritten, onClose }: Props) {
   const t = useDesktopStrings().pageHistory.deleted;
   const ui = useStrings();
@@ -133,11 +141,13 @@ export function DeletedPages({ history, vault, onOpen, onWritten, onClose }: Pro
     <Modal title={t.title} wide onClose={onClose}>
       <p className="muted">{t.trashHint}</p>
       {broken ? (
-        <p role="alert" className="alert alert-danger">
+        <p ref={keepFocus} tabIndex={-1} role="alert" className="alert alert-danger">
           {t.broken}
         </p>
       ) : pages !== null && pages.length === 0 ? (
-        <p>{t.empty}</p>
+        <p ref={keepFocus} tabIndex={-1}>
+          {t.empty}
+        </p>
       ) : (
         <div className="history">
           <div className="history-list">

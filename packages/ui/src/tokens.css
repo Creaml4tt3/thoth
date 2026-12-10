@@ -343,10 +343,16 @@
   color: var(--thoth-ink-primary);
 }
 
-/* Thai has stacked marks and no capitals: group labels keep its own letters and spacing (spec 3.8). */
+/* Thai has stacked marks and no capitals: labels and titles keep its own letters and spacing, untracked (spec 3.8).
+   A label cut off with an ellipsis clips what sticks out of its line, so its line has room for the marks. */
 :lang(th) {
+  --thoth-text-label: 600 11px / 1.4 var(--thoth-font-sans);
   --thoth-tracking-label: 0;
   --thoth-label-case: none;
+  --thoth-tracking-display: 0;
+  --thoth-tracking-heading: 0;
+  --thoth-tracking-h1: 0;
+  --thoth-tracking-h2: 0;
 }
 
 /* Motion (ADR-0063, design/DESIGN.md part 6). packages/app-ui/src/ui.css has the keyframes and the global

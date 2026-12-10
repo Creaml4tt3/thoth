@@ -13,5 +13,12 @@ export default defineConfig({
   workers: 3,
   reporter: [["list"]],
   use: { browserName: "chromium", headless: true, trace: "retain-on-failure" },
+  // `pnpm e2e` runs every spec in Chromium. THOTH_E2E_WEBKIT=1 runs the WebKit smoke set instead (the frame, motion and
+  // the redesign walk; plan 0.15 Task 25), a stand-in for macOS WKWebView and Linux WebKitGTK. It needs the WebKit
+  // browser once: `pnpm exec playwright install webkit`.
+  projects:
+    process.env["THOTH_E2E_WEBKIT"] === "1"
+      ? [{ name: "webkit", use: { browserName: "webkit" }, testMatch: ["sidebar-ui.e2e.ts", "motion.e2e.ts", "redesign-tour.e2e.ts"] }]
+      : [{ name: "chromium" }],
   outputDir: "../.tmp/e2e-results",
 });

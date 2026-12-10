@@ -8,7 +8,7 @@
 .prose > h1:first-child { font: var(--thoth-text-h1); letter-spacing: var(--thoth-tracking-h1); margin: 0 0 var(--thoth-space-4); }
 .prose h2 { font: var(--thoth-text-doc-h2); letter-spacing: var(--thoth-tracking-h2); margin: var(--thoth-space-8) 0 var(--thoth-space-2); }
 /* Thai takes no tracking: its stacked marks would touch (spec 3.8). */
-.prose > h1:first-child:lang(th), .prose h2:lang(th) { letter-spacing: 0; }
+.prose h1:lang(th), .prose h2:lang(th) { letter-spacing: 0; }
 .prose h3, .prose h4, .prose h5, .prose h6 { font: 600 17px / 1.4 var(--thoth-font-sans); margin: 1em 0 0.3em; }
 .prose ul, .prose ol { margin: 0 0 var(--thoth-space-3); padding-left: 1.5em; }
 .prose li > p { margin: 0 0 0.2em; }

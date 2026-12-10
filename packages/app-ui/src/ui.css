@@ -32,6 +32,8 @@ h1, h2, h3, p { margin: 0; }
 .btn-quiet:hover:not(:disabled) { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
 .btn-danger { background: transparent; color: var(--thoth-danger); box-shadow: inset 0 0 0 1px var(--thoth-border-strong); }
 .btn:disabled { opacity: 0.45; cursor: default; }
+/* Forced colours drop the fills a button is drawn with: an edge keeps it a button. */
+@media (forced-colors: active) { .btn { border: 1px solid ButtonText; } .btn:disabled { border-color: GrayText; } }
 
 /* Icon buttons (ui/IconButton.tsx): 28px square (--thoth-row), named by aria-label, with a tooltip (ui/Tooltip.tsx). */
 .icon-btn { all: unset; box-sizing: border-box; flex: none; display: inline-grid; place-items: center; width: var(--thoth-row); height: var(--thoth-row); border-radius: var(--thoth-radius-md); color: var(--thoth-ink-secondary); }
@@ -72,6 +74,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* Badges */
 .badge { font: 500 10px/1 var(--thoth-font-sans); padding: 3px 7px; border-radius: var(--thoth-radius-pill); letter-spacing: 0.02em; }
+.badge:lang(th) { letter-spacing: 0; }
 .badge-private { background: var(--thoth-bg-active); color: var(--thoth-private); }
 .badge-workspace { background: var(--thoth-secondary-container); color: var(--thoth-on-secondary-container); }
 .badge-muted { background: var(--thoth-bg-hover); color: var(--thoth-ink-tertiary); }
