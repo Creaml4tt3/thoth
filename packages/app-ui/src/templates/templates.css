@@ -15,14 +15,18 @@
 /* The raised paper chip for the highlighted template (ADR-0063), not a filled bar. */
 .template-list .result[aria-selected="true"] { background: var(--thoth-bg); box-shadow: var(--thoth-selected-shadow); }
 .template-list .palette-label { padding: var(--thoth-space-2) var(--thoth-space-2) var(--thoth-space-1); }
-.template-description { padding: 0; white-space: normal; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
-.template-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--thoth-space-2); }
-.template-keys { margin-inline-start: auto; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.template-list .template-description { padding: 0; white-space: normal; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+/* One line, so the dialog keeps its height as Edit's and Use's names change: the keys give way first. */
+.template-footer { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: var(--thoth-space-2); }
+.template-keys { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: end; font: var(--thoth-text-small); line-height: 20px; color: var(--thoth-ink-tertiary); }
 
 /* The preview: what it is for (two lines kept, so a short or long line doesn't move the sheet), the sheet, a note. */
 .template-preview { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--thoth-space-2); }
 .template-goodfor { margin: 0; padding: 0 var(--thoth-space-1); min-height: calc(2 * 1.45em); font: var(--thoth-text-ui); font-weight: 550; line-height: 1.45; color: var(--thoth-ink-primary); text-wrap: pretty; }
-.template-sheet { position: relative; min-height: 0; overflow: auto; padding: 20px var(--thoth-space-6); border-radius: var(--thoth-radius-lg); background: var(--thoth-bg); box-shadow: 0 0 0 1px var(--thoth-border); color: var(--thoth-ink-primary); font: var(--thoth-text-chrome); line-height: 1.55; }
+/* The top of the page it would start: clipped, not scrolled, so it is no extra stop for the keyboard. */
+.template-sheet { position: relative; min-height: 0; overflow: hidden; padding: 20px var(--thoth-space-6); border-radius: var(--thoth-radius-lg); background: var(--thoth-bg); box-shadow: 0 0 0 1px var(--thoth-border); color: var(--thoth-ink-primary); font: var(--thoth-text-chrome); line-height: 1.55; }
+/* A quiet fade where the sheet cuts the page off, so a longer template doesn't just stop. */
+.template-sheet::after { content: ""; position: absolute; inset: auto 0 0; height: var(--thoth-space-8); background: linear-gradient(to bottom, transparent, var(--thoth-bg)); pointer-events: none; }
 .template-sheet > * { margin: 0; }
 .template-sheet > * + * { margin-top: var(--thoth-space-1); }
 .template-sheet b { font-weight: 600; }
@@ -47,13 +51,18 @@
 
 /* Narrow windows: the preview goes under the list, shorter, and the keys go (the combobox says how it works). */
 @media (max-width: 720px) {
-  .template-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 30vh; height: min(70vh, 640px); }
+  /* What the window has left after the title, the filter and a two-row footer, the preview the larger part. */
+  .template-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); height: max(320px, min(calc(100vh - 290px), 560px)); }
+  .template-note { display: none; }
   .template-sheet { padding: 14px var(--thoth-space-4); }
   .template-keys { display: none; }
+  .template-footer { flex-wrap: wrap; }
+  .template-footer > .btn-primary { margin-inline-start: auto; }
 }
 @media (forced-colors: active) {
   .template-list .result[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .template-sheet { border: 1px solid CanvasText; }
+  .template-sheet::after { display: none; }
   .template-todo[data-done] .template-box { background: CanvasText; }
 }
 

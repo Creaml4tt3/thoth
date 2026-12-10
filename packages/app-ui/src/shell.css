@@ -484,7 +484,8 @@ div.tree-empty > p { margin: 0 0 6px; }
 .home-view .home-head h1 { font: var(--thoth-text-h2); letter-spacing: var(--thoth-tracking-heading); }
 .home-view .home-head .home-tonight { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
 .home-moon { flex: none; width: 14px; height: 14px; }
-.home-moon-dark { fill: var(--thoth-accent-soft); }
+/* The whole disc drawn as a ring in the line's ink, so a thin crescent still reads as the Moon, on paper and at night. */
+.home-moon-dark { fill: none; stroke: currentColor; stroke-width: 1.2px; opacity: 0.6; }
 .home-moon-lit { fill: var(--thoth-accent); }
 /* Timeline and "All templates…": quiet buttons, not links (no pointing hand, spec 3.6). */
 .home-link { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; min-height: var(--thoth-row); padding: 0 var(--thoth-space-2); border-radius: var(--thoth-radius-md); color: var(--thoth-ink-secondary); font: var(--thoth-text-chrome); font-weight: 500; white-space: nowrap; transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), color var(--thoth-dur-hover) var(--thoth-ease-out); }

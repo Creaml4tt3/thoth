@@ -146,10 +146,11 @@ test("New page from template with the keyboard only, and Edit opens the template
   const sheet = picker.locator(".template-sheet");
   await expect(picker.getByRole("complementary", { name: "Preview of Meeting notes" })).toBeVisible();
   await expect(sheet).toContainText("Garden app kickoff");
-  const height = (await picker.boundingBox())!.height;
+  // Its layout height: the box is scaled while the dialog opens.
+  const height = await picker.evaluate((el) => (el as HTMLElement).offsetHeight);
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowDown");
   await expect(picker.getByRole("complementary", { name: "Preview of To-do list" })).toBeVisible();
-  expect((await picker.boundingBox())!.height).toBe(height);
+  expect(await picker.evaluate((el) => (el as HTMLElement).offsetHeight)).toBe(height);
   await expect(picker.getByText("Loading the preview…")).toHaveCount(0);
   await page.keyboard.press("Home");
   expect(await axe(page, ".modal")).toEqual([]);
@@ -232,6 +233,8 @@ test("Home and the picker hold down to a 400 px window, and in Thai", async ({ p
   const [list, preview] = await Promise.all([picker.locator(".template-side").boundingBox(), picker.locator(".template-preview").boundingBox()]);
   // The preview goes under the list.
   expect(preview!.y).toBeGreaterThanOrEqual(list!.y + list!.height - 1);
-  expect(await picker.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // Everything fits in the dialog: nothing to scroll to, Use included.
+  expect(await picker.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  await expect(picker.getByRole("button", { name: /^ใช้ / })).toBeInViewport({ ratio: 1 });
   await shoot(page, "picker-400-th");
 });
