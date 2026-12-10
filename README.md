@@ -5,7 +5,7 @@
 <h1 align="center">Thoth</h1>
 
 <p align="center">
-  Notes as Markdown files on your computer, shared when you choose.<br>
+  Notes as Markdown files you own, shared when you choose, and remembered by your AI agents.<br>
   <a href="https://thothnotes.com">Website</a> ·
   <a href="https://thothnotes.com/#download">Download</a> ·
   <a href="https://thothnotes.com/app/">Web app</a> ·
@@ -33,6 +33,9 @@ the command-line tools you already have, and nothing they propose is written unt
 
 ## Features
 
+- **A memory your agents share.** Claude Code, Codex, Cursor and other MCP clients keep what they learn about you
+  as Markdown in your notes, and any of them can recall it. Optional local meaning search finds a memory by what it
+  means, in English and Thai, without a server.
 - **Your notes are files.** A Private Space is a folder of Markdown files on your computer. It works offline, needs
   no account, and stays readable in any text editor, even if you stop using Thoth.
 - **Blocks and Plain, one file.** Write with blocks, a slash menu and toggles, or switch to Plain to edit the
@@ -69,7 +72,9 @@ The builds are not signed with a paid developer certificate yet, so the first la
 
 - **macOS** may say it cannot check the app for malicious software. Open **System Settings → Privacy & Security**
   and choose **Open Anyway**.
-- **Windows** SmartScreen may warn about an unknown publisher. Choose **More info → Run anyway**.
+- **Windows:** Edge may hold the download ("isn't commonly downloaded"): choose **… → Keep → Show more → Keep anyway**.
+  Then SmartScreen may warn about an unknown publisher: choose **More info → Run anyway**.
+  [Why](https://thothnotes.com/code-signing/)
 - **Linux AppImage:** make the file executable (`chmod +x Thoth_*.AppImage`), then run it.
 
 To use the AI assistant, install [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) or
