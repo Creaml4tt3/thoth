@@ -35,6 +35,9 @@ class FakeUpdates implements Updates {
   /** In-app updates (ADR-0034): off unless a test says this copy can update itself. */
   canInstall = false;
   install_ = true;
+  /** "Install updates when you quit" (ADR-0063): off by default; `canOnQuit` false is the MSI. */
+  onQuit = false;
+  canOnQuit = true;
   state: InstallState = { phase: "idle" };
   restartAnswer: RestartAnswer = { state: "restarting" };
   calls: string[] = [];
@@ -45,6 +48,10 @@ class FakeUpdates implements Updates {
   }
   async setInstall(on: boolean) {
     this.install_ = on;
+    return this.settingsNow();
+  }
+  async setInstallOnQuit(on: boolean) {
+    this.onQuit = on;
     return this.settingsNow();
   }
   async install() {
@@ -84,7 +91,17 @@ class FakeUpdates implements Updates {
     return a.state === "available" && a.update.version === this.skipped ? { ...a, update: { ...a.update, skipped: true } } : a;
   }
   private settingsNow(): UpdateSettings {
-    return { available: true, current: "0.1.3", notify: this.notify, install: this.install_, canInstall: this.canInstall, skipped: this.skipped, lastChecked: null };
+    return {
+      available: true,
+      current: "0.1.3",
+      notify: this.notify,
+      install: this.install_,
+      canInstall: this.canInstall,
+      installOnQuit: this.onQuit,
+      canInstallOnQuit: this.canInstall && this.canOnQuit,
+      skipped: this.skipped,
+      lastChecked: null,
+    };
   }
   async settings() {
     return this.settingsNow();
@@ -515,6 +532,64 @@ describe("in-app updates (ADR-0034)", () => {
     expect(toggle.checked).toBe(false);
   });
 
+  it("Install updates when you quit: off by default, its hint says what it does, and it tells the host", async () => {
+    updates.canInstall = true;
+    const app = await start();
+    await openSettingsAt(app, "Updates");
+    const toggle = (await screen.findByRole("switch", { name: "Install updates when you quit" })) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute("aria-describedby") && document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent).toMatch(/downloads it in the background.*installs when you quit.*does not open again/);
+    await app.user.click(toggle);
+    await waitFor(() => expect(updates.onQuit).toBe(true));
+    expect(toggle.checked).toBe(true);
+    // Download and install updates in the app off: nothing to install at quit, so it is greyed.
+    await app.user.click(screen.getByRole("switch", { name: "Download and install updates in the app" }));
+    await waitFor(() => expect(toggle.disabled).toBe(true));
+  });
+
+  it("Install updates when you quit is greyed, saying why, where the installer asks for rights; absent where Thoth cannot update", async () => {
+    updates.canInstall = true;
+    updates.canOnQuit = false;
+    updates.onQuit = true;
+    const app = await start();
+    await openSettingsAt(app, "Updates");
+    const toggle = (await screen.findByRole("switch", { name: "Install updates when you quit" })) as HTMLInputElement;
+    expect(toggle.disabled).toBe(true);
+    expect(toggle.checked).toBe(false);
+    expect(document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent).toMatch(/administrator rights.*Use Restart now/);
+    cleanup();
+
+    updates.canInstall = false;
+    const again = await start();
+    await openSettingsAt(again, "Updates");
+    await screen.findByRole("switch", { name: "Tell me when a new version is out" });
+    expect(screen.queryByRole("switch", { name: "Install updates when you quit" })).toBeNull();
+  });
+
+  it("a ready update that installs at quit says so, and Restart now still works", async () => {
+    updates.canInstall = true;
+    updates.answer = inApp();
+    const app = await start();
+    const dialog = await findPopup();
+    await app.user.click(within(dialog).getByRole("button", { name: "Update" }));
+    updates.emit({ phase: "ready", version: "0.2.0", installed: true, onQuit: true });
+    const ready = await screen.findByRole("dialog", { name: "Thoth 0.2.0 is ready" });
+    expect(within(ready).getByText(/installs when you quit Thoth/)).toBeTruthy();
+    await app.user.click(within(ready).getByRole("button", { name: "Restart now" }));
+    await waitFor(() => expect(updates.calls).toEqual(["install", "restart"]));
+  });
+
+  it("the start after a quit that did not install says so", async () => {
+    updates.canInstall = true;
+    updates.answer = inApp();
+    updates.state = { phase: "failed", reason: "quit" };
+    await start();
+    const dialog = await screen.findByRole("dialog", { name: "Thoth 0.2.0 was not installed" });
+    expect(within(dialog).getByText(/did not install when Thoth quit/)).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
   it("Settings follows the update too", async () => {
     updates.canInstall = true;
     updates.answer = inApp();
@@ -543,5 +618,6 @@ describe("in-app updates (ADR-0034)", () => {
     expect(within(ready).getByRole("button", { name: "รีสตาร์ตเดี๋ยวนี้" })).toBeTruthy();
     await app.user.click(screen.getByRole("button", { name: "การตั้งค่า" }));
     expect(await screen.findByRole("switch", { name: "ดาวน์โหลดและติดตั้งอัปเดตในแอป" })).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "ติดตั้งอัปเดตเมื่อออกจาก Thoth" })).toBeTruthy();
   });
 });

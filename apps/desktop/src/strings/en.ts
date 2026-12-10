@@ -435,7 +435,12 @@ export const en = {
     bodyInApp: (date: string | undefined) => `${date ? `Released ${date}. ` : ""}Update downloads it, checks that Thoth signed it, and installs it. You choose when to restart.`,
     update: "Update",
     install: "Download and install updates in the app",
-    installHint: "Only when you click Update: Thoth downloads the new version from download.thothnotes.com, checks its signature, and installs it. Off: Download opens the downloads page instead.",
+    installHint: "When you click Update, Thoth downloads the new version from download.thothnotes.com, checks its signature, and installs it. Off: Download opens the downloads page instead.",
+    // "Install updates when you quit" (ADR-0063).
+    installOnQuit: "Install updates when you quit",
+    installOnQuitHint:
+      "When a check finds a new version, Thoth downloads it in the background and checks its signature. It installs when you quit, after your changes are saved, and Thoth does not open again by itself. Restart now still works.",
+    installOnQuitUnsupported: "This copy of Thoth was installed with an installer that asks for administrator rights, so it cannot install updates by itself when you quit. Use Restart now.",
     downloadingTitle: (version: string) => `Updating to Thoth ${version}`,
     downloading: "Downloading…",
     progressLabel: "Download progress",
@@ -448,6 +453,7 @@ export const en = {
     readyTitle: (version: string) => `Thoth ${version} is ready`,
     readyInstalled: "It is installed. Restart Thoth to use it. Your changes are saved first.",
     readyOnRestart: "It installs when Thoth restarts; Thoth closes for a moment. Your changes are saved first.",
+    readyOnQuit: "It installs when you quit Thoth, after your changes are saved. Or restart now to use it.",
     restartNow: "Restart now",
     restarting: "Restarting…",
     saveFailed: "Some changes could not be saved, so Thoth did not restart. Check the page for the problem, then try again.",
@@ -462,7 +468,8 @@ export const en = {
       disk: "There is not enough space on the disk for the update. Free some space and try again, or download it from the website.",
       cancelled: "The update was cancelled. Nothing was installed.",
       failed: "The update could not be installed. Download it from the website instead.",
-    } as Record<"offline" | "verify" | "disk" | "cancelled" | "failed", string>,
+      quit: "It did not install when Thoth quit, so you still have the version you had. Try again, or download it from the website.",
+    } as Record<"offline" | "verify" | "disk" | "cancelled" | "failed" | "quit", string>,
     /** Said politely at the start, each quarter, and the end of a download (never for every chunk). */
     announceProgress: (version: string, percent: number) => `Downloading Thoth ${version}: ${percent}%`,
     announceReady: (version: string) => `Thoth ${version} is ready. Restart to use it.`,

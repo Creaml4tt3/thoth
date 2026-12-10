@@ -63,6 +63,18 @@ starts the Quit. If one window could not save, the restart stops, the update is 
 that needs attention comes to the front, and the asking window says Thoth did not restart. A window ignores the answer
 to its own "Restart now" when a newer progress event came in meanwhile, so it never sticks on "Restarting".
 
+## Amendment 2026-12-11: Install updates when you quit (0.16.0, ADR-0063 O3)
+
+Rule 1 gains one exception the person turns on: Settings → Updates → "Install updates when you quit" (off by default).
+With it on, a check that finds an update this copy can install starts the same download in the background (same
+origin, same signature check), never for a skipped version and never again after a failure (that waits for Try
+again). The popup comes when the download is ready or failed. Quitting installs it only after an exit every window
+saved for (Quit, or closing the last window): macOS and the AppImage already have it in place after the download;
+Windows runs the per-user NSIS installer in passive mode without starting Thoth after it. The MSI asks for
+administrator rights, so the switch is greyed there and says so. macOS's Dock Quit, logging out and Windows' shutdown
+skip the windows' saving and install nothing at exit. The quit writes `update-quit.json`; a next start that is still
+the old version says the update did not install (`failed`, reason `quit`) and keeps the old version.
+
 ## Consequences
 
 - Positive: an update is one click and a restart, and only a file signed with Thoth's key installs.

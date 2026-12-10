@@ -386,6 +386,7 @@ export function remoteUpdates(transport: Transport, events: Pick<Updates, "onPro
     setNotify: (on) => transport.call("update.settings", { notify: on }),
     skip: (version) => transport.call("update.settings", { skip: version }),
     setInstall: (on) => transport.call("update.settings", { install: on }),
+    setInstallOnQuit: (on) => transport.call("update.settings", { installOnQuit: on }),
     install: () => transport.call("update.install", {}),
     cancel: () => transport.call("update.cancel", {}),
     status: () => transport.call("update.status", {}),

@@ -9,6 +9,9 @@
  * download, check and install the new version. The host keeps one update for the whole app and sends its progress to
  * every window; this mirrors it. "Restart now" writes this window's edits first (`flush`) and does not restart if a save
  * fails; while an assistant run is going the host answers `busy` and the person chooses.
+ *
+ * "Install updates when you quit" (ADR-0063): when the host starts the download itself after a check (`background`),
+ * the popup waits until the download is ready or failed, and the host installs it as the app quits.
  */
 import type { InstallState, Updates, Links, UpdateCheck } from "@thoth/platform";
 
@@ -121,8 +124,11 @@ export function createUpdateService(updates: Updates, links: Links | undefined, 
       try {
         const answer = await updates.check(manual ? { force: true } : undefined);
         if (answer.state === "available") {
-          const { version, date, downloadUrl, notesUrl, skipped, inApp } = answer.update;
-          if (manual || !skipped) offer({ version, downloadUrl, inApp: inApp === true, ...(date ? { date } : {}), ...(notesUrl ? { notesUrl } : {}) });
+          const { version, date, downloadUrl, notesUrl, skipped, inApp, background } = answer.update;
+          const found = { version, downloadUrl, inApp: inApp === true, ...(date ? { date } : {}), ...(notesUrl ? { notesUrl } : {}) };
+          // "Install updates when you quit" (ADR-0063): the download goes on quietly; the popup comes when it ends.
+          if (background && !manual) set({ latest: found, status: "available" });
+          else if (manual || !skipped) offer(found);
         } else if (manual) {
           set({ status: statusOf(answer) });
         }

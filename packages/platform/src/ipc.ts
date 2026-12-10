@@ -324,7 +324,7 @@ export interface Commands {
    */
   "update.check": { args: { force?: boolean }; result: UpdateCheck };
   /** The person's choice for the notice, after applying `notify` (on or off) and `skip` (a version to skip; `null` forgets it). */
-  "update.settings": { args: { notify?: boolean; install?: boolean; skip?: string | null }; result: UpdateSettings };
+  "update.settings": { args: { notify?: boolean; install?: boolean; installOnQuit?: boolean; skip?: string | null }; result: UpdateSettings };
   // ---- In-app updates (ADR-0034). Desktop only: the host downloads, checks the signature and installs, after Update.
   /** Update was clicked: starts the download (or joins the one going). Progress comes as `update.progress` events. */
   "update.install": { args: Record<string, never>; result: InstallState };
@@ -489,19 +489,22 @@ export interface UpdateInfo {
   skipped: boolean;
   /** Update downloads and installs it in the app (ADR-0034). False: Download opens the downloads page, as before. */
   inApp?: boolean;
+  /** "Install updates when you quit" (ADR-0063): this check started its download in the background. */
+  background?: boolean;
 }
 
 /** Why an update did not install (ADR-0034). Each keeps the Download button. */
-export type InstallFailure = "offline" | "verify" | "disk" | "cancelled" | "failed";
+export type InstallFailure = "offline" | "verify" | "disk" | "cancelled" | "failed" | "quit";
 
 /**
  * The update of the running app (ADR-0034). `ready.installed`: in place, a restart starts it (macOS, the AppImage);
- * false: the installer runs at restart (Windows).
+ * false: the installer runs at restart (Windows). `ready.onQuit`: "Install updates when you quit" installs it as Thoth
+ * quits (ADR-0063). `failed` with `quit`: the last quit was to install it and this start is still the old version.
  */
 export type InstallState =
   | { phase: "idle" }
   | { phase: "downloading"; received: number; total?: number }
-  | { phase: "ready"; version: string; installed: boolean }
+  | { phase: "ready"; version: string; installed: boolean; onQuit?: boolean }
   | { phase: "failed"; reason: InstallFailure }
   | { phase: "restarting" };
 
@@ -562,6 +565,10 @@ export interface UpdateSettings {
   install?: boolean;
   /** Whether this copy can update itself (the switch shows only then). */
   canInstall?: boolean;
+  /** "Install updates when you quit" (ADR-0063); off by default. */
+  installOnQuit?: boolean;
+  /** Whether this system can install an update quietly as Thoth quits (not the MSI). */
+  canInstallOnQuit?: boolean;
   /** The version the person skipped, if any. */
   skipped: string | null;
   /** When the last request was made (Unix seconds), if one was. */
