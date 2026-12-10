@@ -225,6 +225,66 @@ fn with_thoth_closed_memories_follow_the_users_switches() {
 }
 
 #[test]
+fn the_cli_cannot_discover_team_memory_in_closed_mode() {
+    let dir = temp();
+    settings(
+        dir.path(),
+        json!({
+            "enabled": true, "closed": true,
+            "apps": [{ "name": "Thoth CLI", "allowed": true, "decidedAt": "2026-12-10T00:00:00Z" }],
+            "workspaces": [{ "server": "srv_1", "workspace": "ws_1", "name": "Studio" }]
+        }),
+    );
+    let socket = dir.path().join("thoth.sock");
+    let hidden = thoth(&socket, &["recall", "--space", "Studio", "--json"], None);
+    let unknown = thoth(&socket, &["recall", "--space", "Unknown", "--json"], None);
+    assert_eq!(hidden.code, 1);
+    assert_eq!(hidden.stdout, unknown.stdout);
+    assert!(!hidden.stdout.contains("Studio"));
+    assert_eq!(serde_json::from_str::<Value>(&hidden.stdout).unwrap()["error"]["code"], "NO_SPACE");
+}
+
+#[test]
+fn only_the_canonical_socket_can_enter_closed_mode() {
+    let app = app(|_| unreachable!("the alternate socket may not send a request to the canonical one"));
+    settings(
+        app.dir.path(),
+        json!({ "enabled": true, "closed": true, "apps": [
+        { "name": "Thoth CLI", "allowed": false, "decidedAt": "2026-12-10T00:00:00Z" }
+    ] }),
+    );
+    let ran = thoth(&app.dir.path().join("alternate.sock"), &["recall"], None);
+    assert_eq!(ran.code, 2);
+    let dir = temp();
+    settings(
+        dir.path(),
+        json!({ "enabled": true, "closed": true, "apps": [
+        { "name": "Thoth CLI", "allowed": false, "decidedAt": "2026-12-10T00:00:00Z" }
+    ] }),
+    );
+    assert_eq!(thoth(&dir.path().join("alternate.sock"), &["recall"], None).code, 2);
+}
+
+#[test]
+fn oversized_wire_requests_are_refused_before_sending_and_answers_are_not_printed() {
+    let app = app(|_| json!({ "ok": true, "result": { "text": "x".repeat(thoth_host::mcp::MAX_RESPONSE), "structured": null } }));
+    let path = app.dir.path().join("body.md");
+    std::fs::write(&path, "\n".repeat(thoth_host::mcp::MAX_REQUEST / 2)).unwrap();
+    let ran = thoth(&app.socket, &["new", "A.md", "--file", path.to_str().unwrap()], None);
+    assert_eq!(ran.code, 1);
+    assert!(ran.stderr.contains("2162688 bytes"));
+    assert!(app.seen.lock().unwrap().is_empty());
+    let ran = thoth(&app.socket, &["recall", "--json"], None);
+    assert_eq!(ran.code, 1);
+    assert!(ran.stderr.contains("1048576 bytes"));
+    let error: Value = serde_json::from_str(&ran.stdout).unwrap();
+    assert_eq!(error, json!({ "error": { "code": "ERROR", "message": "Thoth's answer exceeds the limit of 1048576 bytes" } }));
+    let plain = thoth(&app.socket, &["recall"], None);
+    assert_eq!(plain.code, 1);
+    assert!(plain.stdout.is_empty());
+}
+
+#[test]
 fn bad_input_is_an_error_before_any_request() {
     let app = app(|_| json!({ "ok": true, "result": { "text": "", "structured": null } }));
     let ran = thoth(&app.socket, &["new", "A.md", "--yes"], None);

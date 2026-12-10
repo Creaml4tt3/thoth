@@ -11,12 +11,11 @@
 use serde_json::{Map, Value, json};
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
+use thoth_host::mcp::{CLI_APP as APP, MAX_REQUEST};
 use thoth_mcp::relay::{self, Failure};
 
-/// The name the user allows or denies in Thoth's window.
-const APP: &str = "Thoth CLI";
 /// The most text read from stdin or a file (the MCP side's message limit); the app takes pages of up to 1 MB.
-const MAX_INPUT: u64 = 4 * 1024 * 1024;
+const MAX_INPUT: u64 = MAX_REQUEST as u64;
 const WAITING: &str = "Waiting for your review in Thoth";
 
 const OK: i32 = 0;
@@ -318,7 +317,7 @@ fn read_text(input: impl Read, what: &str) -> Result<String, String> {
     let mut bytes = Vec::new();
     input.take(MAX_INPUT + 1).read_to_end(&mut bytes).map_err(|_| format!("{what} could not be read"))?;
     if bytes.len() as u64 > MAX_INPUT {
-        return Err(format!("{what} is over 4 MB"));
+        return Err(format!("{what} is over the {MAX_INPUT}-byte request limit (including JSON and line ending)"));
     }
     String::from_utf8(bytes).map_err(|_| format!("{what} is not UTF-8 text"))
 }
@@ -354,7 +353,7 @@ fn socket(cli: &Cli) -> Option<PathBuf> {
 /// One tool call, as `thoth-mcp` makes it: to the running app, else to closed mode where the user allowed it.
 fn call(socket: Option<&Path>, tool: &str, arguments: &Value) -> Result<Value, Failure> {
     match relay::call(socket, Some(APP), tool, arguments) {
-        Err(failure) if failure.not_running => relay::closed(socket, Some(APP), tool, arguments).unwrap_or(Err(failure)),
+        Err(failure) if failure.not_running => relay::closed_for_cli(socket, Some(APP), tool, arguments).unwrap_or(Err(failure)),
         other => other,
     }
 }
@@ -523,6 +522,10 @@ fn launch(file: &Path, socket: Option<&Path>) -> Result<(), String> {
         .map_err(|_| "Thoth could not be started".into())
 }
 
+fn parse_error(message: &str, terminal: bool) -> String {
+    format!("thoth: {}\nRun thoth --help for the commands.", safe(message, terminal))
+}
+
 fn main() {
     let mut args = Vec::new();
     for arg in std::env::args_os().skip(1) {
@@ -537,7 +540,7 @@ fn main() {
     let code = match parse(&args) {
         Ok(cli) => run(cli),
         Err(message) => {
-            eprintln!("thoth: {message}\nRun thoth --help for the commands.");
+            eprintln!("{}", parse_error(&message, std::io::stderr().is_terminal()));
             ERROR
         }
     };
@@ -656,11 +659,20 @@ mod tests {
     }
 
     #[test]
-    fn piped_text_stops_at_4_mb_and_must_be_utf8() {
+    fn piped_text_stops_at_the_request_limit_and_must_be_utf8() {
         assert_eq!(read_text(&b"hello"[..], "x").unwrap(), "hello");
         let big = vec![b'a'; MAX_INPUT as usize + 1];
-        assert!(read_text(&big[..], "The text").unwrap_err().contains("over 4 MB"));
+        assert!(read_text(&big[..], "The text").unwrap_err().contains(&format!("{MAX_INPUT}-byte request limit")));
         assert!(read_text(&[0xff, 0xfe][..], "x").unwrap_err().contains("UTF-8"));
+    }
+
+    #[test]
+    fn parser_errors_filter_terminal_control_characters() {
+        let message = parse(&["--bad\u{1b}option".into()]).unwrap_err();
+        let rendered = parse_error(&message, true);
+        assert!(!rendered.contains('\u{1b}'));
+        assert!(rendered.contains("bad\u{fffd}option"));
+        assert!(rendered.ends_with("Run thoth --help for the commands."));
     }
 
     #[test]

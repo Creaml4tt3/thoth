@@ -993,6 +993,58 @@ fn the_shipped_shell_has_no_way_to_change_where_the_notice_looks() {
 }
 
 #[test]
+fn changes_during_a_check_prevent_a_background_download() {
+    use thoth_host::install::{Fetched, ScriptedInstaller};
+    for settings in [json!({ "installOnQuit": false }), json!({ "install": false }), json!({ "skip": "0.2.0" })] {
+        let server = Server::start();
+        server.route(
+            "/latest.json",
+            Answer::Late(Duration::from_millis(600), 200, vec![("content-type", "application/json".into())], latest("0.2.0").into_bytes()),
+        );
+        let installer = Arc::new(ScriptedInstaller::new(Ok(Fetched { version: "0.2.0".into(), installed: true })).installs_on_quit(true));
+        let mut options = UpdateOptions::new("0.1.3", server.url("/latest.json"));
+        (options.allow_loopback, options.installer) = (true, installer.clone());
+        let notice = Arc::new(Updates::new(None, options));
+        notice.settings(&json!({ "installOnQuit": true })).unwrap();
+        let checking = std::thread::spawn({
+            let notice = notice.clone();
+            move || notice.check(false)
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while server.count() == 0 {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        notice.settings(&settings).unwrap();
+        let answer = checking.join().unwrap();
+        assert_eq!(state(&answer), "available");
+        assert!(answer["update"].get("background").is_none());
+        assert_eq!(notice.status()["phase"], "idle");
+        assert_eq!(installer.fetches(), 0);
+    }
+}
+
+#[test]
+fn an_update_downloaded_for_quit_is_ready_without_being_installed() {
+    use thoth_host::install::{Fetched, ScriptedInstaller};
+    let server = Server::start();
+    serve_latest(&server, &latest("0.2.0"));
+    let mut options = UpdateOptions::new("0.1.3", server.url("/latest.json"));
+    options.allow_loopback = true;
+    options.installer = Arc::new(ScriptedInstaller::new(Ok(Fetched { version: "0.2.0".into(), installed: true })).installs_on_quit(true));
+    let notice = Updates::new(None, options);
+    notice.settings(&json!({ "installOnQuit": true })).unwrap();
+    assert_eq!(notice.check(false)["update"]["background"], true);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while notice.status()["phase"] == "downloading" {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(notice.status(), json!({ "phase": "ready", "version": "0.2.0", "installed": false, "onQuit": true }));
+    assert!(notice.install_at_quit());
+}
+
+#[test]
 fn install_on_quit_downloads_in_the_background_only_when_a_check_finds_an_update() {
     use thoth_host::install::{Failure, Fetched, ScriptedInstaller};
     let server = Server::start();
@@ -1019,7 +1071,7 @@ fn install_on_quit_downloads_in_the_background_only_when_a_check_finds_an_update
     // Switch on, a system that can: the check starts the download, checked as Update's is, and says so.
     let (on, installer) = with(quiet(), json!({ "installOnQuit": true }));
     assert_eq!(on.check(false)["update"]["background"], true);
-    assert_eq!(settled(&on), json!({ "phase": "ready", "version": "0.2.0", "installed": true, "onQuit": true }));
+    assert_eq!(settled(&on), json!({ "phase": "ready", "version": "0.2.0", "installed": false, "onQuit": true }));
     assert_eq!(installer.fetches(), 1);
     // A second check joins what is there: no second download.
     assert!(on.check(true)["update"].get("background").is_none());

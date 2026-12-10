@@ -33,7 +33,7 @@ use std::time::Duration;
 use tauri::ipc::{Invoke, InvokeBody, InvokeError, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
-use thoth_host::install::{Failure, Fetched, Installer, NoInstaller};
+use thoth_host::install::{Failure, Fetched, InstallTiming, Installer, NoInstaller};
 use thoth_host::updates::{UpdateOptions, Version};
 use thoth_host::{
     Browser, FileManager, Host, HostConfig, HostError, HostResult, KEYCHAIN_SERVICE, LEGACY_KEYCHAIN_SERVICE, MovingSecretStore, Picker, SecretStore,
@@ -90,9 +90,8 @@ fn updates_in_app(bundle: Option<tauri::utils::config::BundleType>, exe: &std::p
 }
 
 /// "Install updates when you quit" (ADR-0063, O3): where a ready update can go in place as Thoth quits, asking nothing
-/// and not opening Thoth again. macOS and the AppImage already put it in place once it is downloaded and checked
-/// (`fetch`), so the quit has nothing left to do and the next start is the new version. Windows' NSIS installer is per
-/// user and runs in the configured passive mode (a progress bar, no question), told not to start Thoth after it. The MSI
+/// and not opening Thoth again. macOS and the AppImage put the verified download in place at exit. Windows' NSIS
+/// installer is per user and runs in passive mode (a progress bar, no question), without restarting Thoth. The MSI
 /// installs per machine and asks for administrator rights (UAC), so it keeps "Restart now" only.
 fn installs_on_quit(bundle: Option<tauri::utils::config::BundleType>, os: &str) -> bool {
     use tauri::utils::config::BundleType;
@@ -126,7 +125,7 @@ fn failure_of(error: &tauri_plugin_updater::Error) -> Failure {
 struct PluginInstaller {
     app: AppHandle,
     endpoint: tauri::Url,
-    /// Windows: the downloaded installer, run at restart (it closes the app to replace it).
+    /// A verified download waiting to be installed at restart or quit.
     pending: Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>,
 }
 
@@ -154,22 +153,20 @@ impl PluginInstaller {
             .map_err(|e| failure_of(&e))
     }
 
-    /// After every window has written its edits and closed, as the app exits: Windows runs the downloaded installer
-    /// (passive; it closes what is left and starts the new version), elsewhere the new version, already in place, starts.
+    /// At restart, install any verified update still waiting, then open Thoth again.
     fn finish(&self, app: &AppHandle) {
         if let Some((update, bytes)) = locked(&self.pending).take() {
-            // Exits the process once the installer has started.
+            // On Windows the plugin exits the process once the installer starts.
             let _ = update.install(bytes);
         }
         tauri::process::restart(&app.env());
     }
 
-    /// "Install updates when you quit", as the app exits after every window wrote its edits: Windows runs the
-    /// downloaded installer without starting Thoth after it; elsewhere the update is already in place. A failure here
-    /// is told by the next start, which is still the old version (`thoth_host::updates::QUIT_FILE`).
+    /// Install the verified download after every window has saved and closed, without relaunching.
+    /// A failure is reported on the next start (`thoth_host::updates::QUIT_FILE`).
     fn finish_on_quit(&self) {
         if let Some((update, bytes)) = locked(&self.pending).take() {
-            // Exits the process once the installer has started.
+            // On Windows the plugin exits the process once the installer starts.
             if update.restart_after_install(false).install(bytes).is_err() {
                 log::warn!("the update did not start installing at quit");
             }
@@ -191,7 +188,9 @@ impl Installer for PluginInstaller {
         self.supported() && installs_on_quit(tauri::utils::platform::bundle_type(), std::env::consts::OS)
     }
 
-    fn fetch(&self, progress: &mut dyn FnMut(u64, Option<u64>), cancel: &AtomicBool) -> Result<Fetched, Failure> {
+    fn fetch(&self, timing: InstallTiming, progress: &mut dyn FnMut(u64, Option<u64>), cancel: &AtomicBool) -> Result<Fetched, Failure> {
+        // A previous download may have finished just as it was cancelled.
+        locked(&self.pending).take();
         let updater = self.updater()?;
         let endpoint = self.endpoint.clone();
         let (tx, rx) = std::sync::mpsc::channel::<(usize, Option<u64>)>();
@@ -229,7 +228,7 @@ impl Installer for PluginInstaller {
         }
         let (update, bytes) = tauri::async_runtime::block_on(task).map_err(|_| Failure::Failed)??;
         let version = update.version.clone();
-        if cfg!(windows) {
+        if cfg!(windows) || timing == InstallTiming::OnQuit {
             *locked(&self.pending) = Some((update, bytes));
             return Ok(Fetched { version, installed: false });
         }
@@ -822,6 +821,7 @@ fn handle_shell(host: &'static OnceLock<Arc<Host>>, invoke: Invoke) -> bool {
                 };
                 let (even_if_last, saved, discard) = (flag("evenIfLast", false)?, flag("saved", true)?, flag("discard", false)?);
                 let closes = if discard {
+                    locked(&CLOSING).discard();
                     destroy(&app, &caller);
                     true
                 } else if even_if_last {
@@ -834,6 +834,9 @@ fn handle_shell(host: &'static OnceLock<Arc<Host>>, invoke: Invoke) -> bool {
                 } else {
                     let others_open = app.webview_windows().keys().any(|label| label != &caller);
                     if others_open && let Some(window) = app.get_webview_window(&caller) {
+                        if !saved {
+                            locked(&CLOSING).discard();
+                        }
                         window.destroy().map_err(|e| InvokeError::from(HostError::internal(format!("The window could not be closed: {e}"))))?;
                     }
                     others_open
@@ -1024,6 +1027,9 @@ struct Closing {
     /// Windows asked again because their page reloaded: the request goes out once the new page has loaded.
     reloading: BTreeSet<String>,
     asks: u64,
+    /// The user chose to lose an unsaved window, or asked to close one anyway during the current Quit.
+    unsaved_close: bool,
+    forced: BTreeSet<String>,
 }
 
 impl Default for Closing {
@@ -1034,7 +1040,7 @@ impl Default for Closing {
 
 impl Closing {
     const fn new() -> Self {
-        Self { asked: BTreeMap::new(), quit: None, reloading: BTreeSet::new(), asks: 0 }
+        Self { asked: BTreeMap::new(), quit: None, reloading: BTreeSet::new(), asks: 0, unsaved_close: false, forced: BTreeSet::new() }
     }
 
     fn next(&mut self, label: &str) -> u64 {
@@ -1097,14 +1103,38 @@ impl Closing {
                 given_up.push((label.to_owned(), request));
                 self.quit = None;
                 self.reloading.clear();
+                self.forced.clear();
                 Answer::QuitStopped(given_up)
             }
         }
     }
 
+    fn close_timeout(&mut self, label: &str, request: u64, close: bool) -> Answer {
+        if close && self.waiting(label, request) {
+            if self.quitting() {
+                self.forced.insert(label.to_owned());
+            } else {
+                self.discard();
+            }
+        }
+        self.answer(label, request, close)
+    }
+
+    fn discard(&mut self) {
+        self.unsaved_close = true;
+    }
+
+    fn saved_exit(&self) -> bool {
+        !self.unsaved_close && self.forced.is_empty()
+    }
+
     /// The window was destroyed. During a Quit it no longer holds the others up: the Quit's windows, if it is done.
     fn gone(&mut self, label: &str) -> Option<Vec<(String, u64)>> {
-        self.asked.remove(label);
+        let forced = self.forced.remove(label);
+        let unanswered = self.asked.remove(label).is_some();
+        if forced || unanswered {
+            self.discard();
+        }
         self.reloading.remove(label);
         self.quit.as_mut()?.remove(label);
         self.finish_quit()
@@ -1117,6 +1147,7 @@ impl Closing {
         if !saved && !self.asked.contains_key(label) {
             return false;
         }
+        self.forced.remove(label);
         self.next(label);
         self.reloading.insert(label.to_owned());
         true
@@ -1307,7 +1338,7 @@ fn send_close_request<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, reques
             .blocking_show_with_result();
         let close = closes_anyway(&result, &words);
         // It answered while the question was up: that answer counted, and `answer` says so.
-        let answer = locked(&CLOSING).answer(&label, request, close);
+        let answer = locked(&CLOSING).close_timeout(&label, request, close);
         settle(&app, &label, answer);
     });
 }
@@ -1550,7 +1581,7 @@ pub fn run(files: Vec<PathBuf>) {
                     quit(app);
                 } else {
                     EXITING.store(true, Ordering::SeqCst);
-                    SAVED_EXIT.store(true, Ordering::SeqCst);
+                    SAVED_EXIT.store(locked(&CLOSING).saved_exit(), Ordering::SeqCst);
                 }
             }
             if let tauri::RunEvent::Exit = event {
@@ -1572,9 +1603,10 @@ pub fn run(files: Vec<PathBuf>) {
                 // tao 0.37: Cmd+Q is Thoth's own Quit item, so it saves and reaches ExitRequested and then Exit. macOS's
                 // Dock Quit and logging out end the app through `applicationWillTerminate`, which reaches Exit but not
                 // ExitRequested, without the windows saving; Windows' shutdown (WM_ENDSESSION) does the same. Those leave
-                // SAVED_EXIT unset and install nothing here; on macOS the update is already in place after its download.
+                // SAVED_EXIT unset, so they leave the verified download uninstalled.
                 if !RESTARTING.load(Ordering::SeqCst)
                     && SAVED_EXIT.load(Ordering::SeqCst)
+                    && locked(&CLOSING).saved_exit()
                     && let (Some(host), Some(installer)) = (HOST.get(), INSTALLER.get())
                     && host.install_at_quit()
                 {
@@ -1588,6 +1620,31 @@ pub fn run(files: Vec<PathBuf>) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_saved_closes_allow_an_update_at_exit() {
+        let mut closing = Closing::new();
+        let request = closing.ask("main").unwrap();
+        assert_eq!(closing.answer("main", request, true), Answer::Close("main".into()));
+        assert!(closing.saved_exit());
+        assert_eq!(closing.close_timeout("main", request, true), Answer::NotAsked);
+        assert!(closing.saved_exit());
+
+        let requests = closing.start_quit(&["main".into(), "extra".into()]).unwrap();
+        assert_eq!(closing.close_timeout("main", requests[0].1, true), Answer::Wait);
+        assert!(matches!(closing.answer("extra", requests[1].1, true), Answer::QuitDone(_)));
+        assert!(!closing.saved_exit());
+        closing.gone("main");
+        assert!(!closing.saved_exit());
+
+        let mut cancelled = Closing::new();
+        let requests = cancelled.start_quit(&["main".into(), "extra".into()]).unwrap();
+        assert_eq!(cancelled.close_timeout("main", requests[0].1, true), Answer::Wait);
+        assert!(matches!(cancelled.answer("extra", requests[1].1, false), Answer::QuitStopped(_)));
+        assert!(cancelled.saved_exit());
+        cancelled.discard();
+        assert!(!cancelled.saved_exit());
+    }
 
     #[test]
     fn the_page_and_the_shell_name_the_open_page_event_alike() {

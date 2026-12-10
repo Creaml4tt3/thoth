@@ -51,9 +51,16 @@ impl Failure {
 pub struct Fetched {
     /// The version downloaded (the one `latest.json` names now).
     pub version: String,
-    /// True when it is already in place and only a restart is needed (macOS, the AppImage). False when the installer
-    /// runs at restart (Windows: it closes the app to replace it).
+    /// True when it is already in place and only a restart is needed. False when the verified update is still
+    /// waiting to be installed at restart or quit.
     pub installed: bool,
+}
+
+/// Whether to put a verified update in place now or keep it for a saved exit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallTiming {
+    Now,
+    OnQuit,
 }
 
 /// What does the downloading and installing. Blocking: the host runs `fetch` on a thread of its own.
@@ -62,8 +69,8 @@ pub trait Installer: Send + Sync {
     /// build run from the source tree.
     fn supported(&self) -> bool;
     /// Finds the update, downloads it (`progress(received, total)`), checks the signature and, where the platform
-    /// installs in place, installs it. Returns `Failure::Cancelled` soon after `cancel` is set.
-    fn fetch(&self, progress: &mut dyn FnMut(u64, Option<u64>), cancel: &AtomicBool) -> Result<Fetched, Failure>;
+    /// installs in place, installs it for `InstallTiming::Now`. Returns `Failure::Cancelled` soon after `cancel` is set.
+    fn fetch(&self, timing: InstallTiming, progress: &mut dyn FnMut(u64, Option<u64>), cancel: &AtomicBool) -> Result<Fetched, Failure>;
     /// Starts the restart into the new version. The windows write their edits first (the shell asks them, as for Quit).
     fn restart(&self) -> HostResult<()>;
     /// Whether a ready update can be installed as the app quits, with nothing asked of the person and without opening
@@ -80,7 +87,7 @@ impl Installer for NoInstaller {
     fn supported(&self) -> bool {
         false
     }
-    fn fetch(&self, _: &mut dyn FnMut(u64, Option<u64>), _: &AtomicBool) -> Result<Fetched, Failure> {
+    fn fetch(&self, _: InstallTiming, _: &mut dyn FnMut(u64, Option<u64>), _: &AtomicBool) -> Result<Fetched, Failure> {
         Err(Failure::Failed)
     }
     fn restart(&self) -> HostResult<()> {
@@ -163,11 +170,6 @@ impl InApp {
         }
     }
 
-    /// Nothing under way, ready or failed: the only state a background download starts from.
-    pub(crate) fn idle(&self) -> bool {
-        matches!(*locked(&self.phase), Phase::Idle)
-    }
-
     /// The update downloaded, its signature checked, waiting for a restart or a quit.
     pub(crate) fn ready(&self) -> Option<Fetched> {
         match &*locked(&self.phase) {
@@ -196,15 +198,15 @@ impl InApp {
     }
 
     /// Starts the download, unless one is going or done: then its state, so a second window joins it.
-    pub(crate) fn start(self: &Arc<Self>) -> Value {
+    pub(crate) fn start(self: &Arc<Self>, timing: InstallTiming) -> (bool, Value) {
         let mut phase = locked(&self.phase);
-        if matches!(*phase, Phase::Downloading { .. } | Phase::Ready(_) | Phase::Restarting(_)) {
-            return self.view(&phase);
+        if !matches!((&*phase, timing), (Phase::Idle, _) | (Phase::Failed(_), InstallTiming::Now)) {
+            return (false, self.view(&phase));
         }
         *phase = Phase::Downloading { received: 0, total: None };
         let started = phase.to_json();
-        drop(phase);
         self.cancel.store(false, Ordering::SeqCst);
+        drop(phase);
         (self.events)(PROGRESS_EVENT, started.clone());
         let me = self.clone();
         std::thread::spawn(move || {
@@ -225,7 +227,7 @@ impl InApp {
                     (me.events)(PROGRESS_EVENT, value);
                 }
             };
-            let outcome = me.installer.fetch(&mut progress, &me.cancel);
+            let outcome = me.installer.fetch(timing, &mut progress, &me.cancel);
             let cancelled = me.cancel.load(Ordering::SeqCst);
             me.set(match outcome {
                 // A cancel that came too late to stop it still counts: the person said no.
@@ -234,7 +236,7 @@ impl InApp {
                 Err(failure) => Phase::Failed(failure),
             });
         });
-        started
+        (true, started)
     }
 
     pub(crate) fn cancel(&self) -> Value {
@@ -356,7 +358,7 @@ impl Installer for ScriptedInstaller {
         self.supported
     }
 
-    fn fetch(&self, progress: &mut dyn FnMut(u64, Option<u64>), cancel: &AtomicBool) -> Result<Fetched, Failure> {
+    fn fetch(&self, timing: InstallTiming, progress: &mut dyn FnMut(u64, Option<u64>), cancel: &AtomicBool) -> Result<Fetched, Failure> {
         self.fetches.fetch_add(1, Ordering::SeqCst);
         let chunks = locked(&self.chunks).clone();
         for (received, total) in chunks {
@@ -367,7 +369,12 @@ impl Installer for ScriptedInstaller {
             progress(received, total);
             std::thread::sleep(self.step);
         }
-        locked(&self.outcome).clone()
+        locked(&self.outcome).clone().map(|mut fetched| {
+            if timing == InstallTiming::OnQuit {
+                fetched.installed = false;
+            }
+            fetched
+        })
     }
 
     fn restart(&self) -> HostResult<()> {
@@ -400,7 +407,7 @@ mod tests {
         let sink = events.clone();
         let in_app = InApp::new(Arc::new(installer), Some(Arc::new(move |_: &str, v: Value| locked(&sink).push(v))));
         let _ = me.set(in_app.clone());
-        in_app.start();
+        in_app.start(InstallTiming::Now);
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while in_app.status()["phase"] != "ready" {
             assert!(std::time::Instant::now() < deadline);

@@ -32,6 +32,9 @@ Turning the switch off removes only what Thoth added. A `thoth` that was already
 | `thoth memories [--kind K]` | Lists your memories, newest first. |
 | `thoth open <file.md>` | Opens a Markdown file in Thoth. |
 
+The request limit is 2,162,688 bytes (2 MiB + 64 KiB), including arguments, JSON escaping and the line ending.
+The CLI reads at most that much from stdin or a file. Escaping may reduce how much text fits. Answers are at most 1 MiB.
+
 Every command takes `--json`, which prints the answer as JSON for scripts, and `--space <name>` for one Private Space.
 `thoth <command> --help` explains each one.
 
@@ -57,4 +60,5 @@ thoth recall "release steps" --project thoth --json
 ## While Thoth is closed
 
 Only `status` and `open` work, unless you turned on **Let agents use my memory folder while Thoth is closed**. Then
-`recall`, `memories` and `remember` (a new memory) work too, as they do for other agents.
+`recall`, `memories` and `remember` (a new memory) work too, as they do for other agents. An alternate socket specified
+with `--socket` is for live connections only.

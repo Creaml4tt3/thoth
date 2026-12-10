@@ -139,7 +139,7 @@ fn answer(
     }
     let call = Call::parse(tool, arguments)?;
     *paths = call.asked_paths();
-    let spaces = spaces_of(settings, &call)?;
+    let spaces = spaces_of(settings, app, &call)?;
     *spaces_out = spaces.iter().map(|s| s.label.clone()).collect();
     let answer = if matches!(call, Call::Remember { .. }) {
         remember(dir, settings, app, &call, &spaces[0])?
@@ -171,11 +171,14 @@ pub(super) fn shared(settings: &Settings) -> Vec<Space> {
 }
 
 /// The shared Private Spaces the call goes to. A memory call goes only where a memory folder was recorded.
-fn spaces_of(settings: &Settings, call: &Call) -> HostResult<Vec<Space>> {
+fn spaces_of(settings: &Settings, app: &str, call: &Call) -> HostResult<Vec<Space>> {
     let mut all = shared(settings);
     let names = |list: &[Space]| list.iter().map(|s| format!("{:?}", s.label)).collect::<Vec<_>>().join(", ");
     if let Some(space) = call.space() {
         if !all.iter().any(|s| s.label == space) {
+            if app == super::CLI_APP {
+                return Err(HostError::new("NO_SPACE", format!("No such shared Private Space. Shared: {}", names(&all))));
+            }
             if call.is_memory() && settings.workspaces.iter().any(|w| w.name == space) {
                 return Err(not_running(format!("Thoth is closed: the Team memory of {space} needs it open")));
             }
