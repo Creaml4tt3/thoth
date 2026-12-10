@@ -60,7 +60,8 @@ import { isPinned } from "@thoth/app-ui/tabs/model.ts";
 import type { MenuItem } from "@thoth/app-ui/order/ContextMenu.tsx";
 import { useFavoritesController } from "../favorites/useFavoritesController.ts";
 import { workspaceRefOf } from "@thoth/app-ui/favorites/useWorkspaceFavorites.ts";
-import { HomeView, type HomeRow, type HomeToday } from "@thoth/app-ui/home/HomeView.tsx";
+import { HomeView, type HomeRow } from "@thoth/app-ui/home/HomeView.tsx";
+import { NewPageIn, type HomeToday } from "../templates/NewPageIn.tsx";
 import { TimelineView, type TimelineSource } from "@thoth/app-ui/timeline/TimelineView.tsx";
 import { privateTimelineItems } from "@thoth/app-ui/timeline/timeline.ts";
 import { workspaceTimelineSources } from "@thoth/app-ui/timeline/sources.ts";
@@ -257,6 +258,12 @@ export function Shell() {
     setDialog(null);
   };
 
+  /** A page "Untitled" in a workspace, opened in this tab: the palette's "New page in <workspace>", and Home's Blank card there. */
+  const newWorkspacePageIn = async (server: string, workspace: string) => {
+    const page = await servers.createPage(server, workspace, strings.workspace.newPageTitle);
+    servers.expand(server, workspace);
+    openWorkspacePage({ server, workspace, page: page.id });
+  };
   const attempt = (job: () => Promise<void>) => void job().catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)));
 
   // More windows on this Private Space (ADR-0019, the desktop shell only).
@@ -323,12 +330,7 @@ export function Shell() {
       ? {
           newWorkspacePage: {
             workspace: hereWorkspace.name,
-            run: () =>
-              attempt(async () => {
-                const page = await servers.createPage(here.server, here.workspace, strings.workspace.newPageTitle);
-                servers.expand(here.server, here.workspace);
-                openWorkspacePage({ server: here.server, workspace: here.workspace, page: page.id });
-              }),
+            run: () => attempt(() => newWorkspacePageIn(here.server, here.workspace)),
           },
           newWorkspaceFolder: {
             workspace: hereWorkspace.name,
@@ -531,7 +533,6 @@ export function Shell() {
   const homeToday: HomeToday = {
     date: new Intl.DateTimeFormat(strings.lang, { dateStyle: "full" }).format(now),
     exists: pages?.some((p) => collisionKey(p.path) === todayKey) ?? false,
-    template: daily.template,
     error: todayError,
     open: openToday,
   };
@@ -610,7 +611,7 @@ export function Shell() {
     ) : shown.kind === "board" ? (
       <BoardTab key={`${id}\n${shown.path ?? ""}`} tabId={id} path={shown.path} />
     ) : (
-      <HomeView recent={homeRecent} favorites={homeFavorites} {...(daily.on ? { today: homeToday } : {})} onTimeline={openTimeline} now={now} />
+      <HomeView recent={homeRecent} favorites={homeFavorites} start={<NewPageIn {...(daily.on ? { today: homeToday } : {})} newWorkspacePage={newWorkspacePageIn} />} onTimeline={openTimeline} now={now} />
     );
 
   // Unsaved edits are written first, so the transfer sends (and hashes) what is on screen.

@@ -54,7 +54,7 @@ async function press(page: Page, name: RegExp | string) {
 async function openVault(page: Page) {
   await pickSpace(page, { keyboard: true });
   await press(page, /start writing/i);
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome back" })).toBeVisible(); // an empty Private Space: a new tab
+  await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible(); // an empty Private Space: a new tab
 }
 
 async function newPage(page: Page, name: string) {

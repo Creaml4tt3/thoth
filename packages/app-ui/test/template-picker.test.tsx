@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The template picker (spec 2026-12-03 §4.3, §5): a combobox over grouped options, the keyboard on equal terms with
-// the mouse, the filter in Thai and English, and "Edit" outside the options.
+// the mouse, the filter in Thai and English, "Edit" outside the options, and the preview of the highlighted template
+// beside the list with Use for it.
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,9 +20,12 @@ const ITEMS: PickerItem[] = [
   { id: "starter:daily", name: "Daily note", group: "starters", description: "Plan, notes and what got done" },
 ];
 
+/** A stand-in for the desktop's preview: names what it previews. */
+const preview = (current: PickerItem | undefined) => <aside aria-label={current ? `Preview of ${current.name}` : "No preview"} />;
+
 function setup(items = ITEMS, hidden = false) {
   const on = { pick: vi.fn(), edit: vi.fn(), toggle: vi.fn(), close: vi.fn() };
-  render(<TemplatePicker items={items} startersHidden={hidden} onPick={on.pick} onEdit={on.edit} onToggleStarters={on.toggle} onClose={on.close} />);
+  render(<TemplatePicker items={items} startersHidden={hidden} onPick={on.pick} onEdit={on.edit} onToggleStarters={on.toggle} onClose={on.close} preview={preview} />);
   return on;
 }
 
@@ -79,7 +83,7 @@ describe("TemplatePicker", () => {
     cleanup();
     render(
       <StringsContext value={th}>
-        <TemplatePicker items={[...ITEMS, { id: "starter:th", name: "บันทึกการประชุม", group: "starters" }]} startersHidden={false} onPick={() => {}} onEdit={() => {}} onToggleStarters={() => {}} onClose={() => {}} />
+        <TemplatePicker items={[...ITEMS, { id: "starter:th", name: "บันทึกการประชุม", group: "starters" }]} startersHidden={false} onPick={() => {}} onEdit={() => {}} onToggleStarters={() => {}} onClose={() => {}} preview={preview} />
       </StringsContext>,
     );
     await userEvent.type(screen.getByRole("combobox", { name: "ค้นหาแม่แบบ" }), "ประชุม");
@@ -110,8 +114,34 @@ describe("TemplatePicker", () => {
   });
 
   it("shows why an action failed, in the dialog", () => {
-    render(<TemplatePicker items={ITEMS} startersHidden={false} onPick={() => {}} onEdit={() => {}} onToggleStarters={() => {}} onClose={() => {}} error="Templates is a file" />);
+    render(<TemplatePicker items={ITEMS} startersHidden={false} onPick={() => {}} onEdit={() => {}} onToggleStarters={() => {}} onClose={() => {}} error="Templates is a file" preview={preview} />);
     expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toBe("Templates is a file");
+  });
+
+  it("previews the highlighted template beside the list, following the keys and the pointer", async () => {
+    setup();
+    expect(screen.getByRole("complementary", { name: "Preview of Retro" })).toBeTruthy();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getByRole("complementary", { name: "Preview of Meeting notes" })).toBeTruthy();
+    await userEvent.hover(screen.getByRole("option", { name: /Daily note/ }));
+    expect(screen.getByRole("complementary", { name: "Preview of Daily note" })).toBeTruthy();
+    // The preview sits in the fixed-height body, beside the list, so the dialog doesn't jump as it changes.
+    expect(screen.getByRole("listbox").closest(".template-body")?.querySelector("aside")).toBeTruthy();
+  });
+
+  it("Use picks the highlighted template; the keys are shown but not read", async () => {
+    const on = setup();
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.click(screen.getByRole("button", { name: "Use Meeting notes" }));
+    expect(on.pick).toHaveBeenCalledWith("starter:meeting");
+    expect(document.querySelector(".template-keys")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("has no Use button when nothing matches", async () => {
+    setup();
+    await userEvent.type(box(), "zzz");
+    expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
+    expect(screen.getByRole("complementary", { name: "No preview" })).toBeTruthy();
   });
 
   it("has no axe violations", async () => {

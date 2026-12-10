@@ -826,24 +826,18 @@ export const en = {
     title: "Home",
     /** The brand row in the sidebar (the mark and "Thoth"): a button that opens Home. Its name keeps the word shown. */
     brand: "Thoth home",
-    greeting: "Welcome back",
-    lead: "Pick up where you left off.",
+    /** By the local clock: until noon, until six, then evening. */
+    greeting: { morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening" },
     recent: "Recent",
     recentEmpty: "Pages you open show here.",
     favorites: "Favorites",
-    favoritesEmpty: "Star a page to keep it here.",
-    /** A row's folder, after its space. */
-    topLevel: "Top level",
-    /** The Today card (ADR-0050): today's page in the Private Space's Daily folder. */
-    today: "Today",
+    /** The Today card among Home's "New page in" cards (ADR-0050): today's page in the Private Space's Daily folder. */
     openToday: "Open today's page",
     startToday: "Start today's page",
-    todayTemplate: (path: string) => `Uses ${path} when it exists.`,
-    todayNoTemplate: "Starts with the date as its title. Choose a template in Settings → Today.",
     todayFailed: (reason: string) => `Today's page could not be made: ${reason}`,
     /** The link to the Timeline (ADR-0051). */
     timeline: "Timeline",
-    /** The crumb line's Moon (spec 5.5): its phase on the night of the local date. */
+    /** Tonight's Moon under the greeting (spec 5.5): its phase on the night of the local date. */
     tonight: (phase: string) => `${phase} tonight`,
     moonPhases: {
       new: "New moon",
@@ -1400,6 +1394,9 @@ export const en = {
     edit: (name: string) => `Edit ${name}`,
     none: "No templates match.",
     empty: "No templates yet. Add a page to the Templates folder, or show Thoth's starters.",
+    use: (name: string) => `Use ${name}`,
+    /** Under the list; the keys are shown, not read (the combobox says how it works). */
+    keys: "↑ ↓ to move · Enter to use · Esc to close",
   },
 };
 

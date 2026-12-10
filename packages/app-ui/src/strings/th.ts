@@ -748,18 +748,12 @@ export const th: Strings = {
   home: {
     title: "หน้าแรก", // REVIEW
     brand: "Thoth หน้าแรก", // REVIEW
-    greeting: "ยินดีต้อนรับกลับมา",
-    lead: "ทำต่อจากที่ค้างไว้ได้เลย", // REVIEW
+    greeting: { morning: "สวัสดีตอนเช้า", afternoon: "สวัสดีตอนบ่าย", evening: "สวัสดีตอนเย็น" }, // REVIEW
     recent: "ล่าสุด",
     recentEmpty: "หน้าที่คุณเปิดจะแสดงที่นี่", // REVIEW
     favorites: "รายการโปรด",
-    favoritesEmpty: "ติดดาวให้หน้าเพื่อเก็บไว้ที่นี่", // REVIEW
-    topLevel: "ระดับบนสุด", // REVIEW
-    today: "วันนี้", // REVIEW
     openToday: "เปิดหน้าของวันนี้", // REVIEW
     startToday: "เริ่มหน้าของวันนี้", // REVIEW
-    todayTemplate: (path) => `ใช้ ${path} เป็นแม่แบบ ถ้ามีไฟล์นี้`, // REVIEW
-    todayNoTemplate: "เริ่มด้วยวันที่เป็นชื่อหน้า เลือกแม่แบบได้ที่ การตั้งค่า → วันนี้", // REVIEW
     todayFailed: (reason) => `สร้างหน้าของวันนี้ไม่ได้: ${reason}`, // REVIEW
     timeline: "ไทม์ไลน์", // REVIEW
     tonight: (phase) => `คืนนี้${phase}`, // REVIEW
@@ -1267,5 +1261,7 @@ export const th: Strings = {
     edit: (name) => `แก้ไข ${name}`,
     none: "ไม่พบแม่แบบที่ตรงกัน",
     empty: "ยังไม่มีแม่แบบ เพิ่มหน้าในโฟลเดอร์ Templates หรือแสดงแม่แบบเริ่มต้นของ Thoth",
+    use: (name) => `ใช้ ${name}`, // REVIEW
+    keys: "↑ ↓ เลื่อน · Enter ใช้ · Esc ปิด", // REVIEW
   },
 };

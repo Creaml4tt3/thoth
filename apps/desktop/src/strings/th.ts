@@ -1471,5 +1471,28 @@ export const th: DesktopStrings = {
     savedNotUsed: (path, detail) => `เพิ่ม ${path} แล้ว แต่ใช้กับหน้านี้ไม่ได้: ${detail}`,
     notFolder: "Templates เป็นไฟล์ ไม่ใช่โฟลเดอร์ จึงเพิ่มแม่แบบไม่ได้ เปลี่ยนชื่อไฟล์นั้นก่อนเพื่อใช้แม่แบบ",
     ambiguous: (name) => `ในโฟลเดอร์ Templates มีไฟล์ชื่อ ${name} มากกว่าหนึ่งไฟล์ เปลี่ยนชื่อไฟล์หนึ่งก่อน`,
+    previewOf: (name) => `ตัวอย่างของ ${name}`, // REVIEW
+    untitled: "ไม่มีชื่อ", // REVIEW
+    loading: "กำลังโหลดตัวอย่าง…", // REVIEW
+    unreadable: "Thoth อ่านแม่แบบนี้ไม่ได้ แต่ยังใช้ได้", // REVIEW
+    blank: "แม่แบบนี้ว่างเปล่า", // REVIEW
+    starterNote: "Thoth จะเพิ่มแม่แบบนี้ในโฟลเดอร์ Templates เมื่อคุณใช้ครั้งแรก", // REVIEW
+    example: "ตัวอย่าง", // REVIEW
+    exampleNote: "หน้าตาหลังใช้ไปหนึ่งสัปดาห์ คุณจะเริ่มจากโครงที่ยังว่างอยู่", // REVIEW
+  },
+
+  newPage: {
+    heading: "หน้าใหม่ใน", // REVIEW
+    privateSpace: "Private Space",
+    thisSpace: "Private Space นี้", // REVIEW
+    readOnly: "คุณอ่านเวิร์กสเปซนี้ได้อย่างเดียว", // REVIEW
+    sharedWith: (workspace, server, people) => `แชร์ใน ${workspace} บน ${server} ${people}เห็นหน้านี้ได้`, // REVIEW
+    people: (n) => `${n.toLocaleString()} คน`, // REVIEW
+    noTemplatesYet: "แม่แบบในเวิร์กสเปซกำลังจะมา ตอนนี้เริ่มจากหน้าว่างก่อน", // REVIEW
+    blank: "หน้าว่าง", // REVIEW
+    blankLine: "หน้าเปล่า มีแค่ชื่อ", // REVIEW
+    yourTemplate: "แม่แบบของคุณ", // REVIEW
+    all: "แม่แบบทั้งหมด…", // REVIEW
+    failed: (detail) => `สร้างหน้าไม่ได้: ${detail}`, // REVIEW
   },
 };

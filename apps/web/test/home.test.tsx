@@ -24,7 +24,7 @@ async function signedIn() {
 describe("Home on the web", () => {
   it("is what a new tab shows, lists the pages opened last with their workspace, and opens one in a new tab on Ctrl+click", async () => {
     const browser = await signedIn();
-    expect(within(screen.getByTestId("home")).getByRole("heading", { level: 1, name: "Welcome back" })).toBeTruthy();
+    expect(within(screen.getByTestId("home")).getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeTruthy();
     expect(screen.getByTestId("home").textContent).toContain("Pages you open show here.");
     await browser.user.click(await row("Alpha"));
     await waitFor(() => expect(current()).toBe("Alpha"));

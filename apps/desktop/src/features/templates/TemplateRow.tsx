@@ -1,7 +1,8 @@
 /**
- * Templates on a page (spec 2026-12-03 §4.2–4.5): the row "Start from a template" on a page New page just made, the
- * picker behind "More templates…" and the palette's "Start this page from a template…", what using one says (with
- * Undo), and a template picked with "New page from template…", filled in once the tree's rename ends.
+ * Templates on a page (spec 2026-12-03 §4.2–4.5): the row "Start from a template" right under the title of a page New
+ * page just made, the picker behind "More templates…" and the palette's "Start this page from a template…", with a
+ * preview of each template, what using one says (a toast with Undo), and a template picked with "New page from
+ * template…" or one of Home's cards, filled in once the tree's rename ends.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { PageSession } from "@thoth/app-ui/editor/page-session.ts";
@@ -10,22 +11,25 @@ import { TemplatePicker, type PickerItem } from "@thoth/app-ui/templates/Templat
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { usePaneActive } from "@thoth/app-ui/tabs/pane.ts";
+import { toast } from "@thoth/app-ui/ui/toast.ts";
+import { basename, stripExtension } from "@thoth/domain";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
-import { applyTemplate, failureText, templateFile, undoTemplate, type Applied } from "./apply.ts";
+import { applyTemplate, failureText, templateFile, undoTemplate, undoTemplateOnDisk, type Applied } from "./apply.ts";
 import { dropFresh, takeTemplate, useFresh } from "./fresh.ts";
 import { setStartersHidden, useStartersHidden } from "./hidden.ts";
 import { templateItems, type TemplateItem } from "./list.ts";
 import { registerApplyTemplate } from "./page-action.ts";
+import { TemplatePreview } from "./TemplatePreview.tsx";
 
-const idOf = (item: TemplateItem): string => (item.kind === "page" ? `page:${item.path}` : `starter:${item.starter.id}`);
+export const idOf = (item: TemplateItem): string => (item.kind === "page" ? `page:${item.path}` : `starter:${item.starter.id}`);
 const pickerItem = (item: TemplateItem): PickerItem =>
   item.kind === "page"
     ? { id: idOf(item), name: item.name, group: "yours", ...(item.folder ? { folder: item.folder } : {}) }
     : { id: idOf(item), name: item.name, group: "starters", description: item.description };
 
 /** The template list of this Private Space, read after the page is on screen; `reload` after hiding or showing starters. */
-function useTemplateList(): { items: TemplateItem[] | null; hidden: boolean; toggle(): void } {
+export function useTemplateList(): { items: TemplateItem[] | null; hidden: boolean; toggle(): void } {
   const { vault, connection, revision } = useSession();
   const lang = useStrings().lang;
   const hidden = useStartersHidden(connection.root);
@@ -43,7 +47,7 @@ function useTemplateList(): { items: TemplateItem[] | null; hidden: boolean; tog
 }
 
 /** "Choose a template" for this Private Space: Edit writes a starter first if needed and opens the template's page. */
-export function DesktopTemplatePicker({ onPick, onClose }: { onPick(id: string, name: string): void; onClose(): void }) {
+export function DesktopTemplatePicker({ onPick, onClose, title }: { onPick(id: string, name: string): void; onClose(): void; /** The page's title, for the preview. */ title?: string }) {
   const { vault, openPage } = useSession();
   const lang = useStrings().lang;
   const t = useDesktopStrings().templates;
@@ -59,10 +63,22 @@ export function DesktopTemplatePicker({ onPick, onClose }: { onPick(id: string, 
       },
       (failure: unknown) => setError(failureText(failure, t)),
     );
-  return <TemplatePicker items={list} startersHidden={hidden} onPick={(id) => onPick(id, list.find((i) => i.id === id)?.name ?? id)} onEdit={edit} onToggleStarters={toggle} onClose={onClose} error={error} />;
+  return (
+    <TemplatePicker
+      items={list}
+      startersHidden={hidden}
+      onPick={(id) => onPick(id, list.find((i) => i.id === id)?.name ?? id)}
+      onEdit={edit}
+      onToggleStarters={toggle}
+      onClose={onClose}
+      error={error}
+      preview={(current) => <TemplatePreview vault={vault} lang={lang} item={current} title={title ?? t.untitled} />}
+    />
+  );
 }
 
-type Said = { text: string; alert: boolean; undo?: { text: string; replaced: string } };
+/** What using a template could not do, under the page; what it did is a toast. */
+type Said = { text: string; alert: boolean };
 
 /** Under the editor of a Private Space page: the row, the picker, and what using a template said. */
 export function PageTemplates({ path, session, focus }: { path: string; session: PageSession; focus(): void }) {
@@ -76,6 +92,12 @@ export function PageTemplates({ path, session, focus }: { path: string; session:
   const [picking, setPicking] = useState<{ seen: string | null } | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const busy = useRef(false);
+  /** This page's editor is on screen, so its session is live. */
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => void (shown.current = false);
+  }, [session]);
   const labelId = useId();
   const state = session.getState();
   const known = session.known();
@@ -86,7 +108,17 @@ export function PageTemplates({ path, session, focus }: { path: string; session:
     const notes = done.notes.join(" ");
     if (done.kind === "applied") {
       dropFresh(path);
-      setSaid({ text: [t.started(done.name), notes].filter(Boolean).join(" "), alert: false, undo: { text: done.text, replaced: done.replaced } });
+      setSaid(null);
+      const applied = { text: done.text, replaced: done.replaced };
+      // One toast per page: Undo here puts back this page only, and a newer template on it retires this Undo.
+      const id = `template:${path}`;
+      // The toast may outlive this page's editor (another tab, another page): then Undo checks and writes the file.
+      const undo = () => (shown.current ? undoTemplate(session, applied, t) : undoTemplateOnDisk(vault, path, applied, t));
+      toast([t.started(done.name), notes].filter(Boolean).join(" "), {
+        kind: "success",
+        id,
+        actions: [{ label: t.undo, undo: true, onClick: () => void undo().then((text) => toast(text, { kind: text === t.undoChanged ? "error" : "info", id })) }],
+      });
       focus();
     } else setSaid({ text: [done.message, notes].filter(Boolean).join(" "), alert: true });
   };
@@ -116,9 +148,6 @@ export function PageTemplates({ path, session, focus }: { path: string; session:
   // The palette's "Start this page from a template…", while this is the active page and it is empty.
   useEffect(() => (paneActive && empty ? registerApplyTemplate(() => setPicking({ seen: session.known() })) : undefined), [paneActive, empty, session]);
 
-  const undo = (applied: { text: string; replaced: string }) =>
-    void undoTemplate(session, applied, t).then((text) => setSaid({ text, alert: text === t.undoChanged }));
-
   // A template picked with "New page from template…" is on its way: no row meanwhile.
   const row = fresh && fresh.template === undefined && empty && items && items.length > 0;
   return (
@@ -141,14 +170,9 @@ export function PageTemplates({ path, session, focus }: { path: string; session:
       {said && (
         <p role={said.alert ? "alert" : "status"} className={`template-notice${said.alert ? " alert alert-danger" : " muted"}`}>
           {said.text}
-          {said.undo && (
-            <Button variant="quiet" small onClick={() => undo(said.undo!)}>
-              {t.undo}
-            </Button>
-          )}
         </p>
       )}
-      {picking && <DesktopTemplatePicker onPick={(id) => use(id, picking.seen)} onClose={() => setPicking(null)} />}
+      {picking && <DesktopTemplatePicker title={stripExtension(basename(path))} onPick={(id) => use(id, picking.seen)} onClose={() => setPicking(null)} />}
     </>
   );
 }

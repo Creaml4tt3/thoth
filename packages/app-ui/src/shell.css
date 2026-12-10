@@ -448,41 +448,103 @@ div.tree-empty > p { margin: 0 0 6px; }
 .tab[data-selected] .tab-icon { color: currentColor; }
 .tab[data-pinned] .tab-icon { margin: 0; }
 
-/* Home (ADR-0029, spec 5.5): one quiet column on the page's padding: the crumb line with tonight's Moon, the greeting,
-   then Today, Recent and Favorites; Favorites scrolls on its own. Rows are a two-column grid: Recent's when (88px, so
-   "Yesterday" and "9:41 AM" stay on one line), the others' icon, then the title and where it is. Section heads and the
-   Timeline's day labels share the label style; Thai keeps its own letters at 13px (spec 3.8). */
+/* Home's column, shared by the Timeline (spec 5.6): the head, label-style section heads and day labels, and rows in a
+   two-column grid (a time, then the title and where it is). Thai keeps its own letters at 13px (spec 3.8). */
 .home { overflow: auto; padding: var(--thoth-space-10) var(--thoth-space-10) var(--thoth-space-16); }
 .home-inner { max-width: var(--thoth-content-width); margin: 0 auto; display: grid; gap: var(--thoth-space-8); }
 .home-head { display: grid; justify-items: start; gap: var(--thoth-space-2); color: var(--thoth-ink-primary); }
-.home-crumb { justify-self: stretch; display: flex; align-items: center; gap: var(--thoth-space-2); font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
-.home-tonight { margin-inline-start: auto; display: inline-flex; align-items: center; gap: var(--thoth-space-1); white-space: nowrap; }
-.home-moon { flex: none; width: 1.15em; height: 1.15em; }
-.home-moon-dark { fill: var(--thoth-accent-soft); }
-.home-moon-lit { fill: var(--thoth-accent); }
 .home-head h1 { margin: 0; font: var(--thoth-text-h1); letter-spacing: var(--thoth-tracking-h1); text-wrap: balance; }
 .home-head p { margin: 0; color: var(--thoth-ink-secondary); }
 .home-section { display: grid; gap: var(--thoth-space-2); min-width: 0; }
 .home-section h2 { margin: 0; font: var(--thoth-text-label); letter-spacing: var(--thoth-tracking-label); text-transform: var(--thoth-label-case); color: var(--thoth-ink-tertiary); }
 .home-section h2:lang(th) { font: var(--thoth-text-chrome); font-weight: 600; }
 .home-list { list-style: none; margin: 0 calc(var(--thoth-space-3) * -1); padding: 0; display: grid; gap: 1px; }
-.home-favorites .home-list { max-height: 320px; overflow: auto; }
 .home-empty { margin: 0; color: var(--thoth-ink-secondary); }
 .home-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--thoth-space-3); width: 100%; min-height: 36px; padding: var(--thoth-space-2) var(--thoth-space-3); border-radius: var(--thoth-radius-md); color: var(--thoth-ink-primary); transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
 .home-list[data-timed] .home-row { grid-template-columns: calc(var(--thoth-space-16) + var(--thoth-space-6)) minmax(0, 1fr); align-items: baseline; }
 .home-row:hover { background: var(--thoth-bg-hover); transition: transform var(--thoth-dur-release) var(--thoth-ease-out); }
 .home-row:active:not(:focus-visible) { transform: scale(var(--thoth-press-wide)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
 .home-row:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
-.home-row .tree-icon { color: var(--thoth-ink-tertiary); }
 .home-row[data-unavailable] .home-row-title { color: var(--thoth-ink-tertiary); }
 .home-time { grid-area: 1 / 1; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .home-row-main { grid-column: -2; min-width: 0; display: flex; align-items: baseline; gap: var(--thoth-space-2); }
 .home-row-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .home-row-meta { flex: 1 1 0; display: flex; align-items: center; gap: var(--thoth-space-2); min-width: 0; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
-.home-today-card { min-height: 36px; }
 .home-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-badge { flex: none; }
 @media (max-width: 520px) { .home { padding: var(--thoth-space-6) var(--thoth-space-3); } }
+
+/* Home itself (ADR-0029, spec 5.5, re-laid out with the owner 2026-12-08): one 640 px column in three parts, 40 px
+   apart. The greeting with tonight's Moon under it and Timeline at its end; "New page in [place]" and its cards (the
+   desktop); Recent and Favorites side by side when both show, Favorites scrolling on its own. A row is Recent's when
+   (88px, so "Yesterday" and "9:41 AM" stay on one line), then its title with where it is under it. */
+.home-view { padding: 56px var(--thoth-space-6) var(--thoth-space-12); }
+.home-view .home-inner { container: home / inline-size; max-width: 640px; gap: var(--thoth-space-10); }
+.home-view .home-head { display: flex; align-items: end; justify-content: space-between; gap: var(--thoth-space-4); }
+.home-hello { min-width: 0; }
+.home-view .home-head h1 { font: var(--thoth-text-h2); letter-spacing: var(--thoth-tracking-heading); }
+.home-view .home-head .home-tonight { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.home-moon { flex: none; width: 14px; height: 14px; }
+/* The whole disc drawn as a ring in the line's ink, so a thin crescent still reads as the Moon, on paper and at night. */
+.home-moon-dark { fill: none; stroke: currentColor; stroke-width: 1.2px; opacity: 0.6; }
+.home-moon-lit { fill: var(--thoth-accent); }
+/* Timeline and "All templates…": quiet buttons, not links (no pointing hand, spec 3.6). */
+.home-link { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; min-height: var(--thoth-row); padding: 0 var(--thoth-space-2); border-radius: var(--thoth-radius-md); color: var(--thoth-ink-secondary); font: var(--thoth-text-chrome); font-weight: 500; white-space: nowrap; transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), color var(--thoth-dur-hover) var(--thoth-ease-out); }
+.home-link:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); transition: none; }
+.home-link:focus-visible, .home-place:focus-visible, .home-card:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: 2px; }
+.home-view .home-section { gap: var(--thoth-space-3); align-content: start; }
+/* One heading style, sentence case: no label caps or tracking. */
+.home-view .home-section h2 { font: var(--thoth-text-chrome); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--thoth-ink-secondary); }
+.home-view .home-empty { font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+
+/* "New page in [place]": the place reads as part of the sentence, and is the one control that changes where. */
+.home-where { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.home-place { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; min-height: var(--thoth-row); max-width: 100%; padding: 0 var(--thoth-space-2); border-radius: var(--thoth-radius-md); background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); font: var(--thoth-text-chrome); font-weight: 600; transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out); }
+.home-place:hover { background: var(--thoth-bg-active); transition: none; }
+.home-place-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-place-kind { font-weight: 450; color: var(--thoth-ink-tertiary); white-space: nowrap; }
+.home-place > svg { flex: none; color: var(--thoth-ink-tertiary); }
+.home-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--thoth-private); }
+.home-dot[data-shared] { background: var(--thoth-workspace); }
+/* Who will see it: said before anything is made, in the workspace colour. */
+.home-shared { display: flex; align-items: center; gap: var(--thoth-space-2); margin: 0; padding: var(--thoth-space-2) var(--thoth-space-3); border-radius: var(--thoth-radius-md); background: var(--thoth-secondary-container); color: var(--thoth-on-secondary-container); font: var(--thoth-text-small); }
+.home-shared > svg { flex: none; }
+.home-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--thoth-space-2); }
+@container home (max-width: 560px) { .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.home-card { all: unset; box-sizing: border-box; display: grid; align-content: start; justify-items: start; gap: var(--thoth-space-1); min-width: 0; min-height: 104px; padding: var(--thoth-space-3); border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-container); color: var(--thoth-ink-primary); text-align: start; box-shadow: 0 0 0 1px var(--thoth-border); transition: background-color var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.home-card > svg { margin-bottom: var(--thoth-space-1); color: var(--thoth-ink-tertiary); }
+.home-card[data-blank] > svg { color: var(--thoth-accent); }
+.home-card:hover { background: var(--thoth-bg); box-shadow: var(--thoth-selected-shadow); transition: transform var(--thoth-dur-release) var(--thoth-ease-out); }
+.home-card:active:not(:focus-visible) { transform: scale(var(--thoth-press-wide)); transition: transform var(--thoth-dur-press) var(--thoth-ease-out); }
+.home-card-name { max-width: 100%; font: var(--thoth-text-chrome); font-weight: 600; overflow-wrap: anywhere; }
+/* Two lines at most; the clamp clips, so Thai gets a line with room for its marks above and below. */
+.home-card-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.home-card-line:lang(th) { line-height: 1.5; }
+.home-all { justify-self: start; margin-inline-start: calc(var(--thoth-space-2) * -1); }
+
+/* Recent and Favorites: side by side when both show. */
+.home-continue { display: grid; gap: var(--thoth-space-8); }
+.home-continue[data-two] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.home-view .home-list { margin: 0 calc(var(--thoth-space-2) * -1); }
+.home-favorites .home-list { max-height: 320px; overflow: auto; }
+.home-view .home-row { grid-template-columns: minmax(0, 1fr); align-items: baseline; gap: var(--thoth-space-2); min-height: 0; padding: 6px var(--thoth-space-2); }
+.home-view .home-list[data-timed] .home-row { grid-template-columns: calc(var(--thoth-space-16) + var(--thoth-space-6)) minmax(0, 1fr); }
+.home-view .home-row-main { display: grid; gap: 1px; }
+.home-view .home-row-title { font: var(--thoth-text-chrome); font-weight: 500; }
+.home-view .home-row-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--thoth-ink-tertiary); }
+/* An ellipsis clips what sticks out of the line: Thai gets a line tall enough for its marks. */
+:is(.home-row-title, .home-row-meta, .home-place-name):lang(th) { line-height: 1.6; }
+@media (max-width: 640px) {
+  .home-view { padding: var(--thoth-space-8) var(--thoth-space-4); }
+  .home-continue[data-two] { grid-template-columns: minmax(0, 1fr); }
+  .home-view .home-head { flex-direction: column; align-items: start; }
+  .home-view .home-head .home-link { margin-inline-start: calc(var(--thoth-space-2) * -1); }
+}
+@media (forced-colors: active) {
+  .home-card, .home-place { border: 1px solid ButtonText; }
+  .home-card:disabled { border-color: GrayText; color: GrayText; }
+  .home-dot { forced-color-adjust: none; background: CanvasText; }
+  .home-shared { border: 1px solid CanvasText; }
+}
 
 /* The whole sidebar hidden (ui/sidebar-hidden.ts): its column closes (grid columns, like a folder's grid rows) while it
    fades and slides out. Its markup stays, inert and aria-hidden, so nothing in it is reached, and it comes back as it
@@ -549,7 +611,6 @@ div.tree-empty > p { margin: 0 0 6px; }
 .sidebar-link:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
 .sidebar-link[aria-current="page"] { background: var(--thoth-bg-active); color: var(--thoth-ink-primary); }
 .sidebar-link:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
-.home-timeline { min-height: 24px; }
 
 /* Paper (ADR-0053 amendment 2026-11-16, moved by ADR-0063 to the sidebar ground only). A static grain tile: ink pigment
    on paper, at most 4.7% (2.5% on average), and warm white on black, at most 0.8% (0.4% on average). The alpha is in the

@@ -80,6 +80,21 @@ export async function applyTemplate(input: { vault: Vault; session: PageSession;
   }
 }
 
+/**
+ * Undo from the toast after the page left the screen (its session is gone): the text from before, written to this page
+ * only while its file is still exactly the applied text; a page renamed, changed or gone since is left alone.
+ */
+export async function undoTemplateOnDisk(vault: Vault, path: string, applied: { text: string; replaced: string }, t: DesktopStrings["templates"]): Promise<string> {
+  try {
+    const page = await vault.readPage(path);
+    if (!page.editable || page.source !== applied.text) return t.undoChanged;
+    await vault.writePage(path, applied.replaced, { expectedHash: page.hash });
+    return t.undone;
+  } catch {
+    return t.undoChanged;
+  }
+}
+
 /** Undo: the text from before, only while the page is still exactly the applied text. */
 export async function undoTemplate(session: PageSession, applied: { text: string; replaced: string }, t: DesktopStrings["templates"]): Promise<string> {
   const outcome = await session.restore(applied.replaced, { kind: "you" }, { expected: applied.text });

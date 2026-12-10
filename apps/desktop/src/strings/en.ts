@@ -1552,6 +1552,33 @@ export const en = {
     savedNotUsed: (path: string, detail: string) => `Added ${path}, but could not use it on this page: ${detail}`,
     notFolder: "Templates is a file, not a folder, so no template was added. Rename that file to use templates.",
     ambiguous: (name: string) => `More than one file in Templates is called ${name}. Rename one of them.`,
+    /** The picker's preview of the highlighted template. */
+    previewOf: (name: string) => `Preview of ${name}`,
+    untitled: "Untitled",
+    loading: "Loading the preview…",
+    unreadable: "Thoth could not read this template. You can still use it.",
+    blank: "This template is empty.",
+    starterNote: "Thoth adds it to your Templates folder the first time you use it.",
+    example: "Example",
+    exampleNote: "How it looks after a week of use. You start with the empty outline.",
+  },
+
+  /** Home's "New page in [place]" (spec 5.5, owner 2026-12-08): the cards that start a page, and where it goes. */
+  newPage: {
+    heading: "New page in",
+    privateSpace: "Private Space",
+    thisSpace: "this Private Space",
+    readOnly: "You can only read this workspace",
+    /** Said before anything is made in a workspace: who will see the page. `people` is `members`'s text. */
+    sharedWith: (workspace: string, server: string, people: string) => `Shared in ${workspace} on ${server}. ${people} can see this page.`,
+    people: (n: number) => `${n.toLocaleString()} ${n === 1 ? "person" : "people"}`,
+    /** Templates in workspaces come after 0.15.0 (ADR-0060). */
+    noTemplatesYet: "Templates in workspaces are coming. Start blank for now.",
+    blank: "Blank page",
+    blankLine: "An empty page, just a title.",
+    yourTemplate: "One of your templates.",
+    all: "All templates…",
+    failed: (detail: string) => `Could not make the page: ${detail}`,
   },
 };
 

@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 // The Connections panel (ADR-0050): its three parts, mentions looked for only when asked, one click to link a
-// mention (then the row leaves, the outcome is said and focus moves on), no Link button for viewers, and the Home
-// Today card.
+// mention (then the row leaves, the outcome is said and focus moves on), and no Link button for viewers.
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Connections, type ConnectionsSource, type MentionRow } from "../src/connections/Connections.tsx";
 import { findMentions } from "../src/connections/mentions.ts";
-import { HomeView } from "../src/home/HomeView.tsx";
 import { StringsContext, th } from "../src/strings/index.ts";
 
 afterEach(cleanup);
@@ -114,29 +112,5 @@ describe("Connections", () => {
     );
     expect(screen.getByRole("region", { name: "การเชื่อมโยง" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /ถูกพูดถึงแต่ยังไม่มีลิงก์/ })).toBeTruthy();
-  });
-});
-
-describe("Home's Today card", () => {
-  it("names the date and what a click does, and opens (in a new tab with Cmd/Ctrl)", async () => {
-    const open = vi.fn();
-    const user = userEvent.setup();
-    const { rerender } = render(<HomeView recent={[]} favorites={[]} today={{ date: "Wednesday, November 4, 2026", exists: false, open }} />);
-    const card = screen.getByRole("button", { name: /Wednesday, November 4, 2026.*Start today's page/ });
-    expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy();
-    await user.click(card);
-    expect(open).toHaveBeenCalledWith({ newTab: false });
-    card.focus();
-    await user.keyboard("{Control>}{Enter}{/Control}");
-    expect(open).toHaveBeenLastCalledWith({ newTab: true });
-
-    rerender(<HomeView recent={[]} favorites={[]} today={{ date: "Wednesday, November 4, 2026", exists: true, error: "disk full", open }} />);
-    expect(screen.getByRole("button", { name: /Open today's page/ })).toBeTruthy();
-    expect(screen.getByRole("alert").textContent).toContain("disk full");
-  });
-
-  it("is absent where there is no Today (the web client)", () => {
-    render(<HomeView recent={[]} favorites={[]} />);
-    expect(screen.queryByRole("heading", { name: "Today" })).toBeNull();
   });
 });

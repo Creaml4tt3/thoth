@@ -76,8 +76,8 @@ const today = (page: Page) =>
 test("Today makes today's page from the template, and Connections links an unlinked mention", async ({ page }) => {
   // Today, from Home (a new tab).
   await page.keyboard.press("ControlOrMeta+t");
-  await expect(page.getByRole("heading", { level: 2, name: "Today" })).toBeVisible();
-  const card = page.getByRole("button", { name: /Start today's page/ });
+  // The Today card is one of Home's New page in cards.
+  const card = page.getByRole("group", { name: "New page in" }).getByRole("button", { name: /Start today's page/ });
   await expect(card).toBeVisible();
   expect(await axe(page, ".home")).toEqual([]);
   await card.click();

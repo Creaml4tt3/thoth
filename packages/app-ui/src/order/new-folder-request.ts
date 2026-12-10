@@ -7,6 +7,7 @@
  *     requestNewFolder({ parent: "Docs" }); // inside that folder ("" is the top level)
  *     requestNewPage();                    // a page "Untitled", the same way
  *     requestNewPage({ template: true });  // the same after the template picker
+ *     requestNewPage({ use: "starter:weekly" }); // the same, filled from that template once its rename ends
  *
  * A request nobody serves (the tree is not on screen) is dropped by the tree that receives it; nothing is queued.
  */
@@ -19,6 +20,8 @@ export interface NewFolderRequest {
   parent?: string;
   /** "New page from template…" (ADR-0060 rule 6): the tree asks which template first; Escape there makes nothing. */
   template?: true;
+  /** A template already chosen (the picker's id, `page:<path>` or `starter:<id>`): no picker, the page starts from it. */
+  use?: string;
   /** Tells two identical requests apart, so asking twice creates two folders. */
   nonce: number;
 }
@@ -35,8 +38,14 @@ export function requestNewFolder(options: { parent?: string } = {}): void {
   emit();
 }
 
-export function requestNewPage(options: { parent?: string; template?: true } = {}): void {
-  current = { kind: "page", ...(options.parent !== undefined ? { parent: options.parent } : {}), ...(options.template ? { template: true as const } : {}), nonce: ++seq };
+export function requestNewPage(options: { parent?: string; template?: true; use?: string } = {}): void {
+  current = {
+    kind: "page",
+    ...(options.parent !== undefined ? { parent: options.parent } : {}),
+    ...(options.template ? { template: true as const } : {}),
+    ...(options.use ? { use: options.use } : {}),
+    nonce: ++seq,
+  };
   emit();
 }
 

@@ -2,8 +2,10 @@
  * Page templates (ADR-0060) on the real desktop UI (Chromium, real Rust host, the e2e bridge): a plain New page is
  * unchanged; a page just made offers templates under its title through its rename; a starter is written on first use
  * and fills the page; Undo puts the page back; "New page from template…" works with the keyboard alone; Edit opens the
- * template's page; the Thai UI writes the Thai-named starter. The row and the picker pass the accessibility check, in
- * light and dark.
+ * template's page; the Thai UI writes the Thai-named starter. The row sits right under the title and what using a
+ * template did is a toast with Undo. The picker previews the highlighted template beside the list, at a fixed height.
+ * Home's New page in cards make a page the tree's way, one per double click. The row, the picker and Home pass the
+ * accessibility check, in light and dark, and hold down to a 400 px window.
  */
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
@@ -108,6 +110,9 @@ test("a page just made starts from a starter, Undo puts it back, and the blank p
   await expect(row).toBeVisible();
   await expect(row.getByRole("button")).toHaveText(["Meeting notes", "Daily note", "Project brief", "More templates…"]);
   expect(await axe(page, ".template-row")).toEqual([]);
+  // Right under the title, not under the empty editor's 40vh.
+  const title = (await page.locator(".page-view h1").boundingBox())!;
+  expect((await row.boundingBox())!.y - (title.y + title.height)).toBeLessThan(120);
   // The row's buttons are the shared small button (28px, --thoth-row), spaced on the 4px grid.
   for (const button of await row.getByRole("button").all()) expect((await button.boundingBox())!.height).toBe(28);
   await shoot(page, "row");
@@ -115,7 +120,8 @@ test("a page just made starts from a starter, Undo puts it back, and the blank p
   const before = await read("Design sync.md");
 
   await row.getByRole("button", { name: "Meeting notes" }).click();
-  await expect(page.getByText(/^Started from Meeting notes\. Added Templates\/Meeting notes\.md/)).toBeVisible();
+  // A toast, with Undo.
+  await expect(page.locator(".toast").getByText(/^Started from Meeting notes\. Added Templates\/Meeting notes\.md/)).toBeVisible();
   await expect(row).toBeHidden();
   const text = await read("Design sync.md");
   expect(text).toContain("## Agenda");
@@ -124,8 +130,8 @@ test("a page just made starts from a starter, Undo puts it back, and the blank p
   expect(await exists("Templates/Meeting notes.md")).toBe(true);
   await expect(page.locator(".page-view h1")).toHaveText("Design sync");
 
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText("The page is back as it was.")).toBeVisible();
+  await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".toast").getByText("The page is back as it was.")).toBeVisible();
   expect(await read("Design sync.md")).toBe(before);
 });
 
@@ -136,6 +142,17 @@ test("New page from template with the keyboard only, and Edit opens the template
   await page.keyboard.press("Enter");
   const picker = page.getByRole("dialog", { name: "Choose a template" });
   await expect(picker).toBeVisible();
+  // The preview of the highlighted template beside the list; the dialog keeps its height as the highlight moves.
+  const sheet = picker.locator(".template-sheet");
+  await expect(picker.getByRole("complementary", { name: "Preview of Meeting notes" })).toBeVisible();
+  await expect(sheet).toContainText("Garden app kickoff");
+  // Its layout height: the box is scaled while the dialog opens.
+  const height = await picker.evaluate((el) => (el as HTMLElement).offsetHeight);
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowDown");
+  await expect(picker.getByRole("complementary", { name: "Preview of To-do list" })).toBeVisible();
+  expect(await picker.evaluate((el) => (el as HTMLElement).offsetHeight)).toBe(height);
+  await expect(picker.getByText("Loading the preview…")).toHaveCount(0);
+  await page.keyboard.press("Home");
   expect(await axe(page, ".modal")).toEqual([]);
   await shoot(page, "picker");
   await page.keyboard.type("weekly");
@@ -171,7 +188,53 @@ test("in Thai the row is Thai and the Thai-named starter is written", async ({ p
   await expect(row).toBeVisible();
   expect(await axe(page, ".template-row")).toEqual([]);
   await row.getByRole("button", { name: "บันทึกการประชุม" }).click();
-  await expect(page.getByText(/^เริ่มจาก บันทึกการประชุม แล้ว/)).toBeVisible();
+  await expect(page.locator(".toast").getByText(/^เริ่มจาก บันทึกการประชุม แล้ว/)).toBeVisible();
   expect(await exists("Templates/บันทึกการประชุม.md")).toBe(true);
   expect(await read("ประชุมทีม.md")).toContain("## วาระ");
+});
+
+test("Home's cards make a page the tree's way, one per double click, filled from the template after its name", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+t");
+  const cards = page.getByRole("group", { name: "New page in" });
+  await expect(cards.getByRole("button")).toHaveCount(4);
+  await expect(cards.locator(".home-card-name")).toHaveText(["Blank page", "Start today's page", "Meeting notes", "Daily note"]);
+  expect(await axe(page, ".home")).toEqual([]);
+  await shoot(page, "home");
+
+  await cards.getByRole("button", { name: /^Meeting notes/ }).dblclick();
+  const field = page.getByRole("textbox", { name: "Rename Untitled" });
+  await expect(field).toBeFocused();
+  await field.fill("Kickoff");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => read("Kickoff.md").catch(() => "")).toContain("## Agenda");
+  expect(await exists("Untitled.md")).toBe(false);
+  expect(await exists("Untitled 2.md")).toBe(false);
+  await expect(page.locator(".toast").getByText(/^Started from Meeting notes\./)).toBeVisible();
+});
+
+test("Home and the picker hold down to a 400 px window, and in Thai", async ({ page }) => {
+  await open(page, "th");
+  await page.setViewportSize({ width: 400, height: 760 });
+  await page.keyboard.press("ControlOrMeta+t");
+  const home = page.getByTestId("home");
+  await expect(home.locator(".home-card")).toHaveCount(4);
+  // Nothing wider than the window, and no Thai line clipped in its box.
+  expect(await home.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const clipped = await home.evaluate((el) =>
+    [...el.querySelectorAll<HTMLElement>(".home-card-name, .home-place-name, .home-row-title, h1, h2")].filter((t) => t.scrollHeight > t.clientHeight + 1).map((t) => t.textContent),
+  );
+  expect(clipped).toEqual([]);
+  expect(await axe(page, ".home")).toEqual([]);
+  await shoot(page, "home-400-th");
+  await page.keyboard.press("ControlOrMeta+Alt+n");
+  const picker = page.getByRole("dialog", { name: "เลือกแม่แบบ" });
+  await expect(picker).toBeVisible();
+  const [list, preview] = await Promise.all([picker.locator(".template-side").boundingBox(), picker.locator(".template-preview").boundingBox()]);
+  // The preview goes under the list.
+  expect(preview!.y).toBeGreaterThanOrEqual(list!.y + list!.height - 1);
+  // Everything fits in the dialog: nothing to scroll to, Use included.
+  expect(await picker.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  await expect(picker.getByRole("button", { name: /^ใช้ / })).toBeInViewport({ ratio: 1 });
+  await shoot(page, "picker-400-th");
 });
