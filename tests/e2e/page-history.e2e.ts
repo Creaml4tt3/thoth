@@ -162,7 +162,8 @@ test("a page deleted in the tree comes back from Deleted pages, with its text", 
   // The line under the text says where it comes back, before the click.
   await expect(dialog.getByText("It comes back to Vault.")).toBeVisible();
   await dialog.getByRole("button", { name: "Bring back this version" }).click();
-  await expect.poll(() => disk("Beta.md")).toContain("The beta page.");
+  // Not there until the write lands (a read that throws ends the poll at once).
+  await expect.poll(() => disk("Beta.md").catch(() => "")).toContain("The beta page.");
   await expect(dialog.getByRole("button", { name: "Undo" })).toBeFocused();
   await expect(row(page, "Beta")).toBeVisible();
   await dialog.getByRole("button", { name: "Open “Beta”" }).click();
