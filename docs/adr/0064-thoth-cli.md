@@ -39,7 +39,8 @@ that ship a CLI put it inside the app and offer a PATH step. The question was ho
    5. Only shared Private Spaces: the app's answers never name the others, and `status` names none at all.
    6. Never prints secrets or anything of the socket but the answer. It stores no token. Control characters in an
       answer are shown as `�` on a terminal.
-   7. The limits are the MCP's: at most 4 MB read from stdin or a file, answers of at most 1 MB.
+   7. The socket accepts at most 2,162,688 bytes (2 MiB + 64 KiB), including the JSON envelope, escaping and line ending.
+      The CLI applies that cap to stdin and files before encoding the request. Answers are at most 1 MiB.
 5. **`status`** works with Thoth closed: a socket probe, the saved switches (`thoth_host::mcp::switches`) and the
    modules' `state.json`. It reports whether Thoth answers, Connected apps, closed mode, whether "Thoth CLI" was
    allowed, and whether OCR and meaning search are installed. It sends no request.
