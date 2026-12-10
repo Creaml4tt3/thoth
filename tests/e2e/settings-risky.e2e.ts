@@ -72,7 +72,8 @@ test.describe("Settings: risky actions", () => {
     const made = await apiAs(ref.url, token, "PUT", `/workspaces/${workspace}/pages/${newStableId()}`, { headers: { "if-none-match": "*" }, json: { title: "Plan", markdown: "# Plan\n\nFirst line.\n" } });
     expect(made.status).toBe(201);
 
-    // Signed in with a token. Alpha (opened at start) is a Private Space tab; Plan opens in Settings' tab; then Settings again.
+    // Signed in with a token. Alpha (opened at start) is a Private Space tab; Plan moves the window into the workspace,
+    // with its own tabs; then Settings again.
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const sections = page.getByRole("tablist", { name: "Settings sections" });
     await sections.getByRole("tab", { name: "Servers" }).click();
@@ -87,10 +88,10 @@ test.describe("Settings: risky actions", () => {
     await page.getByRole("tree", { name: /^Workspaces on / }).getByRole("treeitem", { name: /^Studio/ }).click();
     await page.getByRole("group", { name: "Pages in Studio" }).getByRole("treeitem", { name: "Plan" }).click();
     await expect(page.getByRole("textbox", { name: /page content/i })).toContainText("First line.");
-    await expect.poll(() => tabNames(page)).toEqual(["Alpha", "Plan"]);
+    await expect.poll(() => tabNames(page)).toEqual(["Plan"]);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect(servers).toBeVisible(); // the section chosen last
-    await expect.poll(() => tabNames(page)).toEqual(["Alpha", "Plan", "Settings"]);
+    await expect.poll(() => tabNames(page)).toEqual(["Plan", "Settings"]);
 
     // Sign out asks, with Cancel focused; Esc closes the question and focus goes back to the opener.
     const signOut = card.getByRole("button", { name: "Sign out" });
@@ -112,7 +113,8 @@ test.describe("Settings: risky actions", () => {
     await clickInPlace(confirm);
     await expect(ask).toBeVisible();
     await expect(card.getByTestId("server-account")).toHaveText(/Signed in as Ada/);
-    // Once the pointer has moved off that spot, a click signs out; the workspace tab closes and Alpha stays.
+    // Once the pointer has moved off that spot, a click signs out; the window goes back to the Private Space (Alpha),
+    // with Settings still open.
     await confirm.click();
     await expect(card.getByTestId("server-account")).toHaveText("Not signed in.", { timeout: 15_000 });
     await expect.poll(() => tabNames(page)).toEqual(["Alpha", "Settings"]);

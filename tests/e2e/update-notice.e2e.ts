@@ -214,7 +214,9 @@ test("turned off in Settings: no request at all, not even Check now", async ({ b
   const first = [...asked];
   const toggle = await openSettings(app.page);
   await expect(toggle).toBeChecked();
-  await toggle.click();
+  // From the keyboard: since 0.16 the switch sits at the row's right end, under the corner popup.
+  await toggle.focus();
+  await app.page.keyboard.press("Space");
   await expect(toggle).not.toBeChecked();
   await expect(app.page.getByRole("button", { name: "Check now" })).toBeDisabled();
   expect(JSON.parse(await readFile(join(scratch, "data", "update.json"), "utf8"))).toMatchObject({ notify: false });
