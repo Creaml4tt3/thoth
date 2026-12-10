@@ -42,6 +42,11 @@ describe("Page history in Settings", () => {
     expect(block.textContent).toContain("Page history stopped working on");
   });
 
+  it("says a workspace's history lives on its server", async () => {
+    const { block } = await settings();
+    expect(block.textContent).toContain("Pages in a workspace keep their history on its server, not on this computer.");
+  });
+
   it("says it is off where the host keeps none", async () => {
     history.status_ = { ...history.status_, off: true };
     const { block } = await settings();

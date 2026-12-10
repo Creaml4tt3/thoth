@@ -1756,7 +1756,7 @@ fn writer_arg(args: &Value) -> HostResult<Writer> {
         Some(v) => serde_json::from_value::<Writer>(v.clone()).map_err(|_| HostError::bad_argument("by must be a writer"))?,
     };
     match writer {
-        Writer::Outside { .. } | Writer::First => Err(HostError::bad_argument("by cannot name a change only the host sees")),
+        Writer::Outside { .. } | Writer::First | Writer::BeforeUndo => Err(HostError::bad_argument("by cannot name a change only the host sees")),
         Writer::App { app, via } => Ok(Writer::App { app: mcp::app_name(&app).ok_or_else(|| HostError::bad_argument("by.app must be a name"))?, via }),
         other => Ok(other),
     }
@@ -2437,6 +2437,7 @@ exec awk '{
         for by in [
             json!({ "kind": "outside", "closed": false }),
             json!({ "kind": "first" }),
+            json!({ "kind": "beforeUndo" }),
             json!({ "kind": "nope" }),
             json!({ "kind": "app", "app": "\u{200B}", "via": "memory" }),
         ] {

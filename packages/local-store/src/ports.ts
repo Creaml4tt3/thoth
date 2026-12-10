@@ -36,9 +36,12 @@ export type Writer =
   | { kind: "app"; app: string; via: "memory" | "proposal" | "assistant" }
   | { kind: "import" }
   | { kind: "transfer" }
-  | { kind: "restore"; from: number; at: number }
+  /** `undo`: the Undo of a Bring back or Go back (the host then keeps the edits since as `beforeUndo`). */
+  | { kind: "restore"; from: number; at: number; undo?: true }
   | { kind: "outside"; closed: boolean }
-  | { kind: "first" };
+  | { kind: "first" }
+  /** Your edits since a Bring back or Go back, kept by its Undo. Only the host writes it. */
+  | { kind: "beforeUndo" };
 
 export interface VaultFs {
   /**

@@ -14,12 +14,31 @@ use std::time::Duration;
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Writer {
     You,
-    App { app: String, via: Via },
+    App {
+        app: String,
+        via: Via,
+    },
     Import,
     Transfer,
-    Restore { from: i64, at: i64 },
-    Outside { closed: bool },
+    /// `undo`: the Undo of a Bring back or Go back. Missing in rows written before it existed, and an older app ignores it.
+    Restore {
+        from: i64,
+        at: i64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        undo: bool,
+    },
+    Outside {
+        closed: bool,
+    },
     First,
+    /// Your edits since a Bring back or Go back, kept by its Undo ("You, before Undo"). Only the host writes it; an older
+    /// app reads it as `You` (`parse_writer`).
+    #[serde(rename = "beforeUndo")]
+    BeforeUndo,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +163,9 @@ impl Store {
         self.put_blob(&hash, bytes)?;
         let writer = serde_json::to_string(by).map_err(|e| HostError::internal(e.to_string()))?;
         let restore = matches!(by, Writer::Restore { .. });
+        if matches!(by, Writer::Restore { undo: true, .. }) {
+            self.label_before_undo(page)?;
+        }
         if let Some(n) = newest.filter(|n| !restore && !n.sealed && n.writer == writer && now - n.saved < GROUP_IDLE_MS && now - n.started < GROUP_LONG_MS) {
             tx.execute("UPDATE versions SET hash = ?1, saved = ?2, path = ?3 WHERE id = ?4", params![hash, now, path, n.id]).map_err(sql_error)?;
             tx.commit().map_err(sql_error)?;
@@ -398,6 +420,11 @@ impl Store {
 
     /// The page at `path`, or every page under the folder `path`, was deleted by `by`. Its versions stay.
     pub fn deleted(&self, path: &str, by: &Writer, now: i64) -> HostResult<u64> {
+        if matches!(by, Writer::Restore { undo: true, .. })
+            && let Some(page) = self.live_page(path)?
+        {
+            self.label_before_undo(page)?;
+        }
         let writer = serde_json::to_string(by).map_err(|e| HostError::internal(e.to_string()))?;
         let prefix = format!("{path}/");
         let n = self
@@ -439,6 +466,17 @@ impl Store {
         let size = self.conn.query_row("SELECT size FROM pages WHERE id = ?1", [page], |r| r.get::<_, Option<i64>>(0)).optional().map_err(sql_error)?;
         let Some(size) = size else { return Ok((None, false, Vec::new())) };
         Ok((Some(page), size.is_some_and(|s| s as usize > MAX_PAGE_BYTES), self.versions(page)?))
+    }
+
+    /// An Undo is about to replace or delete `page`: its newest version, when it is your edits since the Bring back or Go
+    /// back it takes back, becomes "You, before Undo", sealed, so the Undo's write is a version of its own after it.
+    fn label_before_undo(&self, page: i64) -> HostResult<()> {
+        let (you, before) = (serde_json::to_string(&Writer::You), serde_json::to_string(&Writer::BeforeUndo));
+        let (you, before) = (you.map_err(|e| HostError::internal(e.to_string()))?, before.map_err(|e| HostError::internal(e.to_string()))?);
+        if let Some(n) = self.newest(page)?.filter(|n| n.writer == you) {
+            self.conn.execute("UPDATE versions SET writer = ?1, sealed = 1 WHERE id = ?2", params![before, n.id]).map_err(sql_error)?;
+        }
+        Ok(())
     }
 
     fn newest(&self, page: i64) -> HostResult<Option<Newest>> {
@@ -594,7 +632,7 @@ pub(super) mod tests {
         let (_d, s) = store();
         let first = s.record("a.md", b"1", &Writer::You, T0).unwrap().unwrap();
         s.record("a.md", b"2", &Writer::You, T0 + 6 * MIN).unwrap();
-        let restore = Writer::Restore { from: first, at: T0 };
+        let restore = Writer::Restore { from: first, at: T0, undo: false };
         s.record("a.md", b"1", &restore, T0 + 7 * MIN).unwrap();
         s.record("a.md", b"1b", &Writer::You, T0 + 7 * MIN + 1_000).unwrap();
         let versions = s.list("a.md").unwrap().2;
@@ -649,15 +687,81 @@ pub(super) mod tests {
             (app("Codex"), r#"{"kind":"app","app":"Codex","via":"proposal"}"#),
             (Writer::Import, r#"{"kind":"import"}"#),
             (Writer::Transfer, r#"{"kind":"transfer"}"#),
-            (Writer::Restore { from: 3, at: 9 }, r#"{"kind":"restore","from":3,"at":9}"#),
+            (Writer::Restore { from: 3, at: 9, undo: false }, r#"{"kind":"restore","from":3,"at":9}"#),
+            (Writer::Restore { from: 3, at: 9, undo: true }, r#"{"kind":"restore","from":3,"at":9,"undo":true}"#),
             (Writer::Outside { closed: true }, r#"{"kind":"outside","closed":true}"#),
             (Writer::First, r#"{"kind":"first"}"#),
+            (Writer::BeforeUndo, r#"{"kind":"beforeUndo"}"#),
         ];
         for (writer, json) in cases {
             assert_eq!(serde_json::to_string(&writer).unwrap(), json);
             assert_eq!(serde_json::from_str::<Writer>(json).unwrap(), writer);
         }
         assert_eq!(parse_writer("nonsense"), Writer::You);
+    }
+
+    #[test]
+    fn rows_written_before_undo_existed_still_read() {
+        let (_d, s) = store();
+        s.record("a.md", b"1", &Writer::You, T0).unwrap();
+        // Writers as an older Thoth stored them, and a kind this Thoth does not know.
+        for (i, (writer, text)) in [(r#"{"kind":"restore","from":1,"at":5}"#, "2"), (r#"{"kind":"you"}"#, "3"), (r#"{"kind":"later"}"#, "4")].iter().enumerate()
+        {
+            let hash = digest(text.as_bytes());
+            s.put_blob(&hash, text.as_bytes()).unwrap();
+            s.conn
+                .execute(
+                    "INSERT INTO versions (page, hash, path, started, saved, writer, sealed) VALUES (1, ?1, 'a.md', ?2, ?2, ?3, 1)",
+                    params![hash, T0 + (i as i64 + 1) * MIN, writer],
+                )
+                .unwrap();
+        }
+        let by: Vec<Writer> = s.list("a.md").unwrap().2.into_iter().map(|v| v.by).collect();
+        assert_eq!(by, vec![Writer::You, Writer::You, Writer::Restore { from: 1, at: 5, undo: false }, Writer::You]);
+    }
+
+    #[test]
+    fn an_undo_keeps_your_edits_since_as_you_before_undo() {
+        let (_d, s) = store();
+        let first = s.record("a.md", b"before", &Writer::You, T0).unwrap().unwrap();
+        s.record("a.md", b"restored", &Writer::Restore { from: first, at: T0, undo: false }, T0 + MIN).unwrap();
+        s.record("a.md", b"restored, then typed", &Writer::You, T0 + 2 * MIN).unwrap();
+        let undo = Writer::Restore { from: first, at: T0, undo: true };
+        s.record("a.md", b"before", &undo, T0 + 3 * MIN).unwrap();
+        // Typing right after the Undo is a version of its own, not grouped into the kept edits.
+        s.record("a.md", b"before, again", &Writer::You, T0 + 3 * MIN + 1_000).unwrap();
+        let by: Vec<Writer> = s.list("a.md").unwrap().2.into_iter().map(|v| v.by).collect();
+        assert_eq!(by, vec![Writer::You, undo, Writer::BeforeUndo, Writer::Restore { from: first, at: T0, undo: false }, Writer::You]);
+        assert_eq!(s.read(s.list("a.md").unwrap().2[2].id).unwrap(), b"restored, then typed");
+    }
+
+    #[test]
+    fn an_undo_with_no_edits_since_labels_nothing() {
+        let (_d, s) = store();
+        let first = s.record("a.md", b"before", &Writer::You, T0).unwrap().unwrap();
+        let restore = Writer::Restore { from: first, at: T0, undo: false };
+        s.record("a.md", b"restored", &restore, T0 + MIN).unwrap();
+        s.record("a.md", b"before", &Writer::Restore { from: first, at: T0, undo: true }, T0 + 2 * MIN).unwrap();
+        assert!(!s.list("a.md").unwrap().2.iter().any(|v| v.by == Writer::BeforeUndo));
+        // A delete by Undo right after a Bring back leaves the brought-back version as it was.
+        s.deleted("a.md", &Writer::Restore { from: first, at: T0, undo: true }, T0 + 3 * MIN).unwrap();
+        let page = s.deleted_pages(10).unwrap()[0].page;
+        assert!(!s.list_page(page).unwrap().2.iter().any(|v| v.by == Writer::BeforeUndo));
+    }
+
+    #[test]
+    fn undo_of_a_bring_back_keeps_your_edits_before_the_page_goes() {
+        let (_d, s) = store();
+        let first = s.record("a.md", b"kept", &Writer::You, T0).unwrap().unwrap();
+        s.deleted("a.md", &Writer::You, T0 + MIN).unwrap();
+        s.record("a (restored).md", b"kept", &Writer::Restore { from: first, at: T0, undo: false }, T0 + 2 * MIN).unwrap();
+        s.record("a (restored).md", b"kept, edited", &Writer::You, T0 + 3 * MIN).unwrap();
+        s.deleted("a (restored).md", &Writer::Restore { from: first, at: T0, undo: true }, T0 + 4 * MIN).unwrap();
+        let gone = s.deleted_pages(10).unwrap();
+        assert_eq!((gone.len(), gone[0].path.as_str()), (1, "a (restored).md"));
+        let versions = s.list_page(gone[0].page).unwrap().2;
+        assert_eq!(versions[0].by, Writer::BeforeUndo);
+        assert_eq!(s.read(versions[0].id).unwrap(), b"kept, edited");
     }
 
     fn with_id(id: &str, body: &str) -> Vec<u8> {
@@ -761,7 +865,7 @@ pub(super) mod tests {
         s.record("back.md", &with_id("p1", "one"), &Writer::Outside { closed: false }, later).unwrap();
         assert_eq!(s.list("back.md").unwrap().2[0].id, first);
         s.deleted("back.md", &Writer::Outside { closed: false }, later + MIN).unwrap();
-        s.record("again.md", &with_id("p1", "one"), &Writer::Restore { from: first, at: T0 }, later + 60 * MIN).unwrap();
+        s.record("again.md", &with_id("p1", "one"), &Writer::Restore { from: first, at: T0, undo: false }, later + 60 * MIN).unwrap();
         assert_eq!(s.list("again.md").unwrap().2.last().unwrap().id, first);
     }
 
@@ -819,7 +923,7 @@ pub(super) mod tests {
         s.record("b.md", &with_id("p1", "second"), &Writer::You, T0).unwrap();
         s.deleted("a.md", &Writer::You, T0 + MIN).unwrap();
         s.deleted("b.md", &Writer::You, T0 + 2 * MIN).unwrap();
-        s.record("a 2.md", &with_id("p1", "first"), &Writer::Restore { from: first, at: T0 }, T0 + 2 * MIN).unwrap();
+        s.record("a 2.md", &with_id("p1", "first"), &Writer::Restore { from: first, at: T0, undo: false }, T0 + 2 * MIN).unwrap();
         assert_eq!(s.list("a 2.md").unwrap().2.last().unwrap().id, first);
     }
 

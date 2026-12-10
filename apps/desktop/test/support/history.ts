@@ -20,10 +20,34 @@ export class FakeHistory implements PageHistory {
   record(path: string, text: string, by: Writer = { kind: "you" }, minutes = 10): VersionSummary {
     this.clock += minutes * 60_000;
     let page = this.pages.get(path);
-    if (page === undefined) this.pages.set(path, (page = this.pages.size + 1));
+    // Bring back continues the deleted page of the version it restores, as the host does.
+    const revived = page === undefined && by.kind === "restore" ? this.deletedPages.find((d) => d.page === this.versions.find((v) => v.id === by.from)?.page) : undefined;
+    if (revived) {
+      this.deletedPages = this.deletedPages.filter((d) => d !== revived);
+      this.pages.set(path, (page = revived.page));
+    }
+    if (page === undefined) this.pages.set(path, (page = Math.max(0, ...this.pages.values(), ...this.deletedPages.map((d) => d.page)) + 1));
+    if (by.kind === "restore" && by.undo) this.labelBeforeUndo(page);
     const version = { id: this.versions.length + 1, path, started: this.clock, saved: this.clock, size: encodeText(text).length, hash: sha256Hex(text), by, text, page };
     this.versions.push(version);
     return version;
+  }
+
+  /** An Undo's write or delete keeps your edits since as "You, before Undo" (`label_before_undo` in the host). */
+  private labelBeforeUndo(page: number): void {
+    const newest = this.versions.filter((v) => v.page === page).at(-1);
+    if (newest?.by.kind === "you") newest.by = { kind: "beforeUndo" };
+  }
+
+  /** `vault.trash` of a page succeeded: it is a deleted page, its versions kept. */
+  trashed(path: string, by: Writer = { kind: "you" }): void {
+    const page = this.pages.get(path);
+    if (page === undefined) return;
+    if (by.kind === "restore" && by.undo) this.labelBeforeUndo(page);
+    this.pages.delete(path);
+    const versions = this.versions.filter((v) => v.page === page);
+    this.clock += 60_000;
+    this.deletedPages.unshift({ page, path, deletedAt: this.clock, deletedBy: by, versions: versions.length, newest: versions.at(-1)?.saved ?? this.clock });
   }
 
   async list(which: { path: string } | { page: number }): Promise<HistoryList> {
@@ -40,7 +64,8 @@ export class FakeHistory implements PageHistory {
   }
 
   async deleted(): Promise<DeletedPage[]> {
-    return this.deletedPages;
+    // A new list each time, as the host's answer is.
+    return [...this.deletedPages];
   }
 
   async status(): Promise<HistoryStatus> {

@@ -38,8 +38,11 @@ export type RestoreResult = { replaced: string } | "conflict" | "error" | { refu
 export interface HistorySource {
   list(cursor?: string): Promise<HistoryPage>;
   read(id: string): Promise<string>;
-  /** Writes `text` as the page through its page session: compare-and-swap on what the session knows (spec §1.8). */
-  restore(entry: HistoryEntry, text: string): Promise<RestoreResult>;
+  /**
+   * Writes `text` as the page through its page session: compare-and-swap on what the session knows (spec §1.8). `undo`:
+   * this takes back a restore, so the edits since are kept as "You, before Undo" where the history can say so.
+   */
+  restore(entry: HistoryEntry, text: string, options?: { undo?: boolean }): Promise<RestoreResult>;
 }
 
 /** Who wrote a version, in words (spec §1.3). `when` formats a restored version's time. */
@@ -59,6 +62,8 @@ export function writerLabel(by: Writer, t: Strings["history"]["by"], when: (at: 
       return by.closed ? t.closed : t.outside;
     case "first":
       return t.first;
+    case "beforeUndo":
+      return t.beforeUndo;
   }
 }
 
