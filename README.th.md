@@ -5,7 +5,7 @@
 <h1 align="center">Thoth</h1>
 
 <p align="center">
-  จดโน้ตเป็นไฟล์ Markdown ในเครื่องคุณ แชร์เมื่อคุณต้องการ<br>
+  จดโน้ตเป็นไฟล์ Markdown ที่เป็นของคุณ แชร์เมื่อคุณต้องการ และ AI agent ของคุณจำได้<br>
   <a href="https://thothnotes.com/th/">เว็บไซต์</a> ·
   <a href="https://thothnotes.com/th/#download">ดาวน์โหลด</a> ·
   <a href="https://thothnotes.com/app/">เว็บแอป</a> ·
@@ -33,6 +33,10 @@ Thoth คือพื้นที่จดความรู้แบบโอ�
 
 ## ความสามารถ
 
+<!-- REVIEW: the tagline above and this bullet are new (2026-12-11) -->
+- **ความจำที่ agent ทุกตัวใช้ร่วมกัน** Claude Code, Codex, Cursor และแอป MCP อื่น ๆ เก็บสิ่งที่เรียนรู้เกี่ยวกับคุณ
+  เป็นไฟล์ Markdown ในโน้ตของคุณ และตัวไหนก็เรียกกลับมาใช้ได้ ส่วนเสริมค้นหาตามความหมายแบบในเครื่อง
+  หาความจำจากความหมายได้ทั้งภาษาไทยและอังกฤษ โดยไม่ต้องมีเซิร์ฟเวอร์
 - **โน้ตของคุณคือไฟล์** Private Space คือโฟลเดอร์ไฟล์ Markdown ในเครื่องของคุณ ใช้งานได้แม้ไม่มีอินเทอร์เน็ต
   ไม่ต้องสมัครบัญชี และเปิดอ่านด้วยโปรแกรมแก้ไขข้อความตัวไหนก็ได้ แม้วันหนึ่งคุณจะเลิกใช้ Thoth
 - **Blocks และ Plain ในไฟล์เดียว** เขียนแบบบล็อกพร้อมเมนูทับ (/) และบล็อกพับได้ หรือสลับเป็น Plain เพื่อแก้ Markdown
@@ -68,7 +72,9 @@ Thoth คือพื้นที่จดความรู้แบบโอ�
 
 - **macOS** อาจแจ้งว่าตรวจสอบไม่ได้ว่าแอปนี้มีซอฟต์แวร์ที่เป็นอันตรายหรือไม่ ให้เปิด **System Settings → Privacy & Security**
   แล้วกด **Open Anyway**
-- **Windows** SmartScreen อาจเตือนว่าไม่รู้จักผู้เผยแพร่ ให้กด **More info → Run anyway**
+- **Windows** ใน Edge ถ้าขึ้นว่าไฟล์ "isn't commonly downloaded" ให้กด **… → Keep → Show more → Keep anyway**
+  จากนั้นถ้า SmartScreen เตือนว่าไม่รู้จักผู้เผยแพร่ ให้กด **More info → Run anyway**
+  [ทำไม](https://thothnotes.com/th/code-signing/) <!-- REVIEW -->
 - **Linux AppImage** ทำให้ไฟล์รันได้ก่อน (`chmod +x Thoth_*.AppImage`) แล้วจึงเปิด
 
 ถ้าจะใช้ผู้ช่วย AI ให้ติดตั้ง [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) หรือ
