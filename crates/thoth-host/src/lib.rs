@@ -100,7 +100,7 @@ pub const COMMANDS: &[&str] = &[
     "mcp.settings", "mcp.configure", "mcp.decide", "mcp.forget", "mcp.answer", "mcp.log",
     "mcp.mayPropose", "mcp.proposals", "mcp.proposal", "mcp.settle",
     "mcp.mayRemember", "mcp.memoryFolder", "mcp.memoryHistory", "mcp.skillLinks", "mcp.install", "mcp.setupStatus",
-    "mcp.spaceLabel",
+    "mcp.spaceLabel", "mcp.terminal",
     "diag.report", "diag.collect", "diag.settings",
     "history.list", "history.read", "history.deleted", "history.status", "history.clear",
     "backup.status", "backup.choose", "backup.stop", "backup.resume", "backup.run", "backup.reveal", "backup.restore",
@@ -284,6 +284,7 @@ impl Host {
             Arc::new(move || lock(&state).vaults.values().map(|v| mcp::OpenSpace { root: v.root.clone(), owner: v.owner.clone() }).collect())
         };
         let mcp = mcp::Relay::new(config.data_dir.as_ref().map(|d| d.join(mcp::DIR)), config.events.clone(), open, mcp::McpOptions::default());
+        mcp.refresh_terminal(home.as_deref());
         let updates = Updates::new(config.data_dir.clone(), UpdateOptions::off());
         let modules = Modules::new(ModuleOptions::new(None, ""));
         Self {
@@ -842,6 +843,15 @@ impl Host {
             }
             "mcp.setupStatus" => json(self.mcp.setup_status(self.home.as_deref())?),
             "mcp.spaceLabel" => json(self.mcp.space_label(owner, str_arg(args, "root")?)?),
+            // "Use Thoth from the terminal" (ADR-0064): `thoth` on the user's PATH, or off it, and what changed.
+            "mcp.terminal" => {
+                let on = match args.get("on") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::Bool(b)) => Some(*b),
+                    _ => return Err(HostError::bad_argument("on must be a boolean")),
+                };
+                json(self.mcp.terminal(on, self.home.as_deref())?)
+            }
             "mcp.proposals" => json(self.mcp.proposals()),
             "mcp.proposal" => json(self.mcp.proposal(str_arg(args, "id")?)?),
             "mcp.settle" => json(self.mcp.settle(owner, str_arg(args, "id")?, str_arg(args, "status")?)?),

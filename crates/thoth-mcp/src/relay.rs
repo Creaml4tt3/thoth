@@ -18,15 +18,21 @@ pub struct Failure {
     pub message: String,
     /// Nothing listens at the socket: Thoth is closed, or Connected apps is off.
     pub not_running: bool,
+    /// The app's error code (`DENIED`, `NOT_RUNNING`, …), when it sent one: what `thoth` maps to its exit codes.
+    pub code: Option<String>,
 }
 
 impl Failure {
     pub fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into(), not_running: false }
+        Self { message: message.into(), not_running: false, code: None }
     }
 
     fn not_running() -> Self {
-        Self { message: NOT_RUNNING.into(), not_running: true }
+        Self { message: NOT_RUNNING.into(), not_running: true, code: None }
+    }
+
+    fn coded(message: impl Into<String>, code: Option<&str>) -> Self {
+        Self { code: code.map(str::to_owned), ..Self::new(message) }
     }
 
     pub fn busy() -> Self {
@@ -38,7 +44,7 @@ impl Failure {
 /// that holds `socket`. `None` when the user has not switched that on.
 pub fn closed(socket: Option<&Path>, app: Option<&str>, tool: &str, arguments: &Value) -> Option<Result<Value, Failure>> {
     let dir = socket?.parent()?;
-    thoth_host::mcp::closed::serve(dir, app, tool, arguments).map(|answer| answer.map_err(|e| Failure::new(e.message)))
+    thoth_host::mcp::closed::serve(dir, app, tool, arguments).map(|answer| answer.map_err(|e| Failure::coded(e.message, Some(e.code))))
 }
 
 /// The app's usual socket, in its app data folder (the same folder Tauri's `app_data_dir` gives the app).
@@ -70,7 +76,11 @@ pub fn call(socket: Option<&Path>, app: Option<&str>, tool: &str, arguments: &Va
         serde_json::from_str(&answer).map_err(|_| Failure::new("Thoth sent an answer this thoth-mcp does not understand: install the same version of both"))?;
     match answer.get("ok").and_then(Value::as_bool) {
         Some(true) => answer.get("result").cloned().ok_or_else(|| Failure::new("Thoth sent an empty answer")),
-        _ => Err(Failure::new(answer.get("error").and_then(|e| e.get("message")).and_then(Value::as_str).unwrap_or("Thoth could not answer"))),
+        _ => {
+            let error = answer.get("error");
+            let message = error.and_then(|e| e.get("message")).and_then(Value::as_str).unwrap_or("Thoth could not answer");
+            Err(Failure::coded(message, error.and_then(|e| e.get("code")).and_then(Value::as_str)))
+        }
     }
 }
 
