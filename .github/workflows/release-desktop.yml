@@ -100,8 +100,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: pnpm install --frozen-lockfile
-      # thoth-mcp, the MCP server other apps start (ADR-0021), goes next to the app's program (Tauri externalBin).
-      - name: Build thoth-mcp
+      # thoth-mcp, the MCP server other apps start (ADR-0021), and thoth, the CLI (ADR-0064), go next to the app's
+      # program (Tauri externalBin).
+      - name: Build thoth-mcp and thoth
         run: node scripts/build-mcp-sidecar.ts ${{ matrix.sidecar }}
       - name: Signed updates only (ADR-0034)
         if: github.event_name == 'push' || inputs.publish

@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BINARIES, sidecarPlan } from "../../scripts/build-mcp-sidecar.ts";
+import { BINARIES, PROGRAMS, sidecarPlan } from "../../scripts/build-mcp-sidecar.ts";
 import { REPO } from "../ports/harness.ts";
 
 const read = (path: string) => readFileSync(join(REPO, path), "utf8");
@@ -14,7 +14,9 @@ const read = (path: string) => readFileSync(join(REPO, path), "utf8");
 describe("thoth-mcp in the desktop bundle", () => {
   it("is an external binary of the release build only", () => {
     const sidecar = JSON.parse(read("apps/desktop/src-tauri/tauri.sidecar.conf.json")) as { bundle: { externalBin: string[] } };
-    expect(sidecar.bundle.externalBin).toEqual(["binaries/thoth-mcp"]);
+    // `thoth`, the CLI (ADR-0064), goes next to thoth-mcp.
+    expect(sidecar.bundle.externalBin).toEqual(PROGRAMS.map((p) => `binaries/${p}`));
+    expect(PROGRAMS).toEqual(["thoth-mcp", "thoth"]);
     const main = JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")) as { bundle: Record<string, unknown> };
     expect(main.bundle.externalBin).toBeUndefined();
     expect(read("apps/desktop/src-tauri/.gitignore")).toContain("/binaries");
@@ -41,6 +43,12 @@ describe("thoth-mcp in the desktop bundle", () => {
     expect(windows.built).toEqual(["/t/x86_64-pc-windows-msvc/release/thoth-mcp.exe"]);
     expect(sidecarPlan("x86_64-unknown-linux-gnu", "/t").output).toBe(join(BINARIES, "thoth-mcp-x86_64-unknown-linux-gnu"));
     expect(() => sidecarPlan("--target=x; rm -rf /")).toThrow();
+    // The CLI comes out of the same build, under its own name.
+    const cli = sidecarPlan("universal-apple-darwin", "/t", "thoth");
+    expect(cli.builds).toEqual(universal.builds);
+    expect(cli.output).toBe(join(BINARIES, "thoth-universal-apple-darwin"));
+    expect(cli.copies[0]).toEqual(["/t/aarch64-apple-darwin/release/thoth", join(BINARIES, "thoth-aarch64-apple-darwin")]);
+    expect(sidecarPlan("x86_64-pc-windows-msvc", "/t", "thoth").output).toBe(join(BINARIES, "thoth-x86_64-pc-windows-msvc.exe"));
   });
 
   it("is built by the release workflow before every installer", () => {
