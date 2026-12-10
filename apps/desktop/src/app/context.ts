@@ -14,6 +14,7 @@ import type { AssistantController } from "../features/mascot/controller.ts";
 import type { StarterServer } from "@thoth/app-ui/workspace/starter.ts";
 import type { OpenOptions } from "@thoth/app-ui/tabs/model.ts";
 import type { TabsController } from "@thoth/app-ui/tabs/useTabs.ts";
+import type { Space } from "./tabs-store.ts";
 import type { NotificationCenter, NotificationTarget, SystemNotifier } from "@thoth/app-ui/notifications/core.ts";
 import type { NotificationPrefsStore } from "../features/notifications/prefs.ts";
 import type { UpdateService } from "../features/updates/service.ts";
@@ -76,8 +77,15 @@ export interface Session {
   openPage(path: string, options?: OpenOptions): void;
   /** Opens Settings as a tab (one only), optionally scrolled to a section. */
   openSettings(section?: "servers" | "agents" | "import" | "today" | "modules" | "backup"): void;
-  /** The window's tabs (ADR-0016 rule 5). */
+  /** The window's tabs (ADR-0016 rule 5): those of the space it shows. A tab of another space opens in that space. */
   tabs: TabsController;
+  /** What the window shows (O5): its Private Space (null) or a workspace. The sidebar's tree and the tabs are its. */
+  space: Space;
+  /**
+   * Shows another space: its tree and its own tabs replace this space's, in one render, after the edits on screen are
+   * written. False when an edit could not be written: nothing changes.
+   */
+  switchSpace(next: Space): Promise<boolean>;
   /** Workspace servers: the host holds the credentials; this is the app's view of them. */
   servers: ServerDirectory;
   /** Opens a page of a workspace on a server, in the current tab or a new one. */

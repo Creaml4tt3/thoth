@@ -16,8 +16,8 @@ import { PageHostContext, type PageHost } from "@thoth/app-ui/editor/host.ts";
 import { createLinkPreviewService } from "@thoth/app-ui/editor/link-previews.ts";
 import { useTabs } from "@thoth/app-ui/tabs/useTabs.ts";
 import { pageOcr } from "../features/modules/page-ocr.ts";
-import { serializeLayout } from "@thoth/app-ui/tabs/layout.ts";
-import { loadTabs, parseDesktopLayout, saveTabs } from "./tabs-store.ts";
+import { activeTabOf, emptyLayout, open as openIn, openOrFocus as openOrFocusIn, remapPaths as remapIn, serializeLayout, type Layout } from "@thoth/app-ui/tabs/layout.ts";
+import { loadSpace, loadTabs, parseDesktopLayout, sameSpace, saveSpace, saveTabs, settleTabs, spaceOf, type Space } from "./tabs-store.ts";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { createNotificationCenter, type NotificationTarget } from "@thoth/app-ui/notifications/core.ts";
 import { createNotificationPrefsStore } from "../features/notifications/prefs.ts";
@@ -26,7 +26,7 @@ import { createUpdateService } from "../features/updates/service.ts";
 import { waitingReviews } from "../features/mascot/hooks.ts";
 import { createWindowPresence } from "../platform/notifier.ts";
 import { MAIN_WINDOW, newWindowId } from "./windows.ts";
-import { initialTabs, serializeTabs } from "@thoth/app-ui/tabs/model.ts";
+import { initialTabs, serializeTabs, type TabTarget } from "@thoth/app-ui/tabs/model.ts";
 import { ConnectedAppsHost } from "../features/connected-apps/ConnectedAppsHost.tsx";
 import { MemoriesView } from "../features/connected-apps/MemoriesView.tsx";
 import { forgetWindow, rememberWindow, windowsOn } from "./windows-store.ts";
@@ -102,29 +102,75 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
     };
   }, [flushOnClose, flushNamed]);
 
-  // Tabs: restored per Private Space and window, saved on every change. Leaving the page on screen writes its edits first.
-  const pageTabs = useTabs({
-    // A window opened for a file the system handed over (ADR-0057) starts on that page alone.
-    initial: () =>
-      (startPage ? parseDesktopLayout(serializeTabs(initialTabs([{ kind: "page", path: startPage }]))) : null) ??
-      (startTabs !== null ? parseDesktopLayout(startTabs) : null) ??
-      loadTabs(connection.root, windowId),
-    flush: flushAll,
-    save: (layout) => saveTabs(connection.root, layout, windowId),
+  // The space this window starts on (O5): the Private Space for a page the system handed over (ADR-0057), else the
+  // space of the current tab it was opened with, else the space it showed last (a window the app opened, ADR-0019).
+  const root = connection.root;
+  const [start] = useState(() => {
+    if (startPage) return { space: null, layout: parseDesktopLayout(serializeTabs(initialTabs([{ kind: "page", path: startPage }]))) ?? emptyLayout() };
+    const given = startTabs !== null ? parseDesktopLayout(startTabs) : null;
+    const space = (given ? spaceOf(activeTabOf(given).target) : undefined) ?? loadSpace(root, windowId);
+    return { space, layout: given ? settleTabs(root, windowId, space, given) : loadTabs(root, windowId, space) };
   });
+  const [space, setSpace] = useState<Space>(start.space);
+  const spaceRef = useRef(space);
+  spaceRef.current = space;
+  // The main window always opens on its Private Space; a window the app opened comes back on the space it showed.
+  useEffect(() => {
+    if (windowId !== MAIN_WINDOW) saveSpace(root, space, windowId);
+  }, [root, space, windowId]);
+
+  // Tabs: restored per space and window, saved on every change. Leaving the page on screen writes its edits first.
+  const pageTabs = useTabs({ initial: () => start.layout, flush: flushAll, save: (layout) => saveTabs(root, layout, windowId, space) });
+  const replaceTabs = useRef(pageTabs.replace);
+  replaceTabs.current = pageTabs.replace;
+  /**
+   * Another space (O5): the edits on screen are written, then its tree and its own tabs replace this space's in the same
+   * render, so the old page never shows beside the new tree. `then` changes the tabs it comes back to (a page to open).
+   * The old space's tabs were saved as they changed; the pages leaving the screen unmount, which ends a drag on them.
+   */
+  const switchSpace = useCallback(
+    (next: Space, then: (layout: Layout) => Layout = (layout) => layout) =>
+      flushAll().then((ok) => {
+        if (!ok) return false;
+        if (sameSpace(next, spaceRef.current)) return true;
+        const layout = then(loadTabs(root, windowId, next));
+        spaceRef.current = next;
+        setSpace(next);
+        replaceTabs.current(layout);
+        return true;
+      }),
+    [flushAll, root, windowId],
+  );
   // Recent pages (ADR-0029), shown in a new tab: per Private Space, in localStorage, shared by its windows. A page that
   // moves keeps its entry the way it keeps its tabs, so every rename and move that remaps the tabs remaps it too.
   const recent = useMemo(() => createRecentStore(() => globalThis.localStorage ?? null, `${RECENT_KEY_PREFIX}${connection.root}`), [connection.root]);
-  const tabs = useMemo<TabsController>(
-    () => ({
+  const tabs = useMemo<TabsController>(() => {
+    /** The space `target` belongs to when it is not this one; undefined when this space shows it. */
+    const elsewhere = (target: TabTarget): Space | undefined => {
+      const own = spaceOf(target);
+      return own !== undefined && !sameSpace(own, space) ? own : undefined;
+    };
+    return {
       ...pageTabs,
+      // A tab of another space opens there (O5): that space comes on screen, on the tab showing it or a new one.
+      open: (target, options) => {
+        const to = elsewhere(target);
+        if (to === undefined) return pageTabs.open(target, options);
+        void switchSpace(to, (l) => (options?.newTab ? openIn(l, target, options) : openOrFocusIn(l, target)));
+      },
+      openOrFocus: (target) => {
+        const to = elsewhere(target);
+        if (to === undefined) return pageTabs.openOrFocus(target);
+        void switchSpace(to, (l) => openOrFocusIn(l, target));
+      },
       remapPaths: (from, to) => {
         pageTabs.remapPaths(from, to);
         recent.remap(from, to);
+        // Away in a workspace, the Private Space's saved tabs follow the page too.
+        if (space !== null) saveTabs(root, remapIn(loadTabs(root, windowId), from, to), windowId);
       },
-    }),
-    [pageTabs, recent],
-  );
+    };
+  }, [pageTabs, recent, space, switchSpace, root, windowId]);
   const started = useRef(onStarted);
   useEffect(() => started.current?.(), []);
 
@@ -181,7 +227,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
     if (windowId === MAIN_WINDOW && connection.shared !== true) {
       for (const id of windowsOn(connection.root)) {
         // An id already open (the main window came back to this Private Space) is refused by the shell: nothing to do.
-        void windows.open({ id, root: connection.root, tabs: serializeLayout(loadTabs(connection.root, id)) }).catch(() => undefined);
+        void windows.open({ id, root: connection.root, tabs: serializeLayout(loadTabs(connection.root, id, loadSpace(connection.root, id))) }).catch(() => undefined);
       }
     }
     return () => {
@@ -324,8 +370,10 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   // onStarted clears the prop at once: the workspace chosen on Where to next? is kept from the first render.
   const [workspaceAtStart] = useState(startWorkspace);
   useEffect(() => {
-    if (serversReady && workspaceAtStart) showWorkspace(connection.root, servers, workspaceAtStart.server, workspaceAtStart.workspace);
-  }, [serversReady, workspaceAtStart, connection.root, servers]);
+    if (!serversReady || !workspaceAtStart) return;
+    const { server, workspace } = workspaceAtStart;
+    void switchSpace({ server, workspace }).then((ok) => ok && showWorkspace(connection.root, servers, server, workspace));
+  }, [serversReady, workspaceAtStart, connection.root, servers, switchSpace]);
 
   // Agent runs: only where the host can run CLIs. Working directories an earlier session left are deleted and its
   // unfinished runs marked interrupted (ADR-0007, cleanup on next start).
@@ -442,6 +490,8 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
       },
       openSettings: (section) => tabs.open(section ? { kind: "settings", section } : { kind: "settings" }),
       tabs,
+      space,
+      switchSpace: (next) => switchSpace(next),
       servers,
       transfers,
       agents,
@@ -480,7 +530,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
       watchError,
       windowId,
     }),
-    [platform, connection, vault, options, importService, revision, changedPaths, reveal, registerFlush, flushAll, recent, switchVault, watchError, bump, servers, transfers, agents, assistant, tabs, openFolder, notifications, notificationPrefs, openNotification, updates, windowId, alone, windows],
+    [platform, connection, vault, options, importService, revision, changedPaths, reveal, registerFlush, flushAll, recent, switchVault, watchError, bump, servers, transfers, agents, assistant, tabs, space, switchSpace, openFolder, notifications, notificationPrefs, openNotification, updates, windowId, alone, windows],
   );
 
   return (

@@ -254,10 +254,10 @@ describe("transfers", () => {
     setForeground();
     const list = await openList(app);
     await app.user.click(within(list).getByRole("button", { name: /Copied to Studio/ }));
-    // The workspace's copy opens in the current tab (the tabs this window keeps name it).
+    // The workspace's copy opens in its workspace's tabs (O5: the tabs this window keeps for that space name it).
     const copies = [...ws.pages.values()].filter((p) => p.title === "Plan");
     expect(copies).toHaveLength(1);
-    const kept = () => Object.entries(localStorage).find(([key]) => key.startsWith("thoth.desktop.tabs."))?.[1] ?? "";
+    const kept = () => Object.entries(localStorage).filter(([key]) => key.startsWith("thoth.desktop.tabs.ws\n")).map(([, value]) => value).join("\n");
     await waitFor(() => expect(kept()).toContain(`"page":"${copies[0]!.id}"`));
     expect(kept()).toContain(`"k":"ws"`);
   });

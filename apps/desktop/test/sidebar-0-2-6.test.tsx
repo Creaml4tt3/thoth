@@ -155,8 +155,8 @@ describe("the space switcher", () => {
     // Each server is its own group, announced with its state.
     const team = within(menu).getByRole("group", { name: "Team server Connected" });
     // The second line is visible, so it is part of the row's name (WCAG 2.5.3).
-    expect(within(team).getByRole("menuitem", { name: "Design Workspace · 1 person" })).toBeTruthy();
-    expect(within(within(menu).getByRole("group", { name: "Studio Signed out" })).queryAllByRole("menuitem")).toEqual([]);
+    expect(within(team).getByRole("menuitemradio", { name: "Design Workspace · 1 person" }).getAttribute("aria-checked")).toBe("false");
+    expect(within(within(menu).getByRole("group", { name: "Studio Signed out" })).queryAllByRole("menuitemradio")).toEqual([]);
 
     expect(within(menu).getByRole("menuitem", { name: /^Browse Private Spaces/ })).toBeTruthy();
     expect(within(menu).getByRole("menuitem", { name: "Add a Private Space" })).toBeTruthy();
@@ -197,7 +197,7 @@ describe("the space switcher", () => {
     await waitFor(() => expect(shown()).toEqual(["Type to find"]), { timeout: 2000 });
     // A new word, not "wod".
     await app.user.keyboard("d");
-    expect(document.activeElement).toBe(within(menu).getByRole("menuitem", { name: /^Design / }));
+    expect(document.activeElement).toBe(within(menu).getByRole("menuitemradio", { name: /^Design / }));
   });
 
   it("Tab leaves through the button, Escape goes back to it, and hiding the sidebar closes it", async () => {
@@ -223,7 +223,7 @@ describe("the space switcher", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show sidebar" }));
   });
 
-  it("a workspace in the menu opens it in the sidebar and puts focus on its row", async () => {
+  it("a workspace in the menu takes over the sidebar (O5), with focus on its row", async () => {
     const servers = new FakeServers();
     const server = servers.connect(LOCAL);
     const ws = servers.addWorkspace(server, { name: "Design" });
@@ -231,8 +231,8 @@ describe("the space switcher", () => {
     const app = await openApp(root, {}, createNodePlatform({ vault: root, servers }));
     await screen.findByRole("tree", { name: "Workspaces on Team server" });
     await app.user.click(within(screen.getByRole("complementary", { name: "Sidebar" })).getByRole("button", { name: /, Private Space: switch spaces$/ }));
-    await app.user.click(within(await screen.findByRole("menu", { name: "Switch space" })).getByRole("menuitem", { name: /^Design / }));
-    const row = within(screen.getByRole("tree", { name: "Workspaces on Team server" })).getByRole("treeitem", { name: /^Design/ });
+    await app.user.click(within(await screen.findByRole("menu", { name: "Switch space" })).getByRole("menuitemradio", { name: /^Design / }));
+    const row = within(await screen.findByRole("tree", { name: "Workspaces on Team server" })).getByRole("treeitem", { name: /^Design/ });
     await waitFor(() => expect(document.activeElement).toBe(row));
     await waitFor(() => expect(row.getAttribute("aria-expanded")).toBe("true"));
     expect(await screen.findByRole("treeitem", { name: "Plan" })).toBeTruthy();

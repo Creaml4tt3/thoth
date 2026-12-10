@@ -10,7 +10,7 @@ import { cleanup, caretAtEnd, editorBox, openApp, paragraph, screen, waitFor, wi
 import { tempDirs } from "./support/node-platform.ts";
 import { ALPHA, BETA, seed } from "./support/fixtures.ts";
 import { initialTabs, serializeTabs } from "@thoth/app-ui/tabs/model.ts";
-import { tabsKey } from "../src/app/tabs-store.ts";
+import { clearTabs, clearWorkspaceTabs, loadSpace, parseDesktopLayout, saveSpace, settleTabs, tabsKey } from "../src/app/tabs-store.ts";
 
 const dirs = tempDirs();
 let root: string;
@@ -483,5 +483,68 @@ describe("restoring tabs on restart", () => {
     await rm(join(root, "Beta.md"));
     app.platform.emit({ paths: ["Beta.md"] });
     await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
+  });
+});
+
+// Owner decision O5: each space (this Private Space, each workspace) keeps its own tabs under its own key.
+describe("tabs per space", () => {
+  const W1 = { server: "srv_1", workspace: "ws_1" };
+  const W2 = { server: "srv_1", workspace: "ws_2" };
+  const entries = (key: string) => (JSON.parse(localStorage.getItem(key) ?? "null") as { panes: { tabs: unknown[] }[] } | null)?.panes.flatMap((p) => p.tabs) ?? null;
+
+  it("an old saved layout with mixed tabs loads without losing a tab: each workspace tab goes to its workspace's list", async () => {
+    const mixed = [
+      { k: "page", path: "Alpha.md" },
+      { k: "ws", ...W1, page: "pg_1" },
+      { k: "page", path: "Beta.md" },
+      { k: "ws", ...W2, page: "pg_2", pin: true },
+    ];
+    // Two panes, the current tab a workspace one, as 0.15 could save it.
+    localStorage.setItem(tabsKey(root), JSON.stringify({ v: 2, active: 0, ratio: 0.4, panes: [{ active: 1, tabs: mixed.slice(0, 3) }, { active: 0, tabs: mixed.slice(3) }] }));
+    await openApp(root);
+    await waitFor(() => expect(tabNames()).toEqual(["Alpha", "Beta"]));
+    expect(current()).toBe("Beta"); // the current tab left, so the one after it is current
+    expect(entries(tabsKey(root))).toEqual([mixed[0], mixed[2]]);
+    expect(entries(tabsKey(root, "main", W1))).toEqual([mixed[1]]);
+    expect(entries(tabsKey(root, "main", W2))).toEqual([mixed[3]]); // still pinned
+    // Every tab is somewhere, once.
+    expect([...entries(tabsKey(root))!, ...entries(tabsKey(root, "main", W1))!, ...entries(tabsKey(root, "main", W2))!]).toHaveLength(mixed.length);
+  });
+
+  it("splitting adds to a workspace's own list, without doubling a tab it has, and never across windows", () => {
+    localStorage.setItem(tabsKey(root, "main", W1), serializeTabs(initialTabs([{ kind: "workspace", ...W1, page: "pg_0" }, { kind: "workspace", ...W1, page: "pg_1" }])));
+    const layout = settleTabs(root, "main", null, parseDesktopLayout(serializeTabs(initialTabs([{ kind: "workspace", ...W1, page: "pg_1" }, { kind: "workspace", ...W1, page: "pg_2" }, { kind: "settings" }])))!);
+    // Settings belongs to any space and stays where it was.
+    expect(layout.panes[0]!.tabs.map((t) => t.target.kind)).toEqual(["settings"]);
+    expect(entries(tabsKey(root, "main", W1))).toEqual([{ k: "ws", ...W1, page: "pg_0" }, { k: "ws", ...W1, page: "pg_1" }, { k: "ws", ...W1, page: "pg_2" }]);
+    expect(localStorage.getItem(tabsKey(root, "space-0000000000000001", W1))).toBeNull();
+  });
+
+  it("a workspace's tabs can be dropped in every window (sign-out), and a closed window's go with it", () => {
+    const one = serializeTabs(initialTabs([{ kind: "workspace", ...W1, page: "pg_1" }]));
+    const other = { server: "srv_10", workspace: "ws_1" };
+    localStorage.setItem(tabsKey(root, "main", W1), one);
+    localStorage.setItem(tabsKey(root, "space-0000000000000001", W1), one);
+    localStorage.setItem(tabsKey(root, "main", W2), one);
+    localStorage.setItem(tabsKey(root, "main", other), one);
+    localStorage.setItem(tabsKey(root), one);
+    clearWorkspaceTabs("srv_1", "ws_1");
+    expect(localStorage.getItem(tabsKey(root, "main", W1))).toBeNull();
+    expect(localStorage.getItem(tabsKey(root, "space-0000000000000001", W1))).toBeNull();
+    expect(localStorage.getItem(tabsKey(root, "main", W2))).not.toBeNull();
+    clearWorkspaceTabs("srv_1");
+    expect(localStorage.getItem(tabsKey(root, "main", W2))).toBeNull();
+    expect(localStorage.getItem(tabsKey(root, "main", other))).not.toBeNull(); // another server
+    expect(localStorage.getItem(tabsKey(root))).not.toBeNull(); // the Private Space's own
+
+    const id = "space-0000000000000002";
+    localStorage.setItem(tabsKey(root, id), one);
+    localStorage.setItem(tabsKey(root, id, W2), one);
+    saveSpace(root, W2, id);
+    expect(loadSpace(root, id)).toEqual(W2);
+    clearTabs(root, id);
+    expect(localStorage.getItem(tabsKey(root, id))).toBeNull();
+    expect(localStorage.getItem(tabsKey(root, id, W2))).toBeNull();
+    expect(loadSpace(root, id)).toBeNull();
   });
 });
