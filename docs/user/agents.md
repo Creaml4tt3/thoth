@@ -10,9 +10,8 @@ will change and why, and wait for their yes. Never ask for, read or save passwor
 
 ## 1. Check what is there
 
-- Thoth 0.9.0 or later is installed and open. If it is not, the person downloads it from
-  https://thothnotes.com/#download (macOS or Linux). On Windows, connected apps are not available yet: stop here
-  and tell the person.
+- Thoth 0.9.0 or later is installed and open (0.12.1 or later on Windows). If it is not, the person downloads it
+  from https://thothnotes.com/#download.
 - The person has a Private Space open in Thoth (a folder of notes).
 
 ## 2. Turn on connected apps in Thoth
