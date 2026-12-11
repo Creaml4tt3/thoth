@@ -74,6 +74,7 @@ trade-off.
 | [0062](0062-memory-meaning-search.md) | Agent memory Phase 2: meaning search as a download, memories first, all notes per Private Space (amends 0055, 0061) | Accepted 2026-12-07 |
 | [0063](0063-redesign-0-15.md) | The 0.15.0 redesign: a floating page, quiet selection, and mistake-proof answers (amends 0018, 0019, 0037, 0053, 0054) | Proposed 2026-12-08 |
 | [0064](0064-thoth-cli.md) | The Thoth CLI: `thoth` over the Connected apps socket as "Thoth CLI", ten commands, exit codes, and a PATH switch | Accepted 2026-12-10 |
+| [0065](0065-server-admin-page-stored-limits-and-pglite.md) | Server admin page at `/admin`, limits stored in the database with environment variables as defaults, and PGlite as a second database | Proposed 2026-12-11 |
 
 Template: [0000-template.md](0000-template.md).
 
