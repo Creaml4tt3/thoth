@@ -1,0 +1,117 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { loadConfig } from "../src/config.ts";
+import { createDatabase, pgliteDir } from "../src/db.ts";
+import { startServer } from "../src/server.ts";
+import { serverlessConfig } from "../src/serverless.ts";
+import { TEST_DB } from "./helpers.ts";
+
+const run = promisify(execFile);
+const CLI = new URL("../src/cli.ts", import.meta.url).pathname;
+
+describe("pglite: URLs", () => {
+  it("name a data folder; an empty one is refused, and serverless hosts need PostgreSQL", () => {
+    expect(pgliteDir("pglite:///data/db")).toBe("/data/db");
+    expect(pgliteDir("pglite:./data/db")).toBe("./data/db");
+    expect(pgliteDir("pglite:///var/thoth%20data")).toBe("/var/thoth data");
+    expect(() => pgliteDir("pglite:")).toThrow(/data folder/);
+    expect(() => pgliteDir("pglite:///")).toThrow(/data folder/);
+    expect(loadConfig({ DATABASE_URL: "pglite:///data/db" }).databaseUrl).toBe("pglite:///data/db");
+    expect(() => loadConfig({ DATABASE_URL: "pglite:" })).toThrow(/must start with/);
+    expect(() => serverlessConfig({ DATABASE_URL: "pglite:///data/db", MIGRATE_ON_START: "false", EVENTS: "off" })).toThrow(/serverless/);
+  });
+});
+
+// ADR-0065 rules 13 to 16, on PGlite itself. Run with THOTH_TEST_DB=pglite.
+describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
+  let dir: string;
+  let url: string;
+  const cli = async (args: string[]) => {
+    try {
+      const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH ?? "", DATABASE_URL: url } });
+      return { code: 0, stdout, stderr };
+    } catch (error) {
+      const e = error as { code: number; stdout: string; stderr: string };
+      return { code: e.code, stdout: e.stdout, stderr: e.stderr };
+    }
+  };
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), "thoth-pglite-cli-"));
+    url = `pglite://${join(dir, "db")}`;
+  });
+  afterAll(() => rm(dir, { recursive: true, force: true }));
+
+  it("the CLI works on a stopped server's folder, and a running server's data survives a restart", async () => {
+    const migrated = await cli(["migrate"]);
+    expect([migrated.code, migrated.stderr]).toEqual([0, ""]);
+    expect(migrated.stdout).toContain("applied: 001_core.sql");
+    const userId = (await cli(["create-user", "--name", "Ada ไทย"])).stdout.trim();
+    expect(userId).toMatch(/^usr_/);
+    const out = join(dir, "token");
+    expect((await cli(["create-token", "--user", userId, "--out", out])).code).toBe(0);
+    const token = (await readFile(out, "utf8")).trim();
+
+    const config = loadConfig({ DATABASE_URL: url, BLOB_DIR: join(dir, "blobs"), HOST: "127.0.0.1", PORT: "0", LOG_LEVEL: "silent" });
+    let server = await startServer(config);
+    try {
+      expect(await (await fetch(`${server.url}/api/v1/me`, { headers: { authorization: `Bearer ${token}` } })).json()).toMatchObject({ id: userId, displayName: "Ada ไทย" });
+      // Rule 16: a second process is refused while the server holds the folder, and says why.
+      const refused = await cli(["create-user", "--name", "Late"]);
+      expect(refused.code).not.toBe(0);
+      expect(refused.stderr).toMatch(/in use by process \d+/);
+      // In the same process, another handle shares the open instance instead of opening the folder twice.
+      const second = createDatabase(url);
+      expect((await second.query<{ n: number }>("SELECT count(*) AS n FROM users")).rows[0]!.n).toBe(1);
+      await second.close();
+      expect((await server.deps.db.query("SELECT 1 AS ok")).rows).toEqual([{ ok: 1 }]);
+    } finally {
+      await server.close();
+    }
+    server = await startServer(config);
+    try {
+      expect((await fetch(`${server.url}/api/v1/me`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
+    } finally {
+      await server.close();
+    }
+    expect((await cli(["migrate"])).stdout).toContain("up to date");
+  });
+
+  it("takes over the lock of a process that is gone (a crash or kill -9)", async () => {
+    const own = join(dir, "crashed");
+    await writeFile(`${own}.lock`, "999999999");
+    const db = createDatabase(`pglite://${own}`);
+    try {
+      expect((await db.query("SELECT 1 AS ok")).rows).toEqual([{ ok: 1 }]);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("serializes transactions: a statement outside waits for COMMIT and never sees the transaction half done", async () => {
+    const db = createDatabase(`pglite://${join(dir, "serial")}`);
+    try {
+      await db.query("CREATE TABLE t (v int)");
+      const seen: number[] = [];
+      let outside!: Promise<unknown>;
+      await db.tx(async (tx) => {
+        await tx.query("INSERT INTO t VALUES (1)");
+        outside = db.query<{ n: number }>("SELECT count(*)::int AS n FROM t").then((r) => seen.push(r.rows[0]!.n));
+        await new Promise((r) => setTimeout(r, 50));
+        expect(seen).toEqual([]);
+        await tx.query("INSERT INTO t VALUES (2)");
+      });
+      await outside;
+      expect(seen).toEqual([2]);
+      await expect(db.tx(async (tx) => { await tx.query("INSERT INTO t VALUES (3)"); throw new Error("no"); })).rejects.toThrow("no");
+      expect((await db.query<{ n: number }>("SELECT count(*)::int AS n FROM t")).rows[0]!.n).toBe(2);
+      expect((await db.query("UPDATE t SET v = v")).rowCount).toBe(2);
+      expect((await db.query("SELECT 1 WHERE false")).rowCount).toBe(0);
+    } finally {
+      await db.close();
+    }
+  });
+});

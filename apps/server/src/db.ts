@@ -1,15 +1,32 @@
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 
-/** What both a pool and a transaction client can do. Handlers take this so they work in either. */
-export interface Queryable {
-  query<R extends pg.QueryResultRow = pg.QueryResultRow>(text: string, values?: unknown[]): Promise<pg.QueryResult<R>>;
+/** One query's answer: the part of `pg.QueryResult` route code reads, the same for PostgreSQL and PGlite. */
+export interface QueryResult<R> {
+  rows: R[];
+  /** Rows the statement returned or changed; `null` when it has no count (DDL). */
+  rowCount: number | null;
 }
-export type Tx = pg.PoolClient & Queryable;
+
+/** What both the database and a transaction can do. Handlers take this so they work in either. */
+export interface Queryable {
+  query<R extends pg.QueryResultRow = pg.QueryResultRow>(text: string, values?: unknown[]): Promise<QueryResult<R>>;
+}
+/** A transaction. Only `query`: `Database.tx` owns BEGIN, COMMIT and ROLLBACK. */
+export type Tx = Queryable;
 
 export interface Database extends Queryable {
-  readonly pool: pg.Pool;
+  /** `postgres` (a pool of connections) or `pglite` (PostgreSQL inside this process, one session, ADR-0065). */
+  readonly kind: "postgres" | "pglite";
   /** Runs `fn` in a transaction: commit on return, rollback on throw. */
   tx<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
+  /**
+   * Runs `fn` on one session held for the whole call, outside any transaction (the migration runner: a session-level
+   * advisory lock, then one transaction per file). As with `pg`, a query without values may hold several statements.
+   */
+  session<T>(fn: (s: Queryable) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -19,19 +36,23 @@ const types = {
   getTypeParser: (oid: number, format?: string) => (oid === INT8_OID ? Number : pg.types.getTypeParser(oid as never, format as never)),
 } as unknown as pg.CustomTypesConfig;
 
+/** `pglite:` URLs; the path is the data folder (`pglite:///data/db`, or `pglite:./data/db` relative to the working directory). */
+export const PGLITE_SCHEME = "pglite:";
+
 export function createDatabase(connectionString: string, options: { max?: number; onError?: (error: Error) => void } = {}): Database {
+  if (connectionString.startsWith(PGLITE_SCHEME)) return createPgliteDatabase(pgliteDir(connectionString));
   const pool = new pg.Pool({ connectionString, max: options.max ?? 10, types, connectionTimeoutMillis: 10_000, statement_timeout: 30_000 });
   // An idle client can fail (database restart); without a listener that would crash the process.
   let closing: Promise<void> | null = null;
   pool.on("error", (error) => options.onError?.(error));
   return {
-    pool,
+    kind: "postgres",
     query: ((text: string, values?: unknown[]) => pool.query(text, values as never)) as Queryable["query"],
     async tx(fn) {
-      const client = (await pool.connect()) as Tx;
+      const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        const result = await fn(client);
+        const result = await fn(client as Tx);
         await client.query("COMMIT");
         return result;
       } catch (error) {
@@ -41,7 +62,154 @@ export function createDatabase(connectionString: string, options: { max?: number
         client.release();
       }
     },
+    async session(fn) {
+      const client = await pool.connect();
+      try {
+        return await fn(client as Queryable);
+      } finally {
+        client.release();
+      }
+    },
     close: () => (closing ??= pool.end()),
+  };
+}
+
+/** The data folder of a `pglite:` URL. `pglite:` alone is refused: an in-memory server would lose everything on restart. */
+export function pgliteDir(url: string): string {
+  const rest = url.slice(PGLITE_SCHEME.length);
+  const path = rest.startsWith("//") ? decodeURIComponent(new URL(url).pathname) : decodeURIComponent(rest);
+  if (path === "" || path === "/") throw new Error("a pglite: DATABASE_URL needs a data folder, for example pglite:///data/db");
+  return path;
+}
+
+/** Lock file next to (not inside) the data folder: PGlite owns the folder's contents. */
+const lockPathOf = (dir: string) => `${dir.replace(/\/+$/, "")}.lock`;
+
+/**
+ * ADR-0065 rule 16: one process per data folder. The lock file holds the owner's PID; a lock left by a process that
+ * no longer runs (a crash, `kill -9`) is taken over. Returns the release function.
+ */
+function lockDataDir(dir: string): () => void {
+  const lock = lockPathOf(dir);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      closeSync(openSync(lock, "wx"));
+      writeFileSync(lock, String(process.pid));
+      return () => rmSync(lock, { force: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const pid = Number(readFileSync(lock, "utf8").trim());
+      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && alive(pid)) throw new Error(`the PGlite data folder is in use by process ${pid} (${lock}); stop that server first`);
+      rmSync(lock, { force: true });
+    }
+  }
+  throw new Error(`could not lock the PGlite data folder (${lock})`);
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** The results the server reads: `bigint` as a plain number (as with PostgreSQL above) and `bytea` as a Buffer, like `pg`. */
+const BYTEA_OID = 17;
+const PGLITE_PARSERS = { [INT8_OID]: Number, [BYTEA_OID]: (x: string) => Buffer.from(x.slice(2), "hex") };
+
+/** Loaded on first use only: a PostgreSQL server (and the serverless bundle, which leaves PGlite out) never loads it. */
+async function openPglite(dir: string): Promise<PGlite> {
+  const [{ PGlite }, { pg_trgm }] = await Promise.all([import("@electric-sql/pglite"), import("@electric-sql/pglite/contrib/pg_trgm")]);
+  return PGlite.create(dir, { extensions: { pg_trgm }, parsers: PGLITE_PARSERS });
+}
+
+const resultOf = <R>(r: { rows: unknown[]; rowCount?: number; affectedRows?: number }): QueryResult<R> => ({ rows: r.rows as R[], rowCount: r.rowCount ?? r.affectedRows ?? null });
+
+/** PostgreSQL inside this process (ADR-0065 rules 13 to 16). */
+export interface PgliteDatabase extends Database {
+  readonly kind: "pglite";
+  /** NOTIFY on `channel` reaches `callback` after the sending transaction commits (the change hub, rule 15). */
+  listen(channel: string, callback: (payload: string) => void): Promise<() => Promise<void>>;
+}
+
+export const isPglite = (db: Database): db is PgliteDatabase => db.kind === "pglite";
+
+/** Open PGlite instances by data folder: every handle in this process on one folder shares one instance. */
+const pgliteByDir = new Map<string, { db: PgliteDatabase; handles: number }>();
+
+/**
+ * A handle on the PGlite database in `dir`. Handles in one process share one instance (two instances on one folder
+ * would corrupt it); another process is refused by the folder's lock file (rule 16). The last `close()` closes it.
+ */
+export function createPgliteDatabase(dir: string): PgliteDatabase {
+  const key = resolve(dir);
+  let entry = pgliteByDir.get(key);
+  if (!entry) pgliteByDir.set(key, (entry = { db: openPgliteInstance(key), handles: 0 }));
+  entry.handles++;
+  const shared = entry;
+  let closed = false;
+  return {
+    ...shared.db,
+    close: async () => {
+      if (closed) return;
+      closed = true;
+      if (--shared.handles > 0) return;
+      pgliteByDir.delete(key);
+      await shared.db.close();
+    },
+  };
+}
+
+/**
+ * One PGlite instance, one session (ADR-0065 rule 14). Every use of the session goes through one queue: a statement
+ * outside a transaction, a whole `tx()` from BEGIN to COMMIT, or a whole `session()`. So a transaction never sees
+ * another request's statements. Results are mapped to `pg`'s shape (`rowCount`, numbers, Buffers), so route code is the
+ * same for both kinds.
+ */
+function openPgliteInstance(dir: string): PgliteDatabase {
+  mkdirSync(dir, { recursive: true });
+  const unlock = lockDataDir(dir);
+  // Opening fails at the first query (at start, the migration runner's), which then says why.
+  const ready = openPglite(dir);
+  ready.catch(() => undefined);
+  // Like `pg`: without values, the simple protocol, which allows several statements (migration files); the last result counts.
+  const raw: Queryable = {
+    query: (async (text: string, values?: unknown[]) => {
+      const pglite = await ready;
+      return resultOf(values?.length ? await pglite.query(text, values) : ((await pglite.exec(text)).at(-1) ?? { rows: [] }));
+    }) as Queryable["query"],
+  };
+  const exec = async (sql: string) => void (await (await ready).exec(sql));
+  // shortcut: code inside `tx()` that awaits the database itself (not `tx`) would wait for itself forever. Route code
+  // only uses `tx` there (checked 2026-12-11); add a guard if that ever changes. Work merely started during a
+  // transaction (a change hint at COMMIT) just waits its turn.
+  let queue: Promise<unknown> = Promise.resolve();
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = queue.then(fn);
+    queue = run.catch(() => undefined);
+    return run;
+  };
+  return {
+    kind: "pglite",
+    query: ((text: string, values?: unknown[]) => serial(() => raw.query(text, values))) as Queryable["query"],
+    tx: (fn) =>
+      serial(async () => {
+        await exec("BEGIN");
+        try {
+          const result = await fn(raw);
+          await exec("COMMIT");
+          return result;
+        } catch (error) {
+          await exec("ROLLBACK").catch(() => undefined);
+          throw error;
+        }
+      }),
+    session: (fn) => serial(() => fn(raw)),
+    // Through the queue, so LISTEN never lands inside another request's open transaction.
+    listen: (channel, callback) => serial(async () => (await ready).listen(channel, callback)),
+    close: () => serial(async () => (await ready).close()).catch(() => undefined).finally(unlock),
   };
 }
 

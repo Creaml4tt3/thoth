@@ -145,9 +145,9 @@ Apache-2.0; the unchanged reference server over the socket package):
 15. **Change hints in process.** With PGlite, `ChangeHub` subscribes through `PGlite.listen()` instead of a `LISTEN`
     connection. The `NOTIFY` trigger of migration 005 stays unchanged.
 16. **One process only.** A PGlite server refuses to start if its data folder is held by another process (a lock
-    file in the folder). Several instances, serverless hosting and the hosted trial need PostgreSQL. The `migrate`
-    command and the other CLI commands open the same folder, so they run while the server is stopped, or the
-    server applies migrations at start (`MIGRATE_ON_START`, on by default).
+    file next to the folder, `<folder>.lock`). Several instances, serverless hosting and the hosted trial need
+    PostgreSQL. The `migrate` command and the other CLI commands open the same folder, so they run while the server
+    is stopped, or the server applies migrations at start (`MIGRATE_ON_START`, on by default).
 17. **Backup from the page.** The admin page has a "Download backup" button; a CLI command makes the same file for
     scripts and cron. The file is one `.tar.gz` with the database and, with `BLOB_STORE=fs`, the attachments folder,
     so one file restores the whole server. With PGlite the database part comes from `dumpDataDir()`; it holds the

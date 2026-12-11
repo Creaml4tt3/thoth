@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
+import { startTestEnv, type TestEnv, type TestPrincipal, TEST_DB } from "./helpers.ts";
 import { createPage, uuid } from "./support.ts";
 
 describe("protocol edges", () => {
@@ -160,13 +160,14 @@ describe("protocol edges", () => {
     expect(first.json.items[0].members.map((m: { role: string }) => m.role).sort()).toEqual(["editor", "viewer"]);
   });
 
-  it("serves an unavailable database as 503 service_unavailable with Retry-After", async () => {
+  // PostgreSQL only: PGlite runs in the server process, so there is no connection to cut.
+  it.skipIf(TEST_DB === "pglite")("serves an unavailable database as 503 service_unavailable with Retry-After", async () => {
     const own = await startTestEnv();
     try {
       const u = await own.user("U");
       await own.db.query("SELECT 1");
       // Terminate every server-side connection of the app's pool user, then break the pool's target.
-      await own.server.deps.db.pool.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()");
+      await own.server.deps.db.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()");
       const res = await own.api(u, "GET", "/me");
       // Pool clients reconnect transparently, so the request may succeed: either answer must be well-formed.
       expect([200, 503]).toContain(res.status);

@@ -17,6 +17,7 @@ import { ApiError, problemReply } from "./errors.ts";
  */
 export function serverlessConfig(env: NodeJS.ProcessEnv): ServerConfig {
   const config = loadConfig(env);
+  if (config.databaseUrl.startsWith("pglite:")) throw new ConfigError("DATABASE_URL must be PostgreSQL on a serverless host: PGlite keeps its data in one process's folder (ADR-0065)");
   if (config.migrateOnStart) throw new ConfigError("MIGRATE_ON_START must be false on a serverless host: run `node src/cli.ts migrate` with a direct URL instead");
   if (config.capabilities.includes("events.sse")) throw new ConfigError("EVENTS must be off on a serverless host (THOTH_PROFILE=trial sets it)");
   return config;

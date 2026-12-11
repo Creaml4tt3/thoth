@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
+import { createDatabase } from "../src/db.ts";
 import { migrate } from "../src/migrate.ts";
 import { createTestDatabase } from "./helpers.ts";
 
@@ -13,9 +13,9 @@ describe("migration runner", () => {
   });
   const fresh = async () => {
     const database = await createTestDatabase();
-    const pool = new pg.Pool({ connectionString: database.url, max: 5 });
+    const pool = createDatabase(database.url, { max: 5 });
     cleanup.push(async () => {
-      await pool.end();
+      await pool.close();
       await database.drop();
     });
     return pool;
@@ -45,7 +45,7 @@ describe("migration runner", () => {
     await writeFile(join(dir, "001_ok.sql"), "CREATE TABLE a (id int);");
     await writeFile(join(dir, "002_bad.sql"), "CREATE TABLE b (id int); SELECT * FROM does_not_exist;");
     await expect(migrate(pool, dir)).rejects.toThrow(/002_bad.sql failed/);
-    expect((await pool.query("SELECT to_regclass('b') AS t")).rows[0].t).toBeNull();
+    expect((await pool.query("SELECT to_regclass('b') AS t")).rows[0]!.t).toBeNull();
     expect((await pool.query("SELECT name FROM schema_migrations")).rows.map((r) => r.name)).toEqual(["001_ok.sql"]);
     await writeFile(join(dir, "001_ok.sql"), "CREATE TABLE a (id int, extra int);");
     await writeFile(join(dir, "002_bad.sql"), "CREATE TABLE b (id int);");

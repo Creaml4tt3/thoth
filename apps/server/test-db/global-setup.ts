@@ -48,6 +48,8 @@ async function waitUntilReady(url: string): Promise<void> {
  * unavailable the run fails with a single message saying how to fix it. Tests are never skipped.
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
+  // THOTH_TEST_DB=pglite: every test database is its own PGlite folder (helpers.ts), so no container is needed.
+  if (process.env.THOTH_TEST_DB === "pglite") return async () => undefined;
   try {
     await podman(["info", "--format", "{{.Host.Arch}}"]);
   } catch (error) {

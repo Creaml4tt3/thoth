@@ -4,14 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDatabase } from "./helpers.ts";
+import { createTestDatabase, TEST_DB } from "./helpers.ts";
 import { startServer, type RunningServer } from "../src/server.ts";
 import { loadConfig } from "../src/config.ts";
 
 const run = promisify(execFile);
 const CLI = new URL("../src/cli.ts", import.meta.url).pathname;
 
-describe("admin CLI", () => {
+// PostgreSQL only: these run the CLI while a server holds the database; a PGlite folder takes one process (pglite.test.ts).
+describe.skipIf(TEST_DB === "pglite")("admin CLI", () => {
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let dir: string;
   let server: RunningServer | undefined;

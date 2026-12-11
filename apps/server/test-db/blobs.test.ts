@@ -24,7 +24,7 @@ describe.each(["fs", "postgres"] as const)("BlobStore (%s)", (kind) => {
   beforeAll(async () => {
     database = await createTestDatabase();
     db = createDatabase(database.url, { max: 8 });
-    await migrate(db.pool);
+    await migrate(db);
     dir = await mkdtemp(join(tmpdir(), "thoth-blobs-test-"));
     store = kind === "fs" ? new FsBlobStore(dir) : new PgBlobStore(db);
   });
@@ -84,7 +84,7 @@ describe("PgBlobStore inside the caller's transaction", () => {
     const database = await createTestDatabase();
     const db = createDatabase(database.url, { max: 3 });
     try {
-      await migrate(db.pool);
+      await migrate(db);
       const store = new PgBlobStore(db);
       const bytes = Buffer.from("never committed");
       await db.tx(async (tx) => {

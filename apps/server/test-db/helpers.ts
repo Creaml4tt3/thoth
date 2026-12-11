@@ -10,8 +10,18 @@ import { createDatabase, type Database } from "../src/db.ts";
 import { opaqueId } from "../src/ids.ts";
 import { startServer, type RunningServer, type StartOptions } from "../src/server.ts";
 
-/** A fresh, empty database in the shared container. Dropped by `drop()`. */
+/** `THOTH_TEST_DB=pglite` runs the suite on PGlite (ADR-0065 rule 19); the default is PostgreSQL in Podman. */
+export const TEST_DB: "postgres" | "pglite" = process.env.THOTH_TEST_DB === "pglite" ? "pglite" : "postgres";
+
+/**
+ * A fresh, empty database. Dropped by `drop()`. On PostgreSQL, a new database in the shared container; on PGlite, a
+ * new data folder (separate databases inside one PGlite instance are not real).
+ */
 export async function createTestDatabase(): Promise<{ url: string; drop(): Promise<void> }> {
+  if (TEST_DB === "pglite") {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-pglite-"));
+    return { url: `pglite://${join(dir, "db")}`, drop: () => rm(dir, { recursive: true, force: true }) };
+  }
   const admin = new URL(inject("pgAdminUrl"));
   const name = `t_${randomBytes(6).toString("hex")}`;
   const client = new pg.Client({ connectionString: admin.toString() });
