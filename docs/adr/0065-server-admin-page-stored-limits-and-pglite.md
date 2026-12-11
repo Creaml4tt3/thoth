@@ -1,6 +1,6 @@
 # ADR-0065: Server admin page, stored limits and PGlite
 
-- **Status:** Proposed 2026-12-11 (owner decisions below; details are this ADR's until the owner accepts it)
+- **Status:** Accepted 2026-12-11 (owner decisions below, including the answers to the first drafts)
 - **Date:** 2026-12-11
 - **Deciders:** owner (an admin page at `/admin`, limits edited there with env variables as defaults only, test PGlite
   before SQLite, a server track that runs in parallel with the app; and on 2026-12-11 after the first draft: changes
