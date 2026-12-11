@@ -4,7 +4,7 @@ import { buildApp, type BuildOptions } from "./app.ts";
 import { FsBlobStore, PgBlobStore, type BlobStore } from "./blob.ts";
 import { ChangeHub } from "./changes.ts";
 import type { ServerConfig } from "./config.ts";
-import { createDatabase, type Database } from "./db.ts";
+import { createDatabase, isPglite, type Database } from "./db.ts";
 import type { Deps } from "./deps.ts";
 import { migrate } from "./migrate.ts";
 
@@ -24,16 +24,16 @@ export interface StartOptions extends BuildOptions {
   migrate?: boolean;
 }
 
-/** Connects to PostgreSQL, applies migrations, starts the LISTEN connection and the HTTP listener. */
+/** Opens the database (PostgreSQL, or PGlite in this process), applies migrations, starts the change hub and the HTTP listener. */
 export async function startServer(config: ServerConfig, options: StartOptions = {}): Promise<RunningServer> {
   let log: Deps["log"] | undefined;
   const db: Database = createDatabase(config.databaseUrl, { max: config.databasePoolMax, onError: (error) => log?.error({ err: error.message }, "idle database client error") });
   const hubLog: Deps["log"] = { info: (...a) => log?.info(...a), warn: (...a) => log?.warn(...a), error: (...a) => log?.error(...a) };
   // EVENTS=off: no dedicated LISTEN connection at all (serverless hosts, poolers in transaction mode, scale-to-zero databases).
-  const hub = config.capabilities.includes("events.sse") ? new ChangeHub(config.databaseUrl, hubLog) : null;
+  const hub = config.capabilities.includes("events.sse") ? new ChangeHub(isPglite(db) ? db : config.databaseUrl, hubLog) : null;
   try {
     // MIGRATE_ON_START=false never touches the migration lock (a session-level advisory lock cannot work through a transaction-mode pooler).
-    if (config.migrateOnStart && options.migrate !== false) await migrate(db.pool);
+    if (config.migrateOnStart && options.migrate !== false) await migrate(db);
     await hub?.start();
   } catch (error) {
     await hub?.close();

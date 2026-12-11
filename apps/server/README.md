@@ -27,7 +27,7 @@ node apps/server/src/main.ts
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `DATABASE_URL` | required | `postgres://...`. Never logged. |
+| `DATABASE_URL` | required | `postgres://...`, or `pglite:///path/to/folder` for an in-process database in one folder (one server process at a time; not on serverless hosts; ADR-0065). Never logged. |
 | `DATABASE_POOL_MAX` | 10 | Connections this process may open (1 to 100). Keep it small on serverless hosts. |
 | `MIGRATE_ON_START` | `true` | `false` skips migrations (and the migration lock) at startup. |
 | `BLOB_STORE` | `fs` (`postgres` in the trial profile) | Where attachment bytes live: `fs` or `postgres`. |

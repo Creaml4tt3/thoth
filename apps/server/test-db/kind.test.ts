@@ -2,12 +2,11 @@ import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { backfillPageKind } from "../src/backfill.ts";
-import { createDatabase } from "../src/db.ts";
+import { createDatabase, type Database } from "../src/db.ts";
 import { migrate, MIGRATIONS_DIR } from "../src/migrate.ts";
-import { createTestDatabase, startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
+import { createTestDatabase, startTestEnv, TEST_DB, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { createPage, createTransfer, toWorkspacePlan, uuid } from "./support.ts";
 
 const FOLDER = "---\nthoth_id: x\nthoth_kind: folder\n---\n";
@@ -133,26 +132,26 @@ describe("migration 009_page_kind and the backfill", () => {
   const run = promisify(execFile);
   const CLI = new URL("../src/cli.ts", import.meta.url).pathname;
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
-  let pool: pg.Pool;
+  let pool: Database;
   const ids = { folder: uuid(), plain: uuid(), broken: uuid(), moved: uuid(), deleted: uuid(), second: uuid() };
 
   /** Inserts a page with one revision and its feed entry the way a pre-009 build did: no kind anywhere. */
   async function insertOld(workspace: string, id: string, markdown: string, seq: number, extra: { deleted?: boolean } = {}): Promise<string> {
     const revision = `rev_${id}`;
-    await pool.query("BEGIN");
-    await pool.query(
-      `INSERT INTO pages (workspace_id, id, parent_id, title, current_revision_id, revision_count, created_at, updated_at, deleted_at) VALUES ($1, $2, NULL, 'Old', $3, 1, now(), now(), $4)`,
-      [workspace, id, revision, extra.deleted ? new Date() : null],
-    );
-    await pool.query(`INSERT INTO page_revisions (id, workspace_id, page_id, rev_no, created_at, title, markdown, size, content_hash) VALUES ($1, $2, $3, 1, now(), 'Old', $4, $5, $6)`, [revision, workspace, id, markdown, Buffer.byteLength(markdown), "0".repeat(64)]);
-    await pool.query("INSERT INTO changes (workspace_id, seq, kind, occurred_at, page_id, revision_id, title) VALUES ($1, $2, 'page.created', now(), $3, $4, 'Old')", [workspace, seq, id, revision]);
-    await pool.query("COMMIT");
+    await pool.tx(async (t) => {
+      await t.query(
+        `INSERT INTO pages (workspace_id, id, parent_id, title, current_revision_id, revision_count, created_at, updated_at, deleted_at) VALUES ($1, $2, NULL, 'Old', $3, 1, now(), now(), $4)`,
+        [workspace, id, revision, extra.deleted ? new Date() : null],
+      );
+      await t.query(`INSERT INTO page_revisions (id, workspace_id, page_id, rev_no, created_at, title, markdown, size, content_hash) VALUES ($1, $2, $3, 1, now(), 'Old', $4, $5, $6)`, [revision, workspace, id, markdown, Buffer.byteLength(markdown), "0".repeat(64)]);
+      await t.query("INSERT INTO changes (workspace_id, seq, kind, occurred_at, page_id, revision_id, title) VALUES ($1, $2, 'page.created', now(), $3, $4, 'Old')", [workspace, seq, id, revision]);
+    });
     return revision;
   }
 
   beforeAll(async () => {
     database = await createTestDatabase();
-    pool = new pg.Pool({ connectionString: database.url, max: 3 });
+    pool = createDatabase(database.url, { max: 3 });
     // Everything before 009, as on a live database deployed before this change.
     const files = (await readdir(MIGRATIONS_DIR)).filter((f) => /^\d{3}_.+\.sql$/.test(f) && f < "009").sort();
     for (const file of files) await pool.query(await readFile(join(MIGRATIONS_DIR, file), "utf8"));
@@ -165,7 +164,7 @@ describe("migration 009_page_kind and the backfill", () => {
     await insertOld("ws_two", ids.second, FOLDER, 1);
   });
   afterAll(async () => {
-    await pool.end();
+    await pool.close();
     await database.drop();
   });
 
@@ -179,11 +178,11 @@ describe("migration 009_page_kind and the backfill", () => {
 
   it("the shipped migrations include it", async () => {
     const fresh = await createTestDatabase();
-    const p = new pg.Pool({ connectionString: fresh.url, max: 2 });
+    const p = createDatabase(fresh.url, { max: 2 });
     try {
       expect((await migrate(p)).applied).toContain("009_page_kind.sql");
     } finally {
-      await p.end();
+      await p.close();
       await fresh.drop();
     }
   });
@@ -201,7 +200,7 @@ describe("migration 009_page_kind and the backfill", () => {
       const feed = (await pool.query<{ page_id: string; page_kind: string | null }>("SELECT page_id, page_kind FROM changes")).rows;
       expect(Object.fromEntries(feed.map((r) => [r.page_id, r.page_kind]))).toEqual(kinds);
       expect((await pool.query("SELECT workspace_id, id, updated_at, current_revision_id FROM pages ORDER BY id")).rows).toEqual(before);
-      expect((await pool.query("SELECT change_seq FROM workspaces ORDER BY id")).rows).toEqual([{ change_seq: "5" }, { change_seq: "1" }]);
+      expect((await pool.query("SELECT change_seq FROM workspaces ORDER BY id")).rows).toEqual([{ change_seq: 5 }, { change_seq: 1 }]);
       // Repeating it changes nothing: only the malformed page is read again.
       expect(await backfillPageKind(db)).toEqual({ pages: { scanned: 1, updated: 0, unknown: 1 }, changes: { scanned: 1, updated: 0, unknown: 1 } });
     } finally {
@@ -233,7 +232,8 @@ describe("migration 009_page_kind and the backfill", () => {
     }
   });
 
-  it("the CLI: migrate hints at backfill-kind when it applies 009, and backfill-kind prints the counts", async () => {
+  // PostgreSQL only: these run the CLI while a server holds the database; a PGlite folder takes one process (pglite.test.ts).
+  it.skipIf(TEST_DB === "pglite")("the CLI: migrate hints at backfill-kind when it applies 009, and backfill-kind prints the counts", async () => {
     const cli = async (args: string[], url: string) => {
       try {
         const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH ?? "", DATABASE_URL: url } });

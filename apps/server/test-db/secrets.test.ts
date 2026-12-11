@@ -40,7 +40,8 @@ describe("secrets", () => {
 
     expect(logLines.length).toBeGreaterThan(10);
     const everything = [...logLines, ...responses].join("\n");
-    for (const secret of [owner.token, bad, env.databaseUrl, new URL(env.databaseUrl).password]) {
+    // A pglite: URL has no password; an empty string is in every text.
+    for (const secret of [owner.token, bad, env.databaseUrl, new URL(env.databaseUrl).password].filter((s) => s !== "")) {
       expect(everything, `leaked ${secret.slice(0, 8)}...`).not.toContain(secret);
     }
     expect(everything).not.toMatch(/thoth_pat_[A-Za-z0-9_-]{20,}/);

@@ -11,6 +11,7 @@
     "build:vercel": "node scripts/build-vercel.ts"
   },
   "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@thoth/content": "workspace:*",
     "@thoth/domain": "workspace:*",
     "@thoth/workspace-protocol": "workspace:*",

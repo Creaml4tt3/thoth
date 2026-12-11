@@ -96,85 +96,92 @@ function checkStagedTree(pages: { pageId: string; parentId: string | null }[]): 
 export function registerTransferRoutes(app: FastifyInstance, deps: Deps): void {
   const { db, config } = deps;
 
-  app.post<{ Params: { workspaceId: string } }>(`${API_BASE_PATH}/workspaces/:workspaceId/transfers`, { bodyLimit: config.maxTransferBytes }, (request, reply) =>
-    mutate(deps, request, reply, async (tx, info, now) => {
-      const me = principalOf(request);
-      // Membership is checked before anything about the body is inspected.
-      let ws = await workspaceAccess(tx, request.params.workspaceId, me.id, "read");
-      const parsed = TransferCreateRequestSchema.safeParse(parseJsonBody(request));
-      if (!parsed.success) throw zodFailure(parsed.error);
-      const plan: TransferCreateRequest = parsed.data;
-      if (request.headers["idempotency-key"] !== plan.operationId) throw new ApiError("validation_failed", "Idempotency-Key is required and must equal the body operationId", fieldError("header:Idempotency-Key", "must equal operationId"));
-      const needed = plan.direction === "to_workspace" || plan.mode === "move" ? "write" : "read";
-      requireRole(ws, needed);
-      if (needed === "write") ws = await workspaceAccess(tx, ws.id, me.id, "write", { lock: true });
+  app.post<{ Params: { workspaceId: string } }>(`${API_BASE_PATH}/workspaces/:workspaceId/transfers`, { bodyLimit: config.maxTransferBytes }, async (request, reply) => {
+    // Set inside the transaction, written once it has ended: PGlite has one session, so nothing may write beside an open transaction.
+    let refusedExport: Parameters<typeof audit>[1] | null = null;
+    try {
+      return await mutate(deps, request, reply, async (tx, info, now) => {
+        const me = principalOf(request);
+        refusedExport = null;
+        // Membership is checked before anything about the body is inspected.
+        let ws = await workspaceAccess(tx, request.params.workspaceId, me.id, "read");
+        const parsed = TransferCreateRequestSchema.safeParse(parseJsonBody(request));
+        if (!parsed.success) throw zodFailure(parsed.error);
+        const plan: TransferCreateRequest = parsed.data;
+        if (request.headers["idempotency-key"] !== plan.operationId) throw new ApiError("validation_failed", "Idempotency-Key is required and must equal the body operationId", fieldError("header:Idempotency-Key", "must equal operationId"));
+        const needed = plan.direction === "to_workspace" || plan.mode === "move" ? "write" : "read";
+        requireRole(ws, needed);
+        if (needed === "write") ws = await workspaceAccess(tx, ws.id, me.id, "write", { lock: true });
 
-      // The operationId is global (GET /transfers/{id} has no workspace). One that exists is the same request only
-      // for the same principal, workspace and request; for anyone else it answers 422 without saying more.
-      const existing = (await tx.query<TransferRow>("SELECT * FROM transfers WHERE operation_id = $1", [plan.operationId])).rows[0];
-      if (existing) {
-        if (existing.user_id !== me.id || existing.workspace_id !== ws.id || existing.fingerprint !== info.fingerprint) throw new ApiError("idempotency_key_reused", "operationId was already used");
-        return jsonReply(201, await resourceOf(tx, existing), { location: `${API_BASE_PATH}/transfers/${plan.operationId}` });
-      }
+        // The operationId is global (GET /transfers/{id} has no workspace). One that exists is the same request only
+        // for the same principal, workspace and request; for anyone else it answers 422 without saying more.
+        const existing = (await tx.query<TransferRow>("SELECT * FROM transfers WHERE operation_id = $1", [plan.operationId])).rows[0];
+        if (existing) {
+          if (existing.user_id !== me.id || existing.workspace_id !== ws.id || existing.fingerprint !== info.fingerprint) throw new ApiError("idempotency_key_reused", "operationId was already used");
+          return jsonReply(201, await resourceOf(tx, existing), { location: `${API_BASE_PATH}/transfers/${plan.operationId}` });
+        }
 
-      let items: { pageId: string; sourceId: string | null; revisionId: string | null; parentId: string | null; title: string | null; markdown: string | null }[];
-      if (plan.direction === "to_workspace") {
-        if (plan.pages.length > MAX_TRANSFER_PAGES) throw new ApiError("payload_too_large", `a transfer carries at most ${MAX_TRANSFER_PAGES} pages`);
-        const ids = plan.pages.map((p) => p.pageId);
-        if (new Set(ids).size !== ids.length) throw new ApiError("validation_failed", "pageId values must be unique", fieldError("/pages", "duplicate pageId"));
-        for (const [i, p] of plan.pages.entries()) {
-          if (p.parentId === p.pageId) throw new ApiError("validation_failed", "a page cannot be its own parent", fieldError(`/pages/${i}/parentId`, "self parent"));
-          if (Buffer.byteLength(p.markdown, "utf8") > config.maxMarkdownBytes) throw new ApiError("payload_too_large", `markdown of pages[${i}] exceeds ${config.maxMarkdownBytes} bytes`);
-          checkStorableText(p.title, `/pages/${i}/title`);
-          checkStorableText(p.markdown, `/pages/${i}/markdown`);
-          checkStorableText(p.sourceId, `/pages/${i}/sourceId`);
+        let items: { pageId: string; sourceId: string | null; revisionId: string | null; parentId: string | null; title: string | null; markdown: string | null }[];
+        if (plan.direction === "to_workspace") {
+          if (plan.pages.length > MAX_TRANSFER_PAGES) throw new ApiError("payload_too_large", `a transfer carries at most ${MAX_TRANSFER_PAGES} pages`);
+          const ids = plan.pages.map((p) => p.pageId);
+          if (new Set(ids).size !== ids.length) throw new ApiError("validation_failed", "pageId values must be unique", fieldError("/pages", "duplicate pageId"));
+          for (const [i, p] of plan.pages.entries()) {
+            if (p.parentId === p.pageId) throw new ApiError("validation_failed", "a page cannot be its own parent", fieldError(`/pages/${i}/parentId`, "self parent"));
+            if (Buffer.byteLength(p.markdown, "utf8") > config.maxMarkdownBytes) throw new ApiError("payload_too_large", `markdown of pages[${i}] exceeds ${config.maxMarkdownBytes} bytes`);
+            checkStorableText(p.title, `/pages/${i}/title`);
+            checkStorableText(p.markdown, `/pages/${i}/markdown`);
+            checkStorableText(p.sourceId, `/pages/${i}/sourceId`);
+          }
+          checkStagedTree(plan.pages);
+          const taken = await tx.query("SELECT 1 FROM pages WHERE workspace_id = $1 AND id = ANY($2::uuid[]) LIMIT 1", [ws.id, ids]);
+          if ((taken.rowCount ?? 0) > 0) throw new ApiError("validation_failed", "pageId values must be new in the workspace", fieldError("/pages", "a pageId already exists"));
+          // ADR-0042: nobody puts pages into a folder they cannot see.
+          for (const parent of new Set(plan.pages.map((p) => p.parentId).filter((id): id is string => id !== null && !ids.includes(id)))) {
+            if (await isHidden(tx, ws.id, me.id, parent)) throw new ApiError("not_found", "parent page not found");
+          }
+          if (plan.attachmentIds?.length) {
+            const known = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM attachments WHERE workspace_id = $1 AND id = ANY($2::uuid[])", [ws.id, [...new Set(plan.attachmentIds)]]);
+            if (known.rows[0]!.n !== new Set(plan.attachmentIds).size) throw new ApiError("validation_failed", "attachmentIds must name attachments uploaded to this workspace", fieldError("/attachmentIds", "unknown attachment"));
+          }
+          // Early answer, under the workspace lock; the commit checks again because the workspace may grow in between.
+          await assertCanCreatePages(tx, config, ws.id, plan.pages.length);
+          items = plan.pages.map((p) => ({ pageId: p.pageId, sourceId: p.sourceId, revisionId: null, parentId: p.parentId, title: p.title, markdown: p.markdown }));
+        } else {
+          if (plan.pages.length > MAX_TRANSFER_PAGES) throw new ApiError("payload_too_large", `a transfer carries at most ${MAX_TRANSFER_PAGES} pages`);
+          const ids = plan.pages.map((p) => p.pageId);
+          if (new Set(ids).size !== ids.length) throw new ApiError("validation_failed", "pageId values must be unique", fieldError("/pages", "duplicate pageId"));
+          if (ws.exportRestricted) {
+            // Recorded after the transaction (below): the rejection rolls it back, the audit event must survive (ADR-0009).
+            refusedExport = { actorId: me.id, workspaceId: ws.id, action: "export.refused", detail: { operationId: plan.operationId, mode: plan.mode } };
+            throw new ApiError("export_restricted", "this workspace forbids exporting content");
+          }
+          // A page the caller may not see is not found, like one that does not exist (ADR-0042).
+          const pinned = await tx.query<{ id: string; current_revision_id: string }>(`SELECT id, current_revision_id FROM pages WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL AND id NOT IN ${HIDDEN("$1", "$3")}`, [ws.id, ids, me.id]);
+          const byId = new Map(pinned.rows.map((r) => [r.id, r.current_revision_id]));
+          items = ids.map((id) => {
+            const revisionId = byId.get(id);
+            if (!revisionId) throw new ApiError("not_found", `page ${id} not found`);
+            return { pageId: id, sourceId: null, revisionId, parentId: null, title: null, markdown: null };
+          });
         }
-        checkStagedTree(plan.pages);
-        const taken = await tx.query("SELECT 1 FROM pages WHERE workspace_id = $1 AND id = ANY($2::uuid[]) LIMIT 1", [ws.id, ids]);
-        if ((taken.rowCount ?? 0) > 0) throw new ApiError("validation_failed", "pageId values must be new in the workspace", fieldError("/pages", "a pageId already exists"));
-        // ADR-0042: nobody puts pages into a folder they cannot see.
-        for (const parent of new Set(plan.pages.map((p) => p.parentId).filter((id): id is string => id !== null && !ids.includes(id)))) {
-          if (await isHidden(tx, ws.id, me.id, parent)) throw new ApiError("not_found", "parent page not found");
-        }
-        if (plan.attachmentIds?.length) {
-          const known = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM attachments WHERE workspace_id = $1 AND id = ANY($2::uuid[])", [ws.id, [...new Set(plan.attachmentIds)]]);
-          if (known.rows[0]!.n !== new Set(plan.attachmentIds).size) throw new ApiError("validation_failed", "attachmentIds must name attachments uploaded to this workspace", fieldError("/attachmentIds", "unknown attachment"));
-        }
-        // Early answer, under the workspace lock; the commit checks again because the workspace may grow in between.
-        await assertCanCreatePages(tx, config, ws.id, plan.pages.length);
-        items = plan.pages.map((p) => ({ pageId: p.pageId, sourceId: p.sourceId, revisionId: null, parentId: p.parentId, title: p.title, markdown: p.markdown }));
-      } else {
-        if (plan.pages.length > MAX_TRANSFER_PAGES) throw new ApiError("payload_too_large", `a transfer carries at most ${MAX_TRANSFER_PAGES} pages`);
-        const ids = plan.pages.map((p) => p.pageId);
-        if (new Set(ids).size !== ids.length) throw new ApiError("validation_failed", "pageId values must be unique", fieldError("/pages", "duplicate pageId"));
-        if (ws.exportRestricted) {
-          // Recorded outside the transaction: the rejection rolls the transaction back, the audit event must survive (ADR-0009).
-          await audit(db, { actorId: me.id, workspaceId: ws.id, action: "export.refused", detail: { operationId: plan.operationId, mode: plan.mode } }).catch(() => undefined);
-          throw new ApiError("export_restricted", "this workspace forbids exporting content");
-        }
-        // A page the caller may not see is not found, like one that does not exist (ADR-0042).
-        const pinned = await tx.query<{ id: string; current_revision_id: string }>(`SELECT id, current_revision_id FROM pages WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL AND id NOT IN ${HIDDEN("$1", "$3")}`, [ws.id, ids, me.id]);
-        const byId = new Map(pinned.rows.map((r) => [r.id, r.current_revision_id]));
-        items = ids.map((id) => {
-          const revisionId = byId.get(id);
-          if (!revisionId) throw new ApiError("not_found", `page ${id} not found`);
-          return { pageId: id, sourceId: null, revisionId, parentId: null, title: null, markdown: null };
-        });
-      }
 
-      await tx.query(
-        `INSERT INTO transfers (operation_id, workspace_id, user_id, direction, mode, state, fingerprint, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, 'stage', $6, $7, $7)`,
-        [plan.operationId, ws.id, me.id, plan.direction, plan.mode, info.fingerprint, now],
-      );
-      for (const [position, item] of items.entries()) {
-        await tx.query("INSERT INTO transfer_items (operation_id, position, page_id, source_id, revision_id, state, parent_id, title, markdown) VALUES ($1, $2, $3, $4, $5, 'staged', $6, $7, $8)", [plan.operationId, position, item.pageId, item.sourceId, item.revisionId, item.parentId, item.title, item.markdown]);
-      }
-      await audit(tx, { actorId: me.id, workspaceId: ws.id, action: "transfer.created", detail: { operationId: plan.operationId, direction: plan.direction, mode: plan.mode, pages: items.length } });
-      const row = (await tx.query<TransferRow>("SELECT * FROM transfers WHERE operation_id = $1", [plan.operationId])).rows[0]!;
-      return jsonReply(201, await resourceOf(tx, row), { location: `${API_BASE_PATH}/transfers/${plan.operationId}` });
-    }),
-  );
+        await tx.query(
+          `INSERT INTO transfers (operation_id, workspace_id, user_id, direction, mode, state, fingerprint, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, 'stage', $6, $7, $7)`,
+          [plan.operationId, ws.id, me.id, plan.direction, plan.mode, info.fingerprint, now],
+        );
+        for (const [position, item] of items.entries()) {
+          await tx.query("INSERT INTO transfer_items (operation_id, position, page_id, source_id, revision_id, state, parent_id, title, markdown) VALUES ($1, $2, $3, $4, $5, 'staged', $6, $7, $8)", [plan.operationId, position, item.pageId, item.sourceId, item.revisionId, item.parentId, item.title, item.markdown]);
+        }
+        await audit(tx, { actorId: me.id, workspaceId: ws.id, action: "transfer.created", detail: { operationId: plan.operationId, direction: plan.direction, mode: plan.mode, pages: items.length } });
+        const row = (await tx.query<TransferRow>("SELECT * FROM transfers WHERE operation_id = $1", [plan.operationId])).rows[0]!;
+        return jsonReply(201, await resourceOf(tx, row), { location: `${API_BASE_PATH}/transfers/${plan.operationId}` });
+      });
+    } finally {
+      if (refusedExport) await audit(db, refusedExport).catch(() => undefined);
+    }
+  });
 
   app.get<{ Params: { operationId: string } }>(`${API_BASE_PATH}/transfers/:operationId`, async (request, reply) => {
     const me = principalOf(request);

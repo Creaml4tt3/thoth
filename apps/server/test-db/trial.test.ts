@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { promisify } from "node:util";
-import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.ts";
 import { migrate } from "../src/migrate.ts";
 import { startServer } from "../src/server.ts";
-import { createTestDatabase, startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
+import { createDatabase } from "../src/db.ts";
+import { createTestDatabase, startTestEnv, TEST_DB, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { createPage, createTransfer, uuid } from "./support.ts";
 
 const run = promisify(execFile);
@@ -14,7 +14,8 @@ const CLI = new URL("../src/cli.ts", import.meta.url).pathname;
 const num = async (env: TestEnv, sql: string, values: unknown[] = []) => Number((await env.db.query<{ n: string }>(sql, values)).rows[0]!.n);
 
 describe("EVENTS=off", () => {
-  const listeners = (env: TestEnv) => num(env, "SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND query LIKE 'LISTEN%'");
+  // PostgreSQL counts LISTEN connections; PGlite has none (its hub listens in process), so the hub itself is the evidence.
+  const listeners = async (env: TestEnv) => (TEST_DB === "pglite" ? Number(env.server.deps.hub !== null) : num(env, "SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND query LIKE 'LISTEN%'"));
 
   it("starts no LISTEN connection, does not advertise events.sse, and answers the route 501", async () => {
     const env = await startTestEnv({ env: { EVENTS: "off" } });
@@ -47,14 +48,25 @@ describe("EVENTS=off", () => {
   });
 });
 
-describe("MIGRATE_ON_START=false", () => {
+// PostgreSQL only: a second session holds the advisory lock, and PGlite has one session per process.
+describe.skipIf(TEST_DB === "pglite")("MIGRATE_ON_START=false", () => {
   it("never touches the migration lock: a server starts while another session holds it, and one that migrates would wait", async () => {
     const database = await createTestDatabase();
-    const pool = new pg.Pool({ connectionString: database.url, max: 2 });
-    const holder = await pool.connect();
+    const pool = createDatabase(database.url, { max: 2 });
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
     try {
       await migrate(pool); // the operator migrates with a direct connection beforehand
-      await holder.query("SELECT pg_advisory_lock($1)", [7_424_001]); // the key migrate.ts uses
+      // Another session holds the lock migrate.ts uses (key 7_424_001) until `release()`.
+      const holder = pool.session(async (s) => {
+        await s.query("SELECT pg_advisory_lock($1)", [7_424_001]);
+        locked();
+        await released;
+        await s.query("SELECT pg_advisory_unlock($1)", [7_424_001]);
+      });
+      await isLocked;
       const base = { DATABASE_URL: database.url, HOST: "127.0.0.1", PORT: "0", LOG_LEVEL: "silent", EVENTS: "off", BLOB_DIR: "/tmp/unused" };
       const started = await startServer(loadConfig({ ...base, MIGRATE_ON_START: "false" }));
       try {
@@ -66,11 +78,12 @@ describe("MIGRATE_ON_START=false", () => {
       const blocked = startServer(loadConfig({ ...base, MIGRATE_ON_START: "true" }));
       const outcome = await Promise.race([blocked.then(() => "started"), new Promise((r) => setTimeout(() => r("waiting"), 1500))]);
       expect(outcome).toBe("waiting");
-      await holder.query("SELECT pg_advisory_unlock($1)", [7_424_001]);
+      release();
+      await holder;
       await (await blocked).close();
     } finally {
-      holder.release();
-      await pool.end();
+      release();
+      await pool.close();
       await database.drop();
     }
   });
@@ -467,7 +480,8 @@ describe("maintenance", () => {
   });
 });
 
-describe("CLI", () => {
+// PostgreSQL only: these run the CLI while a server holds the database; a PGlite folder takes one process (pglite.test.ts).
+describe.skipIf(TEST_DB === "pglite")("CLI", () => {
   let env: TestEnv;
   beforeAll(async () => {
     env = await startTestEnv();

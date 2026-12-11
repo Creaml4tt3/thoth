@@ -1,7 +1,7 @@
 import { SSE_EVENT_NAME, type ChangeEntry, type PageKind } from "@thoth/workspace-protocol";
 import pg from "pg";
 import { encodeCursor } from "./cursor.ts";
-import type { Queryable } from "./db.ts";
+import type { PgliteDatabase, Queryable } from "./db.ts";
 
 export const NOTIFY_CHANNEL = "thoth_changes";
 
@@ -80,28 +80,33 @@ export interface Logger {
  * SSE streams of this process. Every server instance runs one, so a write on any instance reaches the
  * subscribers of all instances. A hint is only a hint: after a reconnect the hub tells every
  * subscriber that it may have missed something, and clients recover by reading the feed.
+ *
+ * With PGlite (ADR-0065 rule 15) there is one process and no connection to lose: the hub listens on the database
+ * itself, and the same trigger's NOTIFY arrives after the writing transaction commits.
  */
 export class ChangeHub {
-  readonly #connectionString: string;
+  readonly #source: string | PgliteDatabase;
   readonly #log: Logger;
   readonly #subscribers = new Map<string, Set<Listener>>();
   #client: pg.Client | null = null;
+  #unlisten: (() => Promise<void>) | null = null;
   #closed = false;
   #retry: NodeJS.Timeout | null = null;
   #attempt = 0;
 
-  constructor(connectionString: string, log: Logger) {
-    this.#connectionString = connectionString;
+  constructor(source: string | PgliteDatabase, log: Logger) {
+    this.#source = source;
     this.#log = log;
   }
 
   /** Connects and starts listening. Resolves when LISTEN is active; throws if the database is unreachable. */
   async start(): Promise<void> {
-    await this.#connect();
+    if (typeof this.#source === "string") await this.#connect(this.#source);
+    else this.#unlisten = await this.#source.listen(NOTIFY_CHANNEL, (payload) => this.#dispatch(payload));
   }
 
-  async #connect(): Promise<void> {
-    const client = new pg.Client({ connectionString: this.#connectionString, keepAlive: true });
+  async #connect(connectionString: string): Promise<void> {
+    const client = new pg.Client({ connectionString, keepAlive: true });
     client.on("notification", (msg) => this.#dispatch(msg.payload));
     const lost = (error?: Error) => {
       if (this.#client !== client) return;
@@ -127,7 +132,7 @@ export class ChangeHub {
     const delay = Math.min(10_000, 250 * 2 ** this.#attempt++);
     this.#retry = setTimeout(() => {
       this.#retry = null;
-      this.#connect().then(
+      this.#connect(this.#source as string).then(
         () => {
           // Notifications sent while we were disconnected are gone: tell everyone to look at the feed.
           for (const set of this.#subscribers.values()) for (const listener of set) listener({});
@@ -175,6 +180,8 @@ export class ChangeHub {
     this.#closed = true;
     if (this.#retry) clearTimeout(this.#retry);
     this.#subscribers.clear();
+    await this.#unlisten?.().catch(() => undefined);
+    this.#unlisten = null;
     const client = this.#client;
     this.#client = null;
     if (client) {

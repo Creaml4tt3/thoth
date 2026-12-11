@@ -98,7 +98,7 @@ async function main(argv: string[]): Promise<number> {
   try {
     switch (command) {
       case "migrate": {
-        const result = await migrate(db.pool);
+        const result = await migrate(db);
         console.log(result.applied.length ? `applied: ${result.applied.join(", ")}` : `up to date (${result.alreadyApplied} migration(s) applied)`);
         // SQL cannot parse Markdown: pages written before 009 have no kind until the backfill has run.
         if (result.applied.includes("009_page_kind.sql")) console.log("hint: existing pages have no page kind yet. Run `node src/cli.ts backfill-kind` once so that folders written earlier show as folders (ADR-0017).");

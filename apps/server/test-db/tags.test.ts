@@ -5,10 +5,9 @@
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { backfillPageTags } from "../src/backfill.ts";
-import { createDatabase } from "../src/db.ts";
+import { createDatabase, type Database } from "../src/db.ts";
 import { migrate, MIGRATIONS_DIR } from "../src/migrate.ts";
 import { createTestDatabase, startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { createPage, uuid } from "./support.ts";
@@ -111,21 +110,21 @@ describe("hidden pages (ADR-0042): their tags never leave the server", () => {
 
 describe("migration 018_page_tags and backfill-tags", () => {
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
-  let pool: pg.Pool;
+  let pool: Database;
   const ids = { tagged: uuid(), plain: uuid(), deleted: uuid(), other: uuid() };
 
   /** A page with one revision, as a pre-018 build wrote it: no tags anywhere. */
   async function insertOld(workspace: string, id: string, markdown: string, extra: { deleted?: boolean } = {}) {
     const revision = `rev_${id}`;
-    await pool.query("BEGIN");
-    await pool.query(`INSERT INTO pages (workspace_id, id, parent_id, title, current_revision_id, revision_count, created_at, updated_at, deleted_at) VALUES ($1, $2, NULL, 'Old', $3, 1, now(), now(), $4)`, [workspace, id, revision, extra.deleted ? new Date() : null]);
-    await pool.query(`INSERT INTO page_revisions (id, workspace_id, page_id, rev_no, created_at, title, markdown, size, content_hash) VALUES ($1, $2, $3, 1, now(), 'Old', $4, $5, $6)`, [revision, workspace, id, markdown, Buffer.byteLength(markdown), "0".repeat(64)]);
-    await pool.query("COMMIT");
+    await pool.tx(async (t) => {
+      await t.query(`INSERT INTO pages (workspace_id, id, parent_id, title, current_revision_id, revision_count, created_at, updated_at, deleted_at) VALUES ($1, $2, NULL, 'Old', $3, 1, now(), now(), $4)`, [workspace, id, revision, extra.deleted ? new Date() : null]);
+      await t.query(`INSERT INTO page_revisions (id, workspace_id, page_id, rev_no, created_at, title, markdown, size, content_hash) VALUES ($1, $2, $3, 1, now(), 'Old', $4, $5, $6)`, [revision, workspace, id, markdown, Buffer.byteLength(markdown), "0".repeat(64)]);
+    });
   }
 
   beforeAll(async () => {
     database = await createTestDatabase();
-    pool = new pg.Pool({ connectionString: database.url, max: 3 });
+    pool = createDatabase(database.url, { max: 3 });
     // Everything before 018, as on a live database deployed with 0.6.0.
     const files = (await readdir(MIGRATIONS_DIR)).filter((f) => /^\d{3}_.+\.sql$/.test(f) && f < "018").sort();
     for (const file of files) await pool.query(await readFile(join(MIGRATIONS_DIR, file), "utf8"));
@@ -136,7 +135,7 @@ describe("migration 018_page_tags and backfill-tags", () => {
     await insertOld("ws_two", ids.other, "---\ntag: solo\n---\n");
   });
   afterAll(async () => {
-    await pool.end();
+    await pool.close();
     await database.drop();
   });
 
@@ -149,11 +148,11 @@ describe("migration 018_page_tags and backfill-tags", () => {
 
   it("the shipped migrations include it", async () => {
     const fresh = await createTestDatabase();
-    const p = new pg.Pool({ connectionString: fresh.url, max: 2 });
+    const p = createDatabase(fresh.url, { max: 2 });
     try {
       expect((await migrate(p)).applied).toContain("018_page_tags.sql");
     } finally {
-      await p.end();
+      await p.close();
       await fresh.drop();
     }
   });

@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createDatabase, type Database } from "../src/db.ts";
 import { migrate, MIGRATIONS_DIR } from "../src/migrate.ts";
 import { createTestDatabase, startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { createPage, toWorkspacePlan, createTransfer, uuid } from "./support.ts";
@@ -135,41 +135,41 @@ describe("page position and metadata-only moves", () => {
 describe("migration 008_page_position", () => {
   it("applies to a database that already holds pages and changes, which then read as unpositioned", async () => {
     const database = await createTestDatabase();
-    const pool = new pg.Pool({ connectionString: database.url, max: 2 });
+    const pool = createDatabase(database.url, { max: 2 });
     try {
       // Apply everything before 008 by hand, as on a live database deployed before this change.
       const files = (await readdir(MIGRATIONS_DIR)).filter((f) => /^\d{3}_.+\.sql$/.test(f) && f < "008").sort();
       for (const file of files) await pool.query(await readFile(join(MIGRATIONS_DIR, file), "utf8"));
       await pool.query("INSERT INTO workspaces (id, name) VALUES ('ws_old', 'Old')");
-      await pool.query("BEGIN");
-      await pool.query(
-        `INSERT INTO pages (workspace_id, id, parent_id, title, current_revision_id, revision_count, created_at, updated_at) VALUES ('ws_old', $1, NULL, 'Old', 'rev_old', 1, now(), now())`,
-        [uuid()],
-      );
-      await pool.query(
-        `INSERT INTO page_revisions (id, workspace_id, page_id, rev_no, created_at, title, markdown, size, content_hash) SELECT 'rev_old', 'ws_old', id, 1, now(), 'Old', '', 0, $1 FROM pages`,
-        ["0".repeat(64)],
-      );
-      await pool.query("INSERT INTO changes (workspace_id, seq, kind, occurred_at) VALUES ('ws_old', 1, 'page.created', now())");
-      await pool.query("COMMIT");
+      await pool.tx(async (t) => {
+        await t.query(
+          `INSERT INTO pages (workspace_id, id, parent_id, title, current_revision_id, revision_count, created_at, updated_at) VALUES ('ws_old', $1, NULL, 'Old', 'rev_old', 1, now(), now())`,
+          [uuid()],
+        );
+        await t.query(
+          `INSERT INTO page_revisions (id, workspace_id, page_id, rev_no, created_at, title, markdown, size, content_hash) SELECT 'rev_old', 'ws_old', id, 1, now(), 'Old', '', 0, $1 FROM pages`,
+          ["0".repeat(64)],
+        );
+        await t.query("INSERT INTO changes (workspace_id, seq, kind, occurred_at) VALUES ('ws_old', 1, 'page.created', now())");
+      });
       await pool.query(await readFile(join(MIGRATIONS_DIR, "008_page_position.sql"), "utf8"));
       // Applying it again is harmless (IF NOT EXISTS).
       await pool.query(await readFile(join(MIGRATIONS_DIR, "008_page_position.sql"), "utf8"));
       expect((await pool.query("SELECT position FROM pages")).rows).toEqual([{ position: null }]);
       expect((await pool.query("SELECT position FROM changes")).rows).toEqual([{ position: null }]);
     } finally {
-      await pool.end();
+      await pool.close();
       await database.drop();
     }
   });
 
   it("is part of the shipped migrations", async () => {
     const database = await createTestDatabase();
-    const pool = new pg.Pool({ connectionString: database.url, max: 2 });
+    const pool = createDatabase(database.url, { max: 2 });
     try {
       expect((await migrate(pool)).applied).toContain("008_page_position.sql");
     } finally {
-      await pool.end();
+      await pool.close();
       await database.drop();
     }
   });

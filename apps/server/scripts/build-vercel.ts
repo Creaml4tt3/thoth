@@ -22,8 +22,9 @@ await mkdir(FUNCTION, { recursive: true });
 await build({
   input: join(SERVER, "src", "vercel.ts"),
   platform: "node",
-  // pg loads its optional native binding only when asked; it is not installed.
-  external: ["pg-native"],
+  // pg loads its optional native binding only when asked; it is not installed. PGlite is never used on a serverless host
+  // (serverless.ts refuses a pglite: URL) and is loaded only on first use, so it stays out of the function.
+  external: ["pg-native", /^@electric-sql\/pglite/],
   // The shared pages' stylesheet and fonts (ADR-0023) are read from apps/server/assets at run time; a function has
   // no such tree, so the module that reads them is replaced by one with the bytes embedded.
   plugins: [{ name: "inline-share-assets", load: (id: string) => (id.replaceAll("\\", "/").endsWith("/src/share/assets.ts") ? { code: inlineShareAssetsModule(), moduleType: "js" } : null) }],

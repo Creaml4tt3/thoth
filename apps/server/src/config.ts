@@ -353,8 +353,9 @@ function publicUrlFrom(env: NodeJS.ProcessEnv, options: { strict: boolean }): st
  * Reads the configuration from environment variables. Secrets (the database URL carries a
  * password, CRON_SECRET is a bearer secret) are read here and never echoed in error messages.
  *
- *   DATABASE_URL  required, `postgres://user:password@host:5432/db`
- *   DATABASE_POOL_MAX  connections per process (default 10)
+ *   DATABASE_URL  required, `postgres://user:password@host:5432/db`, or `pglite:///path/to/folder` for PostgreSQL inside
+ *                 this process with its data in that folder (ADR-0065; one process only)
+ *   DATABASE_POOL_MAX  connections per process (default 10; PGlite has one session)
  *   MIGRATE_ON_START   apply migrations at startup (default true)
  *   THOTH_PROFILE      `trial` fills the hosted-trial limits below; explicit variables still win
  *   BLOB_STORE         fs (default) | postgres
@@ -392,7 +393,7 @@ function publicUrlFrom(env: NodeJS.ProcessEnv, options: { strict: boolean }): st
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const databaseUrl = env.DATABASE_URL;
   if (!databaseUrl) throw new ConfigError("DATABASE_URL is required");
-  if (!/^postgres(ql)?:\/\//.test(databaseUrl)) throw new ConfigError("DATABASE_URL must start with postgres:// or postgresql://");
+  if (!/^(postgres(ql)?:\/\/|pglite:.)/.test(databaseUrl)) throw new ConfigError("DATABASE_URL must start with postgres://, postgresql:// or pglite:");
   const profile = oneOf(env, "THOTH_PROFILE", ["default", "trial"], "default");
   const trial = profile === "trial" ? TRIAL_PROFILE : undefined;
 
