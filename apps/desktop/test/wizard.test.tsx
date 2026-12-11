@@ -256,7 +256,8 @@ describe("import wizard", () => {
     // The confirm ignores a click that lands at once, where the opener was pressed.
     await app.user.click(within(dialog).getByRole("button", { name: "Remove 5 items" }));
     expect(screen.getByRole("dialog", { name: "Remove the 5 imported items?" })).toBeTruthy();
-    await app.user.keyboard("{Enter}");
+    // That click moved focus to Remove, so a bare Enter would remove: press Keep them by name.
+    await press(app, within(dialog).getByRole("button", { name: "Keep them" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect((await readdir(join(root, "Imports/obsidian-vault"), { recursive: true })).filter((p) => /\.(md|png|pdf)$/.test(p))).toHaveLength(6);
 
