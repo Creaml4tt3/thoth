@@ -25,6 +25,7 @@ import { ApiError } from "./errors.ts";
 import { runMaintenance } from "./maintenance.ts";
 import { FsBlobStore, PgBlobStore } from "./blob.ts";
 import { migrate } from "./migrate.ts";
+import { Settings } from "./settings.ts";
 import { listFeedback, type FeedbackRow } from "./feedback.ts";
 
 const USAGE = `Usage: node src/cli.ts <command> [options]   (DATABASE_URL must be set)
@@ -50,7 +51,7 @@ Commands:
                                                             (2026-10-27, or an ISO time) or an age (7d, 12h)
   feedback export --json [--since <when>]                   the same as a JSON array on stdout
 
-create-user, create-workspace and add-member enforce the quotas of the environment (THOTH_PROFILE, MAX_*).
+create-user, create-workspace and add-member enforce the server's quotas (stored settings, else THOTH_PROFILE and MAX_*).
 create-workspace takes --owner <user id> to make that user the owner (and count it against MAX_WORKSPACES_PER_ACCOUNT).
 Run migrate with a direct (non-pooled) DATABASE_URL.`;
 
@@ -92,10 +93,11 @@ async function main(argv: string[]): Promise<number> {
   const since = values.since === undefined ? undefined : sinceFrom(values.since);
   const url = process.env.DATABASE_URL;
   if (!url) throw new ConfigError("DATABASE_URL is required");
-  // Quotas and retention come from the same environment as the server (the profile applies here too).
+  // Quotas and retention come from the same environment and stored settings as the server (the profile applies here too).
   const config = loadConfig(process.env);
   const db = createDatabase(url, { max: 2 });
   try {
+    if (command !== "migrate") await new Settings(config, db, { info: () => undefined, warn: (o, m) => console.error(m ?? o), error: (o, m) => console.error(m ?? o) }).load();
     switch (command) {
       case "migrate": {
         const result = await migrate(db);

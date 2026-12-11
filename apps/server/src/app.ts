@@ -99,7 +99,7 @@ export const redactSharePath = (url: string): string => url.replace(/^\/s\/[^/]*
 
 export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstance {
   const { config } = deps;
-  const capabilities = new Set<string>(config.capabilities);
+  const capabilities = { has: (c: string) => (config.capabilities as string[]).includes(c) };
   const app = Fastify({
     logger: {
       level: config.logLevel,
@@ -126,11 +126,11 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
   app.removeAllContentTypeParsers();
   app.addContentTypeParser("*", { parseAs: "buffer" }, (_request, body, done) => done(null, body));
 
-  const { rateLimit } = config;
-  const limitedByIp = rateLimit.perIp !== undefined;
-  const limitedByAccount = rateLimit.perAccount !== undefined;
-
   app.addHook("onRequest", async (request, reply) => {
+    await deps.settings.fresh();
+    const { rateLimit } = config;
+    const limitedByIp = rateLimit.perIp !== undefined;
+    const limitedByAccount = rateLimit.perAccount !== undefined;
     reply.header("cache-control", "no-store");
     reply.header("x-content-type-options", "nosniff");
     const path = request.url.split("?")[0] ?? "";
@@ -171,7 +171,7 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
 
   /** One upsert per check. A denied request is 429 with the seconds until the window ends. */
   async function enforce(key: string, limit: number): Promise<void> {
-    const decision = await hit(deps.db, key, limit, rateLimit.windowSeconds);
+    const decision = await hit(deps.db, key, limit, config.rateLimit.windowSeconds);
     if (!decision.allowed) throw new ApiError("rate_limited", "too many requests; retry after the time in the Retry-After header", {}, { "retry-after": String(decision.retryAfterSeconds) });
   }
 

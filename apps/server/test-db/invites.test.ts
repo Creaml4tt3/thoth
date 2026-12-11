@@ -340,10 +340,10 @@ describe("invite links: limits, rate limits and switching off", () => {
     }
   });
 
-  it("has per-IP limits for opening and accepting by default", async () => {
+  it("has no per-IP limits for opening and accepting by default (ADR-0065 rule 12)", async () => {
     const env = await startTestEnv();
     try {
-      expect(env.config.invite).toEqual({ maxLinksPerWorkspace: undefined, opensPerIp: 60, acceptsPerIp: 20 });
+      expect(env.config.invite).toEqual({ maxLinksPerWorkspace: undefined, opensPerIp: undefined, acceptsPerIp: undefined });
     } finally {
       await env.close();
     }

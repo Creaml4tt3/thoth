@@ -6,6 +6,7 @@ import { FsBlobStore, PgBlobStore } from "./blob.ts";
 import { ConfigError, loadConfig, type ServerConfig } from "./config.ts";
 import { createDatabase } from "./db.ts";
 import type { Deps } from "./deps.ts";
+import { Settings } from "./settings.ts";
 import { ApiError, problemReply } from "./errors.ts";
 
 /**
@@ -29,13 +30,15 @@ export function createHandler(env: NodeJS.ProcessEnv = process.env): (req: Incom
     const config = serverlessConfig(env);
     let log: Deps["log"] | undefined;
     const db = createDatabase(config.databaseUrl, { max: config.databasePoolMax, onError: (error) => log?.error({ err: error.message }, "idle database client error") });
+    const lazyLog: Deps["log"] = { info: (...a) => log?.info(...a), warn: (...a) => log?.warn(...a), error: (...a) => log?.error(...a) };
     const deps: Deps = {
       config,
+      settings: new Settings(config, db, lazyLog),
       db,
       authenticator: new PatAuthenticator(db),
       blobs: config.blobStore === "postgres" ? new PgBlobStore(db) : new FsBlobStore(config.blobDir),
       hub: null,
-      log: { info: (...a) => log?.info(...a), warn: (...a) => log?.warn(...a), error: (...a) => log?.error(...a) },
+      log: lazyLog,
     };
     const app = buildApp(deps);
     log = app.log;

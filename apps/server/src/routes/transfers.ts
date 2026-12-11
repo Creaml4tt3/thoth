@@ -1,10 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { API_BASE_PATH, TransferCommitRequestSchema, TransferCreateRequestSchema, TransferOperationIdSchema, type ErrorCode, type TransferCreateRequest } from "@thoth/workspace-protocol";
 import { requireRole, workspaceAccess, type WorkspaceAccess } from "../access.ts";
+import { SIZE_MAX } from "../config.ts";
 import type { Deps } from "../deps.ts";
 import type { Queryable, Tx } from "../db.ts";
 import { ApiError, fieldError, jsonReply, problemReply, zodFailure, type Reply } from "../errors.ts";
-import { audit, mutate, parseJsonBody, principalOf, send } from "../http.ts";
+import { audit, liveBodyLimit, mutate, parseJsonBody, principalOf, send } from "../http.ts";
 import { checkStorableText, deletePage, loadPage, writeRevision } from "../pages.ts";
 import { assertCanCreatePages } from "../quota.ts";
 import { HIDDEN, isHidden } from "../visibility.ts";
@@ -96,7 +97,7 @@ function checkStagedTree(pages: { pageId: string; parentId: string | null }[]): 
 export function registerTransferRoutes(app: FastifyInstance, deps: Deps): void {
   const { db, config } = deps;
 
-  app.post<{ Params: { workspaceId: string } }>(`${API_BASE_PATH}/workspaces/:workspaceId/transfers`, { bodyLimit: config.maxTransferBytes }, async (request, reply) => {
+  app.post<{ Params: { workspaceId: string } }>(`${API_BASE_PATH}/workspaces/:workspaceId/transfers`, liveBodyLimit(SIZE_MAX.transfer, () => config.maxTransferBytes), async (request, reply) => {
     // Set inside the transaction, written once it has ended: PGlite has one session, so nothing may write beside an open transaction.
     let refusedExport: Parameters<typeof audit>[1] | null = null;
     try {

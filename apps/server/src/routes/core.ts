@@ -14,11 +14,12 @@ import {
 import { workspaceAccess } from "../access.ts";
 import { changeCursorOf, changeEntryOf, type ChangeRow } from "../changes.ts";
 import { decodeCursor, decodeIntCursor, encodeCursor } from "../cursor.ts";
+import { SIZE_MAX } from "../config.ts";
 import type { Deps } from "../deps.ts";
 import { IDEMPOTENCY_WINDOW_SECONDS } from "../idempotency.ts";
 import { assertCanCreatePages } from "../quota.ts";
 import { ApiError, fieldError, jsonReply, zodFailure } from "../errors.ts";
-import { mutate, parseJsonBody, principalOf, send } from "../http.ts";
+import { liveBodyLimit, mutate, parseJsonBody, principalOf, send } from "../http.ts";
 import {
   REVISION_COLUMNS,
   checkParent,
@@ -161,7 +162,7 @@ export function registerCoreRoutes(app: FastifyInstance, deps: Deps): void {
   app.put<{ Params: PageParams }>(
     `${API_BASE_PATH}/workspaces/:workspaceId/pages/:pageId`,
     // JSON escaping can inflate Markdown up to 6x (\u00XX); the exact limit is checked on the decoded text.
-    { bodyLimit: config.maxMarkdownBytes * 6 + 8192 },
+    liveBodyLimit(SIZE_MAX.markdown * 6 + 8192, () => config.maxMarkdownBytes * 6 + 8192),
     (request, reply) =>
       mutate(deps, request, reply, async (tx, _info, now) => {
         const me = principalOf(request);
