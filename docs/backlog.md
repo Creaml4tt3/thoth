@@ -26,10 +26,8 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 ## Owner said later
 
-- **Install updates when you quit (M–L), 0.16.0** (owner decision O3, 2026-12-09; ADR-0063). Settings → Updates
-  switch: a downloaded update installs as Thoth quits, without reopening. Needs a quiet install per system (today's
-  "Restart now" path in `apps/desktop/src-tauri/src/lib.rs`, `RunEvent::Exit`), background downloads first, and a check
-  that macOS's Dock Quit reaches that step at all.
+- Install on quit from the Dock (S), ADR-0063 follow-up: shipped in 0.16.0 for Quit in the menu and Cmd+Q, but a quit
+  that arrives as an Apple event (Dock → Quit, logging out) does not install, as that path never sets the saved exit.
 - Live co-editing (CRDT, shared cursors), "project B" of ADR-0041 (L). Option A shipped in 0.5.0.
 - Notifications for @ mentions of people (M), ADR-0049 follow-up.
 - Native mobile app, or capture-only first (L). The web app on phones comes first (ADR-0045).
