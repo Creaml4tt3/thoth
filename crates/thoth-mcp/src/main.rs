@@ -17,8 +17,9 @@
 //! `skill://` URIs), reading them itself, open or closed (`thoth_host::mcp::skill_resources`).
 //!
 //! Usage: `thoth-mcp [--socket PATH]`. Without `--socket` the app's usual socket is used (`<app data>/mcp/thoth.sock`).
-mod relay;
 mod tools;
+
+use thoth_mcp::relay;
 
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;

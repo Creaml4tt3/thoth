@@ -100,7 +100,7 @@ pub const COMMANDS: &[&str] = &[
     "mcp.settings", "mcp.configure", "mcp.decide", "mcp.forget", "mcp.answer", "mcp.log",
     "mcp.mayPropose", "mcp.proposals", "mcp.proposal", "mcp.settle",
     "mcp.mayRemember", "mcp.memoryFolder", "mcp.memoryHistory", "mcp.skillLinks", "mcp.install", "mcp.setupStatus",
-    "mcp.spaceLabel",
+    "mcp.spaceLabel", "mcp.terminal",
     "diag.report", "diag.collect", "diag.settings",
     "history.list", "history.read", "history.deleted", "history.status", "history.clear",
     "backup.status", "backup.choose", "backup.stop", "backup.resume", "backup.run", "backup.reveal", "backup.restore",
@@ -284,6 +284,7 @@ impl Host {
             Arc::new(move || lock(&state).vaults.values().map(|v| mcp::OpenSpace { root: v.root.clone(), owner: v.owner.clone() }).collect())
         };
         let mcp = mcp::Relay::new(config.data_dir.as_ref().map(|d| d.join(mcp::DIR)), config.events.clone(), open, mcp::McpOptions::default());
+        mcp.refresh_terminal(home.as_deref());
         let updates = Updates::new(config.data_dir.clone(), UpdateOptions::off());
         let modules = Modules::new(ModuleOptions::new(None, ""));
         Self {
@@ -526,7 +527,14 @@ impl Host {
                 null()
             }
             "fs.remove" => {
-                self.vault(args)?.fs.remove(str_arg(args, "path")?)?;
+                let vault = self.vault(args)?;
+                let path = str_arg(args, "path")?;
+                match args.get("only") {
+                    None | Some(Value::Null) => vault.fs.remove(path)?,
+                    Some(Value::String(kind)) if kind == "file" => vault.fs.unlink(path, false)?,
+                    Some(Value::String(kind)) if kind == "empty-directory" => vault.fs.unlink(path, true)?,
+                    _ => return Err(HostError::bad_argument("only must be \"file\" or \"empty-directory\"")),
+                }
                 null()
             }
             "sql.exec" => {
@@ -842,6 +850,15 @@ impl Host {
             }
             "mcp.setupStatus" => json(self.mcp.setup_status(self.home.as_deref())?),
             "mcp.spaceLabel" => json(self.mcp.space_label(owner, str_arg(args, "root")?)?),
+            // "Use Thoth from the terminal" (ADR-0064): `thoth` on the user's PATH, or off it, and what changed.
+            "mcp.terminal" => {
+                let on = match args.get("on") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::Bool(b)) => Some(*b),
+                    _ => return Err(HostError::bad_argument("on must be a boolean")),
+                };
+                json(self.mcp.terminal(on, self.home.as_deref())?)
+            }
             "mcp.proposals" => json(self.mcp.proposals()),
             "mcp.proposal" => json(self.mcp.proposal(str_arg(args, "id")?)?),
             "mcp.settle" => json(self.mcp.settle(owner, str_arg(args, "id")?, str_arg(args, "status")?)?),
@@ -1530,6 +1547,12 @@ impl Host {
         }
     }
 
+    /// "Install updates when you quit" (ADR-0063, O3): the app is quitting after every window wrote its edits. True: the
+    /// shell installs the ready update now, quietly, without opening the app again.
+    pub fn install_at_quit(&self) -> bool {
+        self.updates.install_at_quit()
+    }
+
     /// Closes every vault (stopping watchers) and source (deleting temp files), cancels server sign-ins, and stops
     /// every agent run (deleting its working directory), and stops listening for connected apps (ADR-0021; their
     /// settings are kept for the next start).
@@ -1756,7 +1779,7 @@ fn writer_arg(args: &Value) -> HostResult<Writer> {
         Some(v) => serde_json::from_value::<Writer>(v.clone()).map_err(|_| HostError::bad_argument("by must be a writer"))?,
     };
     match writer {
-        Writer::Outside { .. } | Writer::First => Err(HostError::bad_argument("by cannot name a change only the host sees")),
+        Writer::Outside { .. } | Writer::First | Writer::BeforeUndo => Err(HostError::bad_argument("by cannot name a change only the host sees")),
         Writer::App { app, via } => Ok(Writer::App { app: mcp::app_name(&app).ok_or_else(|| HostError::bad_argument("by.app must be a name"))?, via }),
         other => Ok(other),
     }
@@ -2437,6 +2460,7 @@ exec awk '{
         for by in [
             json!({ "kind": "outside", "closed": false }),
             json!({ "kind": "first" }),
+            json!({ "kind": "beforeUndo" }),
             json!({ "kind": "nope" }),
             json!({ "kind": "app", "app": "\u{200B}", "via": "memory" }),
         ] {

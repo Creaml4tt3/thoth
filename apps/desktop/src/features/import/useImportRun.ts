@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ImportPhase, ImportReport } from "@thoth/importer-core";
 import { useSession } from "../../app/context.ts";
-import type { ImportService, ScanResult } from "./service.ts";
+import type { ImportService, RunHandlers, ScanResult } from "./service.ts";
 
 export type PhaseProgress = Partial<Record<ImportPhase, { done: number; total: number }>>;
 
@@ -20,11 +20,14 @@ export interface RunView {
 
 const IDLE: RunView = { status: "idle", jobId: null, destinationRoot: "", progress: {}, failed: [], report: null, error: null, cancelling: false };
 
-/** Runs or resumes one job at a time and exposes its progress to the wizard. */
-export function useImportRun(service: ImportService) {
+/**
+ * Runs or resumes one job at a time and exposes its progress to the wizard. Each run names its service: the one of
+ * this Private Space, or of a new one the import goes into. `start` and `resume` resolve when the run has settled.
+ */
+export function useImportRun() {
   const { refresh } = useSession();
   const [view, setView] = useState<RunView>(IDLE);
-  const jobId = useRef<string | null>(null);
+  const running = useRef<AbortController | null>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -34,43 +37,46 @@ export function useImportRun(service: ImportService) {
   }, []);
 
   const drive = useCallback(
-    async (id: string, destinationRoot: string, go: (handlers: { onProgress(p: { phase: ImportPhase; done: number; total: number }): void }) => Promise<ImportReport>, liveFailures?: () => { sourcePath: string; error: string }[]) => {
-      jobId.current = id;
+    async (id: string, destinationRoot: string, go: (handlers: RunHandlers) => Promise<ImportReport>, options?: { liveFailures?: () => RunView["failed"]; previous?: ImportReport }) => {
+      if (running.current) return;
+      const controller = (running.current = new AbortController());
       setView({ ...IDLE, status: "running", jobId: id, destinationRoot });
       try {
         const report = await go({
+          signal: controller.signal,
           onProgress: (p) => {
             if (!live.current) return;
-            setView((v) => ({ ...v, progress: { ...v.progress, [p.phase]: { done: p.done, total: p.total } }, ...(liveFailures ? { failed: liveFailures() } : {}) }));
+            setView((v) => ({ ...v, progress: { ...v.progress, [p.phase]: { done: p.done, total: p.total } }, ...(options?.liveFailures ? { failed: options.liveFailures() } : {}) }));
           },
         });
         await refresh().catch(() => undefined);
         if (live.current) setView((v) => ({ ...v, status: "finished", report, failed: report.failed, cancelling: false }));
       } catch (error) {
         await refresh().catch(() => undefined);
-        if (live.current) setView((v) => ({ ...v, status: "failed", error: error instanceof Error ? error.message : String(error), cancelling: false }));
+        if (live.current) setView((v) => ({ ...v, status: "failed", report: options?.previous ?? null, error: error instanceof Error ? error.message : String(error), cancelling: false }));
       } finally {
-        jobId.current = null;
+        running.current = null;
       }
     },
     [refresh],
   );
 
   const start = useCallback(
-    (scan: ScanResult) =>
-      drive(scan.manifest.jobId, scan.manifest.options.destinationRoot, (h) => service.run(scan, h), () =>
-        scan.manifest.items.filter((i) => i.state === "failed").map((i) => ({ sourcePath: i.sourcePath, error: i.error ?? "unknown error" })),
-      ),
-    [drive, service],
+    (scan: ScanResult, service: ImportService) =>
+      drive(scan.manifest.jobId, scan.manifest.options.destinationRoot, (h) => service.run(scan, h), {
+        liveFailures: () => scan.manifest.items.filter((i) => i.state === "failed").map((i) => ({ sourcePath: i.sourcePath, error: i.error ?? "unknown error" })),
+      }),
+    [drive],
   );
 
-  const resume = useCallback((id: string, destinationRoot: string) => drive(id, destinationRoot, (h) => service.resume(id, h)), [drive, service]);
+  const resume = useCallback((id: string, destinationRoot: string, go: (handlers: RunHandlers) => Promise<ImportReport>, previous?: ImportReport) =>
+    drive(id, destinationRoot, go, previous ? { previous } : undefined), [drive]);
 
   const cancel = useCallback(() => {
-    if (!jobId.current) return;
+    if (!running.current) return;
     setView((v) => ({ ...v, cancelling: true }));
-    service.cancel(jobId.current);
-  }, [service]);
+    running.current.abort();
+  }, []);
 
   const reset = useCallback(() => setView(IDLE), []);
 

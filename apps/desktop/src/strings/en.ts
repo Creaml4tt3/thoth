@@ -3,13 +3,13 @@
  * The editor and workspace views it shares with the web client take their text from `@thoth/app-ui/strings`.
  * Thai is in `th.ts` with the same shape.
  */
-import type { System } from "../features/import/model.ts";
+import type { Step, System } from "../features/import/model.ts";
+import type { WarningKind } from "../features/import/warnings.ts";
 import type { NotificationKind } from "@thoth/app-ui/notifications/core.ts";
 import type { MemoryKind } from "@thoth/local-store";
 import { en as shared } from "@thoth/app-ui/strings/en.ts";
 
 type Phase = "staging" | "verifying" | "committing";
-type Step = "source" | "instructions" | "pick" | "preview" | "destination" | "options" | "run" | "report";
 type Os = "mac" | "windows" | "linux";
 type MascotStateName = "idle" | "listening" | "working" | "review" | "done" | "error" | "sleeping";
 
@@ -67,6 +67,10 @@ export const en = {
     pages: "Pages",
     /** Under the space's name on the space button (spec 5.2). */
     spaceKind: "Private Space",
+    /** Under a workspace's name on the space button, with a workspace on screen (O5). */
+    workspaceKind: (server: string) => `${server} · Workspace`,
+    /** Choosing a space (O5) writes the open page first; it could not be. */
+    spaceFailed: "Your edits could not be saved yet, so this space stays open. Check the open page, then try again.",
     /** The sidebar's Home / Timeline / Board switch (spec 5.2). */
     views: "Views",
     pagesInSpace: "Pages in this Private Space",
@@ -100,6 +104,7 @@ export const en = {
     /** The space button (0.2.6, spec 5.2): a menu to move between Private Spaces and workspaces. */
     switcher: {
       label: (space: string) => `${space}, Private Space: switch spaces`, // starts with the visible words (WCAG 2.5.3)
+      workspaceLabel: (workspace: string, server: string) => `${workspace}, ${server} · Workspace: switch spaces`,
       tip: "Switch Private Space or workspace",
       menu: "Switch space",
       /** The menu's top line (spec 5.4): letters typed while it is open pick the first row starting with them. */
@@ -163,6 +168,8 @@ export const en = {
 
   settings: {
     title: "Settings",
+    /** The four groups of the section list (spec 6.1). */
+    groups: { you: "You", space: "This Private Space", connections: "Connections", app: "App" },
     privateSpace: "Private Space",
     local: "Local",
     vaultNote: "Pages are Markdown files in this folder. The search index lives on this computer and can always be rebuilt.",
@@ -250,6 +257,8 @@ export const en = {
     capped: "History is full, so Thoth kept fewer old versions.",
     broken: (date: string) => `Page history stopped working on ${date} and started again. What it had is kept aside in Thoth's data folder.`,
     off: "Page history is off on this computer: Thoth has no folder of its own to keep it in.",
+    /** Page history in Settings: workspaces keep their own. */
+    workspaces: "Pages in a workspace keep their history on its server, not on this computer.",
     deletedPages: "Deleted pages…",
     clear: "Delete page history…",
     clearTitle: "Delete page history?",
@@ -263,14 +272,27 @@ export const en = {
     deleted: {
       title: "Deleted pages",
       command: "Deleted pages",
-      filter: "Filter deleted pages",
+      filter: "Find a deleted page",
       list: "Deleted pages",
       deletedOn: (date: string) => `Deleted ${date}`,
       outside: "outside Thoth",
       versions: "Versions",
       text: "The text of this version",
-      bringBack: "Bring back",
-      broughtBack: (path: string) => `Brought back as ${path}.`,
+      bringBack: "Bring back this version",
+      /** The line above Bring back: where the page goes (`where`: its folder, or the Private Space's name for the top). */
+      comesBack: (where: string) => `It comes back to ${where}.`,
+      folderGone: (folder: string, space: string) => `Its folder ${folder} is gone, so it comes back at the top of ${space}.`,
+      renamed: (name: string, restored: string) => `A page called “${name}” is already there, so this one comes back as “${restored}”. Nothing is overwritten.`,
+      /** The file name a page comes back under when its own is taken. */
+      restoredName: (name: string, n: number) => (n === 1 ? `${name} (restored)` : `${name} (restored ${n})`),
+      broughtBack: (name: string, where: string) => `Brought back “${name}” to ${where}.`,
+      folderGoneAfter: (folder: string) => `Its folder ${folder} is gone.`,
+      renamedAfter: (name: string) => `A page called “${name}” is already there, so this one has a new name.`,
+      open: (name: string) => `Open “${name}”`,
+      undone: (name: string) => `“${name}” is back in Deleted pages. Edits made since are kept as a version.`,
+      undoFailed: (message: string) => `Could not undo: ${message}`,
+      unsaved: "Some edits could not be saved, so nothing was undone.",
+      moved: "It was moved or replaced, so nothing was undone.",
       trashHint: "It may also be in the system Trash.",
       empty: "No deleted pages have history on this computer.",
       noMatch: "No deleted page matches.",
@@ -344,6 +366,12 @@ export const en = {
     system: "System notifications",
     systemHint: "Only while Thoth is in the background: its window is not focused, or is hidden. The list under the bell always has every event.",
     sound: "Play a sound",
+    /** The in-app list: what waits for an answer is always there (spec 6.1). */
+    bellList: "The list under the bell",
+    bellListHint: "Always has every event. Changes ready for review and apps asking permission wait there, and on a card at the bottom of the page, until you answer.",
+    alwaysOn: "Always on",
+    /** Under a kind that cannot be turned off. */
+    waits: "Waits for your answer, so it stays on.",
     kinds: "Show a system notification for",
     kind: {
       agentReview: "Changes ready for review",
@@ -408,7 +436,12 @@ export const en = {
     bodyInApp: (date: string | undefined) => `${date ? `Released ${date}. ` : ""}Update downloads it, checks that Thoth signed it, and installs it. You choose when to restart.`,
     update: "Update",
     install: "Download and install updates in the app",
-    installHint: "Only when you click Update: Thoth downloads the new version from download.thothnotes.com, checks its signature, and installs it. Off: Download opens the downloads page instead.",
+    installHint: "When you click Update, Thoth downloads the new version from download.thothnotes.com, checks its signature, and installs it. Off: Download opens the downloads page instead.",
+    // "Install updates when you quit" (ADR-0063).
+    installOnQuit: "Install updates when you quit",
+    installOnQuitHint:
+      "When a check finds a new version, Thoth downloads it in the background and checks its signature. It installs when you quit, after your changes are saved, and Thoth does not open again by itself. Restart now still works.",
+    installOnQuitUnsupported: "This copy of Thoth was installed with an installer that asks for administrator rights, so it cannot install updates by itself when you quit. Use Restart now.",
     downloadingTitle: (version: string) => `Updating to Thoth ${version}`,
     downloading: "Downloading…",
     progressLabel: "Download progress",
@@ -421,6 +454,7 @@ export const en = {
     readyTitle: (version: string) => `Thoth ${version} is ready`,
     readyInstalled: "It is installed. Restart Thoth to use it. Your changes are saved first.",
     readyOnRestart: "It installs when Thoth restarts; Thoth closes for a moment. Your changes are saved first.",
+    readyOnQuit: "It installs when you quit Thoth, after your changes are saved. Or restart now to use it.",
     restartNow: "Restart now",
     restarting: "Restarting…",
     saveFailed: "Some changes could not be saved, so Thoth did not restart. Check the page for the problem, then try again.",
@@ -435,7 +469,8 @@ export const en = {
       disk: "There is not enough space on the disk for the update. Free some space and try again, or download it from the website.",
       cancelled: "The update was cancelled. Nothing was installed.",
       failed: "The update could not be installed. Download it from the website instead.",
-    } as Record<"offline" | "verify" | "disk" | "cancelled" | "failed", string>,
+      quit: "It did not install when Thoth quit, so you still have the version you had. Try again, or download it from the website.",
+    } as Record<"offline" | "verify" | "disk" | "cancelled" | "failed" | "quit", string>,
     /** Said politely at the start, each quarter, and the end of a download (never for every chunk). */
     announceProgress: (version: string, percent: number) => `Downloading Thoth ${version}: ${percent}%`,
     announceReady: (version: string) => `Thoth ${version} is ready. Restart to use it.`,
@@ -734,6 +769,22 @@ export const en = {
       off: "The links are removed.",
       failed: (message: string) => `Could not link the skills: ${message}`,
     },
+    terminal: {
+      title: "Terminal",
+      toggle: "Use Thoth from the terminal",
+      hint: "Adds the thoth command, for you and for scripts and agents without MCP. Thoth asks once whether to let “Thoth CLI” read your notes, and every page change it makes waits for your review.",
+      linked: (path: string) => `Added ${path}, a link to Thoth's thoth command.`,
+      copied: (path: string) => `Copied Thoth's thoth command to ${path}.`,
+      added: (folder: string) => `Added ${folder} to your PATH, for you only. Open a new terminal to use thoth.`,
+      already: (path: string) => `thoth is already there: ${path}.`,
+      madeFolder: (folder: string) => `Made the folder ${folder}.`,
+      removed: (path: string) => `Removed ${path}.`,
+      removedPath: (folder: string) => `Removed ${folder} from your PATH.`,
+      nothing: "Nothing to remove: Thoth had not added thoth.",
+      notOnPath: (profile: string) => `Your terminal does not look in ~/.local/bin yet. Add this line to ${profile}, then open a new terminal:`,
+      failed: (message: string) => `Could not change it: ${message}`,
+      unavailable: "This copy of Thoth has no thoth command. The installed app has it.",
+    },
     folderPrompt: {
       title: "Which folder should agents use for memory?",
       body: (space: string) =>
@@ -834,9 +885,11 @@ export const en = {
     checking: "Checking…",
     signInWithToken: "Sign in with token",
     signOutTitle: (server: string) => `Sign out of ${server}?`,
-    signOutBody: "You can sign in again at any time. Pages on the server are not changed, and nothing in your Private Space is touched.",
+    signOutBody: "Its workspace tabs close on this computer. You can sign in again at any time. Pages on the server are not changed, and nothing in your Private Space is touched.",
+    /** Sign out or Remove, when a page on screen could not be saved first. */
+    notSaved: "A page that is open could not be saved, so nothing was signed out. Save it or close its tab, then try again.",
     removeTitle: (server: string) => `Remove ${server}?`,
-    removeBody: "Thoth signs you out of this server and forgets it. Pages on the server are not changed, and nothing in your Private Space is touched.",
+    removeBody: "Thoth signs you out of this server, closes its workspace tabs and forgets it. Pages on the server are not changed, and nothing in your Private Space is touched.",
     keepIt: "Keep it",
     removeServer: "Remove server",
     suggested: "Suggested",
@@ -1346,16 +1399,9 @@ export const en = {
 
   wizard: {
     region: "Import",
-    titles: {
-      source: "Choose a source",
-      instructions: "Prepare your export",
-      pick: "Pick the export",
-      preview: "Preview",
-      destination: "Destination",
-      options: "Options",
-      run: "Importing",
-      report: "Report",
-    } satisfies Record<Step, string>,
+    /** The step line (DECISIONS.md, Import): five steps in this order. */
+    steps: { source: "Source", scan: "Scan", where: "Where", run: "Import", done: "Done" } satisfies Record<Step, string>,
+    stepsLabel: "Steps",
     stepOf: (step: number, total: number) => `Import notes · Step ${step} of ${total}`,
     /** The default destination: `<parent>/<the source's name>`, or `untitled` when its name is all generated IDs. */
     folders: { parent: "Imports", untitled: (system: string, date: string) => `${system} import ${date}` },
@@ -1365,106 +1411,123 @@ export const en = {
     backToStart: "Back to start",
 
     source: {
-      question: "Where are your notes coming from?",
-      hints: { notion: "A Markdown & CSV export (ZIP, or the folder once extracted).", obsidian: "A vault folder, or a ZIP of one." } satisfies Record<System, string>,
+      title: "Choose a source",
+      lede: "Pick what to import. Thoth copies it into this Private Space. The originals are only read, never changed.",
+      question: "Import from",
+      names: { notion: "Notion export", obsidian: "Obsidian vault or Markdown folder" } satisfies Record<System, string>,
+      hints: { notion: "The export from Notion, as Markdown & CSV: the ZIP, or its folder once extracted.", obsidian: "A vault, a Bear export, or any folder of .md files." } satisfies Record<System, string>,
+      ready: "Get it ready.",
+      how: {
+        notion: "In Notion, open Settings, then Export all workspace content. Choose Markdown & CSV and include subpages. Keep the ZIP as it is, or pick the folder once extracted.",
+        obsidian: "Pick the folder itself. Subfolders come in as folders, and every file comes along, pictures and PDFs too. From Obsidian: close it first, or let it finish syncing. Its settings and plugin code are not imported.",
+      } satisfies Record<System, string>,
+      bear: "From Bear? Select all notes, choose File › Export Notes › Markdown, then pick the folder it makes.",
+      zip: "Choose ZIP file",
+      folder: "Choose folder",
+      scanning: "Scanning… Nothing is imported yet.",
       unfinished: "Unfinished imports",
-      state: { cancelled: "Cancelled", failed: "Failed with errors", interrupted: "Interrupted" },
+      state: { cancelled: "Stopped", failed: "Failed with errors", interrupted: "Interrupted" },
       progress: (done: number, total: number, into: string) => `${done} of ${total} items imported into ${into}`,
       topLevel: "the top level",
       resume: "Resume",
       resumeLabel: (source: string) => `Resume import of ${source}`,
     },
 
-    how: {
-      notion: {
-        title: "Export from Notion",
-        steps: [
-          "In Notion, open Settings, then Export all workspace content (or use the ... menu on one page and choose Export).",
-          "Choose the format Markdown & CSV. Include subpages, and include databases as CSV.",
-          "Notion emails or downloads a ZIP. Keep the ZIP as it is. You can also extract it and pick the folder.",
-        ],
-        note: "Notion does not recreate your workspace from an export, so expect a best-effort migration. The preview shows what will and will not carry over.",
-      },
-      obsidian: {
-        title: "Prepare an Obsidian vault",
-        steps: [
-          "Close Obsidian, or at least let it finish syncing, so files are not changing while Thoth reads them.",
-          "Pick the vault folder itself (the one that contains your notes and the .obsidian folder), or a ZIP of it.",
-          "You do not need to copy anything. Thoth reads the vault and never changes it.",
-        ],
-        note: "Obsidian settings and plugin code are not imported. Plugin syntax such as Dataview is kept as plain text.",
-      },
-    } satisfies Record<System, { title: string; steps: string[]; note: string }>,
-    ready: "I have it ready",
-
-    pick: {
-      title: { notion: "Choose your Notion export", obsidian: "Choose your Obsidian vault" } satisfies Record<System, string>,
-      note: "Thoth will scan it and show a preview. Nothing is imported or changed yet.",
-      zip: "Choose ZIP file",
-      folder: "Choose folder",
-      scanning: "Scanning and validating the source…",
-    },
-
     preview: {
-      /** "Preview of <name>" */
-      of: "Preview of ",
+      title: (name: string) => `What’s in “${name}”`,
+      lede: "Thoth read it. Nothing is imported yet.",
       contents: "Import contents",
       stats: { pages: "pages", folders: "folders", attachments: "attachments", databases: "databases / CSV", skipped: "skipped" },
       links: "Links",
       linkStats: { resolved: "resolved", unresolved: "unresolved", ambiguous: "ambiguous", external: "external" },
-      already: (count: number, where: string) => `This exact content was already imported ${times(count)} (into ${where}). Importing again creates separate copies.`,
+      already: (count: number, where: string) => `This exact content was already imported ${times(count)} (into ${where}). Importing again makes separate copies.`,
       duplicates: (n: number) => `Duplicate titles (${n})`,
       duplicatesNote: "Pages sharing a title are never merged. Each is kept as its own file.",
       pagesCount: (n: number) => `${n} pages`,
-      collisions: (n: number) => `Name collisions (${n})`,
-      collisionsNote: "These would clash with an existing file or each other. The destination step decides whether they are renamed or skipped.",
+      /** The three kinds of what the scan found, each with what Thoth does about it. */
+      kinds: { skip: "Won’t be imported", change: "Comes in differently", info: "Good to know" } satisfies Record<WarningKind, string>,
       warnings: "Warnings",
-      noWarnings: "No warnings.",
+      noWarnings: "No problems found.",
       andMore: (n: number) => `and ${n} more`,
+      files: "Which files",
       safe: "Your source is only read. Thoth never changes, moves or deletes it.",
-      another: "Choose another source",
     },
 
-    destination: {
-      question: "Where should the imported pages go?",
-      privateNote: "Files stay on your computer as Markdown.",
-      workspace: "Workspace",
-      later: "Coming later",
-      folder: "Folder inside your Private Space (leave empty for the top level)",
-      ok: "Imported files are added here. Nothing existing is overwritten.",
+    where: {
+      title: "Where should it go?",
+      lede: "Thoth always makes something new, so nothing already here is changed.",
+      question: "Where it goes",
+      folder: { title: (space: string) => `A new folder in ${space}`, hint: "Recommended. It sits in the sidebar with your other pages." },
+      space: { title: "A new Private Space", hint: "Its own folder on this computer, with its own sidebar." },
+      name: "Folder name",
+      needName: "Give it a name.",
       reserved: "The .thoth folder is reserved for Thoth.",
-      invalid: "That is not a valid folder path inside your Private Space.",
-    },
-
-    options: {
-      question: "If a file with the same name already exists",
-      rename: { title: "Keep both (rename the new one)", hint: "The imported file gets a number added. Nothing is overwritten." },
-      skip: { title: "Skip it", hint: "The existing file stays and the imported one is not added." },
-      identity: "Add identity frontmatter to imported pages",
-      identityHint: "Writes a thoth_id and where the page came from (thoth_source) at the top of each imported page. It keeps links and re-imports stable, and shows up as a small metadata block in the Markdown file. The source itself is never changed.",
+      invalid: "That is not a valid folder name.",
+      checking: "Checking the name…",
+      goesTo: (path: string) => `Pages go into ${path}.`,
+      taken: (want: string, final: string) => `Something called “${want}” is already there. Thoth never adds to it, so this import goes into “${final}”.`,
+      pickSpace: "Choose an empty folder…",
+      pickAnother: "Choose another folder…",
+      spaceNone: "Choose an empty folder for the new Private Space. The folder picker can make a new one.",
+      spaceAt: (path: string) => `A new Private Space in ${path}.`,
+      notEmpty: "That folder already has files in it. Thoth never adds to it, so choose an empty folder, or make a new one in the picker.",
+      identity: "Add a Thoth ID to each page",
+      identityHint: "A small block at the top of each imported page, so links and a later import stay stable. The originals are not changed.",
+      start: (name: string) => `Import into “${name}”`,
+      startPlain: "Import",
       preparing: "Preparing…",
-      start: "Start import",
     },
 
     run: {
-      title: "Importing",
-      cancelling: "Cancelling…",
+      title: "Importing…",
+      cancelling: "Stopping…",
+      lede: (where: string) => `Copying into ${where}. The originals are only read.`,
       phases: { staging: "Reading and converting", verifying: "Verifying", committing: "Adding to your Private Space" } satisfies Record<Phase, string>,
       waiting: "waiting",
       errors: (n: number) => `Items with errors (${n})`,
-      note: "You can cancel at any time. Cancelling keeps what was already added, and you can resume later.",
-      cancel: "Cancel import",
+      note: "You can stop at any time. What’s already imported stays, and you can import the rest later.",
+      stop: "Stop",
+    },
+
+    /** Leaving the screen while an import runs (DECISIONS.md, Import): asked first, Keep importing has focus. */
+    leave: {
+      title: "Stop importing?",
+      body: (where: string) => `What’s imported so far stays in ${where}. You can import the rest later.`,
+      keep: "Keep importing",
+      stop: "Stop",
     },
 
     report: {
-      headline: { completed: "Import complete", cancelled: "Import cancelled", failed: "Import finished with errors", other: "Import finished" },
+      headline: { completed: "Import done", failed: "Import finished with errors", other: "Import finished" },
+      partial: (done: number, total: number) => `Imported ${done} of ${total} items`,
+      lede: (where: string) => `The pages are in ${where}.`,
       results: "Import results",
       stats: { pages: "pages imported", attachments: "attachments", databases: "databases / CSV", skipped: "skipped", failed: "failed", warnings: "warnings" },
       failedItems: "Failed items",
+      notYet: (n: number) => (n === 1 ? "1 item was not imported. You can import it now." : `${n} items were not imported. You can import them now.`),
       links: (resolved: number, unresolved: number, ambiguous: number) => `Links: ${resolved} resolved, ${unresolved} unresolved, ${ambiguous} ambiguous.`,
       safe: "Your source was only read. It was not changed, moved or deleted.",
+      again: "Import something else",
+      other: (n: number) => `Import the other ${n}`,
       openLabel: (folder: string | null) => `Open imported folder ${folder ?? "(top level)"}`,
       open: (name: string | null) => `Open ${name === null ? "imported pages" : `“${name}”`}`,
+      openSpace: (name: string) => `Open “${name}”`,
+      space: (name: string) => `the new Private Space “${name}”`,
+    },
+
+    /** "Remove what was imported" (asks first) and Undo after Done: one for the whole import; pages edited since stay. */
+    undo: {
+      remove: "Remove what was imported…",
+      title: (n: number) => (n === 1 ? "Remove the imported item?" : `Remove the ${n} imported items?`),
+      body: (where: string) => `Thoth takes out only what this import added to ${where}. Pages you edited since stay. Your other pages and the source are not touched.`,
+      keep: "Keep them",
+      confirm: (n: number) => (n === 1 ? "Remove 1 item" : `Remove ${n} items`),
+      done: (n: number, where: string) => (n === 1 ? `Imported 1 item into ${where}.` : `Imported ${n} items into ${where}.`),
+      undo: "Undo",
+      working: "Taking out the import…",
+      removed: (n: number) => (n === 1 ? "Took out 1 imported item." : `Took out ${n} imported items.`),
+      kept: (names: string[], more: number) => `${names.length + more === 1 ? "A page you edited since stays" : "Pages you edited since stay"}: ${names.map((n) => `“${n}”`).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`,
+      failed: (message: string) => `The import could not be taken out: ${message}`,
     },
 
     /** Explanations for the warning codes the importers and pipeline emit. */

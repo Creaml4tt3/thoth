@@ -1291,16 +1291,20 @@ export class Vault {
       const stat = await this.fs.stat(normalized);
       if (!stat) return;
       if (stat.kind !== "directory") throw new Error(`"${normalized}" is not a folder`);
-      const empty = async (dir: string): Promise<boolean> => {
+      const folders: string[] = [];
+      const metadata: string[] = [];
+      const collect = async (dir: string): Promise<void> => {
         for (const entry of await this.fs.list(dir)) {
-          if (entry.kind === "directory") {
-            if (!(await empty(`${dir}/${entry.name}`))) return false;
-          } else if (!(entry.kind === "file" && entry.name === ".DS_Store")) return false;
+          const child = `${dir}/${entry.name}`;
+          if (entry.kind === "directory") await collect(child);
+          else if (entry.kind === "file" && entry.name === ".DS_Store") metadata.push(child);
+          else throw new Error("Folder is not empty");
         }
-        return true;
+        folders.push(dir);
       };
-      if (!(await empty(normalized))) throw new Error("Folder is not empty");
-      await this.fs.remove(normalized);
+      await collect(normalized);
+      for (const file of metadata) await this.fs.remove(file, { only: "file" });
+      for (const dir of folders) await this.fs.remove(dir, { only: "empty-directory" });
       await this.reindexAfterChange();
     });
   }

@@ -1323,6 +1323,22 @@ fn a_shared_workspaces_team_memory_is_reached_through_a_window_and_never_forgott
 }
 
 #[test]
+fn the_cli_can_only_target_private_spaces() {
+    let f = fixture(fast());
+    ready(&f, "Thoth CLI");
+    f.relay.configure(&json!({ "workspaces": [{ "server": "srv_1", "workspace": "ws_1", "name": "Studio" }] }), &[]).unwrap();
+    let call = |tool, args| ask(&socket(&f), "Thoth CLI", tool, args);
+    let hidden = call("remember", json!({ "space": "Studio", "text": "Put blockers first.", "kind": "preference" }));
+    let unknown = call("remember", json!({ "space": "Unknown", "text": "Put blockers first.", "kind": "preference" }));
+    assert_eq!(error_code(&hidden), "NO_SPACE");
+    assert_eq!(hidden, unknown);
+    assert!(!hidden.to_string().contains("Studio"));
+    assert_eq!(error_code(&call("recall", json!({ "space": "Studio" }))), "NO_SPACE");
+    assert!(!tools_asked(&f).iter().any(|tool| tool.starts_with("team_")));
+    assert_eq!(call("recall", json!({ "space": "Notes" }))["ok"], true);
+}
+
+#[test]
 fn a_window_learns_the_name_agents_use_for_its_private_space() {
     let f = fixture(fast());
     // Not shared yet.

@@ -197,7 +197,7 @@ export interface Commands {
   /** With `replaceHash`, `to` is replaced only while it still has that SHA-256 (else `CONFLICT`), checked and renamed as one step. */
   /** `by`: who is writing, for the page's history (ADR-0059); "outside" and "first" are refused. */
   "fs.rename": { args: { vault: string; from: string; to: string; noReplace: boolean; replaceHash?: string; by?: Writer }; result: null };
-  "fs.remove": { args: { vault: string; path: string }; result: null };
+  "fs.remove": { args: { vault: string; path: string; only?: "file" | "empty-directory" }; result: null };
 
   "sql.exec": { args: { vault: string; sql: string }; result: null };
   "sql.run": { args: { vault: string; sql: string; params: WireValue[] }; result: { changes: number } };
@@ -324,7 +324,7 @@ export interface Commands {
    */
   "update.check": { args: { force?: boolean }; result: UpdateCheck };
   /** The person's choice for the notice, after applying `notify` (on or off) and `skip` (a version to skip; `null` forgets it). */
-  "update.settings": { args: { notify?: boolean; install?: boolean; skip?: string | null }; result: UpdateSettings };
+  "update.settings": { args: { notify?: boolean; install?: boolean; installOnQuit?: boolean; skip?: string | null }; result: UpdateSettings };
   // ---- In-app updates (ADR-0034). Desktop only: the host downloads, checks the signature and installs, after Update.
   /** Update was clicked: starts the download (or joins the one going). Progress comes as `update.progress` events. */
   "update.install": { args: Record<string, never>; result: InstallState };
@@ -422,6 +422,8 @@ export interface Commands {
   "mcp.skillLinks": { args: { root: string; on?: boolean }; result: SkillLinksReport };
   /** The name agents use for this window's shared Private Space now, and how many they see. `NOT_FOUND` when not shared. */
   "mcp.spaceLabel": { args: { root: string }; result: { label: string; shared: number } };
+  /** "Use Thoth from the terminal" (ADR-0064): `thoth` on the user's PATH (`on`), or off it; without `on`, what is there. */
+  "mcp.terminal": { args: { on?: boolean }; result: TerminalReport };
   "mcp.memoryHistory": { args: { id?: string }; result: { changes: MemoryHistoryChange[] } | MemoryHistoryText };
   /** Every proposed change remembered (no page text), oldest first, and how many wait for review. */
   "mcp.proposals": { args: Record<string, never>; result: { proposals: ConnectedAppProposal[]; open: number } };
@@ -489,19 +491,22 @@ export interface UpdateInfo {
   skipped: boolean;
   /** Update downloads and installs it in the app (ADR-0034). False: Download opens the downloads page, as before. */
   inApp?: boolean;
+  /** "Install updates when you quit" (ADR-0063): this check started its download in the background. */
+  background?: boolean;
 }
 
 /** Why an update did not install (ADR-0034). Each keeps the Download button. */
-export type InstallFailure = "offline" | "verify" | "disk" | "cancelled" | "failed";
+export type InstallFailure = "offline" | "verify" | "disk" | "cancelled" | "failed" | "quit";
 
 /**
  * The update of the running app (ADR-0034). `ready.installed`: in place, a restart starts it (macOS, the AppImage);
- * false: the installer runs at restart (Windows).
+ * false: the installer runs at restart (Windows). `ready.onQuit`: "Install updates when you quit" installs it as Thoth
+ * quits (ADR-0063). `failed` with `quit`: the last quit was to install it and this start is still the old version.
  */
 export type InstallState =
   | { phase: "idle" }
   | { phase: "downloading"; received: number; total?: number }
-  | { phase: "ready"; version: string; installed: boolean }
+  | { phase: "ready"; version: string; installed: boolean; onQuit?: boolean }
   | { phase: "failed"; reason: InstallFailure }
   | { phase: "restarting" };
 
@@ -562,6 +567,10 @@ export interface UpdateSettings {
   install?: boolean;
   /** Whether this copy can update itself (the switch shows only then). */
   canInstall?: boolean;
+  /** "Install updates when you quit" (ADR-0063); off by default. */
+  installOnQuit?: boolean;
+  /** Whether this system can install an update quietly as Thoth quits (not the MSI). */
+  canInstallOnQuit?: boolean;
   /** The version the person skipped, if any. */
   skipped: string | null;
   /** When the last request was made (Unix seconds), if one was. */
@@ -671,6 +680,24 @@ export interface OpenedFileInfo {
   folder: string;
   mtimeMs: number;
   size: number;
+}
+
+/**
+ * `thoth` on PATH (`mcp.terminal`). `how`: `link` (`~/.local/bin/thoth`, macOS and Linux), `copy` (the same place,
+ * Linux AppImage) or `path` (the app's folder in the user's PATH, Windows). `path` is that link, copy or folder.
+ * `changed` (after a switch): what was done. `onPath` false: `line` is what to add to `profile`. `available` false:
+ * this copy of Thoth has no `thoth` (a development build).
+ */
+export interface TerminalReport {
+  available: boolean;
+  on?: boolean;
+  how?: "link" | "copy" | "path";
+  path?: string;
+  changed?: "linked" | "copied" | "added" | "already" | "removed" | "nothing";
+  madeFolder?: boolean;
+  onPath?: boolean;
+  profile?: string;
+  line?: string;
 }
 
 /** What `mcp.skillLinks` did: the skills linked, those not linked (a file or folder of that name was there), and where. */

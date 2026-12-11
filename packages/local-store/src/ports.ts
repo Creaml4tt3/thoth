@@ -36,9 +36,12 @@ export type Writer =
   | { kind: "app"; app: string; via: "memory" | "proposal" | "assistant" }
   | { kind: "import" }
   | { kind: "transfer" }
-  | { kind: "restore"; from: number; at: number }
+  /** `undo`: the Undo of a Bring back or Go back (the host then keeps the edits since as `beforeUndo`). */
+  | { kind: "restore"; from: number; at: number; undo?: true }
   | { kind: "outside"; closed: boolean }
-  | { kind: "first" };
+  | { kind: "first" }
+  /** Your edits since a Bring back or Go back, kept by its Undo. Only the host writes it. */
+  | { kind: "beforeUndo" };
 
 export interface VaultFs {
   /**
@@ -68,7 +71,8 @@ export interface VaultFs {
    * history (ADR-0059); a port without history ignores it.
    */
   rename(from: string, to: string, options?: { noReplace?: boolean; replaceHash?: string; by?: Writer }): Promise<void>;
-  remove(path: string): Promise<void>;
+  /** With `only`, remove a single entry of the specified kind without descending into it. */
+  remove(path: string, options?: { only?: "file" | "empty-directory" }): Promise<void>;
 }
 
 export type SqlValue = string | number | bigint | null | Uint8Array;

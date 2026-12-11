@@ -1,7 +1,9 @@
 import type { ImportManifest, ImportPreview } from "@thoth/importer-core";
+import type { ImportWarning } from "@thoth/domain";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { useDesktopStrings } from "../../../strings/index.ts";
-import { describeWarning, SEVERITY_ORDER } from "../warnings.ts";
+import { describeWarning, SEVERITY_ORDER, WARNING_KINDS, warningKind, type WarningKind } from "../warnings.ts";
+import type { Guard } from "../guard.ts";
 
 export interface WarningGroup {
   code: string;
@@ -10,10 +12,10 @@ export interface WarningGroup {
   examples: { sourcePath?: string | undefined; message: string }[];
 }
 
-/** Groups every warning in a manifest (and source rejections) by code, worst severity first. */
-export function groupWarnings(manifest: ImportManifest): WarningGroup[] {
+/** Groups warnings by code, worst severity first. */
+export function groupWarnings(warnings: readonly ImportWarning[]): WarningGroup[] {
   const groups = new Map<string, WarningGroup>();
-  for (const w of [...manifest.warnings, ...manifest.items.flatMap((i) => i.warnings)]) {
+  for (const w of warnings) {
     const g = groups.get(w.code) ?? { code: w.code, severity: w.severity, count: 0, examples: [] };
     g.count++;
     if (SEVERITY_ORDER[w.severity]! < SEVERITY_ORDER[g.severity]!) g.severity = w.severity;
@@ -22,6 +24,9 @@ export function groupWarnings(manifest: ImportManifest): WarningGroup[] {
   }
   return [...groups.values()].sort((a, b) => SEVERITY_ORDER[a.severity]! - SEVERITY_ORDER[b.severity]! || b.count - a.count);
 }
+
+/** Every warning in a manifest (and source rejections). */
+export const manifestWarnings = (manifest: ImportManifest): ImportWarning[] => [...manifest.warnings, ...manifest.items.flatMap((i) => i.warnings)];
 
 export function Stat({ label, value }: { label: string; value: number }) {
   return (
@@ -34,18 +39,16 @@ export function Stat({ label, value }: { label: string; value: number }) {
 
 export function WarningList({ groups }: { groups: WarningGroup[] }) {
   const w = useDesktopStrings().wizard;
-  if (groups.length === 0) return <p className="muted">{w.preview.noWarnings}</p>;
   return (
     <ul className="wz-warnings">
       {groups.map((g) => {
         const info = describeWarning(g.code, w);
         return (
           <li key={g.code} data-severity={g.severity}>
+            <b>{info.title}</b> <span className="badge badge-muted">{g.count}</span>
+            <p>{info.explanation}</p>
             <details>
-              <summary>
-                <b>{info.title}</b> <span className="badge badge-muted">{g.count}</span> <span className="mono muted">{g.code}</span>
-              </summary>
-              <p>{info.explanation}</p>
+              <summary>{w.preview.files}</summary>
               <ul className="wz-examples">
                 {g.examples.map((e, i) => (
                   <li key={i} className="mono">
@@ -63,18 +66,36 @@ export function WarningList({ groups }: { groups: WarningGroup[] }) {
   );
 }
 
-/** Step 5: what the scan found. */
-export function Preview({ preview, manifest, onBack, onNext }: { preview: ImportPreview; manifest: ImportManifest; onBack(): void; onNext(): void }) {
+/** What the scan found, as its three kinds: what won't come in, what comes in differently, and what is good to know. */
+export function WarningKinds({ warnings, extra }: { warnings: readonly ImportWarning[]; extra?: Partial<Record<WarningKind, string>> }) {
+  const w = useDesktopStrings().wizard;
+  const groups = groupWarnings(warnings);
+  const by = (kind: WarningKind) => groups.filter((g) => warningKind(g.code, g.severity) === kind);
+  const shown = WARNING_KINDS.filter((kind) => by(kind).length > 0 || extra?.[kind]);
+  if (shown.length === 0) return <p className="muted">{w.preview.noWarnings}</p>;
+  return (
+    <>
+      {shown.map((kind) => (
+        <section key={kind} className="wz-kind" data-kind={kind} aria-labelledby={`wz-kind-${kind}`}>
+          <h4 id={`wz-kind-${kind}`} className="label">
+            {w.preview.kinds[kind]}
+          </h4>
+          {extra?.[kind] && <p className="muted">{extra[kind]}</p>}
+          {by(kind).length > 0 && <WarningList groups={by(kind)} />}
+        </section>
+      ))}
+    </>
+  );
+}
+
+/** Step 2, Scan: what the scan found. Nothing is written yet. */
+export function Preview({ preview, manifest, onBack, onNext, guard }: { preview: ImportPreview; manifest: ImportManifest; onBack(): void; onNext(): void; guard: Guard }) {
   const w = useDesktopStrings().wizard;
   const t = w.preview;
-  const groups = groupWarnings(manifest);
   const { links } = preview;
   return (
     <div className="wz-step">
-      <h3 className="wz-q">
-        {t.of}
-        <span className="wz-name">{preview.sourceLabel}</span>
-      </h3>
+      <p className="muted">{t.lede}</p>
       <div className="wz-stats" role="group" aria-label={t.contents}>
         <Stat label={t.stats.pages} value={preview.pages} />
         <Stat label={t.stats.folders} value={preview.folders} />
@@ -98,41 +119,13 @@ export function Preview({ preview, manifest, onBack, onNext }: { preview: Import
           {t.already(preview.previousImports.length, preview.previousImports.map((p) => p.destinationRoot || w.source.topLevel).join(", "))}
         </p>
       )}
-      {preview.duplicateTitles.length > 0 && (
-        <section aria-labelledby="wz-dups">
-          <h4 id="wz-dups" className="label">
-            {t.duplicates(preview.duplicateTitles.length)}
-          </h4>
-          <p className="muted">{t.duplicatesNote}</p>
-          <ul className="wz-examples">
-            {preview.duplicateTitles.slice(0, 5).map((d) => (
-              <li key={d.title}>
-                <b>{d.title}</b> <span className="muted mono">{t.pagesCount(d.sourcePaths.length)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {preview.collisions.length > 0 && (
-        <section aria-labelledby="wz-coll">
-          <h4 id="wz-coll" className="label">
-            {t.collisions(preview.collisions.length)}
-          </h4>
-          <p className="muted">{t.collisionsNote}</p>
-        </section>
-      )}
-      <section aria-labelledby="wz-warn">
-        <h4 id="wz-warn" className="label">
-          {t.warnings}
-        </h4>
-        <WarningList groups={groups} />
-      </section>
+      <WarningKinds warnings={manifestWarnings(manifest)} {...(preview.duplicateTitles.length > 0 ? { extra: { info: `${t.duplicates(preview.duplicateTitles.length)}. ${t.duplicatesNote}` } } : {})} />
       <p className="wz-safe">{t.safe}</p>
       <div className="wz-actions">
-        <Button variant="quiet" onClick={onBack}>
-          {t.another}
+        <Button variant="quiet" onClick={guard(onBack)}>
+          {w.back}
         </Button>
-        <Button variant="primary" onClick={onNext}>
+        <Button variant="primary" onClick={guard(onNext)}>
           {w.continue}
         </Button>
       </div>

@@ -59,8 +59,13 @@ export function importFolderName(sourceLabel: string, system: ImportProvider["sy
 
 /** `Imports/<name>` (`parent`), with " (2)", " (3)"… appended when that folder already exists in the vault. */
 export async function defaultImportRoot(existing: (path: string) => Promise<boolean>, name: string, parent: string = ENGLISH_FOLDER_NAMES.parent): Promise<string> {
+  return freeImportRoot(existing, `${parent}/${name}`);
+}
+
+/** `root` when nothing in the vault has that name, else `root (2)`, `root (3)`…: an import never adds to what is there. */
+export async function freeImportRoot(existing: (path: string) => Promise<boolean>, root: string): Promise<string> {
   for (let n = 1; ; n++) {
-    const candidate = `${parent}/${n === 1 ? name : `${name} (${n})`}`;
+    const candidate = n === 1 ? root : `${root} (${n})`;
     if (!(await existing(candidate))) return candidate;
   }
 }

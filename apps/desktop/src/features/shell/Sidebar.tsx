@@ -33,6 +33,7 @@ import { showWaiting, useWaiting } from "./waiting.ts";
 import type { WorkspacePageRef } from "@thoth/app-ui/workspace/directory.ts";
 import type { TransferTarget } from "../transfer/TransferDialog.tsx";
 import type { SidebarHidden } from "@thoth/app-ui/ui/sidebar-hidden.ts";
+import type { Space } from "../../app/tabs-store.ts";
 
 interface Props {
   /** Whether the whole sidebar is hidden, and its Hide button (`sidebar-hidden.ts`). */
@@ -63,6 +64,8 @@ interface Props {
   onHome(): void;
   /** Opens another Private Space in this window, from the switcher (0.2.6). */
   onSwitch(root: string): void;
+  /** Shows this Private Space (null) or a workspace, from the switcher (O5). */
+  onSpace(space: Space): void;
   /** Shows Home (the new-tab view) in the current tab, and whether the current tab shows it (spec 5.2). */
   onHomeView(): void;
   homeOpen: boolean;
@@ -150,9 +153,10 @@ function ViewSwitch({ label, views }: { label: string; views: readonly View[] })
  * The sidebar (spec 5.2): the space button, search and the Home / Timeline / Board switch at the top and the bell and
  * gear at the bottom, which stay put, and between them the sections in the order the person chose (SidebarSections.tsx):
  * the Private Space's page tree under "Pages" with its Local badge and New page button, and one section per server.
+ * With a workspace on screen (O5) the tree is that workspace's alone.
  */
-export function Sidebar({ hidden, favorites, pages, current, currentRemote = null, currentRun = null, onSearch, onNewPage, onPageFromPdf, onTransfer, notificationsOpen, onNotificationsOpen, onHome, onSwitch, onHomeView, homeOpen, onTimeline, timelineOpen, onBoard, boardOpen }: Props) {
-  const { connection, reveal, openSettings, vault, agents, askAssistant, notifications, openNotification, servers } = useSession();
+export function Sidebar({ hidden, favorites, pages, current, currentRemote = null, currentRun = null, onSearch, onNewPage, onPageFromPdf, onTransfer, notificationsOpen, onNotificationsOpen, onHome, onSwitch, onSpace, onHomeView, homeOpen, onTimeline, timelineOpen, onBoard, boardOpen }: Props) {
+  const { connection, reveal, openSettings, vault, agents, askAssistant, notifications, openNotification, servers, space } = useSession();
   const t = useDesktopStrings().shell;
   const ttree = useStrings().tree;
   const tt = useDesktopStrings().transfer;
@@ -360,13 +364,13 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
           children: <FavoritesList items={favorites.items} onOpen={favorites.open} onMove={favorites.move} onRemove={favorites.remove} scroller={() => document.querySelector<HTMLElement>(".sidebar .tree-wrap")} />,
         }
       : null;
-  const serverSections = useServerSections(currentRemote, onTransfer);
+  const serverSections = useServerSections(currentRemote, onTransfer, space);
   const agentsSection = useAgentsSection(currentRun);
 
   return (
     <aside ref={hidden.sidebarRef} className="sidebar" aria-label={t.sidebar} inert={hidden.hidden} aria-hidden={hidden.hidden || undefined}>
       <div className="ws">
-        <SpaceSwitcher onHome={onHome} onSwitch={onSwitch} sidebar={hidden} />
+        <SpaceSwitcher onHome={onHome} onSwitch={onSwitch} onSpace={onSpace} sidebar={hidden} />
         <IconButton ref={hidden.hideRef} icon="sidebar" label={hideLabel} shortcut="sidebar.toggle" onClick={() => hidden.setHidden(true)} />
       </div>
       {/* No aria-label: the name is the visible text, so speech users can say what they see (WCAG 2.5.3). */}
@@ -384,7 +388,8 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
         ]}
       />
       <nav aria-label={t.pages} className="tree-wrap">
-        <SidebarSections root={connection.root} sections={[...(favoritesSection ? [favoritesSection] : []), privateSection, ...serverSections, ...(agentsSection ? [agentsSection] : [])]} />
+        {/* A workspace on screen (O5) has the tree to itself: its section replaces the Private Space's and the others. */}
+        <SidebarSections root={connection.root} sections={[...(favoritesSection ? [favoritesSection] : []), ...(space === null ? [privateSection, ...serverSections, ...(agentsSection ? [agentsSection] : [])] : serverSections)]} />
       </nav>
       <PendingTransfers />
       <div className="side-actions">

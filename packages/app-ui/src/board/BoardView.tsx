@@ -8,9 +8,10 @@
  *   suggestion pins it. Drag a note to move it (it lifts, then wobbles once unless reduced motion is on); arrow keys move
  *   the selected one 8 px (Shift: 40). Without `actions.move` (the Overview) a move lasts for the session only.
  * - Drag the paper or scroll to pan; Ctrl/Cmd+scroll or pinch zooms around the pointer; + / - / 0 on the board.
- * - With `actions.drawLink`, dragging from a note's pin pulls a string to the pointer; dropped on another note it links the
- *   two (the source page gets one link line) and snaps taut; anywhere else it lets go. "Link to…" in the note's menu
- *   does the same from the keyboard, choosing among the other notes on the board. The outcome is announced.
+ * - With `actions.drawLink`, dragging from a note's pin pulls a string to the pointer; dropped on another note, the top one
+ *   the screen shows there (a card or toast over it blocks it), it links the two (the source page gets one link line) and
+ *   snaps taut; on its own note nothing happens; anywhere else it says "Nothing to link here". "Link to…" in the note's
+ *   menu does the same from the keyboard, in a picker beside the note. The outcome is announced.
  * - Below 40 % the notes are coloured squares in one SVG and no note is a button; above it only notes in view are.
  * - Every note and every List row has a "…" button that opens the same menu as a right-click or Shift+F10. It stays
  *   28 px on screen at any zoom and is gone below 50 %, where it would cover the note (the keys and right-click stay).
@@ -33,7 +34,7 @@ import type { OpenOptions } from "../tabs/model.ts";
 import { clickOpens } from "../tabs/open-keys.ts";
 import { motionOff } from "../ui/presence.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { Modal } from "../ui/Modal.tsx";
+import { placeBeside } from "../ui/place.ts";
 import { tip } from "../ui/Tooltip.tsx";
 import type { BoardExtra, BoardNote, BoardString } from "./model.ts";
 import { agentMarks, OTHERS, type AgentBadge, type MemoryCard, type MentionString, type TopicArea } from "./memory-model.ts";
@@ -75,6 +76,13 @@ export interface BoardActions {
   reveal?(path: string): void;
   undo?(): void;
   redo?(): void;
+}
+
+/** What a board keeps across remounts (another tab, another board and back): its pan and zoom, selection and List view. */
+export interface BoardKeep {
+  view?: { x: number; y: number; z: number };
+  selected?: string | null;
+  list?: boolean;
 }
 
 export const NOTE_W = 160;
@@ -143,7 +151,13 @@ function stringPath(a: Point, b: Point): string {
 
 const isMenuKey = (e: KeyboardEvent) => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey);
 
-/** Follows a pointer from a pointerdown (captured by the element) until it is released, cancelled or loses capture. */
+/** Every press in progress, so `cancelPresses` can end them. */
+const presses = new Set<() => void>();
+/** Ends every drag, pan and string pull in progress as cancelled: the caller is leaving (a space or screen switch). */
+export function cancelPresses() {
+  for (const cancel of [...presses]) cancel();
+}
+
 /**
  * Follows one press until it ends. `released` is true only for a real pointerup: pointercancel, a lost capture, Esc,
  * the window hidden or left, and the returned cancel (the board going away mid-drag) end it with `released` false.
@@ -162,6 +176,7 @@ function track(start: ReactPointerEvent, onMove: (dx: number, dy: number) => voi
   const end = (released: boolean) => {
     if (ended) return;
     ended = true;
+    presses.delete(cancel);
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", up);
@@ -187,6 +202,7 @@ function track(start: ReactPointerEvent, onMove: (dx: number, dy: number) => voi
   window.addEventListener("keydown", esc, true);
   window.addEventListener("blur", cancel);
   document.addEventListener("visibilitychange", hidden);
+  presses.add(cancel);
   return cancel;
 }
 
@@ -199,6 +215,7 @@ export function BoardView({
   memories,
   bar,
   empty,
+  keep,
 }: {
   label: string;
   notes: BoardNote[];
@@ -210,6 +227,8 @@ export function BoardView({
   bar?: ReactNode;
   /** Said on the board when it has no notes. */
   empty?: string | undefined;
+  /** Read on mount and kept up to date: the caller holds it per board, so a remount shows the board as it was. */
+  keep?: BoardKeep | undefined;
 }) {
   const t = useStrings().board;
   const tm = t.memory;
@@ -235,11 +254,11 @@ export function BoardView({
   const help = useId();
   const region = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(FALLBACK);
-  const [view, setView] = useState<View>({ x: 0, y: 0, z: 1 });
-  const [selected, setSelected] = useState<string | null>(null);
-  const [list, setList] = useState(false);
-  /** The open note menu; `more`: opened from the note's "…" button, which gets focus back. */
-  const [menu, setMenu] = useState<{ path: string; at: Point; more?: boolean } | null>(null);
+  const [view, setView] = useState<View>(() => keep?.view ?? { x: 0, y: 0, z: 1 });
+  const [selected, setSelected] = useState<string | null>(() => keep?.selected ?? null);
+  const [list, setList] = useState(() => keep?.list ?? false);
+  /** The open note menu, and the element it opened from; `more`: opened from the note's "…" button, which gets focus back. */
+  const [menu, setMenu] = useState<{ path: string; at: Point; from: HTMLElement; more?: boolean } | null>(null);
   /** A press on a "…" whose menu was open: that press closed it, so its click must not open it again. */
   const moreWasOpen = useRef(false);
   const root = useRef<HTMLDivElement>(null);
@@ -253,7 +272,8 @@ export function BoardView({
   const pointerFocus = useRef(false);
   /** A keyboard move: keep focus on this note once it is drawn at its new place. */
   const refocus = useRef<string | null>(null);
-  const fitted = useRef(false);
+  const fitted = useRef(keep?.view !== undefined);
+  const listToggle = useRef<HTMLButtonElement>(null);
   const wobbleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** A string being pulled from a pin, in board units. */
   const [draft, setDraft] = useState<{ from: Point; to: Point } | null>(null);
@@ -261,8 +281,15 @@ export function BoardView({
   const snapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [status, setStatus] = useState("");
   const statusTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  /** "Link to…" is open for this note. */
-  const [linkFrom, setLinkFrom] = useState<string | null>(null);
+  /** "Link to…" is open for this note, anchored to what its menu opened from. */
+  const [linkFrom, setLinkFrom] = useState<{ path: string; anchor: HTMLElement } | null>(null);
+  // The view is kept only once fitted: a board left before its notes arrived still fits when it comes back.
+  useEffect(() => {
+    if (!keep) return;
+    if (fitted.current) keep.view = view;
+    keep.selected = selected;
+    keep.list = list;
+  });
 
   const at = (n: BoardNote): Point => {
     if (drag?.path === n.path) return drag;
@@ -373,10 +400,15 @@ export function BoardView({
     focusNote(path); // zoomed below 50 % meanwhile: the note itself
   };
   /** Opens the note's menu under `el` (the note or its "…"), as the keys and right-click do. */
-  const openMenu = (n: BoardNote, el: Element, more = false) => {
+  const openMenu = (n: BoardNote, el: HTMLElement, more = false) => {
     const r = el.getBoundingClientRect();
     setSelected(n.path);
-    setMenu({ path: n.path, at: more ? { x: r.left, y: r.bottom } : { x: r.left + 16, y: r.bottom }, ...(more ? { more } : {}) });
+    setMenu({ path: n.path, at: more ? { x: r.left, y: r.bottom } : { x: r.left + 16, y: r.bottom }, from: el, ...(more ? { more } : {}) });
+  };
+  const onNoteContextMenu = (e: MouseEvent<HTMLElement>, n: BoardNote) => {
+    e.preventDefault();
+    setSelected(n.path);
+    setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY }, from: e.currentTarget });
   };
   /** The "…" of a note or List row: a press never reaches the paper (no pan, no drag) and never pans to show it. */
   const moreButton = (n: BoardNote, style?: CSSProperties) => (
@@ -411,14 +443,15 @@ export function BoardView({
     </button>
   );
 
+  const onBoardKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "z") return;
+    if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return;
+    e.preventDefault();
+    (e.shiftKey ? actions.redo : actions.undo)?.();
+  };
+
   const onRegionKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.altKey && e.key.toLowerCase() === "z") {
-      e.preventDefault();
-      (e.shiftKey ? actions.redo : actions.undo)?.();
-      return;
-    }
-    if (mod || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "Escape" && selected !== null) setSelected(null);
     else if (e.key === "+" || e.key === "=") zoomBy(STEP);
     else if (e.key === "-" || e.key === "_") zoomBy(1 / STEP);
@@ -456,25 +489,35 @@ export function BoardView({
     );
   };
 
-  /** Pulls a string from the note's pin; dropped on another (not missing) note, it links them. */
+  /**
+   * Pulls a string from the note's pin. Dropped, it links to the note on top under the pointer as the screen shows it, so
+   * a card or toast over a note blocks it; dropped on its own note it does nothing; anywhere else it says so.
+   */
   const onPinDown = (e: ReactPointerEvent<HTMLButtonElement>, n: BoardNote) => {
     const p = at(n);
     const from = { x: p.x + NOTE_W / 2, y: p.y };
     const z = view.z;
+    const [sx, sy] = [e.clientX, e.clientY];
     let to = from;
+    let pointer = { x: sx, y: sy };
     endPress.current = track(
       e,
       (dx, dy) => {
         to = { x: from.x + dx / z, y: from.y + dy / z };
+        pointer = { x: sx + dx, y: sy + dy };
         setDraft({ from, to });
       },
       (wasMoved, released) => {
         setDraft(null);
         if (!wasMoved) return;
         dragged.current = true;
-        // The note on top: the last drawn (reading order) under the pointer.
-        const target = released && ordered.findLast((o) => o.path !== n.path && o.state !== "missing" && (({ x, y }) => to.x >= x && to.x <= x + NOTE_W && to.y >= y && to.y <= y + NOTE_H)(at(o)));
-        if (target) link(n.path, target.path, true);
+        if (!released) return;
+        // Only here, once per drop: never on each pointermove (a board of thousands of notes).
+        const hit = document.elementFromPoint?.(pointer.x, pointer.y)?.closest<HTMLElement>(".board-note[data-path]");
+        const target = hit && region.current?.contains(hit) ? byPath.get(hit.dataset.path!) : undefined;
+        if (target?.path === n.path) return;
+        if (target && target.state !== "missing") link(n.path, target.path, true);
+        else announce(t.nothingToLink);
       },
     );
   };
@@ -561,10 +604,7 @@ export function BoardView({
       { id: "open-tab", label: t.openNewTab, disabled: gone, onSelect: () => actions.open(n.path, { newTab: true }) },
     ];
     if (actions.drawLink && !gone)
-      items.push({ id: "link", label: t.linkTo, onSelect: () => {
-        (menu?.more ? focusMore : focusNote)(n.path); // the dialog gives focus back to what had it: the note or its "…"
-        setLinkFrom(n.path);
-      } });
+      items.push({ id: "link", label: t.linkTo, onSelect: () => menu && setLinkFrom({ path: n.path, anchor: menu.from }) });
     for (const d of memories && memoryOf.has(n.path) ? memories.dotted.filter((m) => m.from === n.path) : [])
       items.push({ id: `mention:${d.to}`, label: tm.linkMention(byPath.get(d.to)?.title ?? d.name), onSelect: () => memories!.onLink(d) });
     const { unpin, reveal } = actions;
@@ -572,6 +612,8 @@ export function BoardView({
       items.push({ id: "unpin", label: t.unpin, separator: true, onSelect: () => {
         unpin(n.path);
         announce(t.removed(n.title));
+        // The note may be gone, even the last one: focus stays on the board, where Cmd/Ctrl+Z brings it back.
+        (region.current ?? listToggle.current)?.focus();
       } });
     if (reveal && !gone) items.push({ id: "reveal", label: t.reveal, onSelect: () => reveal(n.path) });
     return items;
@@ -630,7 +672,7 @@ export function BoardView({
       {bar}
       {!list && agentButtons}
       <span className="board-grow" />
-      <button type="button" className="btn btn-sm board-chip" aria-pressed={list} onClick={() => setList(!list)}>
+      <button ref={listToggle} type="button" className="btn btn-sm board-chip" aria-pressed={list} onClick={() => setList(!list)}>
         {t.listView}
       </button>
     </div>
@@ -644,7 +686,13 @@ export function BoardView({
   );
   const emptyNote = empty && <p className="board-empty">{empty}</p>;
   const menuNote = menu && byPath.get(menu.path);
-  const linkNote = linkFrom !== null ? byPath.get(linkFrom) : undefined;
+  const linkNote = linkFrom !== null ? byPath.get(linkFrom.path) : undefined;
+  /** Back to the note or "…" that "Link to…" opened from, or the note itself once that is gone (zoomed, List view). */
+  const backFromLink = () => {
+    if (!linkFrom) return;
+    if (linkFrom.anchor.isConnected) linkFrom.anchor.focus();
+    else focusNote(linkFrom.path);
+  };
   const popups = (
     <>
       {menu && menuNote && (
@@ -659,15 +707,23 @@ export function BoardView({
           }}
         />
       )}
-      {linkNote && (
-        <LinkToDialog
+      {linkNote && linkFrom && (
+        <NotePicker
           title={t.linkToTitle(linkNote.title)}
+          anchor={linkFrom.anchor}
+          filterLabel={t.linkFilter}
+          listLabel={t.linkFilter}
+          none={t.linkNone}
           notes={notes.filter((o) => o.path !== linkNote.path && o.state !== "missing" && !memoryOf.has(o.path))}
           onChoose={(to) => {
+            backFromLink();
             setLinkFrom(null);
             link(linkNote.path, to);
           }}
-          onClose={() => setLinkFrom(null)}
+          onClose={(restore) => {
+            if (restore) backFromLink();
+            setLinkFrom(null);
+          }}
         />
       )}
     </>
@@ -675,7 +731,7 @@ export function BoardView({
 
   if (list) {
     return (
-      <div ref={root} className="board">
+      <div ref={root} className="board" onKeyDown={onBoardKeyDown}>
         {toolbar}
         {hint}
         {emptyNote}
@@ -694,11 +750,7 @@ export function BoardView({
                     e.preventDefault();
                     openMenu(n, e.currentTarget);
                   }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setSelected(n.path);
-                    setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY } });
-                  }}
+                  onContextMenu={(e) => onNoteContextMenu(e, n)}
                 >
                   {n.title}
                 </button>
@@ -787,7 +839,7 @@ export function BoardView({
   const moreAt = (p: Point): CSSProperties => ({ left: p.x + NOTE_W - MORE_INSET, top: p.y + MORE_INSET });
 
   return (
-    <div ref={root} className="board">
+    <div ref={root} className="board" onKeyDown={onBoardKeyDown}>
       {toolbar}
       <div className="board-stage">
         <div
@@ -884,11 +936,7 @@ export function BoardView({
                       onKeyDown={(e) => onNoteKeyDown(e, n)}
                       onFocus={() => onNoteFocus(n)}
                       onBlur={() => setFocused((f) => (f === n.path ? null : f))}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        setSelected(n.path);
-                        setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY } });
-                      }}
+                      onContextMenu={(e) => onNoteContextMenu(e, n)}
                     >
                       {/* The kind, the agent's initial and "check" (or "replaced", "ended") are drawn by CSS from data-text: they are in the label already,
                           and as text they would make the visible words differ from the label (WCAG 2.5.3, Label in Name). */}
@@ -918,11 +966,7 @@ export function BoardView({
                       onKeyDown={(e) => onNoteKeyDown(e, n)}
                       onFocus={() => onNoteFocus(n)}
                       onBlur={() => setFocused((f) => (f === n.path ? null : f))}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        setSelected(n.path);
-                        setMenu({ path: n.path, at: { x: e.clientX, y: e.clientY } });
-                      }}
+                      onContextMenu={(e) => onNoteContextMenu(e, n)}
                     >
                       <span className="board-pin" aria-hidden="true" data-draw={(actions.drawLink && n.state !== "missing") || undefined} />
                       {n.state === "suggested" && <span className="board-plus" aria-hidden="true">+</span>}
@@ -962,38 +1006,97 @@ export function BoardView({
   );
 }
 
-/** "Link to…": a filter box over the other notes on the board; arrows and Enter, or a click, choose one. */
-function LinkToDialog({ title, notes, onChoose, onClose }: { title: string; notes: BoardNote[]; onChoose(path: string): void; onClose(): void }) {
-  const t = useStrings().board;
+/** Picks shown at once; typing narrows them. */
+const PICKER_MAX = 50;
+
+/**
+ * A note picker ("Link to…", Add note) anchored beside what opened it (`placeBeside`), not a modal: it never traps Tab.
+ * Arrows and Enter, or a click, choose. Esc and Tab close it and give focus back first (the caller's `onClose(true)`),
+ * so Tab then moves on from there; a press outside closes it where the press lands.
+ */
+export function NotePicker({
+  title,
+  anchor,
+  notes,
+  filterLabel,
+  listLabel,
+  none,
+  matchPath = false,
+  onChoose,
+  onClose,
+}: {
+  title: string;
+  anchor: HTMLElement | null;
+  notes: readonly { path: string; title: string }[];
+  filterLabel: string;
+  listLabel: string;
+  none: string;
+  /** Typing finds a note by its path (its folder) too, not only its title. */
+  matchPath?: boolean;
+  onChoose(path: string): void;
+  onClose(restore: boolean): void;
+}) {
   const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const sorted = useMemo(() => [...notes].sort((a, b) => a.title.localeCompare(b.title)), [notes]);
+  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const sorted = useMemo(() => [...notes].sort((a, b) => a.title.localeCompare(b.title) || a.path.localeCompare(b.path)), [notes]);
   const q = query.trim().toLocaleLowerCase();
-  const shown = q ? sorted.filter((n) => n.title.toLocaleLowerCase().includes(q)) : sorted;
+  const shown = (q ? sorted.filter((n) => n.title.toLocaleLowerCase().includes(q) || (matchPath && n.path.toLocaleLowerCase().includes(q))) : sorted).slice(0, PICKER_MAX);
   const current = Math.min(active, shown.length - 1);
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+
+  // Before paint: below the opener, else above or beside it, inside the window.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const view = { width: document.documentElement.clientWidth || window.innerWidth, height: document.documentElement.clientHeight || window.innerHeight };
+    const r = anchor?.isConnected ? anchor.getBoundingClientRect() : { top: view.height / 3, bottom: view.height / 3, left: view.width / 2, right: view.width / 2, width: 0, height: 0 };
+    const { top, left } = placeBeside(r, el.getBoundingClientRect(), view, ["bottom", "top", "right", "left"]);
+    setPlace({ top: Math.round(top), left: Math.round(left) });
+  }, [anchor]);
+  useEffect(() => {
+    field.current?.focus();
+    const onDown = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) close.current(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, []);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (step && shown.length) setActive((current + step + shown.length) % shown.length);
+    if (e.key === "Tab") {
+      e.stopPropagation(); // not prevented: focus is back on the opener, and Tab moves on from there
+      return close.current(true);
+    }
+    if (e.key === "Escape") close.current(true);
+    else if (step && shown.length) setActive((current + step + shown.length) % shown.length);
     else if (e.key === "Enter" && shown[current]) onChoose(shown[current].path);
     else return;
     e.preventDefault();
+    e.stopPropagation();
   };
   return createPortal(
-    <Modal title={title} onClose={onClose}>
+    <div ref={box} className="board-picker" role="dialog" aria-labelledby={`${id}-title`} style={place ?? { top: 0, left: 0 }} onKeyDown={onKeyDown}>
+      <p id={`${id}-title`} className="board-picker-title">{title}</p>
       <input
+        ref={field}
         className="input"
         role="combobox"
-        aria-label={t.linkFilter}
+        aria-label={filterLabel}
+        placeholder={filterLabel}
         aria-expanded="true"
         aria-controls={`${id}-list`}
         aria-activedescendant={shown.length ? `${id}-${current}` : undefined}
         value={query}
         onChange={(e) => (setQuery(e.target.value), setActive(0))}
-        onKeyDown={onKeyDown}
-        data-autofocus
       />
-      <ul id={`${id}-list`} role="listbox" aria-label={t.linkFilter} className="board-link-list">
+      <ul id={`${id}-list`} role="listbox" aria-label={listLabel} className="board-link-list">
         {shown.map((n, i) => (
           <li key={n.path} id={`${id}-${i}`} role="option" aria-selected={i === current} onClick={() => onChoose(n.path)}>
             <span className="board-link-title">{n.title}</span>
@@ -1001,8 +1104,8 @@ function LinkToDialog({ title, notes, onChoose, onClose }: { title: string; note
           </li>
         ))}
       </ul>
-      {!shown.length && <p className="board-link-none">{t.linkNone}</p>}
-    </Modal>,
+      {!shown.length && <p className="board-link-none">{none}</p>}
+    </div>,
     shellRoot(),
   );
 }

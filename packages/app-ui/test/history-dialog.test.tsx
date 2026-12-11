@@ -16,6 +16,7 @@ const at = (h: number, m = 0) => new Date(2026, 11, 1, h, m).getTime();
 function fake(texts: string[], options: { restore?: RestoreResult | "restored"; tooLarge?: boolean; broken?: boolean; pages?: number; flushed?: string } = {}) {
   const versions = texts.map((text, i) => ({ id: String(i + 1), text, at: at(9 + i), hash: `h:${text}` }));
   const restored: { id: string; text: string }[] = [];
+  const undos: boolean[] = [];
   const source: HistorySource = {
     async list(cursor) {
       if (options.broken) throw new Error("broken");
@@ -28,8 +29,9 @@ function fake(texts: string[], options: { restore?: RestoreResult | "restored"; 
     async read(id) {
       return versions.find((v) => v.id === id)!.text;
     },
-    async restore(entry, text) {
+    async restore(entry, text, given) {
       restored.push({ id: entry.id, text });
+      undos.push(given?.undo === true);
       const outcome = options.restore ?? "restored";
       if (outcome !== "restored") return outcome;
       const add = (t: string) => versions.push({ id: String(versions.length + 1), text: t, at: at(9 + versions.length), hash: `h:${t}` });
@@ -40,7 +42,7 @@ function fake(texts: string[], options: { restore?: RestoreResult | "restored"; 
       return { replaced };
     },
   };
-  return { source, restored, versions };
+  return { source, restored, versions, undos };
 }
 
 function open(source: HistorySource, extra: Partial<Parameters<typeof HistoryDialog>[0]> = {}) {
@@ -88,6 +90,8 @@ describe("HistoryDialog", () => {
     const f = fake(["one\n", "two\n"]);
     open(f.source, { onRestored });
     await screen.findByText("1 line added, 1 removed");
+    // What Restore will do, before the click.
+    expect(screen.getByText(/^The page gets the text from .+\. The text it has now is saved as a version first\.$/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Restore this version" }));
     const status = await screen.findByRole("status");
     expect(status.textContent).toMatch(/^Restored the version from /);
@@ -98,6 +102,8 @@ describe("HistoryDialog", () => {
     expect(options()[0].textContent).toContain("Same text as");
     await user.click(within(status).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(f.restored).toEqual([{ id: "1", text: "one\n" }, { id: "2", text: "two\n" }]));
+    // Only the Undo says it is one (the host keeps the edits since as "You, before Undo").
+    expect(f.undos).toEqual([false, true]);
   });
 
   it("Undo puts back the edits a restore saved first, not the older Current the list showed", async () => {

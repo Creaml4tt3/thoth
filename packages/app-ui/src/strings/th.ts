@@ -205,6 +205,7 @@ export const th: Strings = {
     copy: "คัดลอกข้อความ",
     copied: "คัดลอกข้อความของฉบับนี้แล้ว",
     restored: (date) => `กู้คืนฉบับวันที่ ${date} แล้ว`,
+    goBackLine: (date) => `หน้านี้จะได้ข้อความจากฉบับวันที่ ${date} ข้อความตอนนี้จะถูกเก็บเป็นฉบับหนึ่งก่อน`, // REVIEW
     undo: "เลิกทำ",
     conflict: "หน้านี้เปลี่ยนไประหว่างกู้คืน จึงยังไม่ได้กู้คืนอะไร",
     failed: "กู้คืนฉบับนี้ไม่ได้ หน้าของคุณยังเหมือนเดิม",
@@ -229,6 +230,7 @@ export const th: Strings = {
       outside: "แก้ไขนอก Thoth",
       closed: "แก้ไขขณะที่ Thoth ปิดอยู่",
       first: "ฉบับแรกที่ Thoth เห็น",
+      beforeUndo: "คุณ ก่อนเลิกทำ", // REVIEW
       formerMember: "อดีตสมาชิก",
     },
     wasFolder: "ฉบับนี้เคยเป็นโฟลเดอร์ จึงใช้แทนหน้าไม่ได้",
@@ -611,8 +613,8 @@ export const th: Strings = {
   /** ตัวเลือกธีม (การตั้งค่าบนเดสก์ท็อป, ส่วนบัญชีบนเว็บ) */
   settingsNav: "หัวข้อการตั้งค่า", // REVIEW
   settingsSearch: {
-    label: "ค้นหาการตั้งค่า",
-    placeholder: "ค้นหาการตั้งค่า",
+    label: "หาการตั้งค่า", // REVIEW
+    placeholder: "หาการตั้งค่า", // REVIEW
     none: (query) => `ไม่พบการตั้งค่าที่ตรงกับ “${query}” ลองคำอื่น หรือกด Escape เพื่อล้างการค้นหา`, // REVIEW
     results: (n) => (n === 0 ? "ไม่พบการตั้งค่า" : `พบ ${count(n)} หัวข้อ`), // REVIEW
   },
@@ -1198,6 +1200,8 @@ export const th: Strings = {
     linkFilter: "ค้นหาโน้ตบนบอร์ดนี้", // REVIEW
     linkNone: "ไม่มีโน้ตอื่นที่ตรงกัน", // REVIEW
     linkFailed: "เพิ่มลิงก์ไม่สำเร็จ", // REVIEW
+    nothingToLink: "ไม่มีโน้ตให้ลิงก์ตรงนี้", // REVIEW
+    filterOff: "ปิดตัวกรองแล้ว เพื่อให้เห็นโน้ตใหม่", // REVIEW
     switcher: "บอร์ด", // REVIEW
     filterTag: "แท็ก", // REVIEW
     filterFolder: "โฟลเดอร์", // REVIEW

@@ -47,6 +47,8 @@ export const th: DesktopStrings = {
     local: "ในเครื่อง",
     pages: "หน้า",
     spaceKind: "Private Space",
+    workspaceKind: (server) => `${server} · เวิร์กสเปซ`, // REVIEW
+    spaceFailed: "ยังบันทึกการแก้ไขไม่ได้ จึงยังเปิดพื้นที่นี้ไว้ ตรวจสอบหน้าที่เปิดอยู่ แล้วลองอีกครั้ง", // REVIEW
     views: "มุมมอง", // REVIEW
     pagesInSpace: "หน้าใน Private Space นี้",
     privateSection: (label) => `Private Space ${label}`,
@@ -67,6 +69,7 @@ export const th: DesktopStrings = {
     leave: "กลับไปที่ Private Space", // REVIEW
     switcher: {
       label: (space) => `${space}, Private Space: สลับพื้นที่`,
+      workspaceLabel: (workspace, server) => `${workspace}, ${server} · เวิร์กสเปซ: สลับพื้นที่`, // REVIEW
       tip: "สลับ Private Space หรือเวิร์กสเปซ", // REVIEW
       menu: "สลับพื้นที่", // REVIEW
       find: "พิมพ์เพื่อค้นหา", // REVIEW
@@ -121,6 +124,7 @@ export const th: DesktopStrings = {
 
   settings: {
     title: "การตั้งค่า",
+    groups: { you: "คุณ", space: "Private Space นี้", connections: "การเชื่อมต่อ", app: "แอป" }, // REVIEW
     privateSpace: "Private Space",
     local: "ในเครื่อง",
     vaultNote: "หน้าต่าง ๆ คือไฟล์ Markdown ในโฟลเดอร์นี้ ดัชนีการค้นหาอยู่ในคอมพิวเตอร์เครื่องนี้ และสร้างใหม่ได้เสมอ", // REVIEW
@@ -206,6 +210,7 @@ export const th: DesktopStrings = {
     capped: "พื้นที่ประวัติเต็ม Thoth จึงเก็บฉบับเก่าไว้น้อยลง",
     broken: (date) => `ประวัติของหน้าหยุดทำงานเมื่อ ${date} และเริ่มใหม่แล้ว ข้อมูลเดิมเก็บแยกไว้ในโฟลเดอร์ข้อมูลของ Thoth`,
     off: "ประวัติของหน้าปิดอยู่บนเครื่องนี้ เพราะ Thoth ไม่มีโฟลเดอร์ของตัวเองให้เก็บ",
+    workspaces: "หน้าในเวิร์กสเปซเก็บประวัติไว้บนเซิร์ฟเวอร์ของเวิร์กสเปซนั้น ไม่ใช่บนเครื่องนี้", // REVIEW
     deletedPages: "หน้าที่ลบแล้ว…",
     clear: "ลบประวัติของหน้า…",
     clearTitle: "ลบประวัติของหน้าหรือไม่",
@@ -224,8 +229,19 @@ export const th: DesktopStrings = {
       outside: "นอก Thoth",
       versions: "ฉบับต่าง ๆ",
       text: "ข้อความของฉบับนี้",
-      bringBack: "นำกลับมา",
-      broughtBack: (path) => `นำกลับมาเป็น ${path} แล้ว`,
+      bringBack: "นำฉบับนี้กลับมา", // REVIEW
+      comesBack: (where) => `หน้านี้จะกลับมาที่ ${where}`, // REVIEW
+      folderGone: (folder, space) => `โฟลเดอร์ ${folder} ของหน้านี้ไม่อยู่แล้ว จึงจะกลับมาที่ชั้นบนสุดของ ${space}`, // REVIEW
+      renamed: (name, restored) => `มีหน้าชื่อ “${name}” อยู่แล้ว หน้านี้จึงจะกลับมาเป็น “${restored}” ไม่มีอะไรถูกเขียนทับ`, // REVIEW
+      restoredName: (name, n) => (n === 1 ? `${name} (กู้คืน)` : `${name} (กู้คืน ${n})`), // REVIEW
+      broughtBack: (name, where) => `นำ “${name}” กลับมาที่ ${where} แล้ว`, // REVIEW
+      folderGoneAfter: (folder) => `โฟลเดอร์ ${folder} ไม่อยู่แล้ว`, // REVIEW
+      renamedAfter: (name) => `มีหน้าชื่อ “${name}” อยู่แล้ว หน้านี้จึงได้ชื่อใหม่`, // REVIEW
+      open: (name) => `เปิด “${name}”`, // REVIEW
+      undone: (name) => `“${name}” กลับไปอยู่ในหน้าที่ลบแล้ว สิ่งที่แก้ไขหลังจากนั้นเก็บไว้เป็นฉบับหนึ่ง`, // REVIEW
+      undoFailed: (message) => `เลิกทำไม่ได้: ${message}`, // REVIEW
+      unsaved: "บันทึกการแก้ไขบางส่วนไม่ได้ จึงยังไม่ได้เลิกทำอะไร", // REVIEW
+      moved: "หน้านี้ถูกย้ายหรือแทนที่ จึงไม่ได้เลิกทำอะไร", // REVIEW
       trashHint: "หน้านี้อาจยังอยู่ในถังขยะของระบบด้วย",
       empty: "ยังไม่มีหน้าที่ลบแล้วซึ่งมีประวัติบนเครื่องนี้",
       noMatch: "ไม่มีหน้าที่ลบแล้วที่ตรงกัน",
@@ -298,6 +314,10 @@ export const th: DesktopStrings = {
     system: "การแจ้งเตือนของระบบ",
     systemHint: "เฉพาะตอนที่ Thoth อยู่เบื้องหลัง คือหน้าต่างไม่ได้อยู่ในโฟกัสหรือถูกซ่อนไว้ รายการใต้กระดิ่งจะมีทุกเหตุการณ์เสมอ",
     sound: "เล่นเสียง", // REVIEW
+    bellList: "รายการใต้กระดิ่ง", // REVIEW
+    bellListHint: "มีทุกเหตุการณ์เสมอ การเปลี่ยนแปลงที่รอตรวจและแอปที่ขออนุญาตจะรออยู่ที่นั่น และบนการ์ดด้านล่างของหน้า จนกว่าคุณจะตอบ", // REVIEW
+    alwaysOn: "เปิดอยู่เสมอ", // REVIEW
+    waits: "รอคำตอบจากคุณ จึงเปิดอยู่เสมอ", // REVIEW
     kinds: "แสดงการแจ้งเตือนของระบบเมื่อ",
     kind: {
       agentReview: "การแก้ไขพร้อมให้ตรวจ",
@@ -359,7 +379,11 @@ export const th: DesktopStrings = {
     bodyInApp: (date) => `${date ? `เผยแพร่เมื่อ ${date} ` : ""}ปุ่มอัปเดตจะดาวน์โหลด ตรวจว่า Thoth เป็นผู้ลงนาม แล้วติดตั้งให้ คุณเลือกได้ว่าจะรีสตาร์ตเมื่อไร`, // REVIEW
     update: "อัปเดต", // REVIEW
     install: "ดาวน์โหลดและติดตั้งอัปเดตในแอป", // REVIEW
-    installHint: "เฉพาะเมื่อคุณกดอัปเดต: Thoth จะดาวน์โหลดเวอร์ชันใหม่จาก download.thothnotes.com ตรวจลายเซ็น แล้วติดตั้งให้ ถ้าปิดไว้ ปุ่มดาวน์โหลดจะเปิดหน้าดาวน์โหลดแทน", // REVIEW
+    installHint: "เมื่อคุณกดอัปเดต Thoth จะดาวน์โหลดเวอร์ชันใหม่จาก download.thothnotes.com ตรวจลายเซ็น แล้วติดตั้งให้ ถ้าปิดไว้ ปุ่มดาวน์โหลดจะเปิดหน้าดาวน์โหลดแทน", // REVIEW
+    installOnQuit: "ติดตั้งอัปเดตเมื่อออกจาก Thoth", // REVIEW
+    installOnQuitHint:
+      "เมื่อพบเวอร์ชันใหม่ Thoth จะดาวน์โหลดไว้เบื้องหลังและตรวจลายเซ็น แล้วติดตั้งตอนที่คุณออกจากแอป หลังบันทึกการแก้ไขของคุณแล้ว Thoth จะไม่เปิดขึ้นมาเองอีก ปุ่มรีสตาร์ตเดี๋ยวนี้ยังใช้ได้เหมือนเดิม", // REVIEW
+    installOnQuitUnsupported: "Thoth ชุดนี้ติดตั้งด้วยตัวติดตั้งที่ต้องขอสิทธิ์ผู้ดูแลระบบ จึงติดตั้งอัปเดตเองตอนออกจากแอปไม่ได้ ใช้ปุ่มรีสตาร์ตเดี๋ยวนี้แทน", // REVIEW
     downloadingTitle: (version) => `กำลังอัปเดตเป็น Thoth ${version}`, // REVIEW
     downloading: "กำลังดาวน์โหลด…", // REVIEW
     progressLabel: "ความคืบหน้าการดาวน์โหลด", // REVIEW
@@ -371,6 +395,7 @@ export const th: DesktopStrings = {
     readyTitle: (version) => `Thoth ${version} พร้อมแล้ว`, // REVIEW
     readyInstalled: "ติดตั้งแล้ว รีสตาร์ต Thoth เพื่อใช้งาน การแก้ไขของคุณจะถูกบันทึกก่อน", // REVIEW
     readyOnRestart: "จะติดตั้งเมื่อ Thoth รีสตาร์ต Thoth จะปิดไปครู่หนึ่ง การแก้ไขของคุณจะถูกบันทึกก่อน", // REVIEW
+    readyOnQuit: "จะติดตั้งเมื่อคุณออกจาก Thoth หลังบันทึกการแก้ไขของคุณแล้ว หรือรีสตาร์ตเดี๋ยวนี้เพื่อใช้งานทันที", // REVIEW
     restartNow: "รีสตาร์ตเดี๋ยวนี้", // REVIEW
     restarting: "กำลังรีสตาร์ต…", // REVIEW
     saveFailed: "บันทึกการแก้ไขบางส่วนไม่ได้ Thoth จึงยังไม่รีสตาร์ต ตรวจดูปัญหาในหน้านั้นแล้วลองใหม่", // REVIEW
@@ -385,6 +410,7 @@ export const th: DesktopStrings = {
       disk: "พื้นที่ดิสก์ไม่พอสำหรับอัปเดต ลบไฟล์ที่ไม่ใช้แล้วลองใหม่ หรือดาวน์โหลดจากเว็บไซต์", // REVIEW
       cancelled: "ยกเลิกอัปเดตแล้ว ไม่ได้ติดตั้งอะไร", // REVIEW
       failed: "ติดตั้งอัปเดตไม่ได้ ดาวน์โหลดจากเว็บไซต์แทน", // REVIEW
+      quit: "ไม่ได้ติดตั้งตอนที่ Thoth ปิด คุณจึงยังใช้เวอร์ชันเดิมอยู่ ลองอีกครั้ง หรือดาวน์โหลดจากเว็บไซต์", // REVIEW
     },
     announceProgress: (version, percent) => `กำลังดาวน์โหลด Thoth ${version}: ${percent}%`, // REVIEW
     announceReady: (version) => `Thoth ${version} พร้อมแล้ว รีสตาร์ตเพื่อใช้งาน`, // REVIEW
@@ -676,6 +702,22 @@ export const th: DesktopStrings = {
       off: "ลบลิงก์แล้ว", // REVIEW
       failed: (message) => `ลิงก์สกิลไม่ได้: ${message}`, // REVIEW
     },
+    terminal: {
+      title: "เทอร์มินัล", // REVIEW
+      toggle: "ใช้ Thoth จากเทอร์มินัล", // REVIEW
+      hint: "เพิ่มคำสั่ง thoth ให้คุณ และให้สคริปต์หรือเอเจนต์ที่ไม่มี MCP ใช้ได้ Thoth จะถามครั้งเดียวว่าให้ “Thoth CLI” อ่านโน้ตของคุณไหม และทุกการแก้หน้าจะรอให้คุณตรวจก่อน", // REVIEW
+      linked: (path) => `เพิ่ม ${path} แล้ว เป็นลิงก์ไปยังคำสั่ง thoth ของ Thoth`, // REVIEW
+      copied: (path) => `คัดลอกคำสั่ง thoth ของ Thoth ไปไว้ที่ ${path} แล้ว`, // REVIEW
+      added: (folder) => `เพิ่ม ${folder} ใน PATH ของคุณแล้ว (เฉพาะบัญชีคุณ) เปิดเทอร์มินัลใหม่เพื่อใช้ thoth`, // REVIEW
+      already: (path) => `มี thoth อยู่แล้วที่ ${path}`, // REVIEW
+      madeFolder: (folder) => `สร้างโฟลเดอร์ ${folder} แล้ว`, // REVIEW
+      removed: (path) => `ลบ ${path} แล้ว`, // REVIEW
+      removedPath: (folder) => `เอา ${folder} ออกจาก PATH ของคุณแล้ว`, // REVIEW
+      nothing: "ไม่มีอะไรให้ลบ Thoth ยังไม่ได้เพิ่ม thoth", // REVIEW
+      notOnPath: (profile) => `เทอร์มินัลของคุณยังไม่หาคำสั่งใน ~/.local/bin เพิ่มบรรทัดนี้ใน ${profile} แล้วเปิดเทอร์มินัลใหม่:`, // REVIEW
+      failed: (message) => `เปลี่ยนไม่ได้: ${message}`, // REVIEW
+      unavailable: "Thoth ชุดนี้ไม่มีคำสั่ง thoth แอปที่ติดตั้งแล้วมี", // REVIEW
+    },
     folderPrompt: {
       title: "จะให้เอเจนต์ใช้โฟลเดอร์ไหนเก็บความจำ", // REVIEW
       body: (space) =>
@@ -773,9 +815,10 @@ export const th: DesktopStrings = {
     checking: "กำลังตรวจสอบ…",
     signInWithToken: "เข้าสู่ระบบด้วยโทเค็น",
     signOutTitle: (server) => `ออกจากระบบ ${server} ใช่ไหม`, // REVIEW
-    signOutBody: "คุณเข้าสู่ระบบใหม่ได้ทุกเมื่อ หน้าบนเซิร์ฟเวอร์ไม่ถูกเปลี่ยน และไม่มีอะไรใน Private Space ของคุณถูกแตะต้อง", // REVIEW
+    signOutBody: "แท็บเวิร์กสเปซของเซิร์ฟเวอร์นี้จะปิดในคอมพิวเตอร์เครื่องนี้ คุณเข้าสู่ระบบใหม่ได้ทุกเมื่อ หน้าบนเซิร์ฟเวอร์ไม่ถูกเปลี่ยน และไม่มีอะไรใน Private Space ของคุณถูกแตะต้อง", // REVIEW
+    notSaved: "บันทึกหน้าที่เปิดอยู่ไม่ได้ จึงยังไม่ได้ออกจากระบบ บันทึกหน้านั้นหรือปิดแท็บของมัน แล้วลองอีกครั้ง", // REVIEW
     removeTitle: (server) => `ลบ ${server} ใช่ไหม`,
-    removeBody: "Thoth จะออกจากระบบของเซิร์ฟเวอร์นี้และลืมเซิร์ฟเวอร์นี้ไป หน้าบนเซิร์ฟเวอร์ไม่ถูกเปลี่ยน และไม่มีอะไรใน Private Space ของคุณถูกแตะต้อง",
+    removeBody: "Thoth จะออกจากระบบของเซิร์ฟเวอร์นี้ ปิดแท็บเวิร์กสเปซของมัน และลืมเซิร์ฟเวอร์นี้ไป หน้าบนเซิร์ฟเวอร์ไม่ถูกเปลี่ยน และไม่มีอะไรใน Private Space ของคุณถูกแตะต้อง", // REVIEW
     keepIt: "เก็บไว้",
     removeServer: "ลบเซิร์ฟเวอร์",
     suggested: "แนะนำ",
@@ -1270,16 +1313,8 @@ export const th: DesktopStrings = {
 
   wizard: {
     region: "นำเข้า",
-    titles: {
-      source: "เลือกแหล่งที่มา",
-      instructions: "เตรียมไฟล์ส่งออก",
-      pick: "เลือกไฟล์ส่งออก",
-      preview: "ดูตัวอย่าง",
-      destination: "ปลายทาง",
-      options: "ตัวเลือก",
-      run: "กำลังนำเข้า",
-      report: "รายงาน",
-    },
+    steps: { source: "แหล่งที่มา", scan: "สแกน", where: "ปลายทาง", run: "นำเข้า", done: "เสร็จ" }, // REVIEW
+    stepsLabel: "ขั้นตอน", // REVIEW
     stepOf: (step, total) => `นำเข้าโน้ต · ขั้นที่ ${step} จาก ${total}`,
     folders: { parent: "นำเข้า", untitled: (system, date) => `นำเข้าจาก ${system} ${date}` }, // REVIEW
     close: "ปิด",
@@ -1288,48 +1323,31 @@ export const th: DesktopStrings = {
     backToStart: "กลับไปเริ่มใหม่",
 
     source: {
-      question: "โน้ตของคุณมาจากที่ไหน",
-      hints: { notion: "ไฟล์ส่งออกแบบ Markdown & CSV (ZIP หรือโฟลเดอร์ที่แตกไฟล์แล้ว)", obsidian: "โฟลเดอร์ vault หรือไฟล์ ZIP ของ vault" },
+      title: "เลือกแหล่งที่มา",
+      lede: "เลือกสิ่งที่จะนำเข้า Thoth จะคัดลอกเข้ามาใน Private Space นี้ ต้นฉบับถูกอ่านอย่างเดียว ไม่ถูกเปลี่ยนแปลง", // REVIEW
+      question: "นำเข้าจาก", // REVIEW
+      names: { notion: "ไฟล์ส่งออกจาก Notion", obsidian: "vault ของ Obsidian หรือโฟลเดอร์ Markdown" }, // REVIEW
+      hints: { notion: "ไฟล์ส่งออกจาก Notion แบบ Markdown & CSV เป็น ZIP หรือโฟลเดอร์ที่แตกไฟล์แล้ว", obsidian: "vault, ไฟล์ส่งออกจาก Bear หรือโฟลเดอร์ใดก็ได้ที่มีไฟล์ .md" }, // REVIEW
+      ready: "เตรียมให้พร้อม", // REVIEW
+      how: {
+        notion: "ใน Notion เปิด Settings แล้วเลือก Export all workspace content เลือกรูปแบบ Markdown & CSV และรวมหน้าย่อย เก็บ ZIP ไว้ตามเดิม หรือแตกไฟล์แล้วเลือกโฟลเดอร์ก็ได้", // REVIEW
+        obsidian: "เลือกโฟลเดอร์นั้นโดยตรง โฟลเดอร์ย่อยจะเข้ามาเป็นโฟลเดอร์ และทุกไฟล์จะตามมาด้วย รวมถึงรูปภาพและ PDF ถ้ามาจาก Obsidian ให้ปิดแอปก่อน หรือรอให้ซิงก์เสร็จ การตั้งค่าและโค้ดปลั๊กอินไม่ถูกนำเข้า", // REVIEW
+      },
+      bear: "มาจาก Bear ใช่ไหม เลือกโน้ตทั้งหมด แล้วเลือก File › Export Notes › Markdown จากนั้นเลือกโฟลเดอร์ที่ได้", // REVIEW
+      zip: "เลือกไฟล์ ZIP",
+      folder: "เลือกโฟลเดอร์",
+      scanning: "กำลังสแกน… ยังไม่มีอะไรถูกนำเข้า", // REVIEW
       unfinished: "การนำเข้าที่ยังไม่เสร็จ",
-      state: { cancelled: "ยกเลิกแล้ว", failed: "มีข้อผิดพลาด", interrupted: "หยุดกลางคัน" },
+      state: { cancelled: "หยุดแล้ว", failed: "มีข้อผิดพลาด", interrupted: "หยุดกลางคัน" }, // REVIEW
       progress: (done, total, into) => `นำเข้าแล้ว ${count(done)} จาก ${count(total)} รายการ ไปที่ ${into}`,
       topLevel: "ระดับบนสุด",
       resume: "ทำต่อ",
       resumeLabel: (source) => `นำเข้า ${source} ต่อ`,
     },
 
-    how: {
-      notion: {
-        title: "ส่งออกจาก Notion",
-        steps: [
-          "ใน Notion เปิด Settings แล้วเลือก Export all workspace content (หรือใช้เมนู ... ของหน้าใดหน้าหนึ่ง แล้วเลือก Export)",
-          "เลือกรูปแบบ Markdown & CSV เลือกรวมหน้าย่อย และรวมฐานข้อมูลเป็น CSV",
-          "Notion จะส่งอีเมลหรือดาวน์โหลดไฟล์ ZIP ให้ เก็บ ZIP ไว้ตามเดิม หรือจะแตกไฟล์แล้วเลือกโฟลเดอร์ก็ได้",
-        ],
-        note: "Notion สร้างเวิร์กสเปซของคุณกลับมาจากไฟล์ส่งออกไม่ได้ทั้งหมด การย้ายจึงทำได้เท่าที่ทำได้ หน้าตัวอย่างจะบอกว่าอะไรย้ายมาได้และอะไรไม่ได้",
-      },
-      obsidian: {
-        title: "เตรียม vault ของ Obsidian",
-        steps: [
-          "ปิด Obsidian หรืออย่างน้อยรอให้ซิงก์เสร็จ ไฟล์จะได้ไม่เปลี่ยนระหว่างที่ Thoth อ่าน",
-          "เลือกโฟลเดอร์ vault โดยตรง (โฟลเดอร์ที่มีโน้ตและโฟลเดอร์ .obsidian) หรือไฟล์ ZIP ของ vault",
-          "ไม่ต้องคัดลอกอะไร Thoth อ่าน vault อย่างเดียวและไม่เปลี่ยนแปลงเลย",
-        ],
-        note: "การตั้งค่าและโค้ดปลั๊กอินของ Obsidian ไม่ถูกนำเข้า ไวยากรณ์ของปลั๊กอินอย่าง Dataview จะเก็บไว้เป็นข้อความธรรมดา",
-      },
-    },
-    ready: "เตรียมไว้แล้ว",
-
-    pick: {
-      title: { notion: "เลือกไฟล์ส่งออกจาก Notion", obsidian: "เลือก vault ของ Obsidian" },
-      note: "Thoth จะสแกนแล้วแสดงตัวอย่างให้ดู ยังไม่มีอะไรถูกนำเข้าหรือเปลี่ยนแปลง",
-      zip: "เลือกไฟล์ ZIP",
-      folder: "เลือกโฟลเดอร์",
-      scanning: "กำลังสแกนและตรวจสอบแหล่งที่มา…",
-    },
-
     preview: {
-      of: "ตัวอย่างของ ",
+      title: (name) => `สิ่งที่อยู่ใน “${name}”`, // REVIEW
+      lede: "Thoth อ่านแล้ว ยังไม่มีอะไรถูกนำเข้า", // REVIEW
       contents: "สิ่งที่จะนำเข้า",
       stats: { pages: "หน้า", folders: "โฟลเดอร์", attachments: "ไฟล์แนบ", databases: "ฐานข้อมูล / CSV", skipped: "ข้าม" },
       links: "ลิงก์",
@@ -1338,55 +1356,87 @@ export const th: DesktopStrings = {
       duplicates: (n) => `ชื่อหน้าซ้ำกัน (${count(n)})`,
       duplicatesNote: "หน้าที่ชื่อซ้ำกันจะไม่ถูกรวมกัน แต่ละหน้าเก็บเป็นไฟล์ของตัวเอง",
       pagesCount: (n) => `${count(n)} หน้า`,
-      collisions: (n) => `ชื่อชนกัน (${count(n)})`,
-      collisionsNote: "รายการเหล่านี้จะชนกับไฟล์ที่มีอยู่หรือชนกันเอง ขั้นตัวเลือกจะเป็นตัวกำหนดว่าจะเปลี่ยนชื่อหรือข้าม",
+      kinds: { skip: "จะไม่ถูกนำเข้า", change: "เข้ามาในแบบที่ต่างไป", info: "ควรรู้ไว้" }, // REVIEW
       warnings: "คำเตือน",
-      noWarnings: "ไม่มีคำเตือน",
+      noWarnings: "ไม่พบปัญหา", // REVIEW
       andMore: (n) => `และอีก ${count(n)} รายการ`,
+      files: "ไฟล์ไหนบ้าง", // REVIEW
       safe: "Thoth แค่อ่านแหล่งที่มาของคุณ ไม่เปลี่ยน ไม่ย้าย และไม่ลบ",
-      another: "เลือกแหล่งอื่น",
     },
 
-    destination: {
-      question: "จะให้หน้าที่นำเข้าไปอยู่ที่ไหน",
-      privateNote: "ไฟล์อยู่ในคอมพิวเตอร์ของคุณเป็น Markdown",
-      workspace: "เวิร์กสเปซ",
-      later: "เร็ว ๆ นี้",
-      folder: "โฟลเดอร์ใน Private Space ของคุณ (เว้นว่างไว้เพื่อใส่ที่ระดับบนสุด)",
-      ok: "ไฟล์ที่นำเข้าจะถูกเพิ่มไว้ที่นี่ ไม่มีไฟล์เดิมถูกเขียนทับ",
+    where: {
+      title: "จะให้ไปอยู่ที่ไหน", // REVIEW
+      lede: "Thoth สร้างที่ใหม่เสมอ สิ่งที่มีอยู่แล้วจึงไม่ถูกเปลี่ยนแปลง", // REVIEW
+      question: "ปลายทาง", // REVIEW
+      folder: { title: (space) => `โฟลเดอร์ใหม่ใน ${space}`, hint: "แนะนำ อยู่ในแถบข้างร่วมกับหน้าอื่น ๆ ของคุณ" }, // REVIEW
+      space: { title: "Private Space ใหม่", hint: "โฟลเดอร์ของตัวเองในคอมพิวเตอร์เครื่องนี้ พร้อมแถบข้างของตัวเอง" }, // REVIEW
+      name: "ชื่อโฟลเดอร์", // REVIEW
+      needName: "ตั้งชื่อก่อน", // REVIEW
       reserved: "โฟลเดอร์ .thoth สงวนไว้ให้ Thoth ใช้",
-      invalid: "นี่ไม่ใช่ตำแหน่งโฟลเดอร์ที่ใช้ได้ใน Private Space ของคุณ",
-    },
-
-    options: {
-      question: "ถ้ามีไฟล์ชื่อเดียวกันอยู่แล้ว",
-      rename: { title: "เก็บไว้ทั้งคู่ (เปลี่ยนชื่อไฟล์ใหม่)", hint: "ไฟล์ที่นำเข้าจะมีตัวเลขต่อท้าย ไม่มีอะไรถูกเขียนทับ" },
-      skip: { title: "ข้ามไป", hint: "ไฟล์เดิมยังอยู่ และไม่เพิ่มไฟล์ที่นำเข้า" },
-      identity: "เพิ่ม frontmatter ระบุตัวตนให้หน้าที่นำเข้า",
-      identityHint: "เขียน thoth_id และที่มาของหน้า (thoth_source) ไว้ด้านบนของแต่ละหน้าที่นำเข้า ช่วยให้ลิงก์และการนำเข้าซ้ำคงที่ และจะเห็นเป็นบล็อกข้อมูลเล็ก ๆ ในไฟล์ Markdown แหล่งที่มาไม่ถูกเปลี่ยนแปลง",
+      invalid: "ชื่อโฟลเดอร์นี้ใช้ไม่ได้", // REVIEW
+      checking: "กำลังตรวจชื่อ…", // REVIEW
+      goesTo: (path) => `หน้าต่าง ๆ จะไปอยู่ใน ${path}`, // REVIEW
+      taken: (want, final) => `มี “${want}” อยู่แล้ว Thoth ไม่เพิ่มเข้าไปในนั้น การนำเข้านี้จึงไปอยู่ใน “${final}”`, // REVIEW
+      pickSpace: "เลือกโฟลเดอร์ว่าง…", // REVIEW
+      pickAnother: "เลือกโฟลเดอร์อื่น…", // REVIEW
+      spaceNone: "เลือกโฟลเดอร์ว่างสำหรับ Private Space ใหม่ ในหน้าต่างเลือกโฟลเดอร์สร้างโฟลเดอร์ใหม่ได้", // REVIEW
+      spaceAt: (path) => `Private Space ใหม่ที่ ${path}`, // REVIEW
+      notEmpty: "โฟลเดอร์นั้นมีไฟล์อยู่แล้ว Thoth ไม่เพิ่มเข้าไปในนั้น ให้เลือกโฟลเดอร์ว่าง หรือสร้างใหม่ในหน้าต่างเลือกโฟลเดอร์", // REVIEW
+      identity: "เพิ่ม Thoth ID ให้แต่ละหน้า", // REVIEW
+      identityHint: "บล็อกเล็ก ๆ ด้านบนของแต่ละหน้าที่นำเข้า ช่วยให้ลิงก์และการนำเข้าครั้งต่อไปคงที่ ต้นฉบับไม่ถูกเปลี่ยนแปลง", // REVIEW
+      start: (name) => `นำเข้าไปที่ “${name}”`, // REVIEW
+      startPlain: "นำเข้า", // REVIEW
       preparing: "กำลังเตรียม…",
-      start: "เริ่มนำเข้า",
     },
 
     run: {
-      title: "กำลังนำเข้า",
-      cancelling: "กำลังยกเลิก…",
+      title: "กำลังนำเข้า…", // REVIEW
+      cancelling: "กำลังหยุด…", // REVIEW
+      lede: (where) => `กำลังคัดลอกไปที่ ${where} ต้นฉบับถูกอ่านอย่างเดียว`, // REVIEW
       phases: { staging: "อ่านและแปลงไฟล์", verifying: "ตรวจสอบ", committing: "เพิ่มลงใน Private Space" },
       waiting: "รอ",
       errors: (n) => `รายการที่มีข้อผิดพลาด (${count(n)})`,
-      note: "ยกเลิกได้ทุกเมื่อ สิ่งที่เพิ่มไปแล้วจะยังอยู่ และกลับมาทำต่อทีหลังได้",
-      cancel: "ยกเลิกการนำเข้า",
+      note: "หยุดได้ทุกเมื่อ สิ่งที่นำเข้าแล้วจะยังอยู่ และนำเข้าส่วนที่เหลือทีหลังได้", // REVIEW
+      stop: "หยุด", // REVIEW
+    },
+
+    leave: {
+      title: "หยุดนำเข้าไหม", // REVIEW
+      body: (where) => `สิ่งที่นำเข้าแล้วจะยังอยู่ใน ${where} นำเข้าส่วนที่เหลือทีหลังได้`, // REVIEW
+      keep: "นำเข้าต่อ", // REVIEW
+      stop: "หยุด", // REVIEW
     },
 
     report: {
-      headline: { completed: "นำเข้าเสร็จแล้ว", cancelled: "ยกเลิกการนำเข้าแล้ว", failed: "นำเข้าเสร็จแต่มีข้อผิดพลาด", other: "นำเข้าเสร็จแล้ว" },
+      headline: { completed: "นำเข้าเสร็จแล้ว", failed: "นำเข้าเสร็จแต่มีข้อผิดพลาด", other: "นำเข้าเสร็จแล้ว" },
+      partial: (done, total) => `นำเข้าแล้ว ${count(done)} จาก ${count(total)} รายการ`, // REVIEW
+      lede: (where) => `หน้าต่าง ๆ อยู่ใน ${where}`, // REVIEW
       results: "ผลการนำเข้า",
       stats: { pages: "หน้าที่นำเข้า", attachments: "ไฟล์แนบ", databases: "ฐานข้อมูล / CSV", skipped: "ข้าม", failed: "ไม่สำเร็จ", warnings: "คำเตือน" },
       failedItems: "รายการที่ไม่สำเร็จ",
+      notYet: (n) => `ยังไม่ได้นำเข้า ${count(n)} รายการ นำเข้าตอนนี้ได้เลย`, // REVIEW
       links: (resolved, unresolved, ambiguous) => `ลิงก์: เชื่อมได้ ${count(resolved)} ไม่พบปลายทาง ${count(unresolved)} ตรงกับหลายหน้า ${count(ambiguous)}`,
       safe: "Thoth แค่อ่านแหล่งที่มาของคุณ ไม่ได้เปลี่ยน ย้าย หรือลบ",
+      again: "นำเข้าอย่างอื่น", // REVIEW
+      other: (n) => `นำเข้าอีก ${count(n)} รายการที่เหลือ`, // REVIEW
       openLabel: (folder) => `เปิดโฟลเดอร์ที่นำเข้า ${folder ?? "(ระดับบนสุด)"}`,
       open: (name) => `เปิด${name === null ? "หน้าที่นำเข้า" : ` “${name}”`}`,
+      openSpace: (name) => `เปิด “${name}”`, // REVIEW
+      space: (name) => `Private Space ใหม่ “${name}”`, // REVIEW
+    },
+
+    undo: {
+      remove: "เอาสิ่งที่นำเข้าออก…", // REVIEW
+      title: (n) => `เอา ${count(n)} รายการที่นำเข้าออกไหม`, // REVIEW
+      body: (where) => `Thoth จะเอาออกเฉพาะสิ่งที่การนำเข้านี้เพิ่มไว้ใน ${where} หน้าที่คุณแก้ไขหลังจากนั้นจะยังอยู่ หน้าอื่น ๆ และแหล่งที่มาไม่ถูกแตะต้อง`, // REVIEW
+      keep: "เก็บไว้", // REVIEW
+      confirm: (n) => `เอาออก ${count(n)} รายการ`, // REVIEW
+      done: (n, where) => `นำเข้า ${count(n)} รายการไปที่ ${where} แล้ว`, // REVIEW
+      undo: "เลิกทำ", // REVIEW
+      working: "กำลังเอาสิ่งที่นำเข้าออก…", // REVIEW
+      removed: (n) => `เอาออกแล้ว ${count(n)} รายการ`, // REVIEW
+      kept: (names, more) => `หน้าที่คุณแก้ไขหลังนำเข้ายังอยู่: ${names.map((n) => `“${n}”`).join(", ")}${more > 0 ? ` และอีก ${count(more)} หน้า` : ""}`, // REVIEW
+      failed: (message) => `เอาสิ่งที่นำเข้าออกไม่ได้: ${message}`, // REVIEW
     },
 
     warnings: {

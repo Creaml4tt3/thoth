@@ -237,6 +237,8 @@ export const en = {
     copy: "Copy text",
     copied: "Copied the text of this version.",
     restored: (date: string) => `Restored the version from ${date}.`,
+    /** The line above Restore: what it will do. */
+    goBackLine: (date: string) => `The page gets the text from ${date}. The text it has now is saved as a version first.`,
     undo: "Undo",
     conflict: "The page changed while restoring, so nothing was restored.",
     failed: "Could not restore this version. Your page is as it was.",
@@ -262,6 +264,8 @@ export const en = {
       outside: "Changed outside Thoth",
       closed: "Changed while Thoth was closed",
       first: "First version Thoth saw",
+      /** Edits made after a Bring back or Go back, kept when it was undone. */
+      beforeUndo: "You, before Undo",
       formerMember: "A former member",
     },
     wasFolder: "This version was a folder, so it can't replace a page.",
@@ -674,8 +678,8 @@ export const en = {
   settingsNav: "Settings sections",
   /** The search box above that list: it filters the settings page as you type. */
   settingsSearch: {
-    label: "Search settings",
-    placeholder: "Search settings",
+    label: "Find a setting",
+    placeholder: "Find a setting",
     none: (query: string) => `No setting matches “${query}”. Try another word, or clear the search with Escape.`,
     results: (n: number) => (n === 0 ? "No settings found" : `${plural(n, "section")} found`),
   },
@@ -1323,6 +1327,10 @@ export const en = {
     linkFilter: "Find a note on this board",
     linkNone: "No other note matches.",
     linkFailed: "Couldn’t add the link.",
+    /** A string dropped where no other note shows: on paper, a card, a toast or the zoom bar. */
+    nothingToLink: "Nothing to link here.",
+    /** Add note on a filtered board, when the filter would hide the new note. */
+    filterOff: "The filter is off, so the new note shows.",
     /** The tab's header (Task 8): the board switcher, filters, dialogs and what a board that cannot be shown says. */
     switcher: "Board",
     filterTag: "Tag",

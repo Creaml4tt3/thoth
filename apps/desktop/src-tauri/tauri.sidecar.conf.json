@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "externalBin": ["binaries/thoth-mcp"]
+    "externalBin": ["binaries/thoth-mcp", "binaries/thoth"]
   }
 }

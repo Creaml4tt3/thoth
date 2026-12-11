@@ -52,6 +52,11 @@ export interface TabsController {
    * False when the tab cannot leave (the window's only tab), the edit could not be written, or `send` failed.
    */
   detach(id: string, send: (moved: TabsState) => Promise<boolean>): Promise<boolean>;
+  /**
+   * Shows another set of tabs at once (the desktop's spaces, O5). Nothing is written first: the caller has written the
+   * pages on screen. A change made in the same event (the sidebar's space) shows in the same render.
+   */
+  replace(layout: Layout | ((current: Layout) => Layout)): void;
 }
 
 interface Options {
@@ -157,6 +162,7 @@ export function useTabs({ initial, flush, save }: Options): TabsController {
         if (sent) setLayout((l) => L.removeTab(l, id));
         return sent;
       },
+      replace: (next) => setLayout(next),
     };
   }, [layout, guarded, prune, remapPaths]);
 }

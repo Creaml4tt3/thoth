@@ -48,6 +48,11 @@ fn fake_claude() -> PathBuf {
 }
 
 fn fixture_in(data: tempfile::TempDir, installer: ScriptedInstaller) -> Fixture {
+    fixture_at("0.2.3", data, installer)
+}
+
+/// A host for app version `current` (a start of the app after an update gives another one).
+fn fixture_at(current: &str, data: tempfile::TempDir, installer: ScriptedInstaller) -> Fixture {
     let vault = tempfile::tempdir().unwrap();
     let events: Events = Arc::default();
     let sink = events.clone();
@@ -64,7 +69,7 @@ fn fixture_in(data: tempfile::TempDir, installer: ScriptedInstaller) -> Fixture 
         agent_search_dirs: Some(vec![fake_claude()]),
         link_preview_loopback: false,
     })
-    .with_updates(UpdateOptions { installer: installer.clone(), ..UpdateOptions::new("0.2.3", "https://download.thothnotes.com/latest.json") });
+    .with_updates(UpdateOptions { installer: installer.clone(), ..UpdateOptions::new(current, "https://download.thothnotes.com/latest.json") });
     Fixture { host, events, installer, data, _vault: vault }
 }
 
@@ -281,4 +286,86 @@ fn restart_waits_for_the_person_while_an_assistant_run_is_going() {
     assert_eq!(call(&f, "update.restart", json!({ "evenIfRunning": true }))["state"], "restarting");
     assert_eq!(f.installer.restarts(), 1);
     call(&f, "agent.cancel", json!({ "run": run }));
+}
+
+// ------------------------------------------------- "Install updates when you quit" (ADR-0063, O3)
+
+/// A ready update on a system that installs quietly at quit, with the switch as `on`.
+fn ready_for_quit(on: bool, quiet: bool) -> Fixture {
+    let f = fixture(works().installs_on_quit(quiet));
+    call(&f, "update.settings", json!({ "installOnQuit": on }));
+    call(&f, "update.install", json!({}));
+    settled(&f);
+    f
+}
+
+#[test]
+fn install_on_quit_is_off_by_default_kept_by_the_host_and_shown_where_the_system_can() {
+    let f = fixture(works().installs_on_quit(true));
+    let settings = call(&f, "update.settings", json!({}));
+    assert_eq!((settings["installOnQuit"].clone(), settings["canInstallOnQuit"].clone()), (json!(false), json!(true)));
+    assert_eq!(refused(&f, "update.settings", json!({ "installOnQuit": 1 })), "BAD_ARGUMENT");
+    assert_eq!(call(&f, "update.settings", json!({ "installOnQuit": true }))["installOnQuit"], true);
+    let again = fixture_in(f.data, works().installs_on_quit(true));
+    assert_eq!(call(&again, "update.settings", json!({}))["installOnQuit"], true, "kept across a restart");
+    // A system that cannot install quietly at quit (the MSI) keeps Restart now only.
+    let msi = fixture(works());
+    assert_eq!(call(&msi, "update.settings", json!({}))["canInstallOnQuit"], false);
+}
+
+#[test]
+fn quitting_installs_only_with_the_switch_on_a_ready_update_and_a_system_that_can() {
+    // Switch on, downloaded and checked, a system that can: the quit installs, and the ready state says so.
+    let f = ready_for_quit(true, true);
+    assert_eq!(call(&f, "update.status", json!({})), json!({ "phase": "ready", "version": VERSION, "installed": true, "onQuit": true }));
+    assert!(f.host.install_at_quit());
+    // Switch off: Quit stays a plain quit, and the ready state is Restart now's alone.
+    let off = ready_for_quit(false, true);
+    assert_eq!(call(&off, "update.status", json!({})).get("onQuit"), None);
+    assert!(!off.host.install_at_quit());
+    // A system that cannot.
+    assert!(!ready_for_quit(true, false).host.install_at_quit());
+    // Nothing downloaded yet, or a download that failed: nothing to install.
+    let none = fixture(works().installs_on_quit(true));
+    call(&none, "update.settings", json!({ "installOnQuit": true }));
+    assert!(!none.host.install_at_quit());
+    let failed = fixture(ScriptedInstaller::new(Err(Failure::Verify)).installs_on_quit(true));
+    call(&failed, "update.settings", json!({ "installOnQuit": true }));
+    call(&failed, "update.install", json!({}));
+    settled(&failed);
+    assert!(!failed.host.install_at_quit());
+    // In-app updates turned off after the download: no install at quit either.
+    let no_app = ready_for_quit(true, true);
+    call(&no_app, "update.settings", json!({ "install": false }));
+    assert!(!no_app.host.install_at_quit());
+}
+
+#[test]
+fn turning_the_switch_tells_every_window_the_ready_update_again() {
+    let f = ready_for_quit(false, true);
+    call(&f, "update.settings", json!({ "installOnQuit": true }));
+    assert_eq!(progress(&f).last().unwrap()["onQuit"], true);
+    call(&f, "update.settings", json!({ "installOnQuit": false }));
+    assert_eq!(progress(&f).last().unwrap().get("onQuit"), None);
+}
+
+#[test]
+fn a_start_after_a_quit_that_did_not_install_says_so_once_and_runs_the_old_version() {
+    let f = ready_for_quit(true, true);
+    assert!(f.host.install_at_quit());
+    // The installer did not put the new version in place: the next start is still 0.2.3.
+    let next = fixture_at("0.2.3", f.data, works().installs_on_quit(true));
+    assert_eq!(call(&next, "update.status", json!({})), json!({ "phase": "failed", "reason": "quit" }));
+    assert_eq!(next.installer.fetches(), 0, "nothing downloads again by itself after a failure");
+    let after = fixture_at("0.2.3", next.data, works().installs_on_quit(true));
+    assert_eq!(call(&after, "update.status", json!({})), json!({ "phase": "idle" }), "told once");
+}
+
+#[test]
+fn a_start_on_the_new_version_after_the_quit_says_nothing() {
+    let f = ready_for_quit(true, true);
+    assert!(f.host.install_at_quit());
+    let next = fixture_at(VERSION, f.data, works().installs_on_quit(true));
+    assert_eq!(call(&next, "update.status", json!({})), json!({ "phase": "idle" }));
+    assert!(!next.data.path().join(thoth_host::updates::QUIT_FILE).exists());
 }

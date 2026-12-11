@@ -281,6 +281,27 @@ impl VaultFs {
         nt::delete(source).map_err(|e| os(e, "unlink", pair))
     }
 
+    /// Unlinks a file or removes an empty directory, without following links or descending into the directory.
+    pub fn unlink(&self, raw: &str, directory: bool) -> HostResult<()> {
+        refuse_index_files(raw)?;
+        let target = match self.existing(raw, "unlink") {
+            Ok(Some(target)) => target,
+            Ok(None) => return Ok(()),
+            Err(e) if e.code == "ENOENT" => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let options = if directory { FILE_DIRECTORY_FILE } else { FILE_NON_DIRECTORY_FILE };
+        let entry = match nt::open_at_wide(&target.dir, &target.name, nt::DELETE_ACCESS, FILE_OPEN, options) {
+            Ok(entry) => entry,
+            Err(e) if e.is_not_found() => return Ok(()),
+            Err(e) => return Err(os(e, "unlink", raw)),
+        };
+        if directory && nt::kind(&entry).map_err(|e| os(e, "unlink", raw))? != Kind::Directory {
+            return Err(os(OsError(f::ERROR_DIRECTORY), "unlink", raw));
+        }
+        nt::delete(&entry).map_err(|e| os(e, "unlink", raw))
+    }
+
     pub fn remove(&self, raw: &str) -> HostResult<()> {
         refuse_index_files(raw)?;
         let target = match self.existing(raw, "rm") {

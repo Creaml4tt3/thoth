@@ -1,13 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { readdirSync } from "node:fs";
 import { mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSha256, sha256Hex } from "@thoth/domain";
-import { hashStream, ImportCancelledError, planImport, runImport, ZipReader, type ByteRange, type ImportSource } from "@thoth/importer-core";
-import { openDirectorySource, openZipSource } from "@thoth/importer-core/node";
+import { hashStream, ImportCancelledError, openArchiveSource, planImport, runImport, ZipReader, type ByteRange, type ImportSource } from "@thoth/importer-core";
+import { openDirectorySource, openNodeSourceHost, openZipSource } from "@thoth/importer-core/node";
 import { obsidianProvider } from "@thoth/importer-obsidian";
 import { ObsidianVaultImporter, ObsidianZipImporter } from "@thoth/importer-obsidian/node";
 import type { Vault } from "@thoth/local-store";
@@ -194,19 +193,23 @@ describe("nested archives are never buffered", () => {
     const part1 = buildZip([{ name: "a.md", data: "# a\n" }, { name: "noise.bin", data: randomBytes(1024 * 1024), deflate: false }]);
     const part2 = buildZip([{ name: "b.md", data: "# b\n" }]);
     const outer = await writeZip(join(work, "multi.zip"), [{ name: "Export-Part-1.zip", data: part1 }, { name: "Export-Part-2.zip", data: part2 }]);
-    let checks = 0;
-    let seenAtCancel: string[] = [];
-    // Deterministic cancel: the third check happens after part 1 extraction has started writing.
-    const signal = {
-      get aborted() {
-        checks++;
-        if (checks === 3) seenAtCancel = (readdirSync(tempRoot, { recursive: true }) as string[]).map((p) => p.replaceAll("\\", "/"));
-        return checks >= 3;
-      },
-    } as unknown as AbortSignal;
+    const host = await openNodeSourceHost(outer, { tempRoot });
+    const stop = new AbortController();
+    const createTemp = host.createTemp.bind(host);
+    let wrotePart = false;
+    vi.spyOn(host, "createTemp").mockImplementation(async () => {
+      const temp = await createTemp();
+      const write = temp.write.bind(temp);
+      vi.spyOn(temp, "write").mockImplementation(async (position, bytes) => {
+        await write(position, bytes);
+        wrotePart = true;
+        stop.abort();
+      });
+      return temp;
+    });
 
-    await expect(openZipSource(outer, {}, { tempRoot, signal })).rejects.toBeInstanceOf(ImportCancelledError);
-    expect(seenAtCancel.some((p) => /^thoth-import-[^/]+\/part-1\.zip$/.test(p))).toBe(true);
+    await expect(openArchiveSource(host, {}, { signal: stop.signal })).rejects.toBeInstanceOf(ImportCancelledError);
+    expect(wrotePart).toBe(true);
     expect(await readdir(tempRoot)).toEqual([]);
   });
 });

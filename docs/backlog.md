@@ -9,6 +9,12 @@ questions" and "Follow-up" sections, `docs/architecture/implementation-plan.md` 
 **Keeping it current:** when something here ships, delete its line in the same pull request. When the owner decides
 something ("later", "no", "yes, next"), write it on the line. New ideas go in the right section.
 
+## 0.17.0
+
+Test an interrupted NSIS update on Windows. Interrupt the installer after it starts replacing the old installation,
+then check whether the previous Thoth version still launches and whether the app reports the failed update on the
+next start. Use the result to decide whether the NSIS hooks need rollback handling.
+
 ## Next
 
 - **Installable web app (PWA), trial-only (M).** Manifest, icons, service worker for the app shell, install on phones.

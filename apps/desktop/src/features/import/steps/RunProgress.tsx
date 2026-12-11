@@ -1,15 +1,16 @@
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { useDesktopStrings } from "../../../strings/index.ts";
 import type { RunView } from "../useImportRun.ts";
+import type { Guard } from "../guard.ts";
 
 const PHASES = ["staging", "verifying", "committing"] as const;
 
-/** Step 8: progress by phase, Cancel, and per-item errors as they happen. */
-export function RunProgress({ view, onCancel }: { view: RunView; onCancel(): void }) {
+/** Step 4, Import: progress by phase, Stop (what is already in stays), and per-item errors as they happen. */
+export function RunProgress({ view, where, onStop, guard }: { view: RunView; where: string; onStop(): void; guard: Guard }) {
   const t = useDesktopStrings().wizard.run;
   return (
     <div className="wz-step">
-      <h3 className="wz-q">{view.cancelling ? t.cancelling : t.title}</h3>
+      <p className="muted">{t.lede(where)}</p>
       <ul className="wz-phases">
         {PHASES.map((phase) => {
           const p = view.progress[phase];
@@ -39,8 +40,8 @@ export function RunProgress({ view, onCancel }: { view: RunView; onCancel(): voi
       )}
       <p className="muted">{t.note}</p>
       <div className="wz-actions">
-        <Button variant="danger" onClick={onCancel} disabled={view.cancelling}>
-          {t.cancel}
+        <Button variant="danger" onClick={guard(onStop)} disabled={view.cancelling}>
+          {t.stop}
         </Button>
       </div>
     </div>

@@ -120,8 +120,8 @@ export class RemoteVaultFs implements VaultFs {
     });
   }
 
-  async remove(path: string): Promise<void> {
-    await this.transport.call("fs.remove", { vault: this.vault, path });
+  async remove(path: string, { only }: { only?: "file" | "empty-directory" } = {}): Promise<void> {
+    await this.transport.call("fs.remove", { vault: this.vault, path, ...(only ? { only } : {}) });
   }
 }
 
@@ -386,6 +386,7 @@ export function remoteUpdates(transport: Transport, events: Pick<Updates, "onPro
     setNotify: (on) => transport.call("update.settings", { notify: on }),
     skip: (version) => transport.call("update.settings", { skip: version }),
     setInstall: (on) => transport.call("update.settings", { install: on }),
+    setInstallOnQuit: (on) => transport.call("update.settings", { installOnQuit: on }),
     install: () => transport.call("update.install", {}),
     cancel: () => transport.call("update.cancel", {}),
     status: () => transport.call("update.status", {}),
@@ -448,6 +449,7 @@ export function remoteConnectedApps(transport: Transport, events: Pick<Connected
     setupStatus: () => transport.call("mcp.setupStatus", {}),
     skillLinks: (root, on) => transport.call("mcp.skillLinks", on === undefined ? { root } : { root, on }),
     spaceLabel: (root) => transport.call("mcp.spaceLabel", { root }),
+    terminal: (on) => transport.call("mcp.terminal", on === undefined ? {} : { on }),
     memoryHistory: async () => ((await transport.call("mcp.memoryHistory", {})) as { changes: MemoryHistoryChange[] }).changes,
     memoryChange: async (id) => (await transport.call("mcp.memoryHistory", { id })) as MemoryHistoryText,
     proposals: () => transport.call("mcp.proposals", {}),

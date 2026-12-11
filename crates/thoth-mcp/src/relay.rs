@@ -4,13 +4,14 @@
 //! Request:  `{"v": 1, "app": <clientInfo.name or null>, "tool", "arguments"}`
 //! Answer:   `{"ok": true, "result": {"text", "structured"}}` or `{"ok": false, "error": {"code", "message"}}`
 use serde_json::{Value, json};
+use std::io::BufRead;
 use std::path::{Path, PathBuf};
+use thoth_host::mcp::{MAX_REQUEST, MAX_RESPONSE};
 
 /// What the user is told when the app is not there to answer.
 pub const NOT_RUNNING: &str =
     "Thoth is not running, or Connected apps is off. Open Thoth and switch on Connected apps (Settings → Connected apps), then try again.";
-/// Longest answer read (the app sends at most 1 MB, plus the JSON around it).
-const MAX_ANSWER: u64 = 2 * 1024 * 1024;
+const SOCKET: &str = "thoth.sock";
 
 /// A call that did not give an answer, in words for the user (and the model).
 #[derive(Debug)]
@@ -18,15 +19,21 @@ pub struct Failure {
     pub message: String,
     /// Nothing listens at the socket: Thoth is closed, or Connected apps is off.
     pub not_running: bool,
+    /// The app's error code (`DENIED`, `NOT_RUNNING`, …), when it sent one: what `thoth` maps to its exit codes.
+    pub code: Option<String>,
 }
 
 impl Failure {
     pub fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into(), not_running: false }
+        Self { message: message.into(), not_running: false, code: None }
     }
 
     fn not_running() -> Self {
-        Self { message: NOT_RUNNING.into(), not_running: true }
+        Self { message: NOT_RUNNING.into(), not_running: true, code: None }
+    }
+
+    fn coded(message: impl Into<String>, code: Option<&str>) -> Self {
+        Self { code: code.map(str::to_owned), ..Self::new(message) }
     }
 
     pub fn busy() -> Self {
@@ -38,7 +45,15 @@ impl Failure {
 /// that holds `socket`. `None` when the user has not switched that on.
 pub fn closed(socket: Option<&Path>, app: Option<&str>, tool: &str, arguments: &Value) -> Option<Result<Value, Failure>> {
     let dir = socket?.parent()?;
-    thoth_host::mcp::closed::serve(dir, app, tool, arguments).map(|answer| answer.map_err(|e| Failure::new(e.message)))
+    thoth_host::mcp::closed::serve(dir, app, tool, arguments).map(|answer| answer.map_err(|e| Failure::coded(e.message, Some(e.code))))
+}
+
+/// Only the canonical endpoint can fall back to closed mode.
+pub fn closed_for_cli(socket: Option<&Path>, app: Option<&str>, tool: &str, arguments: &Value) -> Option<Result<Value, Failure>> {
+    if socket?.file_name()? != SOCKET {
+        return None;
+    }
+    closed(socket, app, tool, arguments)
 }
 
 /// The app's usual socket, in its app data folder (the same folder Tauri's `app_data_dir` gives the app).
@@ -53,7 +68,7 @@ pub fn default_socket() -> Option<PathBuf> {
     } else {
         std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|d| d.is_absolute()).or_else(|| home.map(|h| h.join(".local").join("share")))
     };
-    data.map(|d| d.join(APP).join("mcp").join("thoth.sock"))
+    data.map(|d| d.join(APP).join("mcp").join(SOCKET))
 }
 
 /// Whether the app listens at `socket` now: a connection opened and closed at once, which the app takes as no request.
@@ -63,14 +78,24 @@ pub fn running(socket: Option<&Path>) -> bool {
 
 /// One tool call, relayed.
 pub fn call(socket: Option<&Path>, app: Option<&str>, tool: &str, arguments: &Value) -> Result<Value, Failure> {
+    let request = json!({ "v": 1, "app": app, "tool": tool, "arguments": arguments }).to_string();
+    if request.len() >= MAX_REQUEST {
+        return Err(Failure::coded(
+            format!("The request exceeds Thoth's limit of {MAX_REQUEST} bytes, including JSON and the line ending"),
+            Some("BAD_ARGUMENT"),
+        ));
+    }
     let socket = socket.ok_or_else(Failure::not_running)?;
-    let request = json!({ "v": 1, "app": app, "tool": tool, "arguments": arguments });
-    let answer = exchange(socket, &request.to_string())?;
+    let answer = exchange(socket, &request)?;
     let answer: Value =
         serde_json::from_str(&answer).map_err(|_| Failure::new("Thoth sent an answer this thoth-mcp does not understand: install the same version of both"))?;
     match answer.get("ok").and_then(Value::as_bool) {
         Some(true) => answer.get("result").cloned().ok_or_else(|| Failure::new("Thoth sent an empty answer")),
-        _ => Err(Failure::new(answer.get("error").and_then(|e| e.get("message")).and_then(Value::as_str).unwrap_or("Thoth could not answer"))),
+        _ => {
+            let error = answer.get("error");
+            let message = error.and_then(|e| e.get("message")).and_then(Value::as_str).unwrap_or("Thoth could not answer");
+            Err(Failure::coded(message, error.and_then(|e| e.get("code")).and_then(Value::as_str)))
+        }
     }
 }
 
@@ -87,7 +112,7 @@ fn connect(socket: &Path) -> Result<std::os::unix::net::UnixStream, Failure> {
 
 #[cfg(unix)]
 fn exchange(socket: &Path, line: &str) -> Result<String, Failure> {
-    use std::io::{BufRead, BufReader, Read, Write};
+    use std::io::{BufReader, Write};
     use std::time::Duration;
 
     let mut stream = connect(socket)?;
@@ -95,15 +120,7 @@ fn exchange(socket: &Path, line: &str) -> Result<String, Failure> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(90)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     stream.write_all(line.as_bytes()).and_then(|()| stream.write_all(b"\n")).map_err(|_| Failure::new(NOT_RUNNING))?;
-    let mut answer = String::new();
-    match BufReader::new(&stream).take(MAX_ANSWER).read_line(&mut answer) {
-        Ok(0) => Err(Failure::new("Thoth closed the connection without answering")),
-        Ok(_) => Ok(answer),
-        Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
-            Err(Failure::new("Thoth did not answer in time: try again"))
-        }
-        Err(_) => Err(Failure::new("Thoth's answer could not be read")),
-    }
+    read_answer(BufReader::new(&stream))
 }
 
 /// Only this user's pipe (pipe.rs): another user's is refused, as a socket of another user is on Unix.
@@ -118,7 +135,7 @@ fn connect(socket: &Path) -> Result<thoth_host::mcp::pipe::PipeStream, Failure> 
 
 #[cfg(windows)]
 fn exchange(socket: &Path, line: &str) -> Result<String, Failure> {
-    use std::io::{BufRead, BufReader, Read, Write};
+    use std::io::{BufReader, Write};
     use std::time::{Duration, Instant};
 
     let stream = connect(socket)?;
@@ -127,11 +144,25 @@ fn exchange(socket: &Path, line: &str) -> Result<String, Failure> {
     out.write_all(line.as_bytes()).and_then(|()| out.write_all(b"\n")).map_err(|_| Failure::new(NOT_RUNNING))?;
     // The app may wait up to a minute for the user's Allow, then up to 15 s for its windows.
     stream.set_deadline(Some(Instant::now() + Duration::from_secs(90)));
-    let mut answer = String::new();
-    match BufReader::new(&stream).take(MAX_ANSWER).read_line(&mut answer) {
+    read_answer(BufReader::new(&stream))
+}
+
+fn read_answer(input: impl BufRead) -> Result<String, Failure> {
+    let mut answer = Vec::new();
+    match input.take(MAX_RESPONSE as u64 + 2).read_until(b'\n', &mut answer) {
         Ok(0) => Err(Failure::new("Thoth closed the connection without answering")),
-        Ok(_) => Ok(answer),
-        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Err(Failure::new("Thoth did not answer in time: try again")),
+        Ok(_) => {
+            if answer.last() == Some(&b'\n') {
+                answer.pop();
+            }
+            if answer.len() > MAX_RESPONSE {
+                return Err(Failure::new(format!("Thoth's answer exceeds the limit of {MAX_RESPONSE} bytes")));
+            }
+            String::from_utf8(answer).map_err(|_| Failure::new("Thoth's answer is not UTF-8 text"))
+        }
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+            Err(Failure::new("Thoth did not answer in time: try again"))
+        }
         Err(_) => Err(Failure::new("Thoth's answer could not be read")),
     }
 }

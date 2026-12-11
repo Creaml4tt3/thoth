@@ -31,6 +31,7 @@ import {
 } from "./manifest.ts";
 import type { ImportProvider } from "./provider.ts";
 import { isHiddenEntry, type ImportSource } from "./source.ts";
+import { writtenFiles } from "./undo.ts";
 
 /** Top-level metadata folders never imported regardless of provider (compared case-insensitively). */
 const ALWAYS_SKIP = new Set([".thoth", ".git"]);
@@ -63,6 +64,10 @@ export interface ImportReport {
   imported: { pages: number; attachments: number; databases: number };
   skipped: number;
   failed: { sourcePath: string; error: string }[];
+  /** Items not in the vault yet that a resume would bring in (failed ones included): "Import the other N". */
+  left: number;
+  /** The job's record lists every file it wrote, with its hash, so the whole import can be taken back out. */
+  undoable: boolean;
   links: LinkStats | undefined;
   warnings: ImportWarning[];
   warningCounts: Record<string, number>;
@@ -522,6 +527,14 @@ function checkCancelled(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new ImportCancelledError();
 }
 
+/** Persists the manifest and updates its index projection. */
+export async function recordImportState(vault: Vault, manifest: ImportManifest, state: ImportManifest["state"] = manifest.state): Promise<void> {
+  manifest.state = state;
+  manifest.updatedAt = new Date().toISOString();
+  await saveManifest(vault.fs, manifest);
+  await vault.sql.run("INSERT OR REPLACE INTO import_jobs (id, source_kind, state, updated_at) VALUES (?, ?, ?, ?)", [manifest.jobId, manifest.sourceKind, manifest.state, Date.now()]);
+}
+
 /**
  * Runs (or resumes) an import: stage → verify → commit → report.
  * Idempotent per job: items already staged or committed are verified by hash
@@ -529,12 +542,7 @@ function checkCancelled(signal: AbortSignal | undefined): void {
  */
 export async function runImport(vault: Vault, source: ImportSource, manifest: ImportManifest, options: RunOptions = {}): Promise<ImportReport> {
   const { signal } = options;
-  const touch = async (state?: ImportManifest["state"]) => {
-    if (state) manifest.state = state;
-    manifest.updatedAt = new Date().toISOString();
-    await saveManifest(vault.fs, manifest);
-    await vault.sql.run("INSERT OR REPLACE INTO import_jobs (id, source_kind, state, updated_at) VALUES (?, ?, ?, ?)", [manifest.jobId, manifest.sourceKind, manifest.state, Date.now()]);
-  };
+  const touch = (state?: ImportManifest["state"]) => recordImportState(vault, manifest, state);
 
   try {
     if (manifest.state === "completed") return buildReport(manifest);
@@ -566,8 +574,14 @@ export async function runImport(vault: Vault, source: ImportSource, manifest: Im
     for (const { item, index } of work) {
       checkCancelled(signal);
       if (item.state === "staged" && item.stagedHash) {
-        const existing = await vault.fs.stat(stagingPath(manifest.jobId, index));
-        if (existing) {
+        if (await vault.fs.stat(stagingPath(manifest.jobId, index))) {
+          options.onProgress?.({ phase: "staging", done: ++done, total: work.length });
+          continue;
+        }
+        // A crash can land after the rename and before the manifest records it.
+        const dest = item.destPath!;
+        if ((await vault.fs.stat(dest))?.kind === "file" && sha256Hex(await vault.fs.readFile(dest)) === item.stagedHash) {
+          item.state = "committed";
           options.onProgress?.({ phase: "staging", done: ++done, total: work.length });
           continue;
         }
@@ -617,15 +631,11 @@ export async function runImport(vault: Vault, source: ImportSource, manifest: Im
         item.state = "committed";
       } catch (error) {
         if ((error as { code?: unknown }).code !== "EEXIST") throw error;
-        // Already committed before a crash? Accept only an identical file.
-        const existing = sha256Hex(await vault.fs.readFile(dest));
-        if (existing === item.stagedHash) {
-          await vault.fs.remove(stagingPath(manifest.jobId, index));
-          item.state = "committed";
-        } else {
-          item.state = "failed";
-          item.error = `Destination ${dest} was created by something else during the import; not overwritten`;
-        }
+        item.state = "failed";
+        item.error = `Destination ${dest} was created by something else during the import; not overwritten`;
+        // Record the conflict before deleting staging so a crash cannot make it look like our rename succeeded.
+        await touch();
+        await vault.fs.remove(stagingPath(manifest.jobId, index));
       }
       if (done % 25 === 0) await touch();
       await options.afterCommitItem?.(item);
@@ -669,6 +679,8 @@ export function buildReport(manifest: ImportManifest): ImportReport {
     },
     skipped: manifest.items.filter((i) => i.state === "skipped").length,
     failed: manifest.items.filter((i) => i.state === "failed").map((i) => ({ sourcePath: i.sourcePath, error: i.error ?? "unknown error" })),
+    left: manifest.items.filter((i) => i.state !== "committed" && i.state !== "skipped").length,
+    undoable: writtenFiles(manifest) !== null,
     links: manifest.links,
     warnings,
     warningCounts: countWarnings(warnings),

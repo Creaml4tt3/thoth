@@ -51,7 +51,7 @@ export interface HostImporter<Limits = unknown> {
    * the host is closed with the source, or at once if opening fails
    * (including when the host is the wrong kind).
    */
-  openHost(host: SourceHost, limits?: Limits): Promise<OpenedImport>;
+  openHost(host: SourceHost, limits?: Limits, signal?: AbortSignal): Promise<OpenedImport>;
 }
 
 /** A host importer plus the Node convenience of opening a path directly. */

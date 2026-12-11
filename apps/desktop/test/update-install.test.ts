@@ -31,6 +31,9 @@ class Host implements Updates {
   async setInstall() {
     return this.settingsNow();
   }
+  async setInstallOnQuit() {
+    return this.settingsNow();
+  }
   async install() {
     this.calls.push("install");
     return (this.state = { phase: "downloading", received: 0 });
@@ -168,6 +171,26 @@ describe("the update service, in the app", () => {
     await service.restart({ evenIfRunning: true });
     expect(host.calls).toEqual(["restart", "restart anyway"]);
     expect(service.getState().problem).toBeNull();
+    stop();
+  });
+
+  it("Install updates when you quit: a download the host started by itself shows no popup until it ends", async () => {
+    const host = new Host();
+    host.answer = { state: "available", checkedAt: 1, update: { version: "0.2.4", downloadUrl: "https://thothnotes.com/#download", skipped: false, inApp: true, background: true } };
+    const service = createUpdateService(host, undefined, { delayMs: 0, intervalMs: 3_600_000 });
+    const stop = service.start();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(service.getState().offer).toBeNull();
+    expect(service.getState().latest?.version).toBe("0.2.4");
+    host.emit({ phase: "downloading", received: 5, total: 10 });
+    expect(service.getState().offer).toBeNull();
+    host.emit({ phase: "ready", version: "0.2.4", installed: true, onQuit: true });
+    expect(service.getState().offer?.version).toBe("0.2.4");
+    // Check now always shows what it found.
+    service.later();
+    await service.checkNow();
+    expect(service.getState().offer?.version).toBe("0.2.4");
+    expect(host.calls).toEqual([]);
     stop();
   });
 

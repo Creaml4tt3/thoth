@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useStrings } from "../strings/index.ts";
 import { Icon, type IconName } from "./Icon.tsx";
 
@@ -7,7 +7,58 @@ export interface SettingsSectionLink {
   id: string;
   label: string;
   icon: IconName;
+  /** The group it is listed under ("You", "This Private Space"…): consecutive sections with the same group share one label. */
+  group?: string;
 }
+
+/** The section on show (null while none is). A question asked in a section goes away when this changes. */
+const ShownSection = createContext<string | null>(null);
+
+/**
+ * Calls `close` once the person leaves the Settings section it was first called in (another section, a deep link to
+ * one): a risky question asked there goes away with it (spec 6.1). Leaving Settings unmounts it anyway. Outside
+ * Settings it does nothing.
+ */
+export function useClosesOnLeave(close: () => void): void {
+  const shown = useContext(ShownSection);
+  const at = useRef(shown);
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (shown !== at.current) latest.current();
+  }, [shown]);
+}
+
+/**
+ * One setting: its name and hint on the left, its controls on the right. The controls drop below the name before the
+ * name is squeezed (and always in a narrow Settings). Any setting that is not a switch (`.set-toggle`) uses it.
+ */
+export function SettingRow({ name, hint, hintId, className, children }: { name: ReactNode; hint?: ReactNode; hintId?: string; className?: string; children?: ReactNode }) {
+  return (
+    <div className={`set-row${className ? ` ${className}` : ""}`}>
+      <div className="set-row-text">
+        <span className="set-row-name">{name}</span>
+        {hint !== undefined && (
+          <span id={hintId} className="muted set-row-hint">
+            {hint}
+          </span>
+        )}
+      </div>
+      {children !== undefined && <div className="set-row-controls">{children}</div>}
+    </div>
+  );
+}
+
+/** A checkbox or switch, or the label of one: what flips in place on a click. */
+const flipsInPlace = (el: Element): boolean => el.closest('input[type="checkbox"]') !== null || (el.closest("label")?.control?.matches('input[type="checkbox"]') ?? false);
+
+/** The second click of a double-click on a switch or checkbox is dropped, so it flips once (spec 6.1). */
+const onceOnFlips = (event: MouseEvent) => {
+  if (event.detail > 1 && flipsInPlace(event.target as Element)) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+};
 
 /** Lower case, without diacritics and extra spaces, so "Theme", "thème" and "THEME " all match. Thai has no case and keeps its marks. */
 export const searchable = (text: string): string => text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -37,12 +88,13 @@ const requestOf = (request: object | undefined): object | null => request ?? nul
  * narrow window), and the chosen section's page. Arrow keys, Home and End move between tabs and choose them. Sections
  * whose heading is not on the page (a feature this build lacks) are left out of the list. `initial` opens that section
  * (a deep link) once its heading is on the page, even when it shows up late; a new `request` asks for it again.
+ * Sections with a `group` are listed under its label (spec 6.1: You, This Private Space, Connections, App).
  *
- * The search box above the list searches every section, hidden ones too: a section whose heading matches shows whole;
+ * The search box ("Find a setting") above the list searches every section, hidden ones too: a section whose heading matches shows whole;
  * otherwise only its parts whose text (labels, hints, options) matches show, under the heading. Nothing to keep in
  * sync: a new setting is searchable by being on the page. Escape clears it and the chosen section comes back.
  */
-export function SettingsLayout({ sections, initial, request, children }: { sections: readonly SettingsSectionLink[]; initial?: string | undefined; request?: object | undefined; children: ReactNode }) {
+export function SettingsLayout({ sections, initial, request, beforeLeave, children }: { sections: readonly SettingsSectionLink[]; initial?: string | undefined; request?: object | undefined; beforeLeave?: (section: string) => Promise<boolean> | undefined; children: ReactNode }) {
   const strings = useStrings();
   const t = strings.settingsNav;
   const s = strings.settingsSearch;
@@ -151,8 +203,19 @@ export function SettingsLayout({ sections, initial, request, children }: { secti
 
   const listed = found === null ? present : present.filter((id) => found.includes(id));
   const tabs = sections.filter((x) => listed.includes(x.id));
+  const groups = [...new Set(sections.flatMap((x) => (x.group === undefined ? [] : [x.group])))];
   // The tab that takes Tab focus: the chosen one, or the first while a search hides it.
   const focusable = tabs.some((x) => x.id === current) ? current : (tabs[0]?.id ?? null);
+
+  const navigate = (id: string, focus = false) => {
+    const go = () => {
+      choose(id);
+      if (focus) tabList.current?.querySelector<HTMLElement>(`[id="${id}-tab"]`)?.focus();
+    };
+    const allowed = current !== null && current !== id ? beforeLeave?.(current) : undefined;
+    if (allowed) void allowed.then((ok) => ok && go());
+    else go();
+  };
 
   const onTabKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const last = tabs.length - 1;
@@ -160,8 +223,7 @@ export function SettingsLayout({ sections, initial, request, children }: { secti
     if (to === undefined || last < 0) return;
     event.preventDefault();
     const next = tabs[(to + tabs.length) % tabs.length]!;
-    choose(next.id);
-    tabList.current?.querySelector<HTMLElement>(`[id="${next.id}-tab"]`)?.focus();
+    navigate(next.id, true);
   };
 
   return (
@@ -175,31 +237,47 @@ export function SettingsLayout({ sections, initial, request, children }: { secti
             aria-label={s.label}
             aria-controls="settings-content"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              const value = e.target.value;
+              const allowed = value.trim() && current !== null ? beforeLeave?.(current) : undefined;
+              if (allowed) void allowed.then((ok) => ok && setQuery(value));
+              else setQuery(value);
+            }}
             onKeyDown={onSearchKey}
           />
           <div ref={tabList} role="tablist" aria-orientation="vertical" aria-label={t} className="settings-nav">
-            {tabs.map((x, index) => (
-              <button
-                key={x.id}
-                type="button"
-                role="tab"
-                id={`${x.id}-tab`}
-                aria-controls={`${x.id}-panel`}
-                aria-selected={x.id === current}
-                tabIndex={x.id === focusable ? 0 : -1}
-                className="settings-tab"
-                onClick={() => choose(x.id)}
-                onKeyDown={(event) => onTabKey(event, index)}
-              >
-                <Icon name={x.icon} />
-                {x.label}
-              </button>
-            ))}
+            {tabs.map((x, index) => {
+              const group = x.group === undefined ? undefined : `settings-group-${groups.indexOf(x.group)}`;
+              return (
+                <Fragment key={x.id}>
+                  {/* Not a tab, so hidden from the tab list's children; each tab names it as its description. */}
+                  {group !== undefined && x.group !== tabs[index - 1]?.group && (
+                    <span id={group} className="settings-group" aria-hidden="true">
+                      {x.group}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    role="tab"
+                    id={`${x.id}-tab`}
+                    aria-controls={`${x.id}-panel`}
+                    aria-selected={x.id === current}
+                    aria-describedby={group}
+                    tabIndex={x.id === focusable ? 0 : -1}
+                    className="settings-tab"
+                    onClick={() => navigate(x.id)}
+                    onKeyDown={(event) => onTabKey(event, index)}
+                  >
+                    <Icon name={x.icon} />
+                    {x.label}
+                  </button>
+                </Fragment>
+              );
+            })}
           </div>
         </div>
-        <div ref={content} id="settings-content" className="page-col settings">
-          {children}
+        <div ref={content} id="settings-content" className="page-col settings" onClickCapture={onceOnFlips}>
+          <ShownSection value={found === null ? current : null}>{children}</ShownSection>
           {found !== null && found.length === 0 && <p className="muted settings-none">{s.none(query.trim())}</p>}
         </div>
         <p role="status" className="sr-only">

@@ -107,26 +107,25 @@ test("import an Obsidian ZIP through the wizard, cancel a second import and resu
   await writeZip(join(scratch, "source"), entries);
   const sourceBefore = await readFile(join(scratch, "source"));
 
+  // A step's button takes the keyboard at once; a pointer click waits out its repeat guard (500 ms, pointer left).
+  const wizard = page.getByRole("region", { name: "Import" });
   const runWizardToStart = async (destination: string, beforeStart?: () => void) => {
-    await page.getByRole("radio", { name: /obsidian/i }).click();
-    await page.getByRole("button", { name: "Continue" }).click();
-    await page.getByRole("button", { name: /i have it ready/i }).click();
-    await page.getByRole("button", { name: /choose zip file/i }).click();
-    await expect(page.getByText(/Preview of/)).toBeVisible({ timeout: 30_000 });
-    await page.getByRole("button", { name: "Continue" }).click();
-    const dest = page.getByRole("region", { name: "Import" }).getByRole("textbox");
-    await dest.fill(destination);
-    await page.getByRole("button", { name: "Continue" }).click();
+    await wizard.getByRole("radio", { name: /obsidian/i }).click();
+    await wizard.getByRole("button", { name: /choose zip file/i }).press("Enter");
+    await expect(wizard.getByRole("group", { name: "Import contents" })).toBeVisible({ timeout: 30_000 });
+    await wizard.getByRole("button", { name: "Continue" }).press("Enter");
+    await wizard.getByRole("textbox", { name: "Folder name" }).fill(destination);
+    const start = wizard.getByRole("button", { name: `Import into “${destination.split("/").pop()}”` });
+    await expect(start).toBeVisible();
     beforeStart?.();
-    await page.getByRole("button", { name: /start import/i }).click();
+    await start.press("Enter");
   };
 
   await page.getByRole("button", { name: /import from notion or obsidian/i }).filter({ hasText: /import/i }).click();
   await runWizardToStart("Imports/First");
-  const report = page.getByTestId("import-report");
-  await expect(report.getByText("Import complete")).toBeVisible({ timeout: 60_000 });
+  await expect(wizard.getByRole("heading", { name: "Import done" })).toBeVisible({ timeout: 60_000 });
   expect((await readdir(join(vault, "Imports/First"))).length).toBeGreaterThan(0);
-  await report.getByRole("button", { name: "Close" }).click();
+  await wizard.getByRole("button", { name: "Close" }).click();
 
   // Second import: cancel mid-run, then resume from "Unfinished imports".
   await page.getByRole("button", { name: "Settings" }).click();
@@ -137,17 +136,19 @@ test("import an Obsidian ZIP through the wizard, cancel a second import and resu
   let held: ReturnType<Bridge["holdNext"]> | undefined;
   await runWizardToStart("Imports/Second", () => (held = bridge.holdNext("fs.rename", (a) => String(a["to"]).startsWith("Imports/Second/"))));
   await held!.reached;
-  await page.getByRole("button", { name: /cancel import/i }).click({ timeout: 30_000 });
+  await wizard.getByRole("button", { name: "Stop" }).press("Enter", { timeout: 30_000 });
   held!.release();
-  await expect(report.getByText("Import cancelled")).toBeVisible({ timeout: 60_000 });
-  await report.getByRole("button", { name: "Close" }).click();
+  // Stop keeps what came in and says how many: the held first file was on its way, so one came in.
+  await expect(wizard.getByRole("heading", { name: /^Imported \d+ of \d+ items$/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("import-report").getByRole("button", { name: /^Import the other \d+$/ })).toBeVisible();
+  await wizard.getByRole("button", { name: "Close" }).click();
 
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Import notes" }).click();
   await page.getByRole("button", { name: /import from notion or obsidian/i }).filter({ hasText: /import/i }).click();
   await expect(page.getByText("Unfinished imports")).toBeVisible();
-  await page.getByRole("button", { name: /resume import of/i }).first().click();
-  await expect(report.getByText("Import complete")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: /resume import of/i }).first().press("Enter");
+  await expect(wizard.getByRole("heading", { name: "Import done" })).toBeVisible({ timeout: 60_000 });
 
   // Resumed import has the same files as the first one, with no duplicates; the source is untouched.
   const list = async (root: string): Promise<string[]> => {
@@ -159,6 +160,14 @@ test("import an Obsidian ZIP through the wizard, cancel a second import and resu
     return out.sort();
   };
   expect(await list(join(vault, "Imports/Second"))).toEqual(await list(join(vault, "Imports/First")));
+  expect(Buffer.compare(await readFile(join(scratch, "source")), sourceBefore)).toBe(0);
+
+  // One Undo takes out the whole second import, both its runs, through the host: its folder goes, the first stays.
+  const first = await list(join(vault, "Imports/First"));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText(/^Took out \d+ imported items\.$/)).toBeVisible({ timeout: 30_000 });
+  expect((await readdir(join(vault, "Imports"))).sort()).toEqual(["First"]);
+  expect(await list(join(vault, "Imports/First"))).toEqual(first);
   expect(Buffer.compare(await readFile(join(scratch, "source")), sourceBefore)).toBe(0);
 });
 

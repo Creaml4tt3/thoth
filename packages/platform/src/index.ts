@@ -7,7 +7,7 @@
 import type { AgentHost } from "@thoth/agent-core";
 import type { SourceHost } from "@thoth/importer-core";
 import type { SqlDriver, VaultFs, Writer } from "@thoth/local-store";
-import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, InstallState, LinkPreview, MeaningFillProgress, MeaningModuleStatus, MeaningPages, MeaningScopeState, MeaningScope, MeaningSettings, MeaningSimilar, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
+import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, TerminalReport, InstallState, LinkPreview, MeaningFillProgress, MeaningModuleStatus, MeaningPages, MeaningScopeState, MeaningScope, MeaningSettings, MeaningSimilar, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
 
 export type * from "./ipc.ts";
 
@@ -152,6 +152,8 @@ export interface Updates {
   skip(version: string): Promise<UpdateSettings>;
   /** "Download and install updates in the app" on or off (ADR-0034). */
   setInstall(on: boolean): Promise<UpdateSettings>;
+  /** "Install updates when you quit" on or off (ADR-0063). */
+  setInstallOnQuit(on: boolean): Promise<UpdateSettings>;
   /** Update: the host downloads, checks the signature and installs (ADR-0034). */
   install(): Promise<InstallState>;
   cancel(): Promise<InstallState>;
@@ -226,6 +228,8 @@ export interface ConnectedApps {
   skillLinks(root: string, on?: boolean): Promise<SkillLinksReport>;
   /** The name agents use for this window's shared Private Space, and how many Spaces they see. */
   spaceLabel(root: string): Promise<{ label: string; shared: number }>;
+  /** "Use Thoth from the terminal" (ADR-0064): `thoth` on PATH (`on`), or off it; without `on`, what is there now. */
+  terminal(on?: boolean): Promise<TerminalReport>;
   /** Memory writes without review in this window's Private Spaces, newest first (ADR-0052). */
   memoryHistory(): Promise<MemoryHistoryChange[]>;
   /** One of them with the file before and after, for Undo. */

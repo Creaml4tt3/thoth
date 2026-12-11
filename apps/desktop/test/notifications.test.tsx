@@ -11,6 +11,7 @@ import type { NotificationKind, SystemNotification, SystemNotifier } from "@thot
 import { cleanup, editorBox, caretAtEnd, paragraph, openApp, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { nodeOpenImportSource } from "./support/import-source.ts";
+import { importButton, press, toScan, toWhere } from "./support/wizard.ts";
 import { ALPHA, seed } from "./support/fixtures.ts";
 import { FakeServers, type FakeServerConfig } from "../../../tests/helpers/fake-servers.ts";
 import { FAKE_CLAUDE_DIR } from "../../../tests/helpers/agent.ts";
@@ -254,10 +255,10 @@ describe("transfers", () => {
     setForeground();
     const list = await openList(app);
     await app.user.click(within(list).getByRole("button", { name: /Copied to Studio/ }));
-    // The workspace's copy opens in the current tab (the tabs this window keeps name it).
+    // The workspace's copy opens in its workspace's tabs (O5: the tabs this window keeps for that space name it).
     const copies = [...ws.pages.values()].filter((p) => p.title === "Plan");
     expect(copies).toHaveLength(1);
-    const kept = () => Object.entries(localStorage).find(([key]) => key.startsWith("thoth.desktop.tabs."))?.[1] ?? "";
+    const kept = () => Object.entries(localStorage).filter(([key]) => key.startsWith("thoth.desktop.tabs.ws\n")).map(([, value]) => value).join("\n");
     await waitFor(() => expect(kept()).toContain(`"page":"${copies[0]!.id}"`));
     expect(kept()).toContain(`"k":"ws"`);
   });
@@ -287,15 +288,11 @@ describe("imports", () => {
     platform.pickedSource = FIXTURE;
     const app = await openApp(root, { notifier, openImportSource: open }, platform);
     await app.user.click(await screen.findByText(/import from notion or obsidian/i, { selector: "button" }));
-    await app.user.click(await screen.findByRole("radio", { name: /obsidian/i }));
-    await app.user.click(screen.getByRole("button", { name: "Continue" }));
-    await app.user.click(screen.getByRole("button", { name: /i have it ready/i }));
-    await app.user.click(screen.getByRole("button", { name: /choose folder/i }));
-    await screen.findByText(/Preview of/);
-    await app.user.click(screen.getByRole("button", { name: "Continue" }));
-    await app.user.click(screen.getByRole("button", { name: "Continue" }));
+    await toScan(app);
+    await toWhere(app);
+    const start = await importButton();
     setBackground();
-    await app.user.click(screen.getByRole("button", { name: /start import/i }));
+    await press(app, start);
     await screen.findByTestId("import-report", {}, { timeout: 15_000 });
     setForeground();
     return app;
@@ -303,7 +300,7 @@ describe("imports", () => {
 
   /** Leaves the report for the shell (the imported folder opens), where the bell is. */
   async function toShell(app: Harness) {
-    await app.user.click(within(screen.getByTestId("import-report")).getByRole("button", { name: /open imported folder/i }));
+    await press(app, within(screen.getByTestId("import-report")).getByRole("button", { name: /open imported folder/i }));
     await screen.findByRole("tree", { name: "Pages in this Private Space" });
   }
 
@@ -475,6 +472,37 @@ describe("Settings → Notifications", () => {
     await waitFor(() => expect(notifier.show).toHaveBeenCalledTimes(1));
     return shown[0]!;
   }
+
+  it("what waits for an answer cannot be turned off, and the rows say why (spec 6.1)", async () => {
+    await seed(root, { "Alpha.md": ALPHA });
+    const app = await openApp(root, { notifier }, createNodePlatform({ vault: root, agents: { dataDir: data, searchDirs: [FAKE_CLAUDE_DIR] } }));
+    await screen.findByRole("tree", { name: "Pages in this Private Space" });
+    await openSettingsAt(app, "Notifications");
+    await screen.findByRole("tabpanel", { name: "Notifications" });
+    const list = within(section()).getByText("The list under the bell").closest(".set-row") as HTMLElement;
+    expect(list.textContent).toContain("Changes ready for review and apps asking permission wait there");
+    expect(list.textContent).toContain("Always on");
+    const review = within(section()).getByRole("checkbox", { name: "Changes ready for review" }) as HTMLInputElement;
+    expect([review.checked, review.disabled]).toEqual([true, true]);
+    expect(document.getElementById(review.getAttribute("aria-describedby")!)!.textContent).toBe("Waits for your answer, so it stays on.");
+    await app.user.click(review);
+    expect(review.checked).toBe(true);
+    expect(localStorage.getItem(NOTIFICATION_PREFS_KEY)).toBeNull();
+  });
+
+  it("a double-click on a switch flips it once (spec 6.1)", async () => {
+    await seed(root, { "Alpha.md": ALPHA });
+    const app = await openApp(root, { notifier });
+    await screen.findByRole("tree", { name: "Pages in this Private Space" });
+    await openSettingsAt(app, "Notifications");
+    await screen.findByRole("tabpanel", { name: "Notifications" });
+    const sound = within(section()).getByRole("switch", { name: "Play a sound" }) as HTMLInputElement;
+    await app.user.dblClick(sound);
+    expect(sound.checked).toBe(true);
+    expect(JSON.parse(localStorage.getItem(NOTIFICATION_PREFS_KEY)!).sound).toBe(true);
+    await app.user.dblClick(within(section()).getByText("Play a sound"));
+    expect(sound.checked).toBe(false);
+  });
 
   it("Play a sound is off by default, shown only while system notifications are on, and kept", async () => {
     await seed(root, { "Alpha.md": ALPHA });

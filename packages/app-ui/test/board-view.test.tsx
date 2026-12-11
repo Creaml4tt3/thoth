@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BoardView, type BoardActions, type MemoryLayerProps } from "../src/board/BoardView.tsx";
+import { BoardView, cancelPresses, type BoardActions, type BoardKeep, type MemoryLayerProps } from "../src/board/BoardView.tsx";
 import type { MemoryCard, MentionString } from "../src/board/memory-model.ts";
 import type { BoardExtra, BoardNote, BoardString } from "../src/board/model.ts";
 
@@ -32,9 +32,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function setup(props: { notes?: BoardNote[]; strings?: BoardString[]; actions?: Partial<BoardActions>; noMove?: boolean; extras?: BoardExtra[] } = {}) {
+function setup(props: { notes?: BoardNote[]; strings?: BoardString[]; actions?: Partial<BoardActions>; noMove?: boolean; extras?: BoardExtra[]; keep?: BoardKeep } = {}) {
   const actions: BoardActions = { open: vi.fn(), ...(props.noMove ? {} : { move: vi.fn() }), ...props.actions };
-  const view = render(<BoardView label="OCR research" notes={props.notes ?? notes} strings={props.strings ?? strings} extras={props.extras ?? []} actions={actions} />);
+  const view = render(<BoardView label="OCR research" notes={props.notes ?? notes} strings={props.strings ?? strings} extras={props.extras ?? []} actions={actions} keep={props.keep} />);
   const region = screen.getByRole("application", { name: "OCR research" });
   const plane = () => region.querySelector<HTMLElement>(".board-plane")!;
   return { actions, region, plane, container: view.container, user: userEvent.setup() };
@@ -185,6 +185,68 @@ describe("BoardView", () => {
     cleanup();
     fireEvent.pointerUp(window, { clientX: 40, clientY: 30 });
     expect(actions.move).not.toHaveBeenCalled();
+  });
+
+  it("a press that drifts 3 px is a click: it selects and moves nothing", () => {
+    const { actions } = setup();
+    const b = noteButton(/^B,/);
+    fireEvent.pointerDown(b, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(window, { clientX: 13, clientY: 10 });
+    fireEvent.pointerUp(window, { clientX: 13, clientY: 10 });
+    fireEvent.click(b, { detail: 1 });
+    expect(actions.move).not.toHaveBeenCalled();
+    expect(b.style.left).toBe("300px");
+    expect(b.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("Tab never moves a note, even the selected one", async () => {
+    const { actions, user } = setup();
+    await user.click(noteButton(/^A,/));
+    await user.keyboard("{Tab}{Shift>}{Tab}{/Shift}");
+    expect(actions.move).not.toHaveBeenCalled();
+    expect(noteButton(/^A,/).style.left).toBe("0px");
+  });
+
+  it("leaving mid-drag (cancelPresses: a space or screen switch) puts the note back", () => {
+    const { actions } = setup();
+    const b = noteButton(/^B,/);
+    fireEvent.pointerDown(b, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(window, { clientX: 40, clientY: 30 });
+    act(() => cancelPresses());
+    fireEvent.pointerUp(window, { clientX: 40, clientY: 30 });
+    expect(actions.move).not.toHaveBeenCalled();
+    expect(b.style.left).toBe("300px");
+  });
+
+  it("a remount with the same keep shows the same zoom, pan and selection", async () => {
+    const keep: BoardKeep = {};
+    const first = setup({ keep });
+    await first.user.click(noteButton(/^B,/));
+    fireEvent.keyDown(first.region, { key: "+" });
+    const transform = first.plane().style.transform;
+    cleanup();
+    const again = setup({ keep });
+    expect(again.plane().style.transform).toBe(transform);
+    expect(noteButton(/^B,/).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("125%")).toBeTruthy();
+  });
+
+  it("removing the last note leaves focus on the board, where Cmd/Ctrl+Z reaches undo", async () => {
+    const undo = vi.fn();
+    const { region, user } = setup({ notes: [A], strings: [], actions: { unpin: vi.fn(), undo } });
+    noteButton(/^A,/).focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.click(screen.getByRole("menuitem", { name: "Remove from board" }));
+    expect(document.activeElement).toBe(region);
+    await user.keyboard("{Control>}z{/Control}");
+    expect(undo).toHaveBeenCalledTimes(1);
+  });
+
+  it("a click on empty canvas keeps focus on the board", async () => {
+    const { region, user } = setup();
+    await user.click(noteButton(/^A,/));
+    await user.pointer({ keys: "[MouseLeft]", target: region.querySelector(".board-plane")! });
+    expect(document.activeElement).toBe(region);
   });
 
   it("under prefers-reduced-motion a dropped note does not wobble", () => {
@@ -469,6 +531,28 @@ describe("BoardView, drawing string (Task 7)", () => {
     return { clientX: tx + x * z, clientY: ty + y * z };
   };
   const pinOf = (name: RegExp) => noteButton(name).querySelector<HTMLElement>(".board-pin")!;
+  /** What the screen shows at a point, as a browser's elementFromPoint (jsdom has none): `cover` (a toast, a card) if set,
+   * else the note drawn last there, else the paper. */
+  let cover: Element | null = null;
+  beforeEach(() => {
+    cover = null;
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: (x: number, y: number) => {
+        if (cover) return cover;
+        const plane = document.querySelector<HTMLElement>(".board-plane")!;
+        const [tx, ty] = translate(plane);
+        const z = zoom(plane);
+        const [bx, by] = [(x - tx) / z, (y - ty) / z];
+        const hit = [...plane.querySelectorAll<HTMLElement>(".board-note")].reverse().find((el) => {
+          const [l, t] = [parseFloat(el.style.left), parseFloat(el.style.top)];
+          return bx >= l && bx <= l + 160 && by >= t && by <= t + 120;
+        });
+        return hit ?? plane.parentElement;
+      },
+    });
+  });
+  afterEach(() => void delete (document as { elementFromPoint?: unknown }).elementFromPoint);
   const says = (text: string) => waitFor(() => expect(screen.getByRole("status").textContent).toBe(text));
   const drawFromA = (plane: HTMLElement, x: number, y: number, end: "pointerUp" | "pointerCancel" = "pointerUp") => {
     fireEvent.pointerDown(pinOf(/^A,/), { button: 0, ...screenAt(plane, 80, 0) });
@@ -500,6 +584,28 @@ describe("BoardView, drawing string (Task 7)", () => {
     await act(async () => {});
     expect(drawLink).not.toHaveBeenCalled();
     expect(plane().querySelector(".board-string-draft")).toBeNull();
+  });
+
+  it("a drop where no note shows links nothing and says so: on paper, over a toast or card; on itself, nothing", async () => {
+    const drawLink = vi.fn(async () => "linked" as const);
+    const { plane } = setup({ actions: { drawLink } });
+    drawFromA(plane(), 700, 700);
+    await act(async () => {});
+    await says("Nothing to link here.");
+    // A toast over B: the drop lands on the toast, not through it.
+    const toast = document.body.appendChild(Object.assign(document.createElement("div"), { className: "toast" }));
+    cover = toast;
+    drawFromA(plane(), 380, 60);
+    await act(async () => {});
+    await says("Nothing to link here.");
+    cover = null;
+    toast.remove();
+    // On its own note: nothing, and nothing said.
+    drawFromA(plane(), 100, 60);
+    await act(async () => {});
+    await act(() => new Promise((r) => setTimeout(r, 150)));
+    expect(screen.getByRole("status").textContent).toBe("Nothing to link here.");
+    expect(drawLink).not.toHaveBeenCalled();
   });
 
   it("shows when the page changed or is gone; no snap under reduced motion", async () => {
@@ -573,6 +679,26 @@ describe("BoardView, drawing string (Task 7)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(noteButton(/^A,/));
     await says("Linked.");
+  });
+
+  it("Link to… is a picker beside the note, not a modal: Tab closes it and moves on from the note; a press outside closes it", async () => {
+    const drawLink = vi.fn(async () => "linked" as const);
+    const { region, user } = setup({ actions: { drawLink } });
+    noteButton(/^A,/).focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.click(screen.getByRole("menuitem", { name: "Link to…" }));
+    const picker = screen.getByRole("dialog", { name: "Link A to…" });
+    expect(picker.getAttribute("aria-modal")).toBeNull();
+    expect(document.activeElement).toBe(within(picker).getByRole("combobox"));
+    await user.keyboard("{Tab}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Note: A" })); // back on A, then on to A's "…"
+    fireEvent.contextMenu(noteButton(/^B,/), { clientX: 20, clientY: 20 });
+    await user.click(screen.getByRole("menuitem", { name: "Link to…" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    await user.pointer({ keys: "[MouseLeft]", target: region });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(drawLink).not.toHaveBeenCalled();
   });
 
   it("Link to… chooses with a click; Escape closes without linking", async () => {
@@ -833,4 +959,32 @@ describe("BoardView, the note's \"…\" (0.15 Board look)", () => {
     expect(region.contains(screen.getByRole("status"))).toBe(false);
     expect(zoom.closest(".board-stage")).toBe(region.closest(".board-stage"));
   });
+});
+
+it("supports Undo from the focus target after removing a note in List view", async () => {
+  const { user, actions } = setup({ actions: { unpin: vi.fn(), undo: vi.fn(), redo: vi.fn() } });
+  await user.click(screen.getByRole("button", { name: "List view" }));
+  const more = screen.getByRole("button", { name: "Note: A" });
+  await user.click(more);
+  await user.click(await screen.findByRole("menuitem", { name: /remove/i }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "List view" }));
+  await user.keyboard("{Control>}z{/Control}");
+  expect(actions.undo).toHaveBeenCalledTimes(1);
+  await user.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+  expect(actions.redo).toHaveBeenCalledTimes(1);
+});
+
+it("lets the IME consume Enter in the Link to picker", async () => {
+  const { user, actions } = setup({ actions: { drawLink: vi.fn().mockResolvedValue("linked") } });
+  noteButton(/^A,/).focus();
+  await user.keyboard("{Shift>}{F10}{/Shift}");
+  await user.click(await screen.findByRole("menuitem", { name: /link to/i }));
+  const picker = await screen.findByRole("combobox");
+  fireEvent.compositionStart(picker);
+  fireEvent.keyDown(picker, { key: "Enter", isComposing: true, keyCode: 229 });
+  expect(actions.drawLink).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(picker);
+  fireEvent.compositionEnd(picker);
+  await user.keyboard("{Enter}");
+  expect(actions.drawLink).toHaveBeenCalledTimes(1);
 });

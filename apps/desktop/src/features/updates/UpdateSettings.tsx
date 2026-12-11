@@ -12,7 +12,8 @@ import "./updates.css";
  * Settings → Updates (ADR-0022): "Tell me when a new version is out" (on by default; off means the host makes no request
  * at all) and "Check now". Only where the host has an update notice. The choice is the host's, kept in the app data folder.
  * ADR-0034 adds "Download and install updates in the app" (on by default), shown only where this copy can update
- * itself, and the update's state with the same buttons as the popup.
+ * itself, and the update's state with the same buttons as the popup. ADR-0063 adds "Install updates when you quit" (off
+ * by default) under it: greyed, and saying why, where this copy cannot install quietly at quit (the MSI).
  */
 export function UpdateSettings() {
   const { platform, updates: service } = useSession();
@@ -75,6 +76,23 @@ function Section({ host, service }: { host: NonNullable<ReturnType<typeof useSes
           <label htmlFor="update-install">{t.install}</label>
           <small id="update-install-hint" className="muted">
             {t.installHint}
+          </small>
+        </div>
+      )}
+      {settings.canInstall && (
+        <div className="set-toggle">
+          <input
+            id="update-on-quit"
+            type="checkbox"
+            role="switch"
+            checked={settings.canInstallOnQuit === true && settings.installOnQuit === true}
+            disabled={!settings.canInstallOnQuit || !settings.notify || settings.install === false}
+            aria-describedby="update-on-quit-hint"
+            onChange={(e) => void host.setInstallOnQuit(e.target.checked).then(setSettings, () => undefined)}
+          />
+          <label htmlFor="update-on-quit">{t.installOnQuit}</label>
+          <small id="update-on-quit-hint" className="muted">
+            {settings.canInstallOnQuit ? t.installOnQuitHint : t.installOnQuitUnsupported}
           </small>
         </div>
       )}

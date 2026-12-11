@@ -1,13 +1,15 @@
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { ServerInfo } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
-import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
+import { Confirm } from "@thoth/app-ui/ui/Confirm.tsx";
+import type { TabsController } from "@thoth/app-ui/tabs/useTabs.ts";
 import type { ServerDirectory } from "@thoth/app-ui/workspace/directory.ts";
 import { describeLimits } from "@thoth/app-ui/workspace/limits.ts";
 import { JoinInvite } from "@thoth/app-ui/workspace/JoinInvite.tsx";
 import { STARTER_SERVER, isStarter, type StarterServer } from "@thoth/app-ui/workspace/starter.ts";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
-import { useSession } from "../../app/context.ts";
+import { SessionContext, useSession } from "../../app/context.ts";
+import { clearWorkspaceTabs } from "../../app/tabs-store.ts";
 import { useDesktopStrings, type DesktopStrings } from "../../strings/index.ts";
 import { tipIfClipped } from "@thoth/app-ui/ui/Tooltip.tsx";
 
@@ -30,6 +32,20 @@ export function localStarter(starter: StarterServer | null, t: DesktopStrings["s
   return { url: starter.url, ...t.starter };
 }
 
+/**
+ * Closes every tab, in every pane, whose target is a workspace page on `server`; a pinned one is unpinned first.
+ * Each goes through the tabs' own close, so one on screen is saved first.
+ */
+export function closeServerTabs(tabs: TabsController, server: string): void {
+  for (const pane of tabs.layout.panes) {
+    for (const tab of pane.tabs) {
+      if (tab.target.kind !== "workspace" || tab.target.server !== server) continue;
+      if (tab.pinned) tabs.setPinned(false, tab.id);
+      tabs.close(tab.id);
+    }
+  }
+}
+
 type Busy = null | { kind: "browser"; provider: string } | { kind: "token" | "signout" | "remove" };
 
 /**
@@ -38,6 +54,8 @@ type Busy = null | { kind: "browser"; provider: string } | { kind: "token" | "si
  */
 export function ServerCard({ info, error, directory, starter: given, signInOnly = false }: { info: ServerInfo; error: string | null; directory: ServerDirectory; starter: StarterServer | null; signInOnly?: boolean }) {
   const t = useDesktopStrings().servers;
+  // Null before a Private Space is open (Where to next?'s Connect), where the card only signs in.
+  const session = useContext(SessionContext);
   const limitsText = useStrings().limits;
   const starter = localStarter(given, t);
   const caution = isStarter(starter, info.url) ? starter?.caution : undefined;
@@ -64,6 +82,30 @@ export function ServerCard({ info, error, directory, starter: given, signInOnly 
     } finally {
       setBusy(null);
     }
+  };
+
+  /**
+   * Sign out and Remove: the edits on screen are written first (a page that cannot save keeps its tab and says why, and
+   * nothing signs out). After leaving this server's workspace, the host signs out and its saved workspace tabs are cleared.
+   */
+  const leave = (kind: "signout" | "remove", work: () => Promise<unknown>) => {
+    setConfirmSignOut(false);
+    setConfirmRemove(false);
+    void run({ kind }, async () => {
+      if (session) {
+        if (!(await session.flushAll())) throw new Error(t.notSaved);
+        if (session.space?.server === info.id) {
+          // On one of this server's workspaces (O5): back to the Private Space first, Settings still open there.
+          if (!(await session.switchSpace(null))) throw new Error(t.notSaved);
+          session.openSettings("servers");
+        }
+      }
+      await work();
+      if (session) {
+        if (session.space?.server !== info.id) closeServerTabs(session.tabs, info.id);
+        clearWorkspaceTabs(info.id);
+      }
+    });
   };
 
   const signIn = (provider: { id: string; name: string }) =>
@@ -199,43 +241,15 @@ export function ServerCard({ info, error, directory, starter: given, signInOnly 
       )}
 
       {confirmSignOut && (
-        <Modal title={t.signOutTitle(info.label)} onClose={() => setConfirmSignOut(false)}>
+        <Confirm title={t.signOutTitle(info.label)} cancel={t.cancel} confirm={t.signOut} onClose={() => setConfirmSignOut(false)} onConfirm={() => leave("signout", () => directory.signOut(info.id))}>
           <p>{t.signOutBody}</p>
-          <div className="modal-actions">
-            <Button variant="quiet" data-autofocus="" onClick={() => setConfirmSignOut(false)}>
-              {t.cancel}
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setConfirmSignOut(false);
-                void run({ kind: "signout" }, () => directory.signOut(info.id));
-              }}
-            >
-              {t.signOut}
-            </Button>
-          </div>
-        </Modal>
+        </Confirm>
       )}
 
       {confirmRemove && (
-        <Modal title={t.removeTitle(info.label)} onClose={() => setConfirmRemove(false)}>
+        <Confirm title={t.removeTitle(info.label)} cancel={t.keepIt} confirm={t.removeServer} onClose={() => setConfirmRemove(false)} onConfirm={() => leave("remove", () => directory.remove(info.id))}>
           <p>{t.removeBody}</p>
-          <div className="modal-actions">
-            <Button variant="quiet" data-autofocus="" onClick={() => setConfirmRemove(false)}>
-              {t.keepIt}
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setConfirmRemove(false);
-                void run({ kind: "remove" }, () => directory.remove(info.id));
-              }}
-            >
-              {t.removeServer}
-            </Button>
-          </div>
-        </Modal>
+        </Confirm>
       )}
     </article>
   );

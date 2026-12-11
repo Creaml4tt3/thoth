@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AppOptions } from "../src/app/context.ts";
-import { describeLimits } from "../src/features/servers/ServersSettings.tsx";
+import { closeServerTabs, describeLimits } from "../src/features/servers/ServersSettings.tsx";
+import type { TabsController } from "@thoth/app-ui/tabs/useTabs.ts";
+import type { Tab } from "@thoth/app-ui/tabs/model.ts";
 import { titleFromMarkdown } from "@thoth/app-ui/workspace/workspace-store.ts";
 import { nestWorkspaceTree } from "@thoth/app-ui/workspace/tree.ts";
-import { caretAtEnd, cleanup, editorBox, openApp, paragraph, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
+import { caretAtEnd, cleanup, confirmsByKey, editorBox, openApp, paragraph, pastGuard, provesConfirmGuard, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { FakeServers, type FakeServerConfig, type FakeWorkspace } from "../../../tests/helpers/fake-servers.ts";
 import { ALPHA, seed } from "./support/fixtures.ts";
@@ -274,6 +276,7 @@ describe("Settings → Servers: sign out and remove", () => {
     await screen.findByRole("tree", { name: "Workspaces on Team server" });
     await openServersSettings(app);
     await app.user.click(within(card("Team server")).getByRole("button", { name: "Sign out" }));
+    await pastGuard();
     await app.user.click(within(screen.getByRole("dialog", { name: "Sign out of Team server?" })).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(within(card("Team server")).getByTestId("server-account").textContent).toBe("Not signed in."));
     expect(servers.info(server)?.auth).toBe("signed-out");
@@ -289,10 +292,102 @@ describe("Settings → Servers: sign out and remove", () => {
     expect(screen.getByRole("article", { name: "Team server" })).toBeTruthy();
 
     await app.user.click(within(card("Team server")).getByRole("button", { name: "Remove" }));
+    await pastGuard();
     await app.user.click(within(screen.getByRole("dialog", { name: "Remove Team server?" })).getByRole("button", { name: "Remove server" }));
     await waitFor(() => expect(screen.queryByRole("article", { name: "Team server" })).toBeNull());
     expect(servers.info(server)).toBeUndefined();
     expect(screen.queryByRole("region", { name: "Server Team server" })).toBeNull();
+  });
+});
+
+describe("Settings → Servers: the risky questions (spec 6.1)", () => {
+  const signOutQuestion = (app: Harness, servers: FakeServers, server: string) => ({
+    open: () => app.user.click(within(card("Team server")).getByRole("button", { name: "Sign out" })),
+    dialog: "Sign out of Team server?",
+    cancel: "Cancel",
+    confirm: "Sign out",
+    acted: () => servers.info(server)?.auth === "signed-out",
+  });
+  const removeQuestion = (app: Harness, servers: FakeServers, server: string) => ({
+    open: () => app.user.click(within(card("Team server")).getByRole("button", { name: "Remove" })),
+    dialog: "Remove Team server?",
+    cancel: "Keep it",
+    confirm: "Remove server",
+    acted: () => servers.info(server) === undefined,
+  });
+
+  it("Sign out: Cancel has focus, the confirm click waits out the guard, Enter works at once", async () => {
+    const first = await withWorkspace();
+    await openServersSettings(first.app);
+    await provesConfirmGuard(first.app, signOutQuestion(first.app, first.servers, first.server));
+    cleanup();
+    const second = await withWorkspace();
+    await openServersSettings(second.app);
+    await confirmsByKey(second.app, signOutQuestion(second.app, second.servers, second.server));
+  });
+
+  it("Remove server: Keep it has focus, the confirm click waits out the guard, Enter works at once", async () => {
+    const first = await withWorkspace();
+    await openServersSettings(first.app);
+    await provesConfirmGuard(first.app, removeQuestion(first.app, first.servers, first.server));
+    cleanup();
+    const second = await withWorkspace();
+    await openServersSettings(second.app);
+    await confirmsByKey(second.app, removeQuestion(second.app, second.servers, second.server));
+  });
+
+  it("Esc closes the question and keeps the session", async () => {
+    const { app, servers, server } = await withWorkspace();
+    await openServersSettings(app);
+    await app.user.click(within(card("Team server")).getByRole("button", { name: "Remove" }));
+    await screen.findByRole("dialog", { name: "Remove Team server?" });
+    await app.user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Remove Team server?" })).toBeNull();
+    expect(servers.info(server)).toBeDefined();
+  });
+
+  it("signing out leaves that server's workspace for the Private Space, keeps Settings open and drops its saved tabs", async () => {
+    const { app, servers, server } = await withWorkspace();
+    const tabNames = () => within(screen.getByRole("tablist", { name: "Open pages" })).getAllByRole("tab").map((tab) => tab.textContent);
+    await screen.findByRole("treeitem", { name: "Alpha" });
+    await app.user.click(screen.getByRole("treeitem", { name: "Alpha" }));
+    await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
+    await openPlan(app); // moves this window into the workspace, with its own tabs
+    await waitFor(() => expect(tabNames()).toEqual(["Plan"]));
+    await openServersSettings(app);
+    await app.user.click(within(card("Team server")).getByRole("button", { name: "Sign out" }));
+    await pastGuard();
+    await app.user.click(within(screen.getByRole("dialog", { name: "Sign out of Team server?" })).getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(servers.info(server)?.auth).toBe("signed-out"));
+    await waitFor(() => expect(tabNames()).toEqual(["Alpha", "Settings"]));
+    expect(screen.getByRole("tabpanel", { name: "Servers" })).toBeTruthy();
+    expect(Object.keys(localStorage).filter((key) => key.startsWith(`thoth.desktop.tabs.ws\n${server}\n`))).toEqual([]);
+  });
+
+  it("closes every pane's tabs on that server, unpinning a pinned one first, and no other tab", () => {
+    const calls: string[] = [];
+    const tab = (id: string, target: Tab["target"], pinned = false): Tab => ({ id, target, ...(pinned ? { pinned: true } : {}) });
+    const ws = (server: string) => ({ kind: "workspace" as const, server, workspace: "w", page: "p" });
+    const tabs = {
+      layout: { panes: [{ tabs: [tab("a", { kind: "page", path: "Alpha.md" }), tab("b", ws("s1"), true)] }, { tabs: [tab("c", ws("s1")), tab("d", ws("s2"))] }] },
+      setPinned: (pinned: boolean, id: string) => calls.push(`pin ${pinned} ${id}`),
+      close: (id: string) => calls.push(`close ${id}`),
+    } as unknown as TabsController;
+    closeServerTabs(tabs, "s1");
+    expect(calls).toEqual(["pin false b", "close b", "close c"]);
+  });
+
+  it("an edit in a workspace tab is saved, not lost, when signing out closes the tab", async () => {
+    const { app, servers, server, ws } = await withWorkspace();
+    const box = await openPlan(app);
+    await type(app, box, " More.");
+    await app.user.keyboard("{Control>}t{/Control}");
+    await openServersSettings(app);
+    await app.user.click(within(card("Team server")).getByRole("button", { name: "Sign out" }));
+    await pastGuard();
+    await app.user.click(within(screen.getByRole("dialog", { name: "Sign out of Team server?" })).getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(servers.info(server)?.auth).toBe("signed-out"));
+    expect(servers.page(ws, "Plan").markdown).toContain("First line here. More.");
   });
 });
 

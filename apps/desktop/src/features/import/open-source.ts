@@ -16,7 +16,7 @@ export interface OpenedSource {
   provider: ImportProvider;
 }
 
-export type OpenImportSource = (platform: Platform, kind: ImportSourceKind, location: string) => Promise<OpenedSource>;
+export type OpenImportSource = (platform: Platform, kind: ImportSourceKind, location: string, signal?: AbortSignal) => Promise<OpenedSource>;
 
 const IMPORTERS: Record<ImportSourceKind, HostImporter> = {
   "notion-zip": NotionZipImporter,
@@ -26,8 +26,8 @@ const IMPORTERS: Record<ImportSourceKind, HostImporter> = {
   folder: ObsidianVaultImporter,
 };
 
-export const openImportSource: OpenImportSource = async (platform, kind, location) => {
+export const openImportSource: OpenImportSource = async (platform, kind, location, signal) => {
   // openHost owns the host from here: it is closed with the source, or at once if opening fails.
   const host = await platform.openImportSource(location);
-  return IMPORTERS[kind].openHost(host);
+  return IMPORTERS[kind].openHost(host, undefined, signal);
 };
