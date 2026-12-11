@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import type { Platform } from "@thoth/platform";
 import { Mark } from "@thoth/app-ui/ui/Mark.tsx";
 import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
+// once: a double click's second click is not a second open (busy is already off again when an open fails at once).
+import { once } from "@thoth/app-ui/ui/guards.ts";
 import { tipIfClipped } from "@thoth/app-ui/ui/Tooltip.tsx";
 import { ServerDirectory } from "@thoth/app-ui/workspace/directory.ts";
 import type { StarterServer } from "@thoth/app-ui/workspace/starter.ts";
@@ -56,12 +58,6 @@ function moveFocus(event: KeyboardEvent<HTMLElement>) {
  * lists them and their workspaces and never polls. Choosing a workspace opens the first Private Space listed and shows
  * the workspace in its sidebar, as the switcher does inside one. Connect uses Settings › Servers' steps (ConnectServer).
  */
-/**
- * A double click's second click (detail 2) is not a second open. Busy alone cannot stop it: an open that fails at once
- * has turned busy off again before the second click lands. Keys (detail 0) always count.
- */
-const firstClick = (e: MouseEvent) => e.detail < 2;
-
 export function WhereNext({ platform, busy, shown, listed, left, starter, onOpen, onPick }: Props) {
   const d = useDesktopStrings();
   const t = d.onboarding;
@@ -108,7 +104,7 @@ export function WhereNext({ platform, busy, shown, listed, left, starter, onOpen
               <ul>
                 {listed.map((root) => (
                   <li key={root}>
-                    <button type="button" className="recent-item" data-row disabled={busy} onClick={(e) => firstClick(e) && onOpen(root)} title={root} {...tipIfClipped(root)}>
+                    <button type="button" className="recent-item" data-row disabled={busy} onClick={once(() => onOpen(root))} title={root} {...tipIfClipped(root)}>
                       <Icon name="folder" size={16} />
                       <span className="recent-text">
                         <b>{leaf(root)}</b> <span>{displayPath(root, 64)}</span>
@@ -139,7 +135,7 @@ export function WhereNext({ platform, busy, shown, listed, left, starter, onOpen
                     <ul>
                       {(entry.workspaces ?? []).map((ws, i) => (
                         <li key={ws.id}>
-                          <button type="button" className="recent-item" data-row disabled={busy} onClick={(e) => firstClick(e) && onOpen(host, { server: entry.info.id, workspace: ws.id })}>
+                          <button type="button" className="recent-item" data-row disabled={busy} onClick={once(() => onOpen(host, { server: entry.info.id, workspace: ws.id }))}>
                             <Icon name="people" size={16} />
                             <span className="recent-text">
                               <b>{ws.name}</b> <span>{s.members(ws.memberCount)}</span>
