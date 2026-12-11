@@ -219,7 +219,7 @@ permissions.
 AI apps on your computer that speak MCP (the Model Context Protocol), such as Claude Code, Codex, the ChatGPT
 desktop app, Claude Desktop or Cursor, can search and read your notes through Thoth. If you let them, they can also
 propose changes, which you review before anything is written, and keep a shared memory of what you tell them. It is
-off until you turn it on, and it is not available on Windows yet.
+off until you turn it on.
 
 1. In **Settings → Connected apps**, turn on **Let other apps read my notes**.
 2. Under **Private Spaces apps may read**, tick the ones apps may see. The others stay invisible to apps.

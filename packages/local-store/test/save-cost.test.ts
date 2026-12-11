@@ -21,7 +21,9 @@ function counted<T extends object>(target: T, prefix: string): T {
       const value = Reflect.get(t, key, receiver);
       if (typeof value !== "function") return value;
       return (...args: unknown[]) => {
-        calls.push(`${prefix}.${String(key)} ${typeof args[0] === "string" ? args[0] : ""}`);
+        // A batch is counted as its statements, each as the `run` it stands for.
+        if (key === "batch") for (const [sql] of args[0] as [string][]) calls.push(`${prefix}.run ${sql}`);
+        else calls.push(`${prefix}.${String(key)} ${typeof args[0] === "string" ? args[0] : ""}`);
         return value.apply(t, args);
       };
     },

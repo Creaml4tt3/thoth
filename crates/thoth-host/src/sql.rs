@@ -31,6 +31,8 @@ use std::time::{Duration, Instant};
 pub const MAX_SQL_BYTES: usize = 4 * 1024 * 1024;
 /// Most parameters accepted in one call.
 pub const MAX_PARAMS: usize = 32_766;
+/// Most statements in one `sql.batch` (the message itself is bounded by the transport).
+pub const MAX_BATCH: usize = 10_000;
 /// Upper bound on one result set, so a runaway query cannot exhaust host memory.
 pub const MAX_RESULT_BYTES: usize = 256 * 1024 * 1024;
 /// One SQL call is interrupted after this long.
@@ -138,6 +140,25 @@ impl Sql {
         let mut stmt = self.prepare(sql, params)?;
         drain(&mut stmt)?;
         Ok(json!({ "changes": self.conn.changes() }))
+    }
+
+    /// `sql.batch`: `[sql, params]` pairs run in order as `run` runs each, under one deadline; stops at the first that
+    /// fails (what ran before it stays, as separate `sql.run` calls would leave it). One round trip for an indexed page's
+    /// dozen writes.
+    pub fn batch(&self, statements: &[Value]) -> HostResult<Value> {
+        if statements.len() > MAX_BATCH {
+            return Err(HostError::bad_argument(format!("At most {MAX_BATCH} statements in one batch")));
+        }
+        let _armed = self.arm();
+        for statement in statements {
+            let (Some(Value::String(sql)), Some(Value::Array(params)), 2) = (statement.get(0), statement.get(1), statement.as_array().map_or(0, Vec::len))
+            else {
+                return Err(HostError::bad_argument("Each statement must be [sql, params]"));
+            };
+            let mut stmt = self.prepare(sql, params)?;
+            drain(&mut stmt)?;
+        }
+        Ok(Value::Null)
     }
 
     pub fn all(&self, sql: &str, params: &[Value]) -> HostResult<Value> {
@@ -315,6 +336,20 @@ mod tests {
             assert!(!Sql::in_use(&path));
             drop(held);
         }
+    }
+
+    #[test]
+    fn batch_runs_in_order_and_stops_at_the_first_failure() {
+        let (_d, sql) = open();
+        sql.exec("CREATE TABLE t (x INTEGER PRIMARY KEY)").unwrap();
+        sql.batch(&[json!(["INSERT INTO t VALUES (?)", [1]]), json!(["INSERT INTO t VALUES (?)", [2]])]).unwrap();
+        assert!(
+            sql.batch(&[json!(["INSERT INTO t VALUES (?)", [3]]), json!(["INSERT INTO t VALUES (?)", [1]]), json!(["INSERT INTO t VALUES (?)", [4]])]).is_err()
+        );
+        assert_eq!(sql.all("SELECT x FROM t ORDER BY x", &[]).unwrap(), json!([{ "x": 1 }, { "x": 2 }, { "x": 3 }]));
+        assert!(sql.batch(&[json!(["INSERT INTO t VALUES (?)"])]).is_err());
+        assert!(sql.batch(&[json!({ "sql": "SELECT 1" })]).is_err());
+        assert!(sql.batch(&[json!(["ATTACH DATABASE 'x' AS o", []])]).is_err());
     }
 
     #[test]

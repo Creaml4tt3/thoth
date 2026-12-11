@@ -81,6 +81,11 @@ export type SqlRow = Record<string, SqlValue>;
 export interface SqlDriver {
   exec(sql: string): Promise<void>;
   run(sql: string, params?: readonly SqlValue[]): Promise<{ changes: number }>;
+  /**
+   * Many `run`s in order, stopping at the first that fails. Optional: on desktop it is one round trip instead of one per
+   * statement (an indexed page has about a dozen); at most 10,000 statements a call.
+   */
+  batch?(statements: readonly (readonly [string, readonly SqlValue[]])[]): Promise<void>;
   all<T extends SqlRow = SqlRow>(sql: string, params?: readonly SqlValue[]): Promise<T[]>;
   get<T extends SqlRow = SqlRow>(sql: string, params?: readonly SqlValue[]): Promise<T | undefined>;
   close(): Promise<void>;

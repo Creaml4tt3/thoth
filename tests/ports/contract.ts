@@ -310,6 +310,18 @@ export function sqlDriverContract(runtime: PortRuntime): void {
       expect(await fx.sql.get("SELECT count(*) AS n FROM u")).toEqual({ n: 1 });
     });
 
+    it("runs a batch in order and stops at the first failure", async () => {
+      await fx.sql.exec("CREATE TABLE b (x INTEGER PRIMARY KEY, s TEXT)");
+      expect(fx.sql.batch).toBeTypeOf("function");
+      await fx.sql.batch!([
+        ["INSERT INTO b VALUES (?, ?)", [1, "ไทย"]],
+        ["INSERT INTO b VALUES (?, ?)", [2n, null]],
+      ]);
+      await expect(fx.sql.batch!([["INSERT INTO b VALUES (?, ?)", [3, "c"]], ["INSERT INTO b VALUES (?, ?)", [1, "dup"]], ["INSERT INTO b VALUES (?, ?)", [4, "d"]]])).rejects.toThrow(/UNIQUE constraint failed/);
+      expect(await fx.sql.all("SELECT x, s FROM b ORDER BY x")).toEqual([{ x: 1, s: "ไทย" }, { x: 2, s: null }, { x: 3, s: "c" }]);
+      await fx.sql.batch!([]);
+    });
+
     it("enables foreign keys and WAL", async () => {
       expect(await fx.sql.get("PRAGMA foreign_keys")).toEqual({ foreign_keys: 1 });
       expect(await fx.sql.get("PRAGMA journal_mode")).toEqual({ journal_mode: "wal" });

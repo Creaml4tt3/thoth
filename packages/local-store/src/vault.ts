@@ -75,6 +75,24 @@ function walkedFile(path: string): boolean {
 
 /** Rows per multi-row INSERT: well under SQLite's 32,766 parameters for the widest table here (8 columns). */
 const INSERT_BATCH = 500;
+/** Statements, and about how many bytes of parameters, queued before `Writes` sends them (`sql.batch` takes 10,000). */
+const WRITE_BATCH = 1000;
+const WRITE_BATCH_BYTES = 16 * 1024 * 1024;
+
+interface Writes {
+  run(sql: string, params: readonly SqlValue[]): Promise<void>;
+  flush(): Promise<void>;
+}
+
+interface ParsedPage {
+  path: string;
+  /** The page's current index row, or undefined for a new page. */
+  prevId: string | undefined;
+  doc: PageDocument;
+  hash: string;
+  size: number;
+  mtimeMs: number;
+}
 
 /** What a walk found: files sorted, entries it does not follow, and each file's stat when the port gave it. */
 interface Scanned {
@@ -517,13 +535,16 @@ export class Vault {
 
     const markdown = files.filter(isMarkdownPath);
     const others = files.filter((f) => !isMarkdownPath(f));
-    const parsed: { path: string; doc: PageDocument; hash: string; size: number; mtimeMs: number; isNew: boolean }[] = [];
+    const parsed: ParsedPage[] = [];
     let structureChanged = false;
 
+    // One unreadable or pathological file must never make the vault unusable: it gets a warning, and a page it had keeps
+    // its previous index row (it is out of `known`, so it is not removed).
+    const unreadable = (path: string, error: unknown) => report.warnings.push({ path, code: "unreadable_file", message: `Not indexed: ${(error as Error).message}` });
+    const changed: { path: string; prev: PageRow | undefined; stat: FileStat }[] = [];
     for (const path of markdown) {
       const prev = known.get(path);
       known.delete(path);
-      // One unreadable or pathological file must never make the vault unusable.
       try {
         const stat = await statOf(path);
         if (!stat) continue;
@@ -531,32 +552,45 @@ export class Vault {
           report.unchanged++;
           continue;
         }
-        const bytes = await this.fs.readFile(path);
-        const hash = sha256Hex(bytes);
-        if (!options.full && prev && prev.content_hash === hash) {
-          await this.sql.run("UPDATE pages SET mtime_ms = ?, size = ? WHERE path = ?", [stat.mtimeMs, stat.size, path]);
-          report.unchanged++;
-          continue;
-        }
-        parsed.push({ path, doc: parsePage(path, decodeText(bytes).text), hash, size: stat.size, mtimeMs: stat.mtimeMs, isNew: !prev });
-        structureChanged = true;
+        changed.push({ path, prev, stat });
       } catch (error) {
-        // Keep the previous index row (if any) rather than dropping the page.
-        if (prev) known.delete(path);
-        report.warnings.push({ path, code: "unreadable_file", message: `Not indexed: ${(error as Error).message}` });
+        unreadable(path, error);
+      }
+    }
+    // Read `READ_MANY` at a time where the port can (one host call instead of one per file); a file the batch could not
+    // read is read alone, so its warning says why.
+    const writes = this.writes();
+    for (let i = 0; i < changed.length; i += READ_MANY) {
+      const chunk = changed.slice(i, i + READ_MANY);
+      const many = this.fs.readFiles ? await this.fs.readFiles(chunk.map((c) => c.path)).catch(() => null) : null;
+      for (const [j, { path, prev, stat }] of chunk.entries()) {
+        try {
+          const bytes = many?.[j] ?? (await this.fs.readFile(path));
+          const hash = sha256Hex(bytes);
+          if (!options.full && prev && prev.content_hash === hash) {
+            await writes.run("UPDATE pages SET mtime_ms = ?, size = ? WHERE path = ?", [stat.mtimeMs, stat.size, path]);
+            report.unchanged++;
+            continue;
+          }
+          parsed.push({ path, prevId: prev?.id, doc: parsePage(path, decodeText(bytes).text), hash, size: stat.size, mtimeMs: stat.mtimeMs });
+          structureChanged = true;
+        } catch (error) {
+          unreadable(path, error);
+        }
       }
     }
 
     for (const [path, row] of known) {
-      await this.deletePageRows(row.id);
-      await this.sql.run("DELETE FROM index_warnings WHERE path = ?", [path]);
+      await this.deletePageRows(row.id, writes);
+      await writes.run("DELETE FROM index_warnings WHERE path = ?", [path]);
       report.removed.push(path);
       structureChanged = true;
     }
     for (const p of parsed) {
-      await this.upsertPage(p.path, p.doc, p.hash, p.size, p.mtimeMs);
-      (p.isNew ? report.added : report.updated).push(p.path);
+      await this.upsertPage(p, writes);
+      (p.prevId === undefined ? report.added : report.updated).push(p.path);
     }
+    await writes.flush();
 
     for (const path of others) {
       const prev = knownAttachments.get(path);
@@ -647,53 +681,81 @@ export class Vault {
     await this.sql.run("UPDATE pages SET id = ?, stable_id = ? WHERE path = ?", [newId, isStableId(newId) ? 1 : 0, path]);
   }
 
-  private async deletePageRows(id: string): Promise<void> {
-    for (const table of ["page_aliases", "page_tags", "blocks"]) await this.sql.run(`DELETE FROM ${table} WHERE page_id = ?`, [id]);
-    await this.sql.run("DELETE FROM refs WHERE source_page_id = ?", [id]);
-    await this.sql.run("DELETE FROM search_content WHERE page_id = ?", [id]);
-    await this.sql.run("DELETE FROM search_trigram WHERE page_id = ?", [id]);
-    await this.sql.run("DELETE FROM pages WHERE id = ?", [id]);
+  private async deletePageRows(id: string, writes: Writes): Promise<void> {
+    for (const table of ["page_aliases", "page_tags", "blocks"]) await writes.run(`DELETE FROM ${table} WHERE page_id = ?`, [id]);
+    await writes.run("DELETE FROM refs WHERE source_page_id = ?", [id]);
+    await writes.run("DELETE FROM search_content WHERE page_id = ?", [id]);
+    await writes.run("DELETE FROM search_trigram WHERE page_id = ?", [id]);
+    await writes.run("DELETE FROM pages WHERE id = ?", [id]);
   }
 
-  private async upsertPage(path: string, doc: PageDocument, hash: string, size: number, mtimeMs: number): Promise<void> {
-    const existing = await this.sql.get<{ id: string }>("SELECT id FROM pages WHERE path = ?", [path]);
-    if (existing) await this.deletePageRows(existing.id);
-    await this.sql.run("DELETE FROM index_warnings WHERE path = ?", [path]);
+  /** `prevId`: the page's row as `reconcileFiles` read it under the write lock, replaced here. */
+  private async upsertPage({ path, prevId, doc, hash, size, mtimeMs }: ParsedPage, writes: Writes): Promise<void> {
+    if (prevId !== undefined) await this.deletePageRows(prevId, writes);
+    await writes.run("DELETE FROM index_warnings WHERE path = ?", [path]);
     const claimed = this.pageIdFor(doc);
     // Insert under a provisional ID; `settleClaims` assigns the claimed ID afterwards.
     const id = provisionalPageId(path);
-    await this.sql.run(
+    await writes.run(
       "INSERT INTO pages (id, claimed_id, path, path_key, title, content_hash, size, mtime_ms, page_date, stable_id, frontmatter_error, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [id, claimed, path, collisionKey(path), doc.title, hash, size, mtimeMs, doc.date ?? null, isStableId(id) ? 1 : 0, doc.frontmatterError ?? null, this.now()],
     );
-    // Many rows per statement: on desktop each statement is a round trip, and a long page has a row per block.
-    await this.insertRows("page_aliases (page_id, alias)", doc.aliases.map((alias) => [id, alias]));
-    await this.insertRows("page_tags (page_id, tag)", doc.tags.map((tag) => [id, tag]));
+    // Many rows per statement: a long page has a row per block.
+    await this.insertRows(writes, "page_aliases (page_id, alias)", doc.aliases.map((alias) => [id, alias]));
+    await this.insertRows(writes, "page_tags (page_id, tag)", doc.tags.map((tag) => [id, tag]));
     await this.insertRows(
+      writes,
       "blocks (page_id, ord, type, anchor, start_line, end_line)",
       doc.blocks.map((block, ord) => [id, ord, block.type, block.anchor ?? null, block.range.startLine, block.range.endLine]),
     );
     await this.insertRows(
+      writes,
       "refs (source_page_id, ord, syntax, target, fragment, external, resolution, target_path, line)",
       doc.references.map((ref, ord) => [id, ord, ref.syntax, ref.target, ref.fragment ?? null, ref.external ? 1 : 0, ref.external ? "external" : "unresolved", null, ref.range.startLine]),
     );
     // graph() relies on this layout: `title \n aliases \n asks \n plainText`. Change both together.
     // `asks` (agents' memory, ADR-0061) are searched like aliases but never resolve links: they are not in page_aliases.
     const searchable = [doc.title, doc.aliases.join(" "), stringList(doc.frontmatter["asks"]).join(" "), doc.plainText].join("\n");
-    await this.sql.run("INSERT INTO search_content (page_id, title, body) VALUES (?, ?, ?)", [id, doc.title, searchable]);
-    await this.sql.run("INSERT INTO search_trigram (page_id, title, body) VALUES (?, ?, ?)", [id, doc.title, searchable]);
+    await writes.run("INSERT INTO search_content (page_id, title, body) VALUES (?, ?, ?)", [id, doc.title, searchable]);
+    await writes.run("INSERT INTO search_trigram (page_id, title, body) VALUES (?, ?, ?)", [id, doc.title, searchable]);
   }
 
   /** `INSERT INTO <into> VALUES (…), (…)…`, `INSERT_BATCH` rows per statement, in order. */
-  private async insertRows(into: string, rows: readonly (readonly SqlValue[])[]): Promise<void> {
+  private async insertRows(writes: Writes, into: string, rows: readonly (readonly SqlValue[])[]): Promise<void> {
     for (let i = 0; i < rows.length; i += INSERT_BATCH) {
       const batch = rows.slice(i, i + INSERT_BATCH);
       const tuple = `(${batch[0]!.map(() => "?").join(", ")})`;
-      await this.sql.run(`INSERT INTO ${into} VALUES ${batch.map(() => tuple).join(", ")}`, batch.flat());
+      await writes.run(`INSERT INTO ${into} VALUES ${batch.map(() => tuple).join(", ")}`, batch.flat());
     }
   }
 
+  /**
+   * Index writes, queued and sent in order through `SqlDriver.batch` (on desktop one host round trip for about a hundred
+   * pages, instead of a dozen per page), or one `run` each where the port has none. `flush` before reading what they
+   * wrote; a failure surfaces at the `run` or `flush` that sent it, and the caller's transaction rolls it all back.
+   */
+  private writes(): Writes {
+    const queue: [string, readonly SqlValue[]][] = [];
+    let bytes = 0;
+    const flush = async () => {
+      const statements = queue.splice(0);
+      bytes = 0;
+      if (statements.length === 0) return;
+      if (this.sql.batch) await this.sql.batch(statements);
+      else for (const [sql, params] of statements) await this.sql.run(sql, params);
+    };
+    return {
+      async run(sql, params) {
+        queue.push([sql, params]);
+        for (const p of params) bytes += typeof p === "string" ? p.length * 3 : p instanceof Uint8Array ? p.length : 8;
+        if (queue.length >= WRITE_BATCH || bytes >= WRITE_BATCH_BYTES) await flush();
+      },
+      flush,
+    };
+  }
+
   private async resolveAllReferences(): Promise<void> {
+    const writes = this.writes();
     const pages = await this.sql.all<{ id: string; path: string }>("SELECT id, path FROM pages");
     const attachments = await this.sql.all<{ path: string }>("SELECT path FROM attachments");
     const aliasRows = await this.sql.all<{ page_id: string; alias: string }>("SELECT page_id, alias FROM page_aliases");
@@ -719,15 +781,11 @@ export class Vault {
         external: ref.external === 1,
       });
       const targetPath = result.state === "resolved" ? result.path : null;
-      // Most links resolve as they did; on desktop each write is a round trip to the host, so only the changed ones go.
+      // Most links resolve as they did, so only the changed ones are written (on a first open, every link).
       if (result.state === ref.resolution && targetPath === ref.target_path) continue;
-      await this.sql.run("UPDATE refs SET resolution = ?, target_path = ? WHERE source_page_id = ? AND ord = ?", [
-        result.state,
-        targetPath,
-        ref.source_page_id,
-        ref.ord,
-      ]);
+      await writes.run("UPDATE refs SET resolution = ?, target_path = ? WHERE source_page_id = ? AND ord = ?", [result.state, targetPath, ref.source_page_id, ref.ord]);
     }
+    await writes.flush();
   }
 
   private async flagDuplicateIds(report: ReconcileReport): Promise<void> {
