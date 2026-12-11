@@ -68,8 +68,9 @@ Apache-2.0; the unchanged reference server over the socket package):
    tokens); opening it while signed in makes that account the admin. Once any admin exists, no setup link is made.
 5. **Signing in to the admin page** uses the server's own sign-in (Google, GitHub or OIDC, ADR-0014), coming back to
    the page the way the invite pages do (ADR-0024), or a personal access token pasted once. A server with no sign-in
-   provider, which is what the published compose files give, has only the token. Either way the page keeps its own short session cookie (HttpOnly, Secure outside
-   loopback, SameSite=Strict); a pasted token is never stored in the browser. Requests from a non-admin are 403.
+   provider, which is what the published compose files give, has only the token. Either way the page keeps its own
+   short session cookie (HttpOnly, Secure outside loopback, SameSite=Strict); a pasted token is never stored in the
+   browser. Requests from a non-admin are 403.
 6. **What the page does:**
    1. *Overview:* server version, database kind (PostgreSQL or PGlite), accounts, workspaces, stored attachment bytes,
       which sign-in providers are set.
@@ -82,7 +83,8 @@ Apache-2.0; the unchanged reference server over the socket package):
    5. *Limits:* see rules 8 to 11.
    6. *Feedback* (ADR-0033) and the existing maintenance tasks.
 7. **Every admin change is written to `audit_events`** with the admin's account ID as `actor_id`. (The CLI's admin
-   commands write their events today with no actor; that stays.) Deleting a user or a workspace asks for its name to be typed, as the app's own delete does.
+   commands write their events today with no actor; that stays.) Deleting a user or a workspace asks for its name to
+   be typed, as the app's own delete does.
 
 ### Stored limits
 
