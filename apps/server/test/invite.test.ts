@@ -17,8 +17,9 @@ describe("configuration", () => {
     expect(() => loadConfig({ ...BASE, INVITE_LINKS: "maybe" })).toThrow(ConfigError);
   });
 
-  it("limits opens and joins per IP by default, 20 active links in the trial, and takes overrides", () => {
-    expect(loadConfig(BASE).invite).toEqual({ maxLinksPerWorkspace: undefined, opensPerIp: 60, acceptsPerIp: 20 });
+  it("has no invite limits by default (ADR-0065 rule 12), the trial's 20 links and 60/20 per IP, and takes overrides", () => {
+    expect(loadConfig(BASE).invite).toEqual({ maxLinksPerWorkspace: undefined, opensPerIp: undefined, acceptsPerIp: undefined });
+    expect(loadConfig({ ...BASE, INVITE_OPENS_PER_IP: "60", INVITE_ACCEPTS_PER_IP: "20" }).invite).toEqual({ maxLinksPerWorkspace: undefined, opensPerIp: 60, acceptsPerIp: 20 });
     expect(loadConfig({ ...BASE, THOTH_PROFILE: "trial" }).invite).toEqual({ maxLinksPerWorkspace: 20, opensPerIp: 60, acceptsPerIp: 20 });
     expect(loadConfig({ ...BASE, THOTH_PROFILE: "trial", MAX_INVITE_LINKS_PER_WORKSPACE: "unlimited", INVITE_OPENS_PER_IP: "5", INVITE_ACCEPTS_PER_IP: "unlimited" }).invite).toEqual({ maxLinksPerWorkspace: undefined, opensPerIp: 5, acceptsPerIp: undefined });
     expect(() => loadConfig({ ...BASE, INVITE_OPENS_PER_IP: "0" })).toThrow(ConfigError);
