@@ -38,6 +38,7 @@
     "allow-fs-remove",
     "allow-sql-exec",
     "allow-sql-run",
+    "allow-sql-batch",
     "allow-sql-all",
     "allow-sql-get",
     "allow-watch-start",

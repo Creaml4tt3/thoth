@@ -22,6 +22,10 @@ export class NodeSqlDriver implements SqlDriver {
     return { changes: Number(result.changes) };
   }
 
+  async batch(statements: readonly (readonly [string, readonly SqlValue[]])[]): Promise<void> {
+    for (const [sql, params] of statements) this.db.prepare(sql).run(...(params as SQLInputValue[]));
+  }
+
   async all<T extends SqlRow = SqlRow>(sql: string, params: readonly SqlValue[] = []): Promise<T[]> {
     return this.db.prepare(sql).all(...(params as SQLInputValue[])) as T[];
   }

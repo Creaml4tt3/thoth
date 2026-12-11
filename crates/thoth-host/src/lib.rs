@@ -81,7 +81,7 @@ use watch::Watcher;
 pub const COMMANDS: &[&str] = &[
     "vault.pick", "vault.recent", "vault.inspect", "vault.open", "vault.close", "vault.reveal", "vault.shared", "vault.trash",
     "fs.stat", "fs.read", "fs.readMany", "fs.list", "fs.scan", "fs.mkdirp", "fs.write", "fs.rename", "fs.remove",
-    "sql.exec", "sql.run", "sql.all", "sql.get",
+    "sql.exec", "sql.run", "sql.batch", "sql.all", "sql.get",
     "watch.start", "watch.stop",
     "source.pick", "source.open", "source.list", "source.file.open", "source.file.read", "source.file.close",
     "source.temp.create", "source.temp.write", "source.close",
@@ -541,6 +541,13 @@ impl Host {
                 let vault = self.vault(args)?;
                 lock(&vault.sql).exec(str_arg(args, "sql")?)?;
                 null()
+            }
+            "sql.batch" => {
+                let vault = self.vault(args)?;
+                let Some(Value::Array(statements)) = args.get("statements") else {
+                    return Err(HostError::bad_argument("statements must be an array"));
+                };
+                json(lock(&vault.sql).batch(statements)?)
             }
             "sql.run" | "sql.all" | "sql.get" => {
                 let vault = self.vault(args)?;

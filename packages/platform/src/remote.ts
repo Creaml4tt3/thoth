@@ -143,6 +143,10 @@ export class RemoteSqlDriver implements SqlDriver {
     return this.transport.call("sql.run", { vault: this.vault, sql, params: params.map(toWire) });
   }
 
+  async batch(statements: readonly (readonly [string, readonly SqlValue[]])[]): Promise<void> {
+    await this.transport.call("sql.batch", { vault: this.vault, statements: statements.map(([sql, params]) => [sql, params.map(toWire)]) });
+  }
+
   async all<T extends SqlRow = SqlRow>(sql: string, params: readonly SqlValue[] = []): Promise<T[]> {
     const rows = await this.transport.call("sql.all", { vault: this.vault, sql, params: params.map(toWire) });
     return rows.map(fromWireRow) as T[];

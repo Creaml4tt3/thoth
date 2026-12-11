@@ -201,6 +201,8 @@ export interface Commands {
 
   "sql.exec": { args: { vault: string; sql: string }; result: null };
   "sql.run": { args: { vault: string; sql: string; params: WireValue[] }; result: { changes: number } };
+  /** `[sql, params]` pairs run in order, as `sql.run` runs each; stops at the first that fails. At most 10,000. */
+  "sql.batch": { args: { vault: string; statements: [string, WireValue[]][] }; result: null };
   "sql.all": { args: { vault: string; sql: string; params: WireValue[] }; result: WireRow[] };
   "sql.get": { args: { vault: string; sql: string; params: WireValue[] }; result: WireRow | null };
 

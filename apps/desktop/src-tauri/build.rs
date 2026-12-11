@@ -6,7 +6,7 @@
 pub const TAURI_COMMANDS: &[&str] = &[
     "vault_pick", "vault_recent", "vault_inspect", "vault_open", "vault_close", "vault_reveal", "vault_shared", "vault_trash",
     "fs_stat", "fs_read", "fs_readMany", "fs_list", "fs_scan", "fs_mkdirp", "fs_write", "fs_rename", "fs_remove",
-    "sql_exec", "sql_run", "sql_all", "sql_get",
+    "sql_exec", "sql_run", "sql_batch", "sql_all", "sql_get",
     "watch_start", "watch_stop",
     "source_pick", "source_open", "source_list", "source_file_open", "source_file_read", "source_file_close",
     "source_temp_create", "source_temp_write", "source_close",
