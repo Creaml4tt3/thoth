@@ -4,8 +4,8 @@
 - **Date:** 2026-12-11
 - **Deciders:** owner (an admin page at `/admin`, limits edited there with env variables as defaults only, test PGlite
   before SQLite, a server track that runs in parallel with the app; and on 2026-12-11 after the first draft: changes
-  apply without a restart, a backup button in the page, the admin page on by default, no limits by default); the
-  details are this ADR's.
+  apply without a restart, a backup button in the page, the admin page on by default, no limits by default except
+  the three size limits, the hosted demo keeping its trial limits for every account); the details are this ADR's.
 - **Builds on:** ADR-0009 (authorization), ADR-0013 and ADR-0014 (sign-in, the hosted trial and its profile, inactive
   accounts), ADR-0023 (share links), ADR-0024 (members and invite links, server pages that sign in through the broker),
   ADR-0025 (deleting workspaces), ADR-0033 (feedback).
@@ -124,7 +124,13 @@ Apache-2.0; the unchanged reference server over the socket package):
     joins per client IP, which ADR-0024 set to 60 and 20 per window and which become unlimited too. An existing
     server that relied on those defaults keeps them only by setting `INVITE_OPENS_PER_IP` and
     `INVITE_ACCEPTS_PER_IP`; the release notes say so. The trial profile keeps every limit it has: it runs on a free
-    database that must stay small. The three size limits keep their defaults for now (open question).
+    database that must stay small. The three size limits are the exception and keep today's defaults (1 MiB of
+    Markdown, 25 MiB per attachment, 32 MiB per transfer): request bodies are held in memory, so an unlimited size
+    would let one signed-in account make a small server hold a 1 GiB upload and stop it. An admin can raise them at
+    once, up to the largest the parsers allow (64 MiB, 1 GiB, 1 GiB).
+    - *The hosted demo* runs with `THOTH_PROFILE=trial`, so every account there has the trial limits by default,
+      exactly as today. The admin page is on there too (rule 2), so the owner can change the demo's limits from the
+      page; a value saved there wins over the trial profile, as on any server (rule 9).
 
 ### PGlite
 
@@ -215,11 +221,6 @@ limits), 12 (secrets, abuse).
   own version. Blocks nothing; the Head of Development decides.
 - **Moving between PostgreSQL and PGlite.** A dump-and-restore command. Blocks nothing in this ADR; needed before a
   PGlite user can grow into PostgreSQL.
-- **Size limits by default.** The owner asked for no limits by default. Request bodies are held in memory, so a size
-  cannot be truly unlimited; the largest the parsers allow is 64 MiB of Markdown and 1 GiB per attachment and
-  transfer. Defaulting to those lets any signed-in account make the server hold a 1 GiB upload in memory, which can
-  stop a small server. This ADR keeps today's defaults (1 MiB, 25 MiB, 32 MiB), which an admin can raise at once.
-  Owner to confirm or choose the larger defaults.
 - **`pg_dump` in the server image.** Adding the PostgreSQL client (Alpine `postgresql18-client`) would let the
   backup button work with PostgreSQL too, at the cost of a larger image. Blocks nothing; PGlite backups work without
   it.
