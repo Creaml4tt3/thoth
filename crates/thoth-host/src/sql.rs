@@ -151,8 +151,7 @@ impl Sql {
         }
         let _armed = self.arm();
         for statement in statements {
-            let (Some(Value::String(sql)), Some(Value::Array(params)), 2) =
-                (statement.get(0), statement.get(1), statement.as_array().map_or(0, Vec::len))
+            let (Some(Value::String(sql)), Some(Value::Array(params)), 2) = (statement.get(0), statement.get(1), statement.as_array().map_or(0, Vec::len))
             else {
                 return Err(HostError::bad_argument("Each statement must be [sql, params]"));
             };
@@ -344,7 +343,9 @@ mod tests {
         let (_d, sql) = open();
         sql.exec("CREATE TABLE t (x INTEGER PRIMARY KEY)").unwrap();
         sql.batch(&[json!(["INSERT INTO t VALUES (?)", [1]]), json!(["INSERT INTO t VALUES (?)", [2]])]).unwrap();
-        assert!(sql.batch(&[json!(["INSERT INTO t VALUES (?)", [3]]), json!(["INSERT INTO t VALUES (?)", [1]]), json!(["INSERT INTO t VALUES (?)", [4]])]).is_err());
+        assert!(
+            sql.batch(&[json!(["INSERT INTO t VALUES (?)", [3]]), json!(["INSERT INTO t VALUES (?)", [1]]), json!(["INSERT INTO t VALUES (?)", [4]])]).is_err()
+        );
         assert_eq!(sql.all("SELECT x FROM t ORDER BY x", &[]).unwrap(), json!([{ "x": 1 }, { "x": 2 }, { "x": 3 }]));
         assert!(sql.batch(&[json!(["INSERT INTO t VALUES (?)"])]).is_err());
         assert!(sql.batch(&[json!({ "sql": "SELECT 1" })]).is_err());
