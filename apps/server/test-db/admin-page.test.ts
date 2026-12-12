@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AdminError, makeAdmin, setDisabled } from "../src/admin.ts";
+import { AdminError, makeAdmin, removeAdmin, setDisabled } from "../src/admin.ts";
 import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
 import { startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { createPage, uploadAttachment } from "./support.ts";
@@ -284,6 +284,12 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     await makeAdmin(env.db, dee.userId);
     const d = await signedIn(dee);
     await env.db.query("UPDATE users SET is_server_admin = false WHERE id = $1", [dee.userId]);
+    expect((await d.get("/admin")).text).toContain("Sign in to the server admin");
+    // Removed with remove-admin, the session row goes too: granted again, the old cookie opens nothing.
+    await env.db.query("UPDATE users SET is_server_admin = true WHERE id = $1", [dee.userId]);
+    expect((await d.get("/admin")).text).not.toContain("Sign in to the server admin");
+    await removeAdmin(env.db, dee.userId);
+    await makeAdmin(env.db, dee.userId);
     expect((await d.get("/admin")).text).toContain("Sign in to the server admin");
 
     const c = await signedIn();
@@ -576,6 +582,15 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     expect(logs()).not.toContain(cookie);
     expect(logs()).not.toContain(b.csrf);
     expect(logs()).not.toContain(admin.token);
+  });
+
+  it("an escaped path is checked as the router reads it: strict headers on /%61dmin, the API's sign-in on /%61pi, tokens redacted", async () => {
+    const res = await new Browser(() => env).get("/%61dmin");
+    expect([res.status, res.headers.get("content-security-policy")]).toEqual([200, expect.stringContaining("frame-ancestors 'none'")]);
+    expect((await fetch(`${env.url}/%61pi/v1/workspaces`)).status).toBe(401);
+    await fetch(`${env.url}/%73/thoth_share_escaped-secret`);
+    await fetch(`${env.url}/%61dmin/setup/thoth_setup_escaped-secret`);
+    expect(logs()).not.toContain("escaped-secret");
   });
 });
 

@@ -523,6 +523,21 @@ describe("refresh tokens", () => {
     expect(await meStatus(t3.access)).toBe(401); // the access token dies with the session's maximum age too
   });
 
+  it("a disabled account gets no tokens: neither from a code issued before, nor from a refresh token (ADR-0065)", async () => {
+    const t = await desktopTokens();
+    const pending = await signIn();
+    const userOf = async (code: string) => (await env.db.query<{ user_id: string }>("SELECT user_id FROM auth_codes WHERE code_hash = $1", [sha256Hex(code)])).rows[0]!.user_id;
+    expect(await userOf(pending.code!)).toBe(t.userId);
+    // Disabled directly (the admin page also revokes sessions): only the grant checks stand between it and new tokens.
+    await env.db.query("UPDATE users SET disabled_at = now() WHERE id = $1", [t.userId]);
+    try {
+      expect((await exchange(pending)).json.error).toBe("invalid_grant");
+      expect((await refresh(t.refresh)).json.error).toBe("invalid_grant");
+    } finally {
+      await env.db.query("UPDATE users SET disabled_at = NULL WHERE id = $1", [t.userId]);
+    }
+  });
+
   it("a session in use refreshes last_seen_at, so the inactive-account rule never deletes it", async () => {
     const t = await desktopTokens();
     await env.db.query("UPDATE users SET last_seen_at = now() - interval '100 days' WHERE id = $1", [t.userId]);

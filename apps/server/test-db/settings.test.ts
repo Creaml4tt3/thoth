@@ -15,7 +15,7 @@ describe("stored settings", () => {
   const limits = async () => (await env.api(null, "GET", "/capabilities")).json;
 
   beforeAll(async () => {
-    env = await startTestEnv({ env: { MAX_PAGES_PER_WORKSPACE: "5", MAX_ATTACHMENT_BYTES: "2048" } });
+    env = await startTestEnv({ env: { MAX_PAGES_PER_WORKSPACE: "5", MAX_ATTACHMENT_BYTES: "2048", MAX_TRANSFER_BYTES: "33554432" } });
     owner = await env.user("Owner");
     ws = await env.workspace("W", { members: { [owner.userId]: "owner" } });
   });
@@ -26,7 +26,7 @@ describe("stored settings", () => {
   afterAll(() => env.close());
 
   it("with no saved row the server is exactly what its environment says", async () => {
-    const fromEnv = loadConfig({ DATABASE_URL: env.databaseUrl, BLOB_DIR: env.blobDir, HOST: "127.0.0.1", PORT: "0", LOG_LEVEL: "silent", MAX_PAGES_PER_WORKSPACE: "5", MAX_ATTACHMENT_BYTES: "2048" });
+    const fromEnv = loadConfig({ DATABASE_URL: env.databaseUrl, BLOB_DIR: env.blobDir, HOST: "127.0.0.1", PORT: "0", LOG_LEVEL: "silent", MAX_PAGES_PER_WORKSPACE: "5", MAX_ATTACHMENT_BYTES: "2048", MAX_TRANSFER_BYTES: "33554432" });
     await settings().load();
     expect({ ...env.config, port: 0 }).toEqual({ ...fromEnv, port: 0 });
   });
@@ -55,6 +55,16 @@ describe("stored settings", () => {
     await expect(settings().save("MAX_TRANSFER_BYTES", "2048")).rejects.toThrow(/MAX_TRANSFER_BYTES must be an integer between 1048576/);
     for (const key of ["DATABASE_URL", "CRON_SECRET", "THOTH_PROFILE", "ADMIN_PAGE"]) await expect(settings().save(key, "x")).rejects.toThrow(`${key} is not a stored setting`);
     expect((await env.db.query("SELECT key FROM server_settings")).rows).toEqual([]);
+  });
+
+  it("a pair saved in any order holds after a reload: a Markdown limit above the environment's transfer limit, with a transfer limit above it", async () => {
+    // Keys load in name order (MAX_MARKDOWN_BYTES before MAX_TRANSFER_BYTES); alone, the Markdown value fails against
+    // the environment's transfer limit, but together they are valid.
+    await settings().save("MAX_TRANSFER_BYTES", String(64 * 1048576));
+    await settings().save("MAX_MARKDOWN_BYTES", String(48 * 1048576));
+    await settings().load();
+    expect([env.config.maxMarkdownBytes, env.config.maxTransferBytes]).toEqual([48 * 1048576, 64 * 1048576]);
+    expect([...settings().saved.keys()].sort()).toEqual(["MAX_MARKDOWN_BYTES", "MAX_TRANSFER_BYTES"]);
   });
 
   it("a size limit follows the saved value both ways: raised above the start value and lowered below it", async () => {

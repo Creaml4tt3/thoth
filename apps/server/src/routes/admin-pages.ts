@@ -392,13 +392,13 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
     if ([...values.label].length > 200) return refuse("token-label", "Use at most 200 characters.");
     if (values.days !== "" && (!/^\d{1,4}$/.test(values.days) || Number(values.days) < 1 || Number(values.days) > 3650)) return refuse("token-days", "Enter a whole number from 1 to 3650, or leave it empty.");
     const token = generateToken();
-    const { tokenId } = await storeToken(db, token, { userId: values.user, ...(values.label ? { label: values.label } : {}), ...(values.days ? { expiresInDays: Number(values.days) } : {}) }, { actorId: s.userId });
+    const { tokenId } = await db.tx((tx) => storeToken(tx, token, { userId: values.user, ...(values.label ? { label: values.label } : {}), ...(values.days ? { expiresInDays: Number(values.days) } : {}) }, { actorId: s.userId }));
     // Not a redirect: the token is in this answer only (no-store), and nowhere else.
     return renderTokens(request, reply, s, 201, { created: { token, tokenId, ownerId: values.user } });
   });
 
   change<{ tokenId: string }>("/admin/tokens/:tokenId/revoke", async (request, reply, s) => {
-    const revoked = await revokeToken(db, request.params.tokenId, { actorId: s.userId });
+    const revoked = await db.tx((tx) => revokeToken(tx, request.params.tokenId, { actorId: s.userId }));
     if (!revoked) return renderTokens(request, reply, s, 404, { errors: { alert: "That token does not exist or is already revoked." } });
     await setFlash(s, { message: `Revoked ${request.params.tokenId}.` });
     return see(reply, "/admin/tokens");
@@ -426,8 +426,6 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
       if (error instanceof ConfigError) return renderLimits(reply, s, 422, { [`limit-${key}`]: error.message }, { [key]: value });
       throw error;
     }
-    // Stored settings are limits and switches, none of them secret: the value goes in the audit trail.
-    await audit(db, { actorId: s.userId, action: "setting.saved", detail: { key, value } });
     await setFlash(s, { message: `Saved ${key} = ${value}.` });
     return see(reply, "/admin/limits");
   });
@@ -435,8 +433,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   change<{ key: string }>("/admin/limits/:key/reset", async (request, reply, s) => {
     const { key } = request.params;
     if (!isStored(key)) return html(reply, 404, notFoundPage());
-    await settings.reset(key);
-    await audit(db, { actorId: s.userId, action: "setting.reset", detail: { key } });
+    await settings.reset(key, s.userId);
     await setFlash(s, { message: `Reset ${key}; the default applies again.` });
     return see(reply, "/admin/limits");
   });

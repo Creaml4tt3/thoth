@@ -104,6 +104,10 @@ describe("migration 022 and the admin CLI helpers", () => {
     expect(await auditOf(env, "admin.removed")).toEqual([{ actor_id: null, detail: { userId: a.userId, via: "cli" } }]);
 
     await expect(makeAdmin(env.db, "usr_nobody")).rejects.toThrow(new AdminError("no such user"));
+    // A disabled account cannot sign in, so it is not made an admin.
+    const c = await env.user("Cid");
+    await env.db.query("UPDATE users SET disabled_at = now() WHERE id = $1", [c.userId]);
+    await expect(makeAdmin(env.db, c.userId)).rejects.toThrow(new AdminError("this account is disabled; enable it first"));
     await expect(removeAdmin(env.db, "usr_nobody")).rejects.toThrow(new AdminError("no such user"));
     await env.db.query("UPDATE users SET is_server_admin = false");
   });
@@ -214,6 +218,16 @@ describe("the setup link (ADMIN_PAGE=on)", () => {
     await env.restart();
     expect(logLines.slice(before).join("\n")).not.toContain("/admin/setup/thoth_setup_");
     expect((await env.db.query("SELECT 1 FROM admin_setup_tokens WHERE used_at IS NULL")).rowCount).toBe(0);
+  });
+
+  it("an admin who is disabled does not count: a restart still logs a link, and it cannot make a disabled account the admin", async () => {
+    const old = await env.user("Old Admin");
+    await env.db.query("UPDATE users SET is_server_admin = false");
+    await env.db.query("UPDATE users SET is_server_admin = true, disabled_at = now() WHERE id = $1", [old.userId]);
+    const before = logLines.length;
+    await env.restart();
+    expect(logLines.slice(before).filter((l) => LINK.test(l))).toHaveLength(1);
+    await env.db.query("UPDATE users SET is_server_admin = false, disabled_at = NULL WHERE id = $1", [old.userId]);
   });
 
   it("a live link stops working once an admin is made some other way (make-admin)", async () => {

@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
@@ -92,15 +92,21 @@ const lockPathOf = (dir: string) => `${dir.replace(/\/+$/, "")}.lock`;
 function lockDataDir(dir: string): () => void {
   const lock = lockPathOf(dir);
   for (let attempt = 0; attempt < 2; attempt++) {
+    // Written aside, then linked into place: the lock never exists without its PID (link fails if it exists).
+    const temp = `${lock}.${process.pid}.tmp`;
+    writeFileSync(temp, String(process.pid));
     try {
-      closeSync(openSync(lock, "wx"));
-      writeFileSync(lock, String(process.pid));
+      linkSync(temp, lock);
       return () => rmSync(lock, { force: true });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       const pid = Number(readFileSync(lock, "utf8").trim());
       if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && alive(pid)) throw new Error(`the PGlite data folder is in use by process ${pid} (${lock}); stop that server first`);
+      // shortcut: two processes taking over the same stale lock in the same instant can both win; Node has no flock.
+      // It needs a crash and two starts at once on one folder; use a native lock if that ever matters.
       rmSync(lock, { force: true });
+    } finally {
+      rmSync(temp, { force: true });
     }
   }
   throw new Error(`could not lock the PGlite data folder (${lock})`);
@@ -138,15 +144,19 @@ export const isPglite = (db: Database): db is PgliteDatabase => db.kind === "pgl
 
 /** Open PGlite instances by data folder: every handle in this process on one folder shares one instance. */
 const pgliteByDir = new Map<string, { db: PgliteDatabase; handles: number }>();
+/** Instances still closing: one opened on the same folder meanwhile waits for it, so the two never overlap. */
+const closingByDir = new Map<string, Promise<void>>();
 
 /**
  * A handle on the PGlite database in `dir`. Handles in one process share one instance (two instances on one folder
  * would corrupt it); another process is refused by the folder's lock file (rule 16). The last `close()` closes it.
  */
 export function createPgliteDatabase(dir: string): PgliteDatabase {
-  const key = resolve(dir);
+  mkdirSync(dir, { recursive: true });
+  // The real path: a symlink to the folder is the same folder.
+  const key = realpathSync(resolve(dir));
   let entry = pgliteByDir.get(key);
-  if (!entry) pgliteByDir.set(key, (entry = { db: openPgliteInstance(key), handles: 0 }));
+  if (!entry) pgliteByDir.set(key, (entry = { db: openPgliteInstance(key, closingByDir.get(key)), handles: 0 }));
   entry.handles++;
   const shared = entry;
   let closed = false;
@@ -157,7 +167,10 @@ export function createPgliteDatabase(dir: string): PgliteDatabase {
       closed = true;
       if (--shared.handles > 0) return;
       pgliteByDir.delete(key);
-      await shared.db.close();
+      const done = shared.db.close();
+      closingByDir.set(key, done);
+      await done;
+      if (closingByDir.get(key) === done) closingByDir.delete(key);
     },
   };
 }
@@ -168,11 +181,17 @@ export function createPgliteDatabase(dir: string): PgliteDatabase {
  * another request's statements. Results are mapped to `pg`'s shape (`rowCount`, numbers, Buffers), so route code is the
  * same for both kinds.
  */
-function openPgliteInstance(dir: string): PgliteDatabase {
-  mkdirSync(dir, { recursive: true });
-  const unlock = lockDataDir(dir);
+function openPgliteInstance(dir: string, closing?: Promise<void>): PgliteDatabase {
+  // Another process is refused at once. After an instance of this process that is still closing (and still holds the
+  // lock), the lock and the open wait for it.
+  let unlock = closing ? () => undefined : lockDataDir(dir);
   // Opening fails at the first query (at start, the migration runner's), which then says why.
-  const ready = openPglite(dir);
+  const ready = closing
+    ? closing.then(() => {
+        unlock = lockDataDir(dir);
+        return openPglite(dir);
+      })
+    : openPglite(dir);
   ready.catch(() => undefined);
   // Like `pg`: without values, the simple protocol, which allows several statements (migration files); the last result counts.
   const raw: Queryable = {
@@ -209,7 +228,7 @@ function openPgliteInstance(dir: string): PgliteDatabase {
     session: (fn) => serial(() => fn(raw)),
     // Through the queue, so LISTEN never lands inside another request's open transaction.
     listen: (channel, callback) => serial(async () => (await ready).listen(channel, callback)),
-    close: () => serial(async () => (await ready).close()).catch(() => undefined).finally(unlock),
+    close: () => serial(async () => (await ready).close()).catch(() => undefined).finally(() => unlock()),
   };
 }
 

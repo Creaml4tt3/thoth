@@ -1,5 +1,5 @@
 import { timingSafeEqual, createHash } from "node:crypto";
-import { AdminError, assertMayDelete, lockAdmins, purgeAdminSetupTokens } from "./admin.ts";
+import { AdminError, assertMayDelete, isLastAdmin, lockAdmins, purgeAdminSetupTokens } from "./admin.ts";
 import type { Database, Queryable } from "./db.ts";
 import { purgeFeedback } from "./feedback.ts";
 import { purgeIdempotencyRecords } from "./idempotency.ts";
@@ -93,8 +93,14 @@ export async function deleteInactiveAccounts(db: Database, blobs: BlobStore, day
   let deleted = 0;
   for (const { id } of rows) {
     const hashes = await db.tx(async (tx) => {
+      // The admins' lock first, like the admin page's delete: the last server admin is never removed (ADR-0065 rule 6.2).
+      const active = await lockAdmins(tx);
       const locked = await tx.query(`SELECT 1 FROM users u WHERE u.id = $2 AND ${INACTIVE} FOR UPDATE SKIP LOCKED`, [days, id]);
       if (locked.rowCount === 0) return null;
+      if (isLastAdmin(active, id)) {
+        skipped++;
+        return null;
+      }
       const hashes = await removeAccountIn(tx, id, { actorId: null, reason: "inactive" });
       if (hashes === null) skipped++;
       return hashes;
