@@ -1,3 +1,4 @@
+import { Transform } from "node:stream";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Principal } from "./auth.ts";
 import type { Deps } from "./deps.ts";
@@ -39,6 +40,31 @@ export function send(reply: FastifyReply, result: Reply): FastifyReply {
   reply.code(result.status);
   for (const [name, value] of Object.entries(result.headers)) reply.header(name, value);
   return result.body === undefined ? reply.send() : reply.send(result.body);
+}
+
+/**
+ * ADR-0065 rule 11: a body limit that follows the current setting. Fastify's `bodyLimit` is the fixed outer bound (the
+ * largest the variable allows); the hook refuses a too-large Content-Length before reading and stops the body with 413
+ * as soon as it passes `limit()`, so memory stays bounded by the current limit.
+ */
+export function liveBodyLimit(outer: number, limit: () => number) {
+  const tooLarge = () => new ApiError("payload_too_large", "the request body exceeds the limit advertised in /capabilities");
+  return {
+    bodyLimit: outer,
+    preParsing: async (request: FastifyRequest, _reply: FastifyReply, payload: NodeJS.ReadableStream) => {
+      const max = limit();
+      if (Number(request.headers["content-length"]) > max) throw tooLarge();
+      let seen = 0;
+      const counter = new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          seen += chunk.length;
+          done(seen > max ? tooLarge() : null, chunk);
+        },
+      });
+      payload.on("error", (error) => counter.destroy(error));
+      return payload.pipe(counter);
+    },
+  };
 }
 
 /** Runs a mutating handler through the transaction + idempotency machinery and sends its reply. */

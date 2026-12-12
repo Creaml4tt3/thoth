@@ -69,12 +69,17 @@ node apps/server/src/main.ts
 | `SHARE_VIEWS_PER_IP` | off (trial 120) | Requests to any share link per client IP per window. |
 | `INVITE_LINKS` | `on` | Invite links (ADR-0024, capability `invite-links`). `off`: not advertised, the invite calls answer 501, every `/i/<token>` address is the not-found page. Members management (`members`) stays on. |
 | `MAX_INVITE_LINKS_PER_WORKSPACE` | none (trial 20) | Active (not revoked, not expired, not used up) invite links per workspace; one more is 409 `quota_exceeded` (`inviteLinksPerWorkspace`). |
-| `INVITE_OPENS_PER_IP` | 60 | Invite pages (`/i/...`) opened per client IP per `RATE_LIMIT_WINDOW_SECONDS`; `unlimited` turns it off. |
-| `INVITE_ACCEPTS_PER_IP` | 20 | Joins (`acceptInvite` and the join form) per client IP per window, counted before the token is looked up. |
+| `INVITE_OPENS_PER_IP` | off (trial 60) | Invite pages (`/i/...`) opened per client IP per `RATE_LIMIT_WINDOW_SECONDS`. Before ADR-0065 the default was 60 on every server; set it to keep that. |
+| `INVITE_ACCEPTS_PER_IP` | off (trial 20) | Joins (`acceptInvite` and the join form) per client IP per window, counted before the token is looked up. Before ADR-0065 the default was 20 on every server. |
 
 Every limit is its own optional variable: unset means no limit. Each accepts a positive integer, or the word
 `unlimited` to remove a value the trial profile would set. Invalid values stop the server at startup with a
 message that names the variable and never echoes the value.
+
+The size limits, quotas, rate limits, `SIGNUP_LIMIT_PER_IP` and the switches `PUBLIC_SHARE`, `INVITE_LINKS`,
+`WORKSPACE_MANAGEMENT` and `FEEDBACK` can also be saved in the database (`server_settings`, ADR-0065; the admin page
+will save them). A saved value wins over the variable, which is then only the default; it goes through the same rules,
+applies without a restart, and reaches every instance within 30 s. Deleting the row brings the variable's value back.
 
 The server speaks plain HTTP. Put a TLS-terminating reverse proxy in front of it; the protocol requires
 HTTPS outside local development. Server-sent events need the proxy not to buffer responses.

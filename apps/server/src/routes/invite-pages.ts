@@ -41,7 +41,7 @@ export interface InvitePages {
  */
 export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePages {
   const { db, config } = deps;
-  const enabled = config.capabilities.includes("invite-links");
+  const enabled = () => config.capabilities.includes("invite-links");
   const signIn = config.signIn;
   // The web client lives where its sign-in returns to: `<origin><base path>callback`.
   const webClient = signIn?.webRedirectUris[0] ? new URL(".", signIn.webRedirectUris[0]).toString() : null;
@@ -92,7 +92,7 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
   // ------------------------------------------------------------------ the join form (after sign-in)
 
   app.get("/i/accept", async (request, reply) => {
-    if (!enabled || signIn === undefined) return notFound(request, reply);
+    if (!enabled() || signIn === undefined) return notFound(request, reply);
     const refused = await limited(request, reply, "open");
     if (refused) return refused;
     const ticket = await ticketOf(request);
@@ -105,7 +105,7 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
   });
 
   app.post("/i/accept", async (request, reply) => {
-    if (!enabled || signIn === undefined) return notFound(request, reply);
+    if (!enabled() || signIn === undefined) return notFound(request, reply);
     const refused = await limited(request, reply, "accept");
     if (refused) return refused;
     const ticket = await ticketOf(request);
@@ -152,7 +152,7 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
   // ------------------------------------------------------------------ the invitation and the sign-in start
 
   app.get<{ Params: { token: string } }>("/i/:token", async (request, reply) => {
-    if (!enabled) return notFound(request, reply);
+    if (!enabled()) return notFound(request, reply);
     const refused = await limited(request, reply, "open");
     if (refused) return refused;
     const invite = await resolveInvite(db, request.params.token);
@@ -172,7 +172,7 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
   });
 
   app.get<{ Params: { token: string }; Querystring: Record<string, string | string[] | undefined> }>("/i/:token/sign-in", async (request, reply) => {
-    if (!enabled || broker === undefined) return notFound(request, reply);
+    if (!enabled() || broker === undefined) return notFound(request, reply);
     const refused = await limited(request, reply, "open");
     if (refused) return refused;
     const provider = request.query.provider;

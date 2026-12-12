@@ -6,6 +6,7 @@ import { ChangeHub } from "./changes.ts";
 import type { ServerConfig } from "./config.ts";
 import { createDatabase, isPglite, type Database } from "./db.ts";
 import type { Deps } from "./deps.ts";
+import { Settings } from "./settings.ts";
 import { migrate } from "./migrate.ts";
 
 export interface RunningServer {
@@ -31,10 +32,12 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
   const hubLog: Deps["log"] = { info: (...a) => log?.info(...a), warn: (...a) => log?.warn(...a), error: (...a) => log?.error(...a) };
   // EVENTS=off: no dedicated LISTEN connection at all (serverless hosts, poolers in transaction mode, scale-to-zero databases).
   const hub = config.capabilities.includes("events.sse") ? new ChangeHub(isPglite(db) ? db : config.databaseUrl, hubLog) : null;
+  const settings = new Settings(config, db, hubLog);
   try {
     // MIGRATE_ON_START=false never touches the migration lock (a session-level advisory lock cannot work through a transaction-mode pooler).
     if (config.migrateOnStart && options.migrate !== false) await migrate(db);
     await hub?.start();
+    await settings.load();
   } catch (error) {
     await hub?.close();
     await db.close();
@@ -42,6 +45,7 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
   }
   const deps: Deps = {
     config,
+    settings,
     db,
     authenticator: options.authenticator ?? new PatAuthenticator(db),
     blobs: options.blobs ?? (config.blobStore === "postgres" ? new PgBlobStore(db) : new FsBlobStore(config.blobDir)),

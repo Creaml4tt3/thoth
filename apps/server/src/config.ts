@@ -57,6 +57,8 @@ export interface ServerConfig {
   share: ShareConfig;
   /** Invite links (ADR-0024, capability `invite-links`). `undefined` = no limit. */
   invite: InviteConfig;
+  /** The environment's values of the stored settings (ADR-0065 rule 10), what a saved value falls back to. No secrets. */
+  storedEnv: Partial<Record<StoredSetting, string>>;
 }
 
 export interface InviteConfig {
@@ -117,11 +119,11 @@ export interface SignInConfig {
 
 export const DEFAULT_CAPABILITIES: CapabilityId[] = ["attachments", "search", "events.sse", "transfers", "page-order", "page-kind", "page-tags", "public-share", "members", "invite-links", "workspace-management", "feedback", "teams", "trash", "presence", "team-memory"];
 
-/** ADR-0024: invite pages and joins are rate limited per client IP on every server unless the operator says otherwise. */
-export const INVITE_DEFAULTS = { opensPerIp: 60, acceptsPerIp: 20 } as const;
-
 const KIB = 1024;
 const MIB = 1_048_576;
+
+/** The largest size each limit's variable allows: the fixed outer body limit of its routes (ADR-0065 rule 11). */
+export const SIZE_MAX = { markdown: 64 * MIB, attachment: 1024 * MIB, transfer: 1024 * MIB } as const;
 
 /** What `THOTH_PROFILE=trial` fills in. Every value can be overridden by its own variable. */
 export const TRIAL_PROFILE = {
@@ -158,6 +160,9 @@ export const TRIAL_PROFILE = {
   // ADR-0024: members and invite links are on in the trial, with at most 20 active invite links per workspace (and the
   // 10-member limit above).
   maxInviteLinksPerWorkspace: 20,
+  // ADR-0024 set these on every server; ADR-0065 rule 12 keeps them for the trial only.
+  inviteOpensPerIp: 60,
+  inviteAcceptsPerIp: 20,
 } as const;
 
 export class ConfigError extends Error {
@@ -301,7 +306,7 @@ function serverNameFrom(env: NodeJS.ProcessEnv): string {
 export const GOOGLE_ISSUER = "https://accounts.google.com";
 
 /** Sign-in settings (docs/protocol/sign-in.md section 9). `undefined` when no provider is configured. */
-function signInFrom(env: NodeJS.ProcessEnv, trial: typeof TRIAL_PROFILE | undefined): SignInConfig | undefined {
+function signInFrom(env: NodeJS.ProcessEnv, signupLimitPerIp: number | undefined): SignInConfig | undefined {
   const providers: ProviderConfig[] = [];
   const google = pairFrom(env, "OIDC_GOOGLE_CLIENT_ID", "OIDC_GOOGLE_CLIENT_SECRET");
   if (google) providers.push({ kind: "oidc", id: "google", name: "Google", issuer: GOOGLE_ISSUER, ...google });
@@ -322,7 +327,6 @@ function signInFrom(env: NodeJS.ProcessEnv, trial: typeof TRIAL_PROFILE | undefi
   }
 
   const webRedirectUris = parseWebRedirectUris(env.WEB_REDIRECT_URIS);
-  const signupLimitPerIp = limitFrom(env, "SIGNUP_LIMIT_PER_IP", trial?.signupLimitPerIp, 1_000_000);
   const accessTokenTtlSeconds = intFrom(env, "ACCESS_TOKEN_TTL_SECONDS", 900, 60, 3600);
   const refreshTokenTtlDays = intFrom(env, "REFRESH_TOKEN_TTL_DAYS", 30, 1, 365);
   const sessionMaxDays = intFrom(env, "SESSION_MAX_DAYS", 90, 1, 365);
@@ -350,8 +354,88 @@ function publicUrlFrom(env: NodeJS.ProcessEnv, options: { strict: boolean }): st
 }
 
 /**
+ * The settings an admin may save in `server_settings` (ADR-0065 rule 10), by their environment variable's name. A saved
+ * value is the variable's text and goes through the variable's own parser; everything else stays environment-only.
+ */
+export const STORED_SETTINGS = [
+  "MAX_MARKDOWN_BYTES",
+  "MAX_ATTACHMENT_BYTES",
+  "MAX_TRANSFER_BYTES",
+  "MAX_WORKSPACES_PER_ACCOUNT",
+  "MAX_MEMBERS_PER_WORKSPACE",
+  "MAX_PAGES_PER_WORKSPACE",
+  "MAX_WORKSPACE_ATTACHMENT_BYTES",
+  "REVISION_RETENTION_DAYS",
+  "INACTIVE_ACCOUNT_DAYS",
+  "MAX_TOTAL_ATTACHMENT_BYTES",
+  "MAX_ACCOUNTS",
+  "MAX_WORKSPACE_CREATIONS_PER_DAY",
+  "RATE_LIMIT_PER_ACCOUNT",
+  "RATE_LIMIT_PER_IP",
+  "RATE_LIMIT_WINDOW_SECONDS",
+  "SIGNUP_LIMIT_PER_IP",
+  "MAX_SHARE_LINKS_PER_WORKSPACE",
+  "SHARE_VIEWS_PER_LINK",
+  "SHARE_VIEWS_PER_IP",
+  "MAX_INVITE_LINKS_PER_WORKSPACE",
+  "INVITE_OPENS_PER_IP",
+  "INVITE_ACCEPTS_PER_IP",
+  "PUBLIC_SHARE",
+  "INVITE_LINKS",
+  "WORKSPACE_MANAGEMENT",
+  "FEEDBACK",
+] as const;
+export type StoredSetting = (typeof STORED_SETTINGS)[number];
+
+/** The capabilities a stored switch turns on and off. */
+export const SWITCHES = { PUBLIC_SHARE: "public-share", INVITE_LINKS: "invite-links", WORKSPACE_MANAGEMENT: "workspace-management", FEEDBACK: "feedback" } as const satisfies Partial<Record<StoredSetting, CapabilityId>>;
+
+/** What the stored settings decide, parsed from the variables' text: `loadConfig` and saved rows both come through here. */
+export function limitsFrom(env: Partial<Record<string, string>>, profile: ServerConfig["profile"]) {
+  const trial = profile === "trial" ? TRIAL_PROFILE : undefined;
+  const e = env as NodeJS.ProcessEnv;
+  const maxMarkdownBytes = intFrom(e, "MAX_MARKDOWN_BYTES", trial?.maxMarkdownBytes ?? MIB, 1024, SIZE_MAX.markdown);
+  const on = (name: keyof typeof SWITCHES) => oneOf(e, name, ["on", "off"], "on") === "on";
+  return {
+    maxMarkdownBytes,
+    maxAttachmentBytes: intFrom(e, "MAX_ATTACHMENT_BYTES", trial?.maxAttachmentBytes ?? 26_214_400, 1024, SIZE_MAX.attachment),
+    maxTransferBytes: intFrom(e, "MAX_TRANSFER_BYTES", Math.max(trial?.maxTransferBytes ?? 33_554_432, maxMarkdownBytes), maxMarkdownBytes, SIZE_MAX.transfer),
+    maxWorkspacesPerAccount: limitFrom(e, "MAX_WORKSPACES_PER_ACCOUNT", trial?.maxWorkspacesPerAccount, 1_000_000),
+    maxMembersPerWorkspace: limitFrom(e, "MAX_MEMBERS_PER_WORKSPACE", trial?.maxMembersPerWorkspace, 1_000_000),
+    maxPagesPerWorkspace: limitFrom(e, "MAX_PAGES_PER_WORKSPACE", trial?.maxPagesPerWorkspace, 100_000_000),
+    maxWorkspaceAttachmentBytes: limitFrom(e, "MAX_WORKSPACE_ATTACHMENT_BYTES", trial?.maxWorkspaceAttachmentBytes, 2 ** 40),
+    revisionRetentionDays: limitFrom(e, "REVISION_RETENTION_DAYS", trial?.revisionRetentionDays, 36_500),
+    inactiveAccountDays: limitFrom(e, "INACTIVE_ACCOUNT_DAYS", trial?.inactiveAccountDays, 36_500),
+    maxTotalAttachmentBytes: limitFrom(e, "MAX_TOTAL_ATTACHMENT_BYTES", trial?.maxTotalAttachmentBytes, 2 ** 40),
+    maxAccounts: limitFrom(e, "MAX_ACCOUNTS", trial?.maxAccounts, 100_000_000),
+    maxWorkspaceCreationsPerDay: limitFrom(e, "MAX_WORKSPACE_CREATIONS_PER_DAY", trial?.maxWorkspaceCreationsPerDay, 1_000_000),
+    rateLimit: {
+      perAccount: limitFrom(e, "RATE_LIMIT_PER_ACCOUNT", trial?.rateLimitPerAccount, 1_000_000),
+      perIp: limitFrom(e, "RATE_LIMIT_PER_IP", trial?.rateLimitPerIp, 1_000_000),
+      windowSeconds: intFrom(e, "RATE_LIMIT_WINDOW_SECONDS", 60, 1, 86_400),
+    } satisfies RateLimitConfig,
+    signupLimitPerIp: limitFrom(e, "SIGNUP_LIMIT_PER_IP", trial?.signupLimitPerIp, 1_000_000),
+    share: {
+      maxLinksPerWorkspace: limitFrom(e, "MAX_SHARE_LINKS_PER_WORKSPACE", trial?.maxShareLinksPerWorkspace, 1_000_000),
+      viewsPerLink: limitFrom(e, "SHARE_VIEWS_PER_LINK", trial?.shareViewsPerLink, 1_000_000),
+      viewsPerIp: limitFrom(e, "SHARE_VIEWS_PER_IP", trial?.shareViewsPerIp, 1_000_000),
+    } satisfies ShareConfig,
+    invite: {
+      maxLinksPerWorkspace: limitFrom(e, "MAX_INVITE_LINKS_PER_WORKSPACE", trial?.maxInviteLinksPerWorkspace, 1_000_000),
+      // ADR-0065 rule 12: no invite rate limits by default, as with every other limit; the trial keeps ADR-0024's.
+      opensPerIp: limitFrom(e, "INVITE_OPENS_PER_IP", trial?.inviteOpensPerIp, 1_000_000),
+      acceptsPerIp: limitFrom(e, "INVITE_ACCEPTS_PER_IP", trial?.inviteAcceptsPerIp, 1_000_000),
+    } satisfies InviteConfig,
+    // ADR-0023, ADR-0024, ADR-0025, ADR-0033: on by default on every server; an operator can switch each off.
+    switches: Object.fromEntries(Object.entries(SWITCHES).map(([name, capability]) => [capability, on(name as keyof typeof SWITCHES)])) as Partial<Record<CapabilityId, boolean>>,
+  };
+}
+export type Limits = ReturnType<typeof limitsFrom>;
+
+/**
  * Reads the configuration from environment variables. Secrets (the database URL carries a
  * password, CRON_SECRET is a bearer secret) are read here and never echoed in error messages.
+ * The settings in STORED_SETTINGS are defaults only: a value saved in `server_settings` wins (settings.ts).
  *
  *   DATABASE_URL  required, `postgres://user:password@host:5432/db`, or `pglite:///path/to/folder` for PostgreSQL inside
  *                 this process with its data in that folder (ADR-0065; one process only)
@@ -385,7 +469,7 @@ function publicUrlFrom(env: NodeJS.ProcessEnv, options: { strict: boolean }): st
  *   SHARE_VIEWS_PER_LINK, SHARE_VIEWS_PER_IP   share-page views per RATE_LIMIT_WINDOW_SECONDS (trial 300 and 120; unset = off)
  *   INVITE_LINKS  on (default) | off: invite links (ADR-0024, capability invite-links); members management stays on
  *   MAX_INVITE_LINKS_PER_WORKSPACE   active invite links per workspace (trial 20; unset = no limit)
- *   INVITE_OPENS_PER_IP, INVITE_ACCEPTS_PER_IP   invite pages opened and joins per RATE_LIMIT_WINDOW_SECONDS (default 60 and 20; "unlimited" = off)
+ *   INVITE_OPENS_PER_IP, INVITE_ACCEPTS_PER_IP   invite pages opened and joins per RATE_LIMIT_WINDOW_SECONDS (trial 60 and 20; unset = off)
  *   WORKSPACE_MANAGEMENT  on (default) | off: creating, renaming, deleting and restoring workspaces from the API (ADR-0025)
  *   MAX_WORKSPACE_CREATIONS_PER_DAY   workspaces one account may create per UTC day through the API (trial 10; unset = no limit)
  *   FEEDBACK      on (default) | off: POST /api/v1/feedback from the apps and the website (ADR-0033, capability feedback)
@@ -396,34 +480,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (!/^(postgres(ql)?:\/\/|pglite:.)/.test(databaseUrl)) throw new ConfigError("DATABASE_URL must start with postgres://, postgresql:// or pglite:");
   const profile = oneOf(env, "THOTH_PROFILE", ["default", "trial"], "default");
   const trial = profile === "trial" ? TRIAL_PROFILE : undefined;
-
-  const maxMarkdownBytes = intFrom(env, "MAX_MARKDOWN_BYTES", trial?.maxMarkdownBytes ?? MIB, 1024, 64 * MIB);
+  const storedEnv = Object.fromEntries(STORED_SETTINGS.flatMap((name) => (present(env, name) === undefined ? [] : [[name, env[name]!]])));
+  const { switches, signupLimitPerIp, ...limits } = limitsFrom(storedEnv, profile);
   const cronSecret = present(env, "CRON_SECRET");
   if (cronSecret !== undefined && cronSecret.length < 16) throw new ConfigError("CRON_SECRET must be at least 16 characters");
-  const rateLimit: RateLimitConfig = {
-    perAccount: limitFrom(env, "RATE_LIMIT_PER_ACCOUNT", trial?.rateLimitPerAccount, 1_000_000),
-    perIp: limitFrom(env, "RATE_LIMIT_PER_IP", trial?.rateLimitPerIp, 1_000_000),
-    windowSeconds: intFrom(env, "RATE_LIMIT_WINDOW_SECONDS", 60, 1, 86_400),
-  };
   const eventsEnabled = oneOf(env, "EVENTS", ["on", "off"], trial?.events ?? "on") === "on";
-  // ADR-0023: public share links are on by default on every server; an operator can switch them off.
-  const shareEnabled = oneOf(env, "PUBLIC_SHARE", ["on", "off"], "on") === "on";
-  const share: ShareConfig = {
-    maxLinksPerWorkspace: limitFrom(env, "MAX_SHARE_LINKS_PER_WORKSPACE", trial?.maxShareLinksPerWorkspace, 1_000_000),
-    viewsPerLink: limitFrom(env, "SHARE_VIEWS_PER_LINK", trial?.shareViewsPerLink, 1_000_000),
-    viewsPerIp: limitFrom(env, "SHARE_VIEWS_PER_IP", trial?.shareViewsPerIp, 1_000_000),
-  };
-  // ADR-0025: workspaces are created, renamed and deleted from the clients on every server unless the operator says otherwise.
-  const workspacesEnabled = oneOf(env, "WORKSPACE_MANAGEMENT", ["on", "off"], "on") === "on";
-  // ADR-0024: invite links are on by default on every server; an operator can switch them off.
-  // ADR-0033: feedback from users is on by default on every server; an operator can switch it off.
-  const feedbackEnabled = oneOf(env, "FEEDBACK", ["on", "off"], "on") === "on";
-  const invitesEnabled = oneOf(env, "INVITE_LINKS", ["on", "off"], "on") === "on";
-  const invite: InviteConfig = {
-    maxLinksPerWorkspace: limitFrom(env, "MAX_INVITE_LINKS_PER_WORKSPACE", trial?.maxInviteLinksPerWorkspace, 1_000_000),
-    opensPerIp: limitFrom(env, "INVITE_OPENS_PER_IP", INVITE_DEFAULTS.opensPerIp, 1_000_000),
-    acceptsPerIp: limitFrom(env, "INVITE_ACCEPTS_PER_IP", INVITE_DEFAULTS.acceptsPerIp, 1_000_000),
-  };
 
   return {
     databaseUrl,
@@ -435,27 +496,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     host: env.HOST || "127.0.0.1",
     port: intFrom(env, "PORT", 8080, 0, 65_535),
     logLevel: env.LOG_LEVEL || "info",
-    maxMarkdownBytes,
-    maxAttachmentBytes: intFrom(env, "MAX_ATTACHMENT_BYTES", trial?.maxAttachmentBytes ?? 26_214_400, 1024, 1024 * MIB),
-    maxTransferBytes: intFrom(env, "MAX_TRANSFER_BYTES", Math.max(trial?.maxTransferBytes ?? 33_554_432, maxMarkdownBytes), maxMarkdownBytes, 1024 * MIB),
-    maxWorkspacesPerAccount: limitFrom(env, "MAX_WORKSPACES_PER_ACCOUNT", trial?.maxWorkspacesPerAccount, 1_000_000),
-    maxMembersPerWorkspace: limitFrom(env, "MAX_MEMBERS_PER_WORKSPACE", trial?.maxMembersPerWorkspace, 1_000_000),
-    maxPagesPerWorkspace: limitFrom(env, "MAX_PAGES_PER_WORKSPACE", trial?.maxPagesPerWorkspace, 100_000_000),
-    maxWorkspaceAttachmentBytes: limitFrom(env, "MAX_WORKSPACE_ATTACHMENT_BYTES", trial?.maxWorkspaceAttachmentBytes, 2 ** 40),
-    revisionRetentionDays: limitFrom(env, "REVISION_RETENTION_DAYS", trial?.revisionRetentionDays, 36_500),
-    inactiveAccountDays: limitFrom(env, "INACTIVE_ACCOUNT_DAYS", trial?.inactiveAccountDays, 36_500),
-    maxTotalAttachmentBytes: limitFrom(env, "MAX_TOTAL_ATTACHMENT_BYTES", trial?.maxTotalAttachmentBytes, 2 ** 40),
-    maxAccounts: limitFrom(env, "MAX_ACCOUNTS", trial?.maxAccounts, 100_000_000),
-    maxWorkspaceCreationsPerDay: limitFrom(env, "MAX_WORKSPACE_CREATIONS_PER_DAY", trial?.maxWorkspaceCreationsPerDay, 1_000_000),
+    ...limits,
     corsOrigins: parseCorsOrigins(env.CORS_ORIGINS),
-    rateLimit,
     trustProxy: boolFrom(env, "TRUST_PROXY", false),
     cronSecret,
-    capabilities: DEFAULT_CAPABILITIES.filter((c) => (eventsEnabled || c !== "events.sse") && (shareEnabled || c !== "public-share") && (invitesEnabled || c !== "invite-links") && (workspacesEnabled || c !== "workspace-management") && (feedbackEnabled || c !== "feedback")),
+    capabilities: DEFAULT_CAPABILITIES.filter((c) => (eventsEnabled || c !== "events.sse") && switches[c] !== false),
     serverName: serverNameFrom(env),
-    signIn: signInFrom(env, trial),
+    signIn: signInFrom(env, signupLimitPerIp),
     publicUrl: publicUrlFrom(env, { strict: false }),
-    share,
-    invite,
+    storedEnv,
   };
 }

@@ -48,8 +48,6 @@ const ACTIVE = "revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now()
  */
 export function registerShareRoutes(app: FastifyInstance, deps: Deps): void {
   const { db, config, blobs } = deps;
-  const enabled = config.capabilities.includes("public-share");
-  const window = config.rateLimit.windowSeconds;
 
   // ------------------------------------------------------------------ protocol calls
 
@@ -154,7 +152,7 @@ export function registerShareRoutes(app: FastifyInstance, deps: Deps): void {
    */
   async function linkFor(request: FastifyRequest, reply: FastifyReply, token: string): Promise<ActiveShareLink | null> {
     const refuse = (sent: unknown): null => (void sent, null);
-    if (!enabled) return refuse(notFound(request, reply));
+    if (!config.capabilities.includes("public-share")) return refuse(notFound(request, reply));
     const tokenHash = hashShareToken(token);
     const limits: [string, number | undefined][] = [
       [`share-ip:${clientIp(request.headers, request.socket.remoteAddress, config.trustProxy)}`, config.share.viewsPerIp],
@@ -162,7 +160,7 @@ export function registerShareRoutes(app: FastifyInstance, deps: Deps): void {
     ];
     for (const [key, limit] of limits) {
       if (limit === undefined) continue;
-      const decision = await hit(db, key, limit, window);
+      const decision = await hit(db, key, limit, config.rateLimit.windowSeconds);
       if (!decision.allowed) return refuse(answer(request, reply, 429, TOO_MANY_HTML, problem("rate_limited", { detail: "too many requests; retry after the time in the Retry-After header" }), { "retry-after": String(decision.retryAfterSeconds) }));
     }
     const link = SHARE_TOKEN_PATTERN.test(token) ? await resolveShareLink(db, tokenHash) : null;

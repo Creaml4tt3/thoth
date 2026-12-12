@@ -213,7 +213,7 @@ redirect means none does).
    | --- | --- | --- |
    | `INVITE_LINKS` | `on` | `off` hides invite links in the apps, answers the invite calls `501`, and makes every `/i/<token>` address the not-found page |
    | `MAX_INVITE_LINKS_PER_WORKSPACE` | `20` | Active (not revoked, not expired, not used up) links per workspace. One more is `409 quota_exceeded` (`quota: inviteLinksPerWorkspace`) |
-   | `INVITE_OPENS_PER_IP` | `60` | Invite pages opened per client IP per window (every server, not only the trial). Needs `TRUST_PROXY=true` behind Vercel |
+   | `INVITE_OPENS_PER_IP` | `60` | Invite pages opened per client IP per window (the trial profile sets it; other servers have none by default, ADR-0065). Needs `TRUST_PROXY=true` behind Vercel |
    | `INVITE_ACCEPTS_PER_IP` | `20` | Joins per client IP per window, counted before the token is looked up |
 
    Invite addresses are `https://api.thothnotes.com/i/<token>`. "Sign in

@@ -5,10 +5,11 @@ import { workspaceAccess } from "../access.ts";
 import { appendChange } from "../changes.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError, fieldError, jsonReply, zodFailure } from "../errors.ts";
-import { bodyOf, headerOf, mutate, principalOf } from "../http.ts";
+import { bodyOf, headerOf, liveBodyLimit, mutate, principalOf } from "../http.ts";
 import { checkStorableText, sha256Hex } from "../pages.ts";
 import { assertAttachmentFits } from "../quota.ts";
 import { holdBlobsShared } from "../blob.ts";
+import { SIZE_MAX } from "../config.ts";
 
 const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
 
@@ -39,7 +40,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: Deps): void
 
   app.post<{ Params: { workspaceId: string }; Querystring: Record<string, string> }>(
     `${API_BASE_PATH}/workspaces/:workspaceId/attachments`,
-    { bodyLimit: config.maxAttachmentBytes },
+    liveBodyLimit(SIZE_MAX.attachment, () => config.maxAttachmentBytes),
     (request, reply) =>
       mutate(deps, request, reply, async (tx, _info, now) => {
         const me = principalOf(request);
