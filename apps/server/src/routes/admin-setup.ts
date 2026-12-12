@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { grantAdminWithSetupLink, liveSetupLink } from "../admin.ts";
 import type { Deps } from "../deps.ts";
-import { bodyOf, headerOf } from "../http.ts";
+import { bodyOf, headerOf, sameOrigin } from "../http.ts";
 import { INVITE_HEADERS } from "../invite/html.ts";
 import { MARK } from "../mark.ts";
 import { escapeHtml as esc } from "../signin/html.ts";
@@ -39,16 +39,6 @@ export function registerAdminSetupPages(app: FastifyInstance, deps: Deps): Admin
   const notFound = (reply: FastifyReply) => html(reply, 404, "This setup link is not available", "<p>The link may be mistyped, may have expired or been used, or this server already has an admin. Restart the server for a new link, or use <code>node src/cli.ts make-admin</code>.</p>");
   const granted = (reply: FastifyReply) => html(reply, 200, "You are now this server's admin", '<p class="invite-lede" role="status">This account is the server admin. The setup link no longer works.</p>');
 
-  /** `Origin` names this server, or (a browser that sends `Origin: null`) its own Fetch Metadata says same-origin. */
-  function fromHere(request: FastifyRequest): boolean {
-    const origin = headerOf(request, "origin");
-    if (origin === undefined || origin === "null") return headerOf(request, "sec-fetch-site") === "same-origin";
-    const own = config.signIn?.publicUrl ?? config.publicUrl;
-    if (own !== undefined) return origin === own;
-    // No PUBLIC_URL: this server is whatever host the browser reached.
-    return URL.canParse(origin) && new URL(origin).host === headerOf(request, "host");
-  }
-
   app.get<{ Params: { token: string } }>("/admin/setup/:token", async (request, reply) => {
     if ((await liveSetupLink(db, request.params.token)) === null) return notFound(reply);
     const token = esc(request.params.token);
@@ -72,7 +62,7 @@ ${signIn}<form method="post" action="/admin/setup"><input type="hidden" name="se
   });
 
   app.post("/admin/setup", async (request, reply) => {
-    if (!fromHere(request)) return notFound(reply);
+    if (!sameOrigin(request, config)) return notFound(reply);
     const type = (headerOf(request, "content-type") ?? "").split(";")[0]!.trim().toLowerCase();
     const body = bodyOf(request);
     if (type !== "application/x-www-form-urlencoded" || body.length > FORM_LIMIT) return notFound(reply);

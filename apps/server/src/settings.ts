@@ -23,6 +23,7 @@ export class Settings {
   #loadedAt = Number.NEGATIVE_INFINITY;
   #loading: Promise<void> | null = null;
   #applied = false;
+  #saved: ReadonlyMap<StoredSetting, string> = new Map();
 
   constructor(config: ServerConfig, db: Database, log: Logger, options: { now?: () => number } = {}) {
     this.#config = config;
@@ -30,6 +31,11 @@ export class Settings {
     this.#log = log;
     this.#now = options.now ?? Date.now;
     this.#baseCapabilities = [...config.capabilities];
+  }
+
+  /** The saved values in effect (a saved value that no longer parses is not one), as of the last read. */
+  get saved(): ReadonlyMap<StoredSetting, string> {
+    return this.#saved;
   }
 
   /** Re-reads the table when the last read is older than SETTINGS_REFRESH_MS. Never throws: a failed read keeps the values. */
@@ -109,5 +115,6 @@ export class Settings {
     // The sign-in routes hold this object, so it changes in place.
     if (this.#config.signIn) this.#config.signIn.signupLimitPerIp = signupLimitPerIp;
     this.#applied = used.size > 0;
+    this.#saved = new Map([...rows].filter(([key]) => used.has(key)));
   }
 }

@@ -112,6 +112,8 @@ export function authErrorReply(path: string, error: ApiError, reply: FastifyRepl
 }
 
 class SignUpRefused extends Error {}
+/** ADR-0065 rule 6.2: an admin disabled the account; sign-in refuses it until it is enabled again. */
+class AccountDisabled extends Error {}
 
 /**
  * ADR-0024: the invite page signs its visitor in through this broker. Such an auth request is marked with this client
@@ -121,12 +123,16 @@ class SignUpRefused extends Error {}
 export const INVITE_CLIENT = "thoth-invite";
 /** ADR-0065 rule 5: the same for the server admin setup page; the callback hands the account to `adminSetupSignedIn`. */
 export const ADMIN_SETUP_CLIENT = "thoth-admin-setup";
+/** ADR-0065 rule 5: signing in to the admin page; the callback hands the account to `adminSignedIn`, which opens an admin session. */
+export const ADMIN_CLIENT = "thoth-admin";
 
 export interface SignInHooks {
   /** Called on the provider callback of a sign-in started from an invite page, with the account it resolved to. */
   inviteSignedIn?(request: FastifyRequest, reply: FastifyReply, account: { userId: string; inviteId: string }): Promise<FastifyReply>;
   /** Called on the provider callback of a sign-in started from the admin setup page (only with ADMIN_PAGE=on). */
   adminSetupSignedIn?(request: FastifyRequest, reply: FastifyReply, account: { userId: string; setupId: string }): Promise<FastifyReply>;
+  /** Called on the provider callback of a sign-in started from the admin page's sign-in (only with ADMIN_PAGE=on). */
+  adminSignedIn?(request: FastifyRequest, reply: FastifyReply, account: { userId: string }): Promise<FastifyReply>;
 }
 
 /** What the invite pages may ask of the broker. */
@@ -139,6 +145,8 @@ export interface SignInBroker {
   startInvite(reply: FastifyReply, providerId: string, inviteId: string): Promise<boolean>;
   /** The same, returning to the admin setup link `setupId`. */
   startAdminSetup(reply: FastifyReply, providerId: string, setupId: string): Promise<boolean>;
+  /** The same, returning to the admin page's sign-in. */
+  startAdmin(reply: FastifyReply, providerId: string): Promise<boolean>;
 }
 
 const INVITE_FAILED_TITLE = "Could not sign you in";
@@ -236,6 +244,10 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
       const done = hooks.adminSetupSignedIn;
       return pageCallback(request, reply, providerId, provider, params, pending.pkce_verifier, pending.nonce, ADMIN_SETUP_CLIENT, "the setup link", setupId === null || done === undefined ? undefined : (userId) => done(request, reply, { userId, setupId }));
     }
+    if (pending.client_id === ADMIN_CLIENT) {
+      const done = hooks.adminSignedIn;
+      return pageCallback(request, reply, providerId, provider, params, pending.pkce_verifier, pending.nonce, ADMIN_CLIENT, "the admin page", done === undefined ? undefined : (userId) => done(request, reply, { userId }));
+    }
     const client = knownClient(config, pending.client_id);
     if (client === null || !redirectAllowed(config, client, pending.redirect_uri)) return expired();
     const back = (params: Record<string, string>) => redirect(reply, clientRedirect(pending.redirect_uri, { ...params, state: pending.client_state, iss: config.publicUrl }));
@@ -263,6 +275,10 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     try {
       userId = await findOrCreateAccount(deps, providerId, identity, clientIp(request.headers, request.socket.remoteAddress, deps.config.trustProxy));
     } catch (error) {
+      if (error instanceof AccountDisabled) {
+        request.log.info({ provider: providerId, clientId: client, reason: "account disabled" }, "sign-in: refused");
+        return back({ error: "access_denied", error_description: "this account is disabled on this server" });
+      }
       if (!(error instanceof SignUpRefused)) throw error;
       request.log.info({ provider: providerId, clientId: client, reason: error.message }, "sign-in: sign-up refused");
       return back({ error: "access_denied", error_description: "this server is not accepting new accounts right now" });
@@ -295,6 +311,10 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     try {
       userId = await findOrCreateAccount(deps, providerId, identity, clientIp(request.headers, request.socket.remoteAddress, deps.config.trustProxy));
     } catch (error) {
+      if (error instanceof AccountDisabled) {
+        request.log.info({ provider: providerId, clientId, reason: "account disabled" }, "sign-in: refused");
+        return failed(403, "This account is disabled on this server.");
+      }
       if (!(error instanceof SignUpRefused)) throw error;
       request.log.info({ provider: providerId, clientId, reason: error.message }, "sign-in: sign-up refused");
       return failed(403, "This server is not accepting new accounts right now, so it cannot sign you up.");
@@ -307,7 +327,8 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     return d.db.tx(async (tx) => {
       // Serializes two first sign-ins of the same person, so they cannot create two accounts.
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", [`identity:${providerId}:${identity.subject}`]);
-      const existing = (await tx.query<{ user_id: string }>("SELECT user_id FROM identities WHERE provider = $1 AND subject = $2", [providerId, identity.subject])).rows[0];
+      const existing = (await tx.query<{ user_id: string; disabled: boolean }>("SELECT i.user_id, u.disabled_at IS NOT NULL AS disabled FROM identities i JOIN users u ON u.id = i.user_id WHERE i.provider = $1 AND i.subject = $2", [providerId, identity.subject])).rows[0];
+      if (existing?.disabled) throw new AccountDisabled();
       if (existing) {
         await touchUser(tx, existing.user_id);
         return existing.user_id;
@@ -423,6 +444,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     providers: config.providers.map((p) => ({ id: p.id, name: p.name })),
     startInvite: (reply, providerId, inviteId) => startPageSignIn(reply, providerId, INVITE_CLIENT, { inviteId }),
     startAdminSetup: (reply, providerId, setupId) => startPageSignIn(reply, providerId, ADMIN_SETUP_CLIENT, { setupId }),
+    startAdmin: (reply, providerId) => startPageSignIn(reply, providerId, ADMIN_CLIENT, {}),
   };
 
   /** A sign-in for a server page, marked with that page's client ID and the link it returns to. */

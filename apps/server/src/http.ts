@@ -1,6 +1,7 @@
 import { Transform } from "node:stream";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Principal } from "./auth.ts";
+import type { ServerConfig } from "./config.ts";
 import type { Deps } from "./deps.ts";
 import { ApiError, type Reply } from "./errors.ts";
 import { runMutation, type MutationInfo } from "./idempotency.ts";
@@ -20,6 +21,19 @@ export function principalOf(request: FastifyRequest): Principal {
 export function headerOf(request: FastifyRequest, name: string): string | undefined {
   const value = request.headers[name];
   return Array.isArray(value) ? value.join(", ") : value;
+}
+
+/**
+ * A server page's form POST came from this origin (ADR-0065): `Origin` names this server, or (a browser that sends
+ * `Origin: null`) its own Fetch Metadata says same-origin. A page on another site can set neither.
+ */
+export function sameOrigin(request: FastifyRequest, config: Pick<ServerConfig, "signIn" | "publicUrl">): boolean {
+  const origin = headerOf(request, "origin");
+  if (origin === undefined || origin === "null") return headerOf(request, "sec-fetch-site") === "same-origin";
+  const own = config.signIn?.publicUrl ?? config.publicUrl;
+  if (own !== undefined) return origin === own;
+  // No PUBLIC_URL: this server is whatever host the browser reached.
+  return URL.canParse(origin) && new URL(origin).host === headerOf(request, "host");
 }
 
 export function bodyOf(request: FastifyRequest): Buffer {

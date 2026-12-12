@@ -19,6 +19,8 @@ import { registerTeamMemoryRoutes } from "./routes/team-memory.ts";
 import { registerWorkspaceRoutes } from "./routes/workspaces.ts";
 import { registerInvitePages } from "./routes/invite-pages.ts";
 import { registerAdminSetupPages } from "./routes/admin-setup.ts";
+import { registerAdminPages } from "./routes/admin-pages.ts";
+import { ADMIN_HEADERS } from "./admin-page/html.ts";
 import { registerTransferRoutes } from "./routes/transfers.ts";
 import { registerFeedbackRoutes } from "./routes/feedback.ts";
 import { registerPresenceRoutes } from "./routes/presence.ts";
@@ -136,6 +138,8 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
     reply.header("cache-control", "no-store");
     reply.header("x-content-type-options", "nosniff");
     const path = request.url.split("?")[0] ?? "";
+    // ADR-0065 rule 2: every answer under /admin, errors included, has the admin page's strict headers.
+    if (config.adminPage && (path === "/admin" || path.startsWith("/admin/"))) for (const [name, value] of Object.entries(ADMIN_HEADERS)) reply.header(name, value);
     const origin = typeof request.headers.origin === "string" ? request.headers.origin : undefined;
     // CORS headers go on every reply (also errors and 404/405) for an allowed origin; others get none and the browser blocks them.
     const preflight = isPreflight(request.method, request.headers);
@@ -234,9 +238,11 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
   registerMaintenanceRoutes(app, deps);
   // ADR-0065: only with ADMIN_PAGE=on; otherwise /admin/* is 404 like any unknown route.
   const adminSetup = config.adminPage ? registerAdminSetupPages(app, deps) : undefined;
-  const broker = registerSignInRoutes(app, deps, { inviteSignedIn: invitePages.signedIn, ...(adminSetup ? { adminSetupSignedIn: adminSetup.signedIn } : {}) });
+  const adminPages = config.adminPage ? registerAdminPages(app, deps) : undefined;
+  const broker = registerSignInRoutes(app, deps, { inviteSignedIn: invitePages.signedIn, ...(adminSetup ? { adminSetupSignedIn: adminSetup.signedIn } : {}), ...(adminPages ? { adminSignedIn: adminPages.signedIn } : {}) });
   invitePages.useBroker(broker);
   adminSetup?.useBroker(broker);
+  adminPages?.useBroker(broker);
   return app;
 }
 
