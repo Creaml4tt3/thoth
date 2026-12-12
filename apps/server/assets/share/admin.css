@@ -85,7 +85,10 @@
 .admin tbody tr:last-child > * { border-bottom: 0; }
 .admin thead th { color: var(--thoth-ink-secondary); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .admin tbody th { background: none; font-weight: 600; }
-.admin td time, .admin td { overflow-wrap: normal; }
+/* The body wraps anywhere (long names on share pages); inside a scrolling table, words stay whole. */
+.admin th, .admin td { overflow-wrap: normal; }
+.admin tbody th { min-width: 11rem; }
+.admin td { min-width: 6rem; }
 
 .admin-tag { display: inline-block; padding: 0 8px; border: 1px solid var(--thoth-border-strong); border-radius: 9999px; color: var(--thoth-ink-secondary); font-size: 12px; font-weight: 500; line-height: 20px; }
 .admin-tag.warn { border-color: var(--thoth-text-red); color: var(--thoth-text-red); }
