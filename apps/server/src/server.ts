@@ -72,7 +72,8 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
   const host = config.host === "0.0.0.0" || config.host === "::" ? "127.0.0.1" : config.host;
   const url = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
   // The token is in this message only: never in a structured field, the database or a response.
-  if (setup !== null) app.log.info(`server admin setup link (single use, expires in 1 hour): ${config.publicUrl ?? url}/admin/setup/${setup}`);
+  // Warn, so LOG_LEVEL=warn still shows it: no admin yet is something the operator acts on.
+  if (setup !== null) app.log.warn(`server admin setup link (single use, expires in 1 hour): ${config.publicUrl ?? url}/admin/setup/${setup}`);
   return {
     app,
     deps,

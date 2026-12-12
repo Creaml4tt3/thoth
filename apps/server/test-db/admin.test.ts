@@ -11,7 +11,7 @@ import { startTestEnv, type TestEnv } from "./helpers.ts";
 
 const sha256Hex = (v: string) => createHash("sha256").update(v).digest("hex");
 const PUBLIC_URL = "https://api.thoth.test";
-const LINK = /\/admin\/setup\/(thoth_pat_[A-Za-z0-9_-]{43})\b/;
+const LINK = /\/admin\/setup\/(thoth_setup_[A-Za-z0-9_-]{43})\b/;
 
 const adminsOf = async (env: TestEnv) => (await env.db.query<{ id: string }>("SELECT id FROM users WHERE is_server_admin ORDER BY id")).rows.map((r) => r.id);
 const auditOf = async (env: TestEnv, action: string) => (await env.db.query<{ actor_id: string | null; detail: unknown }>("SELECT actor_id, detail FROM audit_events WHERE action = $1 ORDER BY id", [action])).rows;
@@ -82,7 +82,7 @@ describe("migration 022 and the admin CLI helpers", () => {
     expect(env.config.adminPage).toBe(false);
     expect(logLines.join("\n")).not.toContain("/admin/setup");
     expect((await env.db.query("SELECT 1 FROM admin_setup_tokens")).rowCount).toBe(0);
-    for (const [method, path] of [["GET", `/admin/setup/thoth_pat_${"A".repeat(43)}`], ["POST", "/admin/setup"], ["GET", "/admin/setup/x/sign-in?provider=google"]] as const) {
+    for (const [method, path] of [["GET", `/admin/setup/thoth_setup_${"A".repeat(43)}`], ["POST", "/admin/setup"], ["GET", "/admin/setup/x/sign-in?provider=google"]] as const) {
       const res = await fetch(`${env.url}${path}`, { method, headers: { origin: env.url, "content-type": "application/x-www-form-urlencoded" }, ...(method === "POST" ? { body: "setup=x&token=y" } : {}) });
       expect([res.status, res.headers.get("content-type")?.split(";")[0]], path).toEqual([404, "application/problem+json"]);
     }
@@ -154,10 +154,10 @@ describe("the setup link (ADMIN_PAGE=on)", () => {
   }
 
   it("logs one link at start while no admin exists: in the message only, stored only as its SHA-256, for an hour", async () => {
-    const lines = logLines.filter((l) => l.includes("/admin/setup/thoth_pat_"));
+    const lines = logLines.filter((l) => l.includes("/admin/setup/thoth_setup_"));
     expect(lines).toHaveLength(1);
     const line = JSON.parse(lines[0]!) as { level: number; msg: string };
-    expect(line.level).toBe(30);
+    expect(line.level).toBe(40);
     const token = LINK.exec(line.msg)![1]!;
     expect(line.msg).toContain(`${PUBLIC_URL}/admin/setup/${token}`);
     expect(JSON.stringify({ ...line, msg: undefined })).not.toContain(token);
@@ -212,7 +212,7 @@ describe("the setup link (ADMIN_PAGE=on)", () => {
     // An admin exists: a restart makes no link.
     const before = logLines.length;
     await env.restart();
-    expect(logLines.slice(before).join("\n")).not.toContain("/admin/setup/thoth_pat_");
+    expect(logLines.slice(before).join("\n")).not.toContain("/admin/setup/thoth_setup_");
     expect((await env.db.query("SELECT 1 FROM admin_setup_tokens WHERE used_at IS NULL")).rowCount).toBe(0);
   });
 
@@ -230,7 +230,7 @@ describe("the setup link (ADMIN_PAGE=on)", () => {
     const token = await freshLink();
     const user = await env.user("Eve");
     const browser = new Browser(() => env);
-    const reference = await browser.get(`/admin/setup/thoth_pat_${"Q".repeat(43)}`);
+    const reference = await browser.get(`/admin/setup/thoth_setup_${"Q".repeat(43)}`);
     expect(reference.status).toBe(404);
     expect(reference.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     const same = (r: { status: number; text: string }) => expect([r.status, r.text]).toEqual([404, reference.text]);

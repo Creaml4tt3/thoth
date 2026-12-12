@@ -158,12 +158,16 @@ export async function createToken(db: Queryable, input: { userId: string; outFil
 
 /** The setup link's lifetime (ADR-0065 rule 4). */
 export const SETUP_LINK_TTL_SECONDS = 3600;
+/** Its own prefix, so a setup token is never mistaken for a personal access token (`thoth_pat_`). */
+const SETUP_TOKEN_PREFIX = "thoth_setup_";
 
 const NO_ADMIN = "NOT EXISTS (SELECT 1 FROM users WHERE is_server_admin)";
 
 /** `make-admin`: false when the account already is one (no second audit event). The CLI's event has no actor (rule 7). */
 export async function makeAdmin(db: Database, userId: string): Promise<boolean> {
   return db.tx(async (tx) => {
+    // The setup link's lock: a link used at the same moment sees this admin and refuses, so there is one first admin.
+    await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
     const user = (await tx.query<{ is_server_admin: boolean }>("SELECT is_server_admin FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", [userId])).rows[0];
     if (!user) throw new AdminError("no such user");
     if (user.is_server_admin) return false;
@@ -199,7 +203,7 @@ export async function issueSetupLink(db: Database): Promise<string | null> {
     await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
     if ((await tx.query(`SELECT 1 WHERE ${NO_ADMIN}`)).rowCount === 0) return null;
     await tx.query("DELETE FROM admin_setup_tokens WHERE used_at IS NULL");
-    const token = generateToken();
+    const token = SETUP_TOKEN_PREFIX + randomBytes(32).toString("base64url");
     await tx.query("INSERT INTO admin_setup_tokens (id, token_hash, expires_at) VALUES ($1, $2, now() + make_interval(secs => $3))", [opaqueId("ast"), hashToken(token), SETUP_LINK_TTL_SECONDS]);
     return token;
   });

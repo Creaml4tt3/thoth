@@ -35,8 +35,8 @@ describe("log lines", () => {
     expect(redactSharePath("/s/abc/p/1")).toBe("/s/[token]/p/1");
     expect(redactSharePath("/api/v1/invites/accept")).toBe("/api/v1/invites/accept");
     // ADR-0065: the admin setup link.
-    expect(redactSharePath("/admin/setup/thoth_pat_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG")).toBe("/admin/setup/[token]");
-    expect(redactSharePath("/admin/setup/thoth_pat_abc/sign-in")).toBe("/admin/setup/[token]/sign-in");
+    expect(redactSharePath("/admin/setup/thoth_setup_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG")).toBe("/admin/setup/[token]");
+    expect(redactSharePath("/admin/setup/thoth_setup_abc/sign-in")).toBe("/admin/setup/[token]/sign-in");
     expect(redactSharePath("/admin/setup")).toBe("/admin/setup");
   });
 });
