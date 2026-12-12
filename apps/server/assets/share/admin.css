@@ -89,6 +89,8 @@
 .admin th, .admin td { overflow-wrap: normal; }
 .admin tbody th { min-width: 11rem; }
 .admin td { min-width: 6rem; }
+/* A date is one unit: on a phone the table scrolls sideways instead of breaking it over three lines. */
+.admin td time { white-space: nowrap; }
 
 .admin-tag { display: inline-block; padding: 0 8px; border: 1px solid var(--thoth-border-strong); border-radius: 9999px; color: var(--thoth-ink-secondary); font-size: 12px; font-weight: 500; line-height: 20px; }
 .admin-tag.warn { border-color: var(--thoth-text-red); color: var(--thoth-text-red); }
