@@ -8,6 +8,9 @@ import { join } from "node:path";
  */
 export const SHARE_ASSET_TYPES: Readonly<Record<string, string>> = {
   "share.css": "text/css; charset=utf-8",
+  // ADR-0065: the server admin page's own styles and its one small script (the token copy button).
+  "admin.css": "text/css; charset=utf-8",
+  "admin.js": "text/javascript; charset=utf-8",
   "inter-latin-wght-normal.woff2": "font/woff2",
   "inter-latin-ext-wght-normal.woff2": "font/woff2",
   "noto-sans-thai-thai-wght-normal.woff2": "font/woff2",

@@ -1,0 +1,608 @@
+/**
+ * The server admin page (ADR-0065 step 4) on PostgreSQL and on PGlite (THOTH_TEST_DB=pglite): migration 023, signing in
+ * (pasted token or the broker), the admin session, strict headers, CSRF and Origin on every POST, each section, the
+ * audit trail, last-admin and self protections, the token shown once, stored limits and their sources, disabled accounts,
+ * and that no page content ever reaches an admin response.
+ */
+import { createHash } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { AdminError, makeAdmin, setDisabled } from "../src/admin.ts";
+import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
+import { startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
+import { createPage, uploadAttachment } from "./support.ts";
+
+const sha256Hex = (v: string) => createHash("sha256").update(v).digest("hex");
+const PUBLIC_URL = "https://api.thoth.test";
+const COOKIE = "__Secure-thoth_admin";
+const SECTIONS = ["/admin", "/admin/users", "/admin/workspaces", "/admin/tokens", "/admin/limits", "/admin/feedback", "/admin/maintenance"];
+const HEADERS = {
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+  "x-frame-options": "DENY",
+  "x-content-type-options": "nosniff",
+  "x-robots-tag": "noindex, nofollow",
+};
+
+const auditOf = async (env: TestEnv, action: string) => (await env.db.query<{ actor_id: string | null; workspace_id: string | null; detail: Record<string, unknown> }>("SELECT actor_id, workspace_id, detail FROM audit_events WHERE action = $1 ORDER BY id", [action])).rows;
+const lastAudit = async (env: TestEnv, action: string) => (await auditOf(env, action)).at(-1);
+const count = async (env: TestEnv, sql: string, values: unknown[] = []) => Number((await env.db.query<{ n: string | number }>(sql, values)).rows[0]!.n);
+const dumpAll = async (env: TestEnv) => {
+  const tables = (await env.db.query<{ t: string }>("SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public'")).rows.map((r) => r.t);
+  let out = "";
+  for (const t of tables) out += (await env.db.query<{ row: string }>(`SELECT x::text AS row FROM "${t}" x`)).rows.map((r) => r.row).join("\n");
+  return out;
+};
+
+interface Page {
+  status: number;
+  headers: Headers;
+  text: string;
+  location: string | undefined;
+  setCookies: string[];
+}
+
+/** A browser that maps PUBLIC_URL onto the server's real address and keeps a cookie jar for it. */
+class Browser {
+  readonly cookies = new Map<string, string>();
+  csrf = "";
+  private readonly env: () => TestEnv;
+  constructor(env: () => TestEnv) {
+    this.env = env;
+  }
+  get(url: string, headers: Record<string, string> = {}) {
+    return this.request("GET", url, { headers });
+  }
+  /** A form POST from this origin; the page's CSRF value is added unless `form.csrf` is given. */
+  post(url: string, form: Record<string, string> = {}, headers: Record<string, string> = { origin: PUBLIC_URL }) {
+    return this.request("POST", url, { headers: { "content-type": "application/x-www-form-urlencoded", ...headers }, body: new URLSearchParams({ csrf: this.csrf, ...form }).toString() });
+  }
+  async request(method: string, url: string, init: { headers?: Record<string, string>; body?: string } = {}): Promise<Page> {
+    const base = this.env().url;
+    const target = url.startsWith(PUBLIC_URL) ? base + url.slice(PUBLIC_URL.length) : url.startsWith("/") ? base + url : url;
+    const ours = target.startsWith(base);
+    const cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    const res = await fetch(target, { method, redirect: "manual", headers: { accept: "text/html", ...(cookie && ours ? { cookie } : {}), ...(init.headers ?? {}) }, ...(init.body === undefined ? {} : { body: init.body }) });
+    const setCookies = res.headers.getSetCookie();
+    if (ours) {
+      for (const line of setCookies) {
+        const [pair] = line.split(";");
+        const at = pair!.indexOf("=");
+        if (/Max-Age=0/i.test(line) || pair!.slice(at + 1) === "") this.cookies.delete(pair!.slice(0, at));
+        else this.cookies.set(pair!.slice(0, at), pair!.slice(at + 1));
+      }
+    }
+    const text = await res.text();
+    const csrf = /name="csrf" value="([0-9a-f]{64})"/.exec(text);
+    if (csrf) this.csrf = csrf[1]!;
+    return { status: res.status, headers: res.headers, text, location: res.headers.get("location") ?? undefined, setCookies };
+  }
+  /** Signs in with a pasted token and loads the overview (and its CSRF value). */
+  async signIn(token: string): Promise<Page> {
+    const res = await this.post("/admin/sign-in", { token });
+    expect(res.status, res.text).toBe(303);
+    expect(res.location).toBe("/admin");
+    const page = await this.get("/admin");
+    expect(page.status).toBe(200);
+    return page;
+  }
+}
+
+describe("ADMIN_PAGE off (the default)", () => {
+  let env: TestEnv;
+  beforeAll(async () => {
+    env = await startTestEnv();
+  });
+  afterAll(() => env.close());
+
+  it("every /admin address is the plain 404 of an unknown route", async () => {
+    expect(env.config.adminPage).toBe(false);
+    const admin = await env.user("Ada");
+    await makeAdmin(env.db, admin.userId);
+    for (const [method, path] of [["GET", "/admin"], ["GET", "/admin/users"], ["GET", "/admin/limits"], ["POST", "/admin/sign-in"], ["POST", "/admin/maintenance"], ["GET", "/admin/sign-in?provider=google"]] as const) {
+      const res = await fetch(`${env.url}${path}`, { method, headers: { origin: env.url, "content-type": "application/x-www-form-urlencoded" }, ...(method === "POST" ? { body: `token=${admin.token}` } : {}) });
+      expect([res.status, res.headers.get("content-type")?.split(";")[0], res.headers.get("set-cookie")], path).toEqual([404, "application/problem+json", null]);
+      expect(res.headers.get("content-security-policy")).toBeNull();
+    }
+    expect(await count(env, "SELECT count(*) AS n FROM admin_sessions")).toBe(0);
+  });
+
+  it("migration 023: users.disabled_at and admin_sessions (only a SHA-256 per row)", async () => {
+    const columns = await env.db.query<{ table_name: string; column_name: string; data_type: string; is_nullable: string }>(
+      `SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns
+        WHERE (table_name = 'users' AND column_name = 'disabled_at') OR table_name = 'admin_sessions' ORDER BY table_name, ordinal_position`,
+    );
+    expect(columns.rows.map((c) => [c.table_name, c.column_name, c.data_type, c.is_nullable])).toEqual([
+      ["admin_sessions", "session_hash", "text", "NO"],
+      ["admin_sessions", "user_id", "text", "NO"],
+      ["admin_sessions", "created_at", "timestamp with time zone", "NO"],
+      ["admin_sessions", "expires_at", "timestamp with time zone", "NO"],
+      ["admin_sessions", "flash", "text", "YES"],
+      ["users", "disabled_at", "timestamp with time zone", "YES"],
+    ]);
+    const user = await env.user("Bea");
+    await expect(env.db.query("INSERT INTO admin_sessions (session_hash, user_id, expires_at) VALUES ('not-a-hash', $1, now())", [user.userId])).rejects.toThrow();
+  });
+
+  it("a disabled account's personal access token stops working, and works again once enabled", async () => {
+    const ada = await env.user("Disabled Ada");
+    expect((await env.api(ada, "GET", "/me")).status).toBe(200);
+    expect(await setDisabled(env.db, ada.userId, true)).toBe(true);
+    expect((await env.api(ada, "GET", "/me")).status).toBe(401);
+    expect(await env.server.deps.authenticator.revalidate!({ id: ada.userId, displayName: "x", credentialId: ada.tokenId })).toBe(false);
+    expect(await setDisabled(env.db, ada.userId, false)).toBe(true);
+    expect((await env.api(ada, "GET", "/me")).status).toBe(200);
+    expect((await auditOf(env, "user.disabled")).at(-1)).toEqual({ actor_id: null, workspace_id: null, detail: { userId: ada.userId } });
+  });
+
+  it("the last admin cannot be disabled, also without an actor", async () => {
+    await env.db.query("UPDATE users SET is_server_admin = false");
+    const solo = await env.user("Solo");
+    await makeAdmin(env.db, solo.userId);
+    await expect(setDisabled(env.db, solo.userId, true)).rejects.toThrow(new AdminError("the last server admin cannot be disabled"));
+  });
+});
+
+describe("the admin page (ADMIN_PAGE=on)", () => {
+  let env: TestEnv;
+  let issuer: FakeIssuer;
+  let admin: TestPrincipal;
+  const logLines: string[] = [];
+  const logs = () => logLines.join("\n");
+
+  beforeAll(async () => {
+    issuer = await startFakeIssuer();
+    env = await startTestEnv({
+      startOptions: { logStream: { write: (line: string) => void logLines.push(line) } },
+      env: { ADMIN_PAGE: "on", PUBLIC_URL, OIDC_GOOGLE_CLIENT_ID: issuer.clientId, OIDC_GOOGLE_CLIENT_SECRET: issuer.clientSecret, MAX_PAGES_PER_WORKSPACE: "50" },
+      configure: (c) => {
+        c.logLevel = "info";
+        for (const p of c.signIn!.providers) if (p.kind === "oidc") p.issuer = issuer.url;
+      },
+    });
+    admin = await env.user("Ada Admin");
+    await makeAdmin(env.db, admin.userId);
+  });
+  afterAll(async () => {
+    await env?.close();
+    await issuer?.close();
+  });
+  beforeEach(() => issuer.reset());
+
+  const browser = () => new Browser(() => env);
+  const signedIn = async (who: TestPrincipal = admin) => {
+    const b = browser();
+    await b.signIn(who.token);
+    return b;
+  };
+
+  it("without a session /admin is the sign-in page (providers and the token form); the sections send the browser there", async () => {
+    const res = await browser().get("/admin");
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('href="/admin/sign-in?provider=google"');
+    expect(res.text).toContain("Sign in with Google");
+    expect(res.text).toContain('<form method="post" action="/admin/sign-in">');
+    expect(res.text).not.toContain('class="admin-nav"');
+    for (const [name, value] of Object.entries(HEADERS)) expect(res.headers.get(name), name).toBe(value);
+    const users = await browser().get("/admin/users");
+    expect([users.status, users.location]).toEqual([303, "/admin"]);
+  });
+
+  it("a pasted admin token opens a session: random cookie (HttpOnly, SameSite=Strict, Path=/admin, Secure), only its SHA-256 stored, for an hour", async () => {
+    const b = browser();
+    const res = await b.post("/admin/sign-in", { token: admin.token });
+    expect([res.status, res.location]).toEqual([303, "/admin"]);
+    expect(res.setCookies).toHaveLength(1);
+    const match = new RegExp(`^${COOKIE}=([A-Za-z0-9_-]{43}); Max-Age=3600; Path=/admin; HttpOnly; SameSite=Strict; Secure$`).exec(res.setCookies[0]!);
+    expect(match, res.setCookies[0]).not.toBeNull();
+    const value = match![1]!;
+    const rows = (await env.db.query<{ session_hash: string; user_id: string; ttl: number }>("SELECT session_hash, user_id, extract(epoch FROM expires_at - created_at)::int AS ttl FROM admin_sessions WHERE session_hash = $1", [sha256Hex(value)])).rows;
+    expect(rows).toEqual([{ session_hash: sha256Hex(value), user_id: admin.userId, ttl: 3600 }]);
+    expect(await dumpAll(env)).not.toContain(value);
+    expect(await dumpAll(env)).not.toContain(admin.token);
+    expect(await lastAudit(env, "admin.signed_in")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { via: "token" } });
+    const overview = await b.get("/admin");
+    expect(overview.text).toContain('aria-current="page">Overview');
+    expect(logs()).not.toContain(value);
+    expect(logs()).not.toContain(admin.token);
+  });
+
+  it("a non-admin's token is 403 with no session; a bad or disabled admin's token is refused at the form", async () => {
+    const bea = await env.user("Bea Plain");
+    const before = await count(env, "SELECT count(*) AS n FROM admin_sessions");
+    const refused = await browser().post("/admin/sign-in", { token: bea.token });
+    expect(refused.status).toBe(403);
+    expect(refused.setCookies).toEqual([]);
+    expect(refused.text).toContain("This account is not a server admin");
+    for (const [name, value] of Object.entries(HEADERS)) expect(refused.headers.get(name), name).toBe(value);
+
+    const bad = await browser().post("/admin/sign-in", { token: "thoth_pat_not-a-real-token-at-all" });
+    expect(bad.status).toBe(401);
+    expect(bad.text).toContain('aria-describedby="token-error token-hint"');
+    expect(bad.text).toContain('id="token-error"');
+
+    const cy = await env.user("Cy Disabled Admin");
+    await makeAdmin(env.db, cy.userId);
+    const session = await signedIn(cy);
+    await env.db.query("UPDATE users SET disabled_at = now() WHERE id = $1", [cy.userId]);
+    // Every request re-checks the account: the open session stops at once.
+    expect((await session.get("/admin/users")).status).toBe(303);
+    expect((await browser().post("/admin/sign-in", { token: cy.token })).status).toBe(401);
+    // A wrong Origin never reaches the lookup.
+    expect((await browser().post("/admin/sign-in", { token: admin.token }, { origin: "https://evil.example" })).status).toBe(403);
+    expect(await count(env, "SELECT count(*) AS n FROM admin_sessions")).toBe(before + 1);
+  });
+
+  it("signing in through the broker: a non-admin is 403; an admin gets a session and no code or sign-in session", async () => {
+    issuer.reset({ sub: "sub-page-admin", name: "Pat Provider" });
+    const sessionsBefore = await count(env, "SELECT count(*) AS n FROM sessions");
+    const b = browser();
+    expect((await b.get("/admin/sign-in?provider=nope")).status).toBe(404);
+    const flow = async () => {
+      const start = await b.get("/admin/sign-in?provider=google");
+      expect(start.status, start.text).toBe(302);
+      const atProvider = await b.get(start.location!);
+      expect(atProvider.location!.startsWith(`${PUBLIC_URL}/auth/callback/google`)).toBe(true);
+      return b.get(atProvider.location!);
+    };
+    const first = await flow();
+    expect(first.status, first.text).toBe(403);
+    expect(first.text).toContain("This account is not a server admin");
+    const userId = (await env.db.query<{ user_id: string }>("SELECT user_id FROM identities WHERE subject = 'sub-page-admin'")).rows[0]!.user_id;
+    expect((await env.db.query<{ client_id: string }>("SELECT DISTINCT client_id FROM auth_requests WHERE client_id = 'thoth-admin'")).rows).toEqual([{ client_id: "thoth-admin" }]);
+
+    await makeAdmin(env.db, userId);
+    issuer.reset({ sub: "sub-page-admin", name: "Pat Provider" });
+    const back = await flow();
+    expect(back.status, back.text).toBe(200);
+    // SameSite=Strict: a same-site refresh, which sends the new cookie, instead of a cross-site redirect, which would not.
+    expect(back.text).toContain('<meta http-equiv="refresh" content="0; url=/admin">');
+    expect(back.setCookies.some((c) => c.startsWith(`${COOKIE}=`))).toBe(true);
+    for (const [name, value] of Object.entries(HEADERS)) expect(back.headers.get(name), name).toBe(value);
+    const overview = await b.get("/admin");
+    expect(overview.text).toContain("Pat Provider");
+    expect(await lastAudit(env, "admin.signed_in")).toEqual({ actor_id: userId, workspace_id: null, detail: { via: "provider" } });
+    expect(await count(env, "SELECT count(*) AS n FROM auth_codes WHERE user_id = $1", [userId])).toBe(0);
+    expect(await count(env, "SELECT count(*) AS n FROM sessions")).toBe(sessionsBefore);
+
+    // A disabled account is refused at sign-in.
+    await env.db.query("UPDATE users SET disabled_at = now() WHERE id = $1", [userId]);
+    issuer.reset({ sub: "sub-page-admin", name: "Pat Provider" });
+    const disabled = await flow();
+    expect(disabled.status).toBe(403);
+    expect(disabled.text).toContain("This account is disabled on this server.");
+  });
+
+  it("an expired session is the sign-in page again; a removed admin flag ends it; sign-out deletes the row and clears the cookie", async () => {
+    const b = await signedIn();
+    const value = b.cookies.get(COOKIE)!;
+    await env.db.query("UPDATE admin_sessions SET expires_at = now() - interval '1 second' WHERE session_hash = $1", [sha256Hex(value)]);
+    expect((await b.get("/admin")).text).toContain("Sign in to the server admin");
+    expect((await b.post("/admin/users", { name: "Late" })).status).toBe(403);
+
+    const dee = await env.user("Dee Admin");
+    await makeAdmin(env.db, dee.userId);
+    const d = await signedIn(dee);
+    await env.db.query("UPDATE users SET is_server_admin = false WHERE id = $1", [dee.userId]);
+    expect((await d.get("/admin")).text).toContain("Sign in to the server admin");
+
+    const c = await signedIn();
+    const own = c.cookies.get(COOKIE)!;
+    const out = await c.post("/admin/sign-out");
+    expect([out.status, out.location]).toEqual([303, "/admin"]);
+    expect(out.setCookies).toEqual([`${COOKIE}=; Max-Age=0; Path=/admin; HttpOnly; SameSite=Strict; Secure`]);
+    expect(await count(env, "SELECT count(*) AS n FROM admin_sessions WHERE session_hash = $1", [sha256Hex(own)])).toBe(0);
+    expect(await lastAudit(env, "admin.signed_out")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: {} });
+    // The old cookie, sent again, is nothing.
+    const replay = new Browser(() => env);
+    replay.cookies.set(COOKIE, own);
+    expect((await replay.get("/admin")).text).toContain("Sign in to the server admin");
+  });
+
+  it("every section renders with the strict headers, one h1, a skip link, labelled nav with aria-current", async () => {
+    const b = await signedIn();
+    for (const path of SECTIONS) {
+      const res = await b.get(path);
+      expect(res.status, path).toBe(200);
+      for (const [name, value] of Object.entries(HEADERS)) expect(res.headers.get(name), `${path} ${name}`).toBe(value);
+      expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      expect(res.text.match(/<h1[ >]/g), path).toHaveLength(1);
+      expect(res.text).toContain('<a class="skip" href="#main">Skip to content</a>');
+      expect(res.text).toContain('<nav class="admin-nav" aria-label="Admin sections">');
+      expect(res.text.match(/aria-current="page"/g), path).toHaveLength(1);
+      expect(res.text).toContain(`<a href="${path}" aria-current="page">`);
+      expect(res.text).toContain('role="status"');
+    }
+    const missing = await b.get("/admin/nothing-here");
+    expect(missing.status).toBe(404);
+    for (const [name, value] of Object.entries(HEADERS)) expect(missing.headers.get(name), name).toBe(value);
+    const overview = await b.get("/admin");
+    expect(overview.text).toContain(env.db.kind === "pglite" ? "PGlite" : "PostgreSQL");
+    expect(overview.text).toContain("Google");
+    expect(overview.text).not.toContain(issuer.clientId);
+    expect(overview.text).not.toContain(issuer.clientSecret);
+  });
+
+  it("a POST without the CSRF value, with a wrong one, from another origin or not a form is 403 and changes nothing", async () => {
+    const b = await signedIn();
+    const users = () => count(env, "SELECT count(*) AS n FROM users");
+    const before = await users();
+    const tries: Page[] = [
+      await b.request("POST", "/admin/users", { headers: { origin: PUBLIC_URL, "content-type": "application/x-www-form-urlencoded" }, body: "name=NoCsrf" }),
+      await b.post("/admin/users", { name: "WrongCsrf", csrf: "0".repeat(64) }),
+      await b.post("/admin/users", { name: "OtherSession", csrf: (await (async () => (await signedIn()).csrf)()) }),
+      await b.post("/admin/users", { name: "EvilOrigin" }, { origin: "https://evil.example" }),
+      await b.post("/admin/users", { name: "NoOrigin" }, {}),
+      await b.post("/admin/users", { name: "CrossSite" }, { origin: "null", "sec-fetch-site": "cross-site" }),
+      await b.request("POST", "/admin/users", { headers: { origin: PUBLIC_URL, "content-type": "text/plain" }, body: `csrf=${b.csrf}&name=Plain` }),
+      await b.post("/admin/maintenance", {}, { origin: "https://evil.example" }),
+      await b.post("/admin/limits/MAX_ACCOUNTS", { value: "1", csrf: "x" }),
+    ];
+    for (const res of tries) {
+      expect(res.status).toBe(403);
+      for (const [name, value] of Object.entries(HEADERS)) expect(res.headers.get(name), name).toBe(value);
+    }
+    expect(await users()).toBe(before);
+    expect(env.server.deps.settings.saved.has("MAX_ACCOUNTS")).toBe(false);
+    expect((await b.post("/admin/users", { name: "Fine" }, { origin: "null", "sec-fetch-site": "same-origin" })).status).toBe(303);
+    expect(await users()).toBe(before + 1);
+  });
+
+  it("users: create, disable and enable, grant and remove admin, each audited with the admin as actor; the flash shows once", async () => {
+    const b = await signedIn();
+    const created = await b.post("/admin/users", { name: "Eli <New>", email: "eli@example.org" });
+    expect([created.status, created.location]).toEqual([303, "/admin/users"]);
+    const eli = (await env.db.query<{ id: string }>("SELECT id FROM users WHERE display_name = 'Eli <New>'")).rows[0]!.id;
+    expect(await lastAudit(env, "user.created")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { userId: eli } });
+    const list = await b.get("/admin/users");
+    expect(list.text).toContain(`Created Eli &lt;New&gt; (${eli}).`);
+    expect(list.text).not.toContain("<New>");
+    expect((await b.get("/admin/users")).text).not.toContain("Created Eli");
+
+    const refused = await b.post("/admin/users", { name: "" });
+    expect(refused.status).toBe(422);
+    expect(refused.text).toContain('aria-describedby="user-name-error"');
+
+    expect((await b.post(`/admin/users/${eli}/disable`)).status).toBe(303);
+    expect(await lastAudit(env, "user.disabled")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { userId: eli } });
+    expect((await b.get("/admin/users")).text).toContain("Disabled Eli &lt;New&gt;.");
+    expect((await b.post(`/admin/users/${eli}/enable`)).status).toBe(303);
+    expect(await lastAudit(env, "user.enabled")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { userId: eli } });
+    expect((await b.post(`/admin/users/${eli}/grant-admin`)).status).toBe(303);
+    expect(await lastAudit(env, "admin.granted")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { userId: eli, via: "page" } });
+    expect((await b.post(`/admin/users/${eli}/remove-admin`)).status).toBe(303);
+    expect(await lastAudit(env, "admin.removed")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { userId: eli, via: "page" } });
+    expect((await env.db.query<{ is_server_admin: boolean; disabled: boolean }>("SELECT is_server_admin, disabled_at IS NOT NULL AS disabled FROM users WHERE id = $1", [eli])).rows[0]).toEqual({ is_server_admin: false, disabled: false });
+  });
+
+  it("disabling ends the account's sign-in sessions and admin sessions, and its token stops working on the API", async () => {
+    const b = await signedIn();
+    const fay = await env.user("Fay");
+    await makeAdmin(env.db, fay.userId);
+    const faySession = await signedIn(fay);
+    await env.db.query("INSERT INTO sessions (id, user_id, client_id, provider, expires_at) VALUES ('ses_fay', $1, 'thoth-desktop', 'google', now() + interval '1 day')", [fay.userId]);
+    expect((await env.api(fay, "GET", "/me")).status).toBe(200);
+    expect((await b.post(`/admin/users/${fay.userId}/disable`)).status).toBe(303);
+    expect((await env.api(fay, "GET", "/me")).status).toBe(401);
+    expect(await count(env, "SELECT count(*) AS n FROM sessions WHERE id = 'ses_fay' AND revoked_at IS NOT NULL")).toBe(1);
+    expect(await count(env, "SELECT count(*) AS n FROM admin_sessions WHERE user_id = $1", [fay.userId])).toBe(0);
+    expect((await faySession.get("/admin/users")).status).toBe(303);
+    expect((await b.post(`/admin/users/${fay.userId}/enable`)).status).toBe(303);
+    expect((await env.api(fay, "GET", "/me")).status).toBe(200);
+  });
+
+  it("self and last-admin protections, and delete only with the exact name typed", async () => {
+    await env.db.query("UPDATE users SET is_server_admin = (id = $1)", [admin.userId]);
+    const b = await signedIn();
+    const self = await b.post(`/admin/users/${admin.userId}/disable`);
+    expect(self.status).toBe(409);
+    expect(self.text).toContain('role="alert"');
+    expect(self.text).toContain("You cannot disable your own account.");
+    expect((await b.post(`/admin/users/${admin.userId}/delete`, { confirm: "Ada Admin" })).text).toContain("You cannot delete your own account.");
+    const last = await b.post(`/admin/users/${admin.userId}/remove-admin`);
+    expect(last.status).toBe(409);
+    expect(last.text).toContain("The last server admin cannot be removed.");
+    expect((await env.db.query<{ admin: boolean; disabled: boolean }>("SELECT is_server_admin AS admin, disabled_at IS NOT NULL AS disabled FROM users WHERE id = $1", [admin.userId])).rows[0]).toEqual({ admin: true, disabled: false });
+
+    const gus = await env.user("Gus Gone");
+    const wsAlone = await env.workspace("Gus alone", { members: { [gus.userId]: "owner" } });
+    const mismatch = await b.post(`/admin/users/${gus.userId}/delete`, { confirm: "gus gone" });
+    expect(mismatch.status).toBe(422);
+    expect(mismatch.text).toContain(`aria-describedby="delete-${gus.userId}-error"`);
+    expect(mismatch.text).toContain("The name you typed does not match. Nothing was deleted.");
+    expect(await count(env, "SELECT count(*) AS n FROM users WHERE id = $1", [gus.userId])).toBe(1);
+
+    // The inactive-account rules: an account that alone owns a workspace with other members is refused.
+    const hal = await env.user("Hal Shared");
+    const other = await env.user("Ivy Member");
+    await env.workspace("Shared one", { members: { [hal.userId]: "owner", [other.userId]: "editor" } });
+    const shared = await b.post(`/admin/users/${hal.userId}/delete`, { confirm: "Hal Shared" });
+    expect(shared.status).toBe(409);
+    expect(shared.text).toContain("This account is the only owner of a workspace that has other members");
+    expect(await count(env, "SELECT count(*) AS n FROM users WHERE id = $1", [hal.userId])).toBe(1);
+
+    const ok = await b.post(`/admin/users/${gus.userId}/delete`, { confirm: "Gus Gone" });
+    expect([ok.status, ok.location]).toEqual([303, "/admin/users"]);
+    expect(await count(env, "SELECT count(*) AS n FROM users WHERE id = $1", [gus.userId])).toBe(0);
+    expect(await count(env, "SELECT count(*) AS n FROM workspaces WHERE id = $1", [wsAlone])).toBe(0);
+    expect(await lastAudit(env, "account.deleted")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { userId: gus.userId, reason: "admin", workspacesPurged: 1 } });
+    expect((await gusApi(gus)).status).toBe(401);
+  });
+  const gusApi = (who: TestPrincipal) => env.api(who, "GET", "/me");
+
+  it("workspaces: create with an owner, delete with the typed name (soft, restorable), restore; all audited", async () => {
+    const b = await signedIn();
+    const jo = await env.user("Jo Owner");
+    expect((await b.post("/admin/workspaces", { name: "Jo's team", owner: "usr_nobody" })).text).toContain("No account has this user ID.");
+    const created = await b.post("/admin/workspaces", { name: "Jo's team", owner: jo.userId });
+    expect(created.status).toBe(303);
+    const ws = (await env.db.query<{ workspace_id: string }>("SELECT workspace_id FROM memberships WHERE user_id = $1 AND role = 'owner'", [jo.userId])).rows[0]!.workspace_id;
+    expect(await lastAudit(env, "workspace.created")).toEqual({ actor_id: admin.userId, workspace_id: ws, detail: { exportRestricted: false } });
+    await createPage(env, jo, ws, { title: "One" });
+    const list = await b.get("/admin/workspaces");
+    expect(list.text).toContain("Jo&#39;s team");
+
+    expect((await b.post(`/admin/workspaces/${ws}/delete`, { confirm: "Jo's Team" })).status).toBe(422);
+    expect(await count(env, "SELECT count(*) AS n FROM workspaces WHERE id = $1 AND deleted_at IS NULL", [ws])).toBe(1);
+    expect((await b.post(`/admin/workspaces/${ws}/delete`, { confirm: "Jo's team" })).status).toBe(303);
+    expect((await env.db.query<{ deleted_by: string }>("SELECT deleted_by FROM workspaces WHERE id = $1 AND deleted_at IS NOT NULL", [ws])).rows).toEqual([{ deleted_by: admin.userId }]);
+    expect(await lastAudit(env, "workspace.deleted")).toEqual({ actor_id: admin.userId, workspace_id: ws, detail: {} });
+    expect((await env.api(jo, "GET", `/workspaces/${ws}/tree`)).status).toBe(404);
+    const after = await b.get("/admin/workspaces");
+    expect(after.text).toContain("Can be restored until");
+    expect(after.text).toContain(`/admin/workspaces/${ws}/restore`);
+
+    expect((await b.post(`/admin/workspaces/${ws}/restore`)).status).toBe(303);
+    expect(await lastAudit(env, "workspace.restored")).toEqual({ actor_id: admin.userId, workspace_id: ws, detail: {} });
+    expect((await env.api(jo, "GET", `/workspaces/${ws}/tree`)).status).toBe(200);
+    expect((await b.post(`/admin/workspaces/${ws}/restore`)).status).toBe(404);
+  });
+
+  it("tokens: a new token is shown once in the POST's answer, works, and is never shown, stored or logged again; revoke", async () => {
+    const b = await signedIn();
+    const kim = await env.user("Kim Tokens");
+    const res = await b.post("/admin/tokens", { user: kim.userId, label: "laptop", days: "30" });
+    expect(res.status).toBe(201);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.location).toBeUndefined();
+    const token = /value="(thoth_pat_[A-Za-z0-9_-]{43})"/.exec(res.text)![1]!;
+    expect(res.text).toContain('data-copy="new-token"');
+    const tokenId = (await env.db.query<{ id: string; ttl: number }>("SELECT id FROM access_tokens WHERE user_id = $1 AND label = 'laptop'", [kim.userId])).rows[0]!.id;
+    expect(await lastAudit(env, "token.created")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { tokenId, userId: kim.userId } });
+    expect((await env.api({ userId: kim.userId, token, tokenId, headers: { authorization: `Bearer ${token}` } }, "GET", "/me")).status).toBe(200);
+
+    const later = await b.get("/admin/tokens");
+    expect(later.text).toContain(tokenId);
+    expect(later.text).not.toContain(token);
+    expect(later.text).not.toContain(sha256Hex(token));
+    for (const path of SECTIONS) expect((await b.get(path)).text, path).not.toContain(token);
+    expect(await dumpAll(env)).not.toContain(token);
+    expect(logs()).not.toContain(token);
+
+    expect((await b.post("/admin/tokens", { user: kim.userId, days: "0" })).text).toContain("Enter a whole number from 1 to 3650");
+    expect((await b.post(`/admin/tokens/${tokenId}/revoke`)).status).toBe(303);
+    expect(await lastAudit(env, "token.revoked")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { tokenId } });
+    expect((await env.api({ userId: kim.userId, token, tokenId, headers: { authorization: `Bearer ${token}` } }, "GET", "/me")).status).toBe(401);
+    expect((await b.post(`/admin/tokens/${tokenId}/revoke`)).status).toBe(404);
+  });
+
+  it("limits: every stored setting with its source; save refuses a bad value with the parser's message; save and reset apply at once", async () => {
+    const b = await signedIn();
+    const page = await b.get("/admin/limits");
+    const rowOf = (text: string, key: string) => text.slice(text.indexOf(`<code class="admin-id">${key}</code>`), text.indexOf("</tr>", text.indexOf(`<code class="admin-id">${key}</code>`)));
+    expect(rowOf(page.text, "MAX_PAGES_PER_WORKSPACE")).toContain("source-env");
+    expect(rowOf(page.text, "MAX_PAGES_PER_WORKSPACE")).toContain(">50<");
+    expect(rowOf(page.text, "MAX_ACCOUNTS")).toContain("source-none");
+    expect(rowOf(page.text, "MAX_ACCOUNTS")).toContain("Unlimited");
+    expect(rowOf(page.text, "MAX_MARKDOWN_BYTES")).toContain("1 MiB");
+    expect(rowOf(page.text, "FEEDBACK")).toContain("On");
+    for (const group of ["Sizes", "Quotas", "Rate limits", "Share links", "Invite links", "Switches"]) expect(page.text).toContain(`>${group}</h2>`);
+    // Only stored settings: never an env-only value or a secret.
+    expect(page.text).not.toContain(issuer.clientSecret);
+    expect(page.text).not.toContain(env.config.databaseUrl);
+    expect(page.text).not.toContain("DATABASE_URL");
+
+    const bad = await b.post("/admin/limits/MAX_PAGES_PER_WORKSPACE", { value: "lots" });
+    expect(bad.status).toBe(422);
+    expect(bad.text).toContain("MAX_PAGES_PER_WORKSPACE must be an integer between 1 and 100000000, or &quot;unlimited&quot;");
+    expect(bad.text).toContain('aria-describedby="limit-MAX_PAGES_PER_WORKSPACE-error"');
+    expect(env.server.deps.settings.saved.has("MAX_PAGES_PER_WORKSPACE")).toBe(false);
+    expect((await b.post("/admin/limits/NOT_A_SETTING", { value: "1" })).status).toBe(404);
+
+    expect((await b.post("/admin/limits/MAX_PAGES_PER_WORKSPACE", { value: "7" })).status).toBe(303);
+    expect((await env.api(null, "GET", "/capabilities")).json.limits.maxPagesPerWorkspace).toBe(7);
+    expect(await lastAudit(env, "setting.saved")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { key: "MAX_PAGES_PER_WORKSPACE", value: "7" } });
+    const saved = await b.get("/admin/limits");
+    expect(rowOf(saved.text, "MAX_PAGES_PER_WORKSPACE")).toContain("source-saved");
+    expect(rowOf(saved.text, "MAX_PAGES_PER_WORKSPACE")).toContain("/admin/limits/MAX_PAGES_PER_WORKSPACE/reset");
+    expect(saved.text).toContain("Saved MAX_PAGES_PER_WORKSPACE = 7.");
+
+    expect((await b.post("/admin/limits/FEEDBACK", { value: "off" })).status).toBe(303);
+    expect((await env.api(null, "GET", "/capabilities")).json.capabilities).not.toContain("feedback");
+    expect((await b.post("/admin/limits/FEEDBACK/reset")).status).toBe(303);
+    expect((await env.api(null, "GET", "/capabilities")).json.capabilities).toContain("feedback");
+
+    expect((await b.post("/admin/limits/MAX_PAGES_PER_WORKSPACE/reset")).status).toBe(303);
+    expect(await lastAudit(env, "setting.reset")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { key: "MAX_PAGES_PER_WORKSPACE" } });
+    expect((await env.api(null, "GET", "/capabilities")).json.limits.maxPagesPerWorkspace).toBe(50);
+    expect(rowOf((await b.get("/admin/limits")).text, "MAX_PAGES_PER_WORKSPACE")).toContain("source-env");
+  });
+
+  it("feedback: the latest messages, escaped, newest first", async () => {
+    expect((await env.api(null, "POST", "/feedback", { json: { kind: "idea", message: "First <b>bold</b>" } })).status).toBe(204);
+    expect((await env.api(null, "POST", "/feedback", { json: { kind: "problem", message: "Second <script>alert(1)</script>", email: "lu@example.org" } })).status).toBe(204);
+    const page = await (await signedIn()).get("/admin/feedback");
+    expect(page.text).toContain("Second &lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(page.text).not.toContain("<script>alert");
+    expect(page.text).not.toContain("<b>bold</b>");
+    expect(page.text.indexOf("Second")).toBeLessThan(page.text.indexOf("First"));
+  });
+
+  it("maintenance: runs, shows its counts once, purges expired admin sessions, and is audited", async () => {
+    await env.db.query("INSERT INTO admin_sessions (session_hash, user_id, expires_at) VALUES ($1, $2, now() - interval '1 minute')", ["c".repeat(64), admin.userId]);
+    const b = await signedIn();
+    const run = await b.post("/admin/maintenance");
+    expect([run.status, run.location]).toEqual([303, "/admin/maintenance"]);
+    const page = await b.get("/admin/maintenance");
+    expect(page.text).toContain("Maintenance finished.");
+    expect(page.text).toMatch(/Admin sessions removed: [1-9]/);
+    expect((await b.get("/admin/maintenance")).text).not.toContain("Maintenance finished.");
+    expect(await count(env, "SELECT count(*) AS n FROM admin_sessions WHERE session_hash = $1", ["c".repeat(64)])).toBe(0);
+    const event = await lastAudit(env, "maintenance.run");
+    expect(event?.actor_id).toBe(admin.userId);
+    expect(event?.detail.adminSessionsDeleted).toBeGreaterThanOrEqual(1);
+  });
+
+  it("no page title, text or attachment ever appears in an admin response", async () => {
+    const owner = await env.user("Content Owner");
+    const ws = await env.workspace("Content workspace", { members: { [owner.userId]: "owner" } });
+    await createPage(env, owner, ws, { title: "Zebra-Quartz-Title", markdown: "# Mango-Velvet-Body\n\nPlum-Saffron-Text\n" });
+    await uploadAttachment(env, owner, ws, Buffer.from("Kiwi-Obsidian-Bytes"));
+    const b = await signedIn();
+    const secrets = ["Zebra-Quartz-Title", "Mango-Velvet-Body", "Plum-Saffron-Text", "Kiwi-Obsidian-Bytes"];
+    const pages = [...SECTIONS, "/admin/users?page=2", "/admin/workspaces?page=2", "/admin/tokens?page=2"];
+    for (const path of pages) {
+      const res = await b.get(path);
+      for (const s of secrets) expect(res.text, `${path} ${s}`).not.toContain(s);
+    }
+    expect((await b.get("/admin/workspaces")).text).toContain("Content workspace");
+  });
+
+  it("request logs carry no secret from /admin: no token, cookie or CSRF value", async () => {
+    const b = await signedIn();
+    await b.get("/admin/users");
+    const cookie = b.cookies.get(COOKIE)!;
+    expect(logs()).toContain('"url":"/admin/users"');
+    expect(logs()).not.toContain(cookie);
+    expect(logs()).not.toContain(b.csrf);
+    expect(logs()).not.toContain(admin.token);
+  });
+});
+
+describe("the admin page's Limits on the trial profile, without sign-in providers", () => {
+  let env: TestEnv;
+  let admin: TestPrincipal;
+  beforeAll(async () => {
+    env = await startTestEnv({ env: { ADMIN_PAGE: "on", THOTH_PROFILE: "trial", MAX_ACCOUNTS: "40" } });
+    admin = await env.user("Trial Admin");
+    await makeAdmin(env.db, admin.userId);
+  });
+  afterAll(() => env.close());
+
+  it("shows trial, env and none sources; the sign-in page offers only the token form; the cookie has no Secure on plain http", async () => {
+    const b = new Browser(() => env);
+    const signIn = await b.get("/admin");
+    expect(signIn.text).not.toContain("/admin/sign-in?provider=");
+    const res = await b.request("POST", "/admin/sign-in", { headers: { origin: env.url, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: admin.token }).toString() });
+    expect(res.status).toBe(303);
+    expect(res.setCookies[0]).toMatch(/^thoth_admin=[A-Za-z0-9_-]{43}; Max-Age=3600; Path=\/admin; HttpOnly; SameSite=Strict$/);
+    const page = await b.get("/admin/limits");
+    const rowOf = (key: string) => page.text.slice(page.text.indexOf(`<code class="admin-id">${key}</code>`), page.text.indexOf("</tr>", page.text.indexOf(`<code class="admin-id">${key}</code>`)));
+    expect(rowOf("MAX_PAGES_PER_WORKSPACE")).toContain("source-trial");
+    expect(rowOf("MAX_PAGES_PER_WORKSPACE")).toContain(">200<");
+    expect(rowOf("MAX_ACCOUNTS")).toContain("source-env");
+    expect(rowOf("RATE_LIMIT_WINDOW_SECONDS")).toContain("source-none");
+    expect(rowOf("PUBLIC_SHARE")).toContain("source-none");
+    expect((await b.get("/admin")).text).toContain("Trial");
+  });
+});

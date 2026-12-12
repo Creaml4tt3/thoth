@@ -1,0 +1,162 @@
+/*
+ * The server admin page (ADR-0065): loaded after share.css and built on its tokens, so it keeps the house look, light and
+ * dark by the system. Tables scroll inside their own box, never the page, down to 360 px wide.
+ */
+.admin { font-size: 15px; line-height: 1.55; }
+
+.skip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 10;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--thoth-accent);
+  color: #fff;
+  font-weight: 600;
+  transform: translateY(-200%);
+}
+.skip:focus-visible { transform: none; outline: 2px solid var(--thoth-ink-primary); outline-offset: 2px; }
+@media (prefers-color-scheme: dark) {
+  .skip { color: #0a0a0a; }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.admin .bar { flex-wrap: wrap; row-gap: 8px; }
+.admin-who { color: var(--thoth-ink-secondary); }
+.admin .badge + .admin-who { margin-left: 4px; }
+.admin-signout { margin: 0; }
+
+.admin-layout {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: 8px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+.admin-layout.admin-solo { display: block; max-width: 34rem; }
+.admin main { max-width: none; min-width: 0; margin: 0; padding: 32px 0 56px; }
+.admin main:focus { outline: none; }
+.admin h1 { margin: 0 0 20px; font-size: 32px; }
+.admin h2 { margin: 36px 0 12px; font-size: 19px; letter-spacing: -0.01em; }
+.admin-lede { max-width: 46rem; color: var(--thoth-ink-secondary); }
+
+.admin-nav { padding: 32px 0; }
+.admin-nav ul { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.admin-nav li + li { margin-top: 0; }
+.admin-nav a {
+  display: block;
+  padding: 7px 12px;
+  border-radius: 8px;
+  color: var(--thoth-ink-secondary);
+  font-weight: 500;
+  text-decoration: none;
+}
+.admin-nav a:hover { background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); }
+.admin-nav a[aria-current="page"] { background: var(--thoth-bg-sidebar); color: var(--thoth-ink-primary); box-shadow: inset 3px 0 0 var(--thoth-accent); }
+
+.admin-flash:empty { display: none; }
+.admin-flash { margin: 0 0 20px; padding: 12px 14px; border: 1px solid var(--thoth-text-green); border-radius: 10px; background: var(--thoth-bg-sidebar); }
+.admin-flash p, .admin-flash ul { margin: 0; }
+.admin-flash ul { margin-top: 6px; columns: 2 16rem; color: var(--thoth-ink-secondary); font-size: 14px; }
+.admin-alert { margin: 0 0 20px; padding: 12px 14px; border: 1px solid var(--thoth-text-red); border-radius: 10px; }
+.admin-alert p { margin: 0; }
+
+.admin-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 0; }
+.admin-stats div { padding: 16px; border: 1px solid var(--thoth-border-strong); border-radius: 12px; background: var(--thoth-bg-sidebar); }
+.admin-stats dt { color: var(--thoth-ink-secondary); font-size: 13px; font-weight: 500; }
+.admin-stats dd { margin: 4px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.admin-sub { display: block; color: var(--thoth-ink-secondary); font-size: 13px; font-weight: 400; letter-spacing: 0; }
+.admin-id { display: block; color: var(--thoth-ink-secondary); font: 12px / 1.5 var(--thoth-font-mono); background: none; padding: 0; }
+.admin-empty { color: var(--thoth-ink-secondary); }
+
+.admin .table { margin: 0 0 8px; border: 1px solid var(--thoth-border-strong); border-radius: 10px; }
+.admin table { width: 100%; min-width: 640px; font-size: 14px; }
+.admin th, .admin td { border: 0; border-bottom: 1px solid var(--thoth-border); padding: 10px 12px; }
+.admin tbody tr:last-child > * { border-bottom: 0; }
+.admin thead th { color: var(--thoth-ink-secondary); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.admin tbody th { background: none; font-weight: 600; }
+.admin td time, .admin td { overflow-wrap: normal; }
+
+.admin-tag { display: inline-block; padding: 0 8px; border: 1px solid var(--thoth-border-strong); border-radius: 9999px; color: var(--thoth-ink-secondary); font-size: 12px; font-weight: 500; line-height: 20px; }
+.admin-tag.warn { border-color: var(--thoth-text-red); color: var(--thoth-text-red); }
+.source { display: inline-block; padding: 0 8px; border-radius: 9999px; font-size: 12px; font-weight: 600; line-height: 22px; white-space: nowrap; background: var(--thoth-bg-hover); color: var(--thoth-ink-secondary); }
+.source-saved { background: var(--thoth-moon-soft); color: var(--thoth-text-orange); }
+.source-env { color: var(--thoth-text-blue); }
+.source-trial { color: var(--thoth-text-purple); }
+
+.admin form { margin: 0; }
+.admin .button { width: auto; min-height: 40px; padding: 8px 16px; font-size: 15px; }
+.admin .button.small { min-height: 32px; padding: 4px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.admin .button.danger { border-color: var(--thoth-text-red); color: var(--thoth-text-red); }
+.admin .button.primary { color: #fff; }
+@media (prefers-color-scheme: dark) {
+  .admin .button.primary { color: #0a0a0a; }
+}
+.admin-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.admin-inline { display: flex; gap: 6px; align-items: center; }
+.admin-inline + form { margin-top: 6px; }
+.admin-inline input, .admin-inline select { width: 11rem; min-height: 32px; padding: 4px 10px; font-size: 14px; }
+
+.admin-form { display: grid; gap: 14px; max-width: 26rem; }
+.admin-form .button { justify-self: start; }
+.field { display: grid; gap: 4px; }
+.field label { font-weight: 600; font-size: 14px; }
+.field-hint { margin: 0; color: var(--thoth-ink-secondary); font-size: 13px; }
+.field-error { margin: 4px 0 0; color: var(--thoth-text-red); font-size: 13px; font-weight: 500; }
+.admin input[type="text"], .admin input[type="email"], .admin input[type="password"], .admin select {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--thoth-border-strong);
+  border-radius: 8px;
+  background: var(--thoth-bg);
+  color: var(--thoth-ink-primary);
+  font: inherit;
+}
+.admin input[aria-invalid="true"], .admin select[aria-invalid="true"] { border-color: var(--thoth-text-red); }
+.admin input:focus-visible, .admin select:focus-visible, .admin summary:focus-visible, .admin button:focus-visible, .admin .table:focus-visible {
+  outline: 2px solid var(--thoth-accent);
+  outline-offset: 2px;
+}
+.admin-signin form { display: grid; gap: 14px; }
+
+.admin-danger summary { display: inline-flex; min-height: 32px; align-items: center; padding: 0 10px; border-radius: 8px; color: var(--thoth-text-red); font-size: 13px; font-weight: 600; cursor: pointer; }
+.admin-danger summary:hover { background: var(--thoth-bg-hover); }
+.admin-danger[open] { flex-basis: 100%; }
+.admin-danger form { display: grid; gap: 8px; margin-top: 8px; padding: 12px; border: 1px solid var(--thoth-text-red); border-radius: 10px; min-width: 14rem; }
+.admin-danger .button { justify-self: start; }
+
+.admin-pager { display: flex; gap: 16px; align-items: center; margin: 8px 0 0; color: var(--thoth-ink-secondary); font-size: 14px; }
+
+.admin-created { margin: 0 0 24px; padding: 16px; border: 1px solid var(--thoth-accent); border-radius: 12px; background: var(--thoth-bg-sidebar); }
+.admin-created h2 { margin: 0 0 6px; }
+.admin-created p { margin: 0 0 10px; }
+.admin-copy { display: flex; gap: 8px; }
+.admin-copy input { font-family: var(--thoth-font-mono); font-size: 13px; }
+
+.admin-feedback { margin: 0; padding: 0; list-style: none; }
+.admin-feedback li + li { margin-top: 12px; }
+.admin-feedback article { padding: 14px 16px; border: 1px solid var(--thoth-border-strong); border-radius: 12px; }
+.admin-feedback h2 { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--thoth-ink-secondary); }
+.admin-feedback .raw { margin: 0 0 8px; color: var(--thoth-ink-primary); font-family: var(--thoth-font-sans); font-size: 15px; }
+.admin-feedback .admin-sub { display: block; }
+
+@media (max-width: 760px) {
+  .admin-layout { display: block; padding: 0 16px; }
+  .admin-nav { padding: 12px 0 0; }
+  .admin-nav ul { position: static; flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .admin-nav a { white-space: nowrap; }
+  .admin-nav a[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--thoth-accent); }
+  .admin main { padding-top: 20px; }
+  .admin h1 { font-size: 26px; }
+}

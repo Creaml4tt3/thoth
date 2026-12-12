@@ -1,6 +1,6 @@
 import { timingSafeEqual, createHash } from "node:crypto";
-import { purgeAdminSetupTokens } from "./admin.ts";
-import type { Database } from "./db.ts";
+import { AdminError, assertMayDelete, lockAdmins, purgeAdminSetupTokens } from "./admin.ts";
+import type { Database, Queryable } from "./db.ts";
 import { purgeFeedback } from "./feedback.ts";
 import { purgeIdempotencyRecords } from "./idempotency.ts";
 import { purgePresence } from "./presence.ts";
@@ -31,6 +31,8 @@ export interface MaintenanceResult {
   inactiveAccountsSkipped: number;
   /** Server admin setup links used or expired more than a day ago (ADR-0065). */
   adminSetupLinksDeleted: number;
+  /** Admin page sessions past their hour (ADR-0065). */
+  adminSessionsDeleted: number;
 }
 
 /**
@@ -75,7 +77,7 @@ const ALONE_OWNS_SHARED = `EXISTS (SELECT 1 FROM memberships m WHERE m.user_id =
   AND EXISTS (SELECT 1 FROM memberships x WHERE x.workspace_id = m.workspace_id AND x.user_id <> u.id))`;
 
 /** Rows that belong to the account alone and go with it (most would cascade, but a kept anonymous row needs them gone too). */
-const ACCOUNT_ROWS = ["identities", "sessions", "auth_codes", "access_tokens", "invite_tickets", "team_members", "page_presence", "memberships"];
+const ACCOUNT_ROWS = ["identities", "sessions", "auth_codes", "access_tokens", "invite_tickets", "team_members", "page_presence", "memberships", "admin_sessions"];
 
 /**
  * Deletes accounts inactive for `days` days (ADR-0014, privacy notice "Inactive accounts"), one transaction each,
@@ -93,34 +95,8 @@ export async function deleteInactiveAccounts(db: Database, blobs: BlobStore, day
     const hashes = await db.tx(async (tx) => {
       const locked = await tx.query(`SELECT 1 FROM users u WHERE u.id = $2 AND ${INACTIVE} FOR UPDATE SKIP LOCKED`, [days, id]);
       if (locked.rowCount === 0) return null;
-      // Every workspace it is in, in id order, like a membership change (members.ts): a co-owner leaving, or another
-      // run deleting the other co-owner, waits here, so a workspace never loses its last owner.
-      await tx.query("SELECT w.id FROM workspaces w JOIN memberships m ON m.workspace_id = w.id WHERE m.user_id = $1 ORDER BY w.id FOR UPDATE OF w", [id]);
-      // Fresh statements: they see what committed while the lock above waited.
-      const owned = await tx.query<{ id: string }>(
-        `SELECT m.workspace_id AS id FROM memberships m WHERE m.user_id = $1 AND m.role = 'owner'
-          AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.workspace_id = m.workspace_id AND o.user_id <> $1 AND o.role = 'owner')`,
-        [id],
-      );
-      const alone = owned.rows.map((r) => r.id);
-      const others = await tx.query("SELECT 1 FROM memberships WHERE workspace_id = ANY($1) AND user_id <> $2 LIMIT 1", [alone, id]);
-      if ((others.rowCount ?? 0) > 0) {
-        skipped++;
-        return null;
-      }
-      const hashes: string[] = [];
-      for (const ws of alone) hashes.push(...(await purgeWorkspaceIn(tx, ws, null)));
-      for (const table of ACCOUNT_ROWS) await tx.query(`DELETE FROM ${table} WHERE user_id = $1`, [id]);
-      await tx.query("SAVEPOINT account_row");
-      try {
-        await tx.query("DELETE FROM users WHERE id = $1", [id]);
-      } catch (error) {
-        if ((error as { code?: string }).code !== "23503") throw error;
-        // Immutable revisions (ADR-0005) and other history in shared workspaces reference it: keep an anonymous row.
-        await tx.query("ROLLBACK TO SAVEPOINT account_row");
-        await tx.query("UPDATE users SET display_name = 'Deleted account', email = NULL, last_seen_at = NULL, deleted_at = now() WHERE id = $1", [id]);
-      }
-      await audit(tx, { actorId: null, action: "account.deleted", detail: { userId: id, reason: "inactive", workspacesPurged: alone.length } });
+      const hashes = await removeAccountIn(tx, id, { actorId: null, reason: "inactive" });
+      if (hashes === null) skipped++;
       return hashes;
     });
     if (hashes === null) continue;
@@ -128,6 +104,58 @@ export async function deleteInactiveAccounts(db: Database, blobs: BlobStore, day
     await releaseBlobs(db, blobs, hashes);
   }
   return { deleted, skipped };
+}
+
+/**
+ * Removes one account under its row lock (the caller holds it), the ADR-0014 way: the workspaces it alone owns are purged,
+ * its sign-in and tokens go, and its row is deleted or kept as "Deleted account" when history in workspaces that stay
+ * names it. `null`, with nothing changed, when it alone owns a workspace that has other members. Returns the attachment
+ * hashes to release once the transaction has committed.
+ */
+async function removeAccountIn(tx: Queryable, id: string, event: { actorId: string | null; reason: string }): Promise<string[] | null> {
+  // Every workspace it is in, in id order, like a membership change (members.ts): a co-owner leaving, or another
+  // run deleting the other co-owner, waits here, so a workspace never loses its last owner.
+  await tx.query("SELECT w.id FROM workspaces w JOIN memberships m ON m.workspace_id = w.id WHERE m.user_id = $1 ORDER BY w.id FOR UPDATE OF w", [id]);
+  // Fresh statements: they see what committed while the lock above waited.
+  const owned = await tx.query<{ id: string }>(
+    `SELECT m.workspace_id AS id FROM memberships m WHERE m.user_id = $1 AND m.role = 'owner'
+      AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.workspace_id = m.workspace_id AND o.user_id <> $1 AND o.role = 'owner')`,
+    [id],
+  );
+  const alone = owned.rows.map((r) => r.id);
+  const others = await tx.query("SELECT 1 FROM memberships WHERE workspace_id = ANY($1) AND user_id <> $2 LIMIT 1", [alone, id]);
+  if ((others.rowCount ?? 0) > 0) return null;
+  const hashes: string[] = [];
+  for (const ws of alone) hashes.push(...(await purgeWorkspaceIn(tx, ws, event.actorId)));
+  for (const table of ACCOUNT_ROWS) await tx.query(`DELETE FROM ${table} WHERE user_id = $1`, [id]);
+  await tx.query("SAVEPOINT account_row");
+  try {
+    await tx.query("DELETE FROM users WHERE id = $1", [id]);
+  } catch (error) {
+    if ((error as { code?: string }).code !== "23503") throw error;
+    // Immutable revisions (ADR-0005) and other history in shared workspaces reference it: keep an anonymous row.
+    await tx.query("ROLLBACK TO SAVEPOINT account_row");
+    await tx.query("UPDATE users SET display_name = 'Deleted account', email = NULL, last_seen_at = NULL, is_server_admin = false, deleted_at = now() WHERE id = $1", [id]);
+  }
+  await audit(tx, { actorId: event.actorId, action: "account.deleted", detail: { userId: id, reason: event.reason, workspacesPurged: alone.length } });
+  return hashes;
+}
+
+/**
+ * The admin page's delete (ADR-0065 rule 6.2): the same rules as an inactive account's, for any live account, refused
+ * with an AdminError when the account alone owns a workspace with other members, is the last admin or is the actor's own.
+ * Serialized with removing and disabling admins by their lock.
+ */
+export async function deleteAccount(db: Database, blobs: BlobStore, userId: string, actorId: string): Promise<void> {
+  const hashes = await db.tx(async (tx) => {
+    const active = await lockAdmins(tx);
+    if ((await tx.query("SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", [userId])).rowCount === 0) throw new AdminError("no such user");
+    assertMayDelete(active, userId, actorId);
+    const removed = await removeAccountIn(tx, userId, { actorId, reason: "admin" });
+    if (removed === null) throw new AdminError("this account is the only owner of a workspace that has other members; make another member an owner first");
+    return removed;
+  });
+  await releaseBlobs(db, blobs, hashes);
 }
 
 /** Everything periodic, safe to run on any instance at any time and to run concurrently. */
@@ -147,6 +175,7 @@ export async function runMaintenance(db: Database, options: { revisionRetentionD
     feedbackDeleted: await purgeFeedback(db),
     presenceRowsDeleted: await purgePresence(db),
     adminSetupLinksDeleted: await purgeAdminSetupTokens(db),
+    adminSessionsDeleted: (await db.query("DELETE FROM admin_sessions WHERE expires_at <= now()")).rowCount ?? 0,
   };
 }
 

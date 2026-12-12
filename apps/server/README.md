@@ -34,7 +34,7 @@ node apps/server/src/main.ts
 | `BLOB_DIR` | `./data/blobs` | Attachment directory for `BLOB_STORE=fs`, content-addressed. |
 | `HOST`, `PORT` | `127.0.0.1`, `8080` | Listen address. |
 | `LOG_LEVEL` | `info` | pino level. |
-| `ADMIN_PAGE` | `off` | Off by default while the admin page is being built (ADR-0065). `on`: while no account is a server admin, the server logs a one-time setup link (`/admin/setup/<token>`, 1 hour) at start, not on serverless hosts. Environment only. `node src/cli.ts make-admin` works either way. |
+| `ADMIN_PAGE` | `off` | Off by default while the admin page is being built (ADR-0065). `on`: while no account is a server admin, the server logs a one-time setup link (`/admin/setup/<token>`, 1 hour) at start, not on serverless hosts, and the admin page at `/admin` (sign in with a provider or a pasted personal access token; users, workspaces, tokens, limits, feedback, maintenance). Environment only. `node src/cli.ts make-admin` works either way. |
 | `EVENTS` | `on` (trial `off`) | `off`: no `ChangeHub`, no LISTEN connection, `events.sse` not advertised; the events route answers 501 `capability_not_supported`. |
 | `THOTH_PROFILE` | `default` | `trial` fills the hosted-trial values below. Any explicit variable wins. |
 | `MAX_MARKDOWN_BYTES` | 1 MiB (trial 256 KiB) | Advertised as `limits.maxMarkdownBytes`; larger is 413. |

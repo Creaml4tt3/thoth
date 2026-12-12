@@ -60,7 +60,10 @@ const toPrincipal = (row: PrincipalRow): Principal => ({ id: row.id, displayName
 /** A sign-in access token (`session_id` set) is valid only while its session is neither revoked nor past its maximum age. */
 const LIVE_SESSION = "(t.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = t.session_id AND s.revoked_at IS NULL AND s.expires_at > now()))";
 
-/** Personal access tokens and sign-in access tokens, looked up by hash. Revocation and expiry take effect on the next request. */
+/**
+ * Personal access tokens and sign-in access tokens, looked up by hash. Revocation, expiry and disabling the account
+ * (ADR-0065 rule 6.2) take effect on the next request.
+ */
 export class PatAuthenticator implements Authenticator {
   readonly #db: Queryable;
   constructor(db: Queryable) {
@@ -73,7 +76,7 @@ export class PatAuthenticator implements Authenticator {
     const { rows } = await this.#db.query<PrincipalRow>(
       `SELECT t.id AS token_id, u.id, u.display_name, u.email
          FROM access_tokens t JOIN users u ON u.id = t.user_id
-        WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now()) AND ${LIVE_SESSION}`,
+        WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now()) AND ${LIVE_SESSION} AND u.disabled_at IS NULL`,
       [hashToken(token)],
     );
     const row = rows[0];
@@ -85,7 +88,7 @@ export class PatAuthenticator implements Authenticator {
 
   async revalidate(principal: Principal): Promise<boolean> {
     if (!principal.credentialId) return false;
-    const { rowCount } = await this.#db.query(`SELECT 1 FROM access_tokens t WHERE t.id = $1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now()) AND ${LIVE_SESSION}`, [principal.credentialId]);
+    const { rowCount } = await this.#db.query(`SELECT 1 FROM access_tokens t JOIN users u ON u.id = t.user_id WHERE t.id = $1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now()) AND ${LIVE_SESSION} AND u.disabled_at IS NULL`, [principal.credentialId]);
     return (rowCount ?? 0) > 0;
   }
 }
