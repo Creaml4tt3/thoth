@@ -5,6 +5,7 @@ import { FsBlobStore, PgBlobStore, type BlobStore } from "./blob.ts";
 import { ChangeHub } from "./changes.ts";
 import type { ServerConfig } from "./config.ts";
 import { createDatabase, isPglite, type Database } from "./db.ts";
+import { issueSetupLink } from "./admin.ts";
 import type { Deps } from "./deps.ts";
 import { Settings } from "./settings.ts";
 import { migrate } from "./migrate.ts";
@@ -33,11 +34,14 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
   // EVENTS=off: no dedicated LISTEN connection at all (serverless hosts, poolers in transaction mode, scale-to-zero databases).
   const hub = config.capabilities.includes("events.sse") ? new ChangeHub(isPglite(db) ? db : config.databaseUrl, hubLog) : null;
   const settings = new Settings(config, db, hubLog);
+  let setup: string | null = null;
   try {
     // MIGRATE_ON_START=false never touches the migration lock (a session-level advisory lock cannot work through a transaction-mode pooler).
     if (config.migrateOnStart && options.migrate !== false) await migrate(db);
     await hub?.start();
     await settings.load();
+    // ADR-0065 rule 4: while no account is a server admin, a one-time setup link, logged once the address is known.
+    if (config.adminPage) setup = await issueSetupLink(db);
   } catch (error) {
     await hub?.close();
     await db.close();
@@ -66,10 +70,14 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
   const address = app.server.address();
   const port = typeof address === "object" && address ? address.port : config.port;
   const host = config.host === "0.0.0.0" || config.host === "::" ? "127.0.0.1" : config.host;
+  const url = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
+  // The token is in this message only: never in a structured field, the database or a response.
+  // Warn, so LOG_LEVEL=warn still shows it: no admin yet is something the operator acts on.
+  if (setup !== null) app.log.warn(`server admin setup link (single use, expires in 1 hour): ${config.publicUrl ?? url}/admin/setup/${setup}`);
   return {
     app,
     deps,
-    url: `http://${host.includes(":") ? `[${host}]` : host}:${port}`,
+    url,
     async close() {
       if (closed) return;
       closed = true;

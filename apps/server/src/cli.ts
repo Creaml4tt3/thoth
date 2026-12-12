@@ -9,6 +9,8 @@
  *   node src/cli.ts add-member --workspace <id> --user <id> --role owner|editor|viewer
  *   node src/cli.ts create-token --user <id> --out <file> [--label <text>] [--expires-days <n>]
  *   node src/cli.ts revoke-token --token-id <id>
+ *   node src/cli.ts make-admin --user <id>
+ *   node src/cli.ts remove-admin --user <id>
  *   node src/cli.ts maintenance
  *   node src/cli.ts feedback list [--since <date | 7d | 12h>]
  *   node src/cli.ts feedback export --json [--since <date | 7d | 12h>]
@@ -18,7 +20,7 @@
  */
 import { parseArgs } from "node:util";
 import { BACKFILL_BATCH_DEFAULT, BACKFILL_BATCH_MAX, backfillPageKind, backfillPageTags } from "./backfill.ts";
-import { AdminError, addMember, createToken, createUser, createWorkspace, revokeToken } from "./admin.ts";
+import { AdminError, addMember, createToken, createUser, createWorkspace, makeAdmin, removeAdmin, revokeToken } from "./admin.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { createDatabase } from "./db.ts";
 import { ApiError } from "./errors.ts";
@@ -44,9 +46,12 @@ Commands:
   create-token --user <id> --out <file> [--label <text>] [--expires-days <n>]
                                                             writes the token to <file> (mode 0600); prints the token ID
   revoke-token --token-id <id>
+  make-admin --user <id>                                    make that account a server admin (ADR-0065); safe to repeat
+  remove-admin --user <id>                                  take server admin away; the last server admin cannot be removed
   maintenance                                               purge workspaces deleted more than 30 days ago, prune old revisions
                                                             (REVISION_RETENTION_DAYS), expired idempotency records, rate-limit
-                                                            rows, sign-in rows and feedback older than 90 days; prints what was removed
+                                                            rows, sign-in rows, used admin setup links and feedback older than 90 days;
+                                                            prints what was removed
   feedback list [--since <when>]                            feedback from users (ADR-0033), newest first; <when> is a date
                                                             (2026-10-27, or an ISO time) or an age (7d, 12h)
   feedback export --json [--since <when>]                   the same as a JSON array on stdout
@@ -160,6 +165,16 @@ async function main(argv: string[]): Promise<number> {
           ...(days === undefined ? {} : { expiresInDays: Number(days) }),
         });
         console.log(tokenId);
+        return 0;
+      }
+      case "make-admin": {
+        const made = await makeAdmin(db, values.user ?? fail("--user is required"));
+        console.log(made ? "ok" : "already a server admin");
+        return 0;
+      }
+      case "remove-admin": {
+        const removed = await removeAdmin(db, values.user ?? fail("--user is required"));
+        console.log(removed ? "ok" : "not a server admin");
         return 0;
       }
       case "revoke-token": {

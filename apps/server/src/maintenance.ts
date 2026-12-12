@@ -1,4 +1,5 @@
 import { timingSafeEqual, createHash } from "node:crypto";
+import { purgeAdminSetupTokens } from "./admin.ts";
 import type { Database } from "./db.ts";
 import { purgeFeedback } from "./feedback.ts";
 import { purgeIdempotencyRecords } from "./idempotency.ts";
@@ -28,6 +29,8 @@ export interface MaintenanceResult {
   inactiveAccountsDeleted: number;
   /** Inactive accounts kept because a workspace they alone own has other members; the operator decides. */
   inactiveAccountsSkipped: number;
+  /** Server admin setup links used or expired more than a day ago (ADR-0065). */
+  adminSetupLinksDeleted: number;
 }
 
 /**
@@ -143,6 +146,7 @@ export async function runMaintenance(db: Database, options: { revisionRetentionD
     signInRowsDeleted: await purgeSignIn(db),
     feedbackDeleted: await purgeFeedback(db),
     presenceRowsDeleted: await purgePresence(db),
+    adminSetupLinksDeleted: await purgeAdminSetupTokens(db),
   };
 }
 

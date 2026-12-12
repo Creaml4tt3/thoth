@@ -68,6 +68,14 @@ describe("configuration", () => {
     expect(loadConfig(env({ EVENTS: "on" })).capabilities).toContain("events.sse");
   });
 
+  it("ADMIN_PAGE is off by default while the page is being built, on or off, never a stored setting (ADR-0065 rule 2)", () => {
+    expect(loadConfig(env()).adminPage).toBe(false);
+    expect(loadConfig(env({ ADMIN_PAGE: "on" })).adminPage).toBe(true);
+    expect(loadConfig(env({ ADMIN_PAGE: "off" })).adminPage).toBe(false);
+    expect(loadConfig(env({ ADMIN_PAGE: "on" })).storedEnv).toEqual({});
+    expect(failure({ ADMIN_PAGE: "yes" })).toBe("ADMIN_PAGE must be one of on, off");
+  });
+
   it("WORKSPACE_MANAGEMENT=off drops workspace-management; MAX_WORKSPACE_CREATIONS_PER_DAY is its own variable (ADR-0025)", () => {
     expect(loadConfig(env()).capabilities).toContain("workspace-management");
     expect(loadConfig(env()).maxWorkspaceCreationsPerDay).toBeUndefined();

@@ -42,6 +42,7 @@ export function createHandler(env: NodeJS.ProcessEnv = process.env): (req: Incom
     };
     const app = buildApp(deps);
     log = app.log;
+    // Never an admin setup link here (ADR-0065 rule 4): every cold start would replace it; use `make-admin` instead.
     await app.ready();
     return app;
   };

@@ -119,10 +119,14 @@ class SignUpRefused extends Error {}
  * `SignInHooks.inviteSignedIn`, which gives that browser a short-lived, single-use join ticket instead.
  */
 export const INVITE_CLIENT = "thoth-invite";
+/** ADR-0065 rule 5: the same for the server admin setup page; the callback hands the account to `adminSetupSignedIn`. */
+export const ADMIN_SETUP_CLIENT = "thoth-admin-setup";
 
 export interface SignInHooks {
   /** Called on the provider callback of a sign-in started from an invite page, with the account it resolved to. */
   inviteSignedIn?(request: FastifyRequest, reply: FastifyReply, account: { userId: string; inviteId: string }): Promise<FastifyReply>;
+  /** Called on the provider callback of a sign-in started from the admin setup page (only with ADMIN_PAGE=on). */
+  adminSetupSignedIn?(request: FastifyRequest, reply: FastifyReply, account: { userId: string; setupId: string }): Promise<FastifyReply>;
 }
 
 /** What the invite pages may ask of the broker. */
@@ -133,6 +137,8 @@ export interface SignInBroker {
    * nothing sent or stored, for an unknown provider. (A boolean, not the reply: a Fastify reply is a thenable.)
    */
   startInvite(reply: FastifyReply, providerId: string, inviteId: string): Promise<boolean>;
+  /** The same, returning to the admin setup link `setupId`. */
+  startAdminSetup(reply: FastifyReply, providerId: string, setupId: string): Promise<boolean>;
 }
 
 const INVITE_FAILED_TITLE = "Could not sign you in";
@@ -208,10 +214,10 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     if (provider === undefined || params === null || upstreamState === undefined || upstreamState.length > 512) return expired();
 
     // Consumed atomically whatever happens next: one auth request completes at most once. The verifier and nonce are nulled.
-    const { rows } = await db.query<{ binding_hash: string; provider: string; client_id: string; redirect_uri: string; code_challenge: string; client_state: string; pkce_verifier: string | null; nonce: string | null; invite_id: string | null; live: boolean }>(
+    const { rows } = await db.query<{ binding_hash: string; provider: string; client_id: string; redirect_uri: string; code_challenge: string; client_state: string; pkce_verifier: string | null; nonce: string | null; invite_id: string | null; admin_setup_id: string | null; live: boolean }>(
       `WITH prev AS (SELECT * FROM auth_requests WHERE state_hash = $1 AND consumed_at IS NULL FOR UPDATE)
        UPDATE auth_requests a SET consumed_at = now(), pkce_verifier = NULL, nonce = NULL FROM prev WHERE a.state_hash = prev.state_hash
-       RETURNING prev.binding_hash, prev.provider, prev.client_id, prev.redirect_uri, prev.code_challenge, prev.client_state, prev.pkce_verifier, prev.nonce, prev.invite_id, prev.expires_at > now() AS live`,
+       RETURNING prev.binding_hash, prev.provider, prev.client_id, prev.redirect_uri, prev.code_challenge, prev.client_state, prev.pkce_verifier, prev.nonce, prev.invite_id, prev.admin_setup_id, prev.expires_at > now() AS live`,
       [sha256Hex(upstreamState)],
     );
     const pending = rows[0];
@@ -220,7 +226,16 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
       request.log.info({ provider: providerId, reason: !pending ? "unknown or used state" : !pending.live ? "expired" : pending.provider !== providerId ? "provider mismatch" : "binding mismatch" }, "sign-in: callback refused");
       return expired();
     }
-    if (pending.client_id === INVITE_CLIENT) return inviteCallback(request, reply, providerId, provider, params, pending.pkce_verifier, pending.nonce, pending.invite_id);
+    if (pending.client_id === INVITE_CLIENT) {
+      const { invite_id: inviteId } = pending;
+      const done = hooks.inviteSignedIn;
+      return pageCallback(request, reply, providerId, provider, params, pending.pkce_verifier, pending.nonce, INVITE_CLIENT, "the invite link", inviteId === null || done === undefined ? undefined : (userId) => done(request, reply, { userId, inviteId }));
+    }
+    if (pending.client_id === ADMIN_SETUP_CLIENT) {
+      const { admin_setup_id: setupId } = pending;
+      const done = hooks.adminSetupSignedIn;
+      return pageCallback(request, reply, providerId, provider, params, pending.pkce_verifier, pending.nonce, ADMIN_SETUP_CLIENT, "the setup link", setupId === null || done === undefined ? undefined : (userId) => done(request, reply, { userId, setupId }));
+    }
     const client = knownClient(config, pending.client_id);
     if (client === null || !redirectAllowed(config, client, pending.redirect_uri)) return expired();
     const back = (params: Record<string, string>) => redirect(reply, clientRedirect(pending.redirect_uri, { ...params, state: pending.client_state, iss: config.publicUrl }));
@@ -259,31 +274,32 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
   });
 
   /**
-   * The callback of a sign-in started from an invite page. Every failure is an HTML page (there is no client to send an
-   * OAuth error back to); success hands the account to the invite pages. No code, session or token is issued.
+   * The callback of a sign-in started from a server page (an invite page, or the admin setup page). Every failure is an
+   * HTML page (there is no client to send an OAuth error back to); success hands the account to `done`. No code, session
+   * or token is issued. `done` is undefined when the request names no link or its pages are not registered.
    */
-  async function inviteCallback(request: FastifyRequest, reply: FastifyReply, providerId: string, provider: UpstreamProvider, params: Map<string, string>, verifier: string, nonce: string | null, inviteId: string | null): Promise<FastifyReply> {
+  async function pageCallback(request: FastifyRequest, reply: FastifyReply, providerId: string, provider: UpstreamProvider, params: Map<string, string>, verifier: string, nonce: string | null, clientId: string, link: string, done: ((userId: string) => Promise<FastifyReply>) | undefined): Promise<FastifyReply> {
     const failed = (status: number, text: string) => sendHtml(reply, status, inviteErrorPage(INVITE_FAILED_TITLE, text));
-    if (inviteId === null || hooks.inviteSignedIn === undefined) return sendHtml(reply, 400, errorPage(EXPIRED_TITLE, EXPIRED_TEXT));
-    if (params.has("error")) return failed(400, "Signing in was cancelled or refused. Open the invite link again to try once more.");
+    if (done === undefined) return sendHtml(reply, 400, errorPage(EXPIRED_TITLE, EXPIRED_TEXT));
+    if (params.has("error")) return failed(400, `Signing in was cancelled or refused. Open ${link} again to try once more.`);
     const upstreamCode = params.get("code");
-    if (upstreamCode === undefined || upstreamCode.length === 0 || upstreamCode.length > 2048) return failed(502, "The sign-in provider did not answer as expected. Open the invite link again to try once more.");
+    if (upstreamCode === undefined || upstreamCode.length === 0 || upstreamCode.length > 2048) return failed(502, `The sign-in provider did not answer as expected. Open ${link} again to try once more.`);
     let identity: UpstreamIdentity;
     try {
       identity = await provider.exchange({ code: upstreamCode, verifier, nonce, redirectUri: `${config!.publicUrl}${AUTH_PATHS.callback}/${providerId}` });
     } catch (error) {
-      request.log.warn({ provider: providerId, clientId: INVITE_CLIENT, reason: error instanceof TokenRejected ? error.reason : error instanceof ProviderError ? error.message : "unexpected" }, "sign-in: invite sign-in failed");
-      return failed(502, "The sign-in provider's answer could not be used. Open the invite link again to try once more.");
+      request.log.warn({ provider: providerId, clientId, reason: error instanceof TokenRejected ? error.reason : error instanceof ProviderError ? error.message : "unexpected" }, clientId === INVITE_CLIENT ? "sign-in: invite sign-in failed" : "sign-in: page sign-in failed");
+      return failed(502, `The sign-in provider's answer could not be used. Open ${link} again to try once more.`);
     }
     let userId: string;
     try {
       userId = await findOrCreateAccount(deps, providerId, identity, clientIp(request.headers, request.socket.remoteAddress, deps.config.trustProxy));
     } catch (error) {
       if (!(error instanceof SignUpRefused)) throw error;
-      request.log.info({ provider: providerId, clientId: INVITE_CLIENT, reason: error.message }, "sign-in: sign-up refused");
+      request.log.info({ provider: providerId, clientId, reason: error.message }, "sign-in: sign-up refused");
       return failed(403, "This server is not accepting new accounts right now, so it cannot sign you up.");
     }
-    return hooks.inviteSignedIn(request, reply, { userId, inviteId });
+    return done(userId);
   }
 
   /** Account by (provider, subject), never by email. A new one passes the per-IP sign-up limit and the account cap first, and gets its first workspace in the same transaction. */
@@ -405,29 +421,33 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
 
   return {
     providers: config.providers.map((p) => ({ id: p.id, name: p.name })),
-    async startInvite(reply, providerId, inviteId) {
-      const provider = providers.get(providerId);
-      if (provider === undefined) return false;
-      const upstreamState = randomSecret();
-      const binding = randomSecret();
-      const verifier = randomSecret();
-      const nonce = provider.usesNonce ? randomSecret() : null;
-      let location: string;
-      try {
-        location = await provider.authorizationUrl({ state: upstreamState, codeChallenge: s256(verifier), nonce, redirectUri: `${config.publicUrl}${AUTH_PATHS.callback}/${provider.id}` });
-      } catch {
-        sendHtml(reply, 502, inviteErrorPage(INVITE_FAILED_TITLE, "The sign-in provider could not be reached. Try again in a moment."));
-        return true;
-      }
-      // No client of ours waits for a code: the redirect URI, challenge and state of a client are left empty.
-      await db.query(
-        `INSERT INTO auth_requests (state_hash, binding_hash, provider, client_id, redirect_uri, code_challenge, client_state, pkce_verifier, nonce, invite_id, expires_at)
-         VALUES ($1, $2, $3, $4, '', '', '', $5, $6, $7, now() + make_interval(secs => $8))`,
-        [sha256Hex(upstreamState), sha256Hex(binding), provider.id, INVITE_CLIENT, verifier, nonce, inviteId, AUTH_REQUEST_TTL_SECONDS],
-      );
-      reply.header("set-cookie", bindingCookie(config, binding, AUTH_REQUEST_TTL_SECONDS));
-      redirect(reply, location);
-      return true;
-    },
+    startInvite: (reply, providerId, inviteId) => startPageSignIn(reply, providerId, INVITE_CLIENT, { inviteId }),
+    startAdminSetup: (reply, providerId, setupId) => startPageSignIn(reply, providerId, ADMIN_SETUP_CLIENT, { setupId }),
   };
+
+  /** A sign-in for a server page, marked with that page's client ID and the link it returns to. */
+  async function startPageSignIn(reply: FastifyReply, providerId: string, clientId: string, link: { inviteId?: string; setupId?: string }): Promise<boolean> {
+    const provider = providers.get(providerId);
+    if (provider === undefined) return false;
+    const upstreamState = randomSecret();
+    const binding = randomSecret();
+    const verifier = randomSecret();
+    const nonce = provider.usesNonce ? randomSecret() : null;
+    let location: string;
+    try {
+      location = await provider.authorizationUrl({ state: upstreamState, codeChallenge: s256(verifier), nonce, redirectUri: `${config!.publicUrl}${AUTH_PATHS.callback}/${provider.id}` });
+    } catch {
+      sendHtml(reply, 502, inviteErrorPage(INVITE_FAILED_TITLE, "The sign-in provider could not be reached. Try again in a moment."));
+      return true;
+    }
+    // No client of ours waits for a code: the redirect URI, challenge and state of a client are left empty.
+    await db.query(
+      `INSERT INTO auth_requests (state_hash, binding_hash, provider, client_id, redirect_uri, code_challenge, client_state, pkce_verifier, nonce, invite_id, admin_setup_id, expires_at)
+       VALUES ($1, $2, $3, $4, '', '', '', $5, $6, $7, $8, now() + make_interval(secs => $9))`,
+      [sha256Hex(upstreamState), sha256Hex(binding), provider.id, clientId, verifier, nonce, link.inviteId ?? null, link.setupId ?? null, AUTH_REQUEST_TTL_SECONDS],
+    );
+    reply.header("set-cookie", bindingCookie(config!, binding, AUTH_REQUEST_TTL_SECONDS));
+    redirect(reply, location);
+    return true;
+  }
 }

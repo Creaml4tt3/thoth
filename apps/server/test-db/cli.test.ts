@@ -112,6 +112,33 @@ describe.skipIf(TEST_DB === "pglite")("admin CLI", () => {
     expect((await cli(["add-member", "--workspace", wsId, "--user", owner, "--role", "editor"])).stdout.trim()).toBe("ok");
   });
 
+  it("make-admin and remove-admin (ADR-0065): idempotent, never the last admin, unknown users refused, audited without an actor", async () => {
+    const a = (await cli(["create-user", "--name", "Admin A"])).stdout.trim();
+    const b = (await cli(["create-user", "--name", "Admin B"])).stdout.trim();
+    expect((await cli(["make-admin", "--user", a])).stdout.trim()).toBe("ok");
+    expect((await cli(["make-admin", "--user", a])).stdout.trim()).toBe("already a server admin");
+    const last = await cli(["remove-admin", "--user", a]);
+    expect([last.code, last.stderr.trim()]).toEqual([2, "error: the last server admin cannot be removed"]);
+    expect((await cli(["remove-admin", "--user", b])).stdout.trim()).toBe("not a server admin");
+    expect((await cli(["make-admin", "--user", b])).stdout.trim()).toBe("ok");
+    expect((await cli(["remove-admin", "--user", a])).stdout.trim()).toBe("ok");
+    for (const command of ["make-admin", "remove-admin"]) {
+      const unknown = await cli([command, "--user", "usr_nobody"]);
+      expect([unknown.code, unknown.stderr.trim()]).toEqual([2, "error: no such user"]);
+      expect((await cli([command])).code).toBe(2);
+    }
+    const client = (await import("pg")).default;
+    const c = new client.Client({ connectionString: database.url });
+    await c.connect();
+    const rows = (await c.query("SELECT actor_id, action, detail FROM audit_events WHERE action LIKE 'admin.%' ORDER BY id")).rows;
+    await c.end();
+    expect(rows).toEqual([
+      { actor_id: null, action: "admin.granted", detail: { userId: a, via: "cli" } },
+      { actor_id: null, action: "admin.granted", detail: { userId: b, via: "cli" } },
+      { actor_id: null, action: "admin.removed", detail: { userId: a, via: "cli" } },
+    ]);
+  });
+
   it("the audit log records provisioning without secrets", async () => {
     const client = (await import("pg")).default;
     const c = new client.Client({ connectionString: database.url });

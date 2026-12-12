@@ -153,3 +153,87 @@ export async function createToken(db: Queryable, input: { userId: string; outFil
   await db.query("INSERT INTO audit_events (actor_id, action, detail) VALUES (NULL, 'token.created', $1)", [JSON.stringify({ tokenId, userId: input.userId })]);
   return { tokenId };
 }
+
+// ------------------------------------------------------------------ server admins (ADR-0065 rules 3, 4 and 7)
+
+/** The setup link's lifetime (ADR-0065 rule 4). */
+export const SETUP_LINK_TTL_SECONDS = 3600;
+/** Its own prefix, so a setup token is never mistaken for a personal access token (`thoth_pat_`). */
+const SETUP_TOKEN_PREFIX = "thoth_setup_";
+
+const NO_ADMIN = "NOT EXISTS (SELECT 1 FROM users WHERE is_server_admin)";
+
+/** `make-admin`: false when the account already is one (no second audit event). The CLI's event has no actor (rule 7). */
+export async function makeAdmin(db: Database, userId: string): Promise<boolean> {
+  return db.tx(async (tx) => {
+    // The setup link's lock: a link used at the same moment sees this admin and refuses, so there is one first admin.
+    await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
+    const user = (await tx.query<{ is_server_admin: boolean }>("SELECT is_server_admin FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", [userId])).rows[0];
+    if (!user) throw new AdminError("no such user");
+    if (user.is_server_admin) return false;
+    await tx.query("UPDATE users SET is_server_admin = true WHERE id = $1", [userId]);
+    await tx.query("INSERT INTO audit_events (actor_id, action, detail) VALUES (NULL, 'admin.granted', $1)", [JSON.stringify({ userId, via: "cli" })]);
+    return true;
+  });
+}
+
+/** `remove-admin`: false when the account is not one. The last admin cannot be removed (ADR-0065 rule 6.2). */
+export async function removeAdmin(db: Database, userId: string): Promise<boolean> {
+  return db.tx(async (tx) => {
+    // Every admin row, in id order: a concurrent removal waits here and then counts what this one left.
+    const admins = (await tx.query<{ id: string }>("SELECT id FROM users WHERE is_server_admin ORDER BY id FOR UPDATE")).rows.map((r) => r.id);
+    if (!admins.includes(userId)) {
+      if ((await tx.query("SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL", [userId])).rowCount === 0) throw new AdminError("no such user");
+      return false;
+    }
+    if (admins.length <= 1) throw new AdminError("the last server admin cannot be removed");
+    await tx.query("UPDATE users SET is_server_admin = false WHERE id = $1", [userId]);
+    await tx.query("INSERT INTO audit_events (actor_id, action, detail) VALUES (NULL, 'admin.removed', $1)", [JSON.stringify({ userId, via: "cli" })]);
+    return true;
+  });
+}
+
+/**
+ * At start, while no account is a server admin: replaces any unused setup link with a new one and returns its token
+ * (only the SHA-256 is stored); `null` once an admin exists. The caller writes the link to the log and nowhere else.
+ */
+export async function issueSetupLink(db: Database): Promise<string | null> {
+  return db.tx(async (tx) => {
+    // Serializes with a grant (and with other instances starting): the last link issued is the one that works.
+    await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
+    if ((await tx.query(`SELECT 1 WHERE ${NO_ADMIN}`)).rowCount === 0) return null;
+    await tx.query("DELETE FROM admin_setup_tokens WHERE used_at IS NULL");
+    const token = SETUP_TOKEN_PREFIX + randomBytes(32).toString("base64url");
+    await tx.query("INSERT INTO admin_setup_tokens (id, token_hash, expires_at) VALUES ($1, $2, now() + make_interval(secs => $3))", [opaqueId("ast"), hashToken(token), SETUP_LINK_TTL_SECONDS]);
+    return token;
+  });
+}
+
+/** The ID of the setup link `token` names, while it is unused and unexpired and no admin exists; otherwise `null`. */
+export async function liveSetupLink(db: Queryable, token: string): Promise<string | null> {
+  const { rows } = await db.query<{ id: string }>(`SELECT id FROM admin_setup_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() AND ${NO_ADMIN}`, [hashToken(token)]);
+  return rows[0]?.id ?? null;
+}
+
+/**
+ * Makes `userId` the first server admin with the setup link `setupId`, and burns the link; false, with nothing changed,
+ * when the link is used or expired, an admin exists, or the account is gone. One transaction under a table lock, so two
+ * uses at once make one admin. The event names the new admin as its own actor (rule 7).
+ */
+export async function grantAdminWithSetupLink(db: Database, setupId: string, userId: string): Promise<boolean> {
+  return db.tx(async (tx) => {
+    await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
+    const live = await tx.query(`SELECT 1 FROM admin_setup_tokens WHERE id = $1 AND used_at IS NULL AND expires_at > now() AND ${NO_ADMIN}`, [setupId]);
+    if (live.rowCount === 0) return false;
+    const granted = await tx.query("UPDATE users SET is_server_admin = true WHERE id = $1 AND deleted_at IS NULL", [userId]);
+    if (granted.rowCount === 0) return false;
+    await tx.query("UPDATE admin_setup_tokens SET used_at = now(), used_by = $2 WHERE id = $1", [setupId, userId]);
+    await tx.query("INSERT INTO audit_events (actor_id, action, detail) VALUES ($1, 'admin.granted', $2)", [userId, JSON.stringify({ userId, via: "setup-link" })]);
+    return true;
+  });
+}
+
+/** Maintenance: setup links used or expired more than a day ago. */
+export async function purgeAdminSetupTokens(db: Queryable): Promise<number> {
+  return (await db.query("DELETE FROM admin_setup_tokens WHERE coalesce(used_at, expires_at) <= now() - interval '1 day'")).rowCount ?? 0;
+}
