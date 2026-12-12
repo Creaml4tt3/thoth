@@ -57,6 +57,11 @@ export interface ServerConfig {
   share: ShareConfig;
   /** Invite links (ADR-0024, capability `invite-links`). `undefined` = no limit. */
   invite: InviteConfig;
+  /**
+   * ADR-0065 rule 2: the admin page and its one-time setup link (`ADMIN_PAGE`, environment only, never a stored setting).
+   * Off by default while the page is being built; it turns on by default in the release where the page is finished.
+   */
+  adminPage: boolean;
   /** The environment's values of the stored settings (ADR-0065 rule 10), what a saved value falls back to. No secrets. */
   storedEnv: Partial<Record<StoredSetting, string>>;
 }
@@ -473,6 +478,7 @@ export type Limits = ReturnType<typeof limitsFrom>;
  *   WORKSPACE_MANAGEMENT  on (default) | off: creating, renaming, deleting and restoring workspaces from the API (ADR-0025)
  *   MAX_WORKSPACE_CREATIONS_PER_DAY   workspaces one account may create per UTC day through the API (trial 10; unset = no limit)
  *   FEEDBACK      on (default) | off: POST /api/v1/feedback from the apps and the website (ADR-0033, capability feedback)
+ *   ADMIN_PAGE    on | off (default while it is being built): the server admin setup link and pages (ADR-0065)
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const databaseUrl = env.DATABASE_URL;
@@ -504,6 +510,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     serverName: serverNameFrom(env),
     signIn: signInFrom(env, signupLimitPerIp),
     publicUrl: publicUrlFrom(env, { strict: false }),
+    adminPage: oneOf(env, "ADMIN_PAGE", ["on", "off"], "off") === "on",
     storedEnv,
   };
 }

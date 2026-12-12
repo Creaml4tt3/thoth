@@ -18,6 +18,7 @@ import { registerTrashRoutes } from "./routes/trash.ts";
 import { registerTeamMemoryRoutes } from "./routes/team-memory.ts";
 import { registerWorkspaceRoutes } from "./routes/workspaces.ts";
 import { registerInvitePages } from "./routes/invite-pages.ts";
+import { registerAdminSetupPages } from "./routes/admin-setup.ts";
 import { registerTransferRoutes } from "./routes/transfers.ts";
 import { registerFeedbackRoutes } from "./routes/feedback.ts";
 import { registerPresenceRoutes } from "./routes/presence.ts";
@@ -94,8 +95,9 @@ const CAPABILITY_ROUTES: { capability: CapabilityId; test: (method: string, path
   },
 ];
 
-/** A share or invite token in a request path is a credential: it never reaches a log line (ADR-0023, ADR-0024). */
-export const redactSharePath = (url: string): string => url.replace(/^\/s\/[^/]*/, "/s/[token]").replace(/^\/i\/(?!accept$)[^/]*/, "/i/[token]");
+/** A share, invite or admin setup token in a request path is a credential: it never reaches a log line (ADR-0023, ADR-0024, ADR-0065). */
+export const redactSharePath = (url: string): string =>
+  url.replace(/^\/s\/[^/]*/, "/s/[token]").replace(/^\/i\/(?!accept$)[^/]*/, "/i/[token]").replace(/^\/admin\/setup\/[^/]*/, "/admin/setup/[token]");
 
 export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstance {
   const { config } = deps;
@@ -230,7 +232,11 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
   registerPresenceRoutes(app, deps);
   const invitePages = registerInvitePages(app, deps);
   registerMaintenanceRoutes(app, deps);
-  invitePages.useBroker(registerSignInRoutes(app, deps, { inviteSignedIn: invitePages.signedIn }));
+  // ADR-0065: only with ADMIN_PAGE=on; otherwise /admin/* is 404 like any unknown route.
+  const adminSetup = config.adminPage ? registerAdminSetupPages(app, deps) : undefined;
+  const broker = registerSignInRoutes(app, deps, { inviteSignedIn: invitePages.signedIn, ...(adminSetup ? { adminSetupSignedIn: adminSetup.signedIn } : {}) });
+  invitePages.useBroker(broker);
+  adminSetup?.useBroker(broker);
   return app;
 }
 
