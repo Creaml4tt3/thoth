@@ -176,16 +176,19 @@ export const SETUP_LINK_TTL_SECONDS = 3600;
 /** Its own prefix, so a setup token is never mistaken for a personal access token (`thoth_pat_`). */
 const SETUP_TOKEN_PREFIX = "thoth_setup_";
 
-const NO_ADMIN = "NOT EXISTS (SELECT 1 FROM users WHERE is_server_admin)";
+/** No admin who can sign in: a disabled one does not count, like `lockAdmins`. */
+const NO_ADMIN = "NOT EXISTS (SELECT 1 FROM users WHERE is_server_admin AND disabled_at IS NULL)";
 
 /** `make-admin`: false when the account already is one (no second audit event). The CLI's event has no actor (rule 7). */
 export async function makeAdmin(db: Database, userId: string, options: ActorOptions = {}): Promise<boolean> {
   return db.tx(async (tx) => {
     // The setup link's lock: a link used at the same moment sees this admin and refuses, so there is one first admin.
     await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
-    const user = (await tx.query<{ is_server_admin: boolean }>("SELECT is_server_admin FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", [userId])).rows[0];
+    const user = (await tx.query<{ is_server_admin: boolean; disabled: boolean }>("SELECT is_server_admin, disabled_at IS NOT NULL AS disabled FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", [userId])).rows[0];
     if (!user) throw new AdminError("no such user");
     if (user.is_server_admin) return false;
+    // A disabled admin could not sign in, yet would stop the setup link from being made.
+    if (user.disabled) throw new AdminError("this account is disabled; enable it first");
     await tx.query("UPDATE users SET is_server_admin = true WHERE id = $1", [userId]);
     await tx.query("INSERT INTO audit_events (actor_id, action, detail) VALUES ($2, 'admin.granted', $1)", [JSON.stringify({ userId, via: via(options) }), options.actorId ?? null]);
     return true;
@@ -204,7 +207,7 @@ export async function lockAdmins(tx: Queryable): Promise<string[]> {
 }
 
 /** True when `userId` is one of `active` and the only one: removing, disabling or deleting it would leave no admin. */
-const lastAdmin = (active: string[], userId: string) => active.length <= 1 && active.includes(userId);
+export const isLastAdmin = (active: string[], userId: string) => active.length <= 1 && active.includes(userId);
 
 /** `remove-admin`: false when the account is not one. The last admin cannot be removed (ADR-0065 rule 6.2). */
 export async function removeAdmin(db: Database, userId: string, options: ActorOptions = {}): Promise<boolean> {
@@ -213,8 +216,10 @@ export async function removeAdmin(db: Database, userId: string, options: ActorOp
     const user = (await tx.query<{ is_server_admin: boolean }>("SELECT is_server_admin FROM users WHERE id = $1 AND deleted_at IS NULL", [userId])).rows[0];
     if (!user) throw new AdminError("no such user");
     if (!user.is_server_admin) return false;
-    if (lastAdmin(active, userId)) throw new AdminError("the last server admin cannot be removed");
+    if (isLastAdmin(active, userId)) throw new AdminError("the last server admin cannot be removed");
     await tx.query("UPDATE users SET is_server_admin = false WHERE id = $1", [userId]);
+    // Its admin sessions end now: granted again later, it signs in again.
+    await tx.query("DELETE FROM admin_sessions WHERE user_id = $1", [userId]);
     await tx.query("INSERT INTO audit_events (actor_id, action, detail) VALUES ($2, 'admin.removed', $1)", [JSON.stringify({ userId, via: via(options) }), options.actorId ?? null]);
     return true;
   });
@@ -233,7 +238,7 @@ export async function setDisabled(db: Database, userId: string, disabled: boolea
     if (user.disabled === disabled) return false;
     if (disabled) {
       if (options.actorId === userId) throw new AdminError("you cannot disable your own account");
-      if (lastAdmin(active, userId)) throw new AdminError("the last server admin cannot be disabled");
+      if (isLastAdmin(active, userId)) throw new AdminError("the last server admin cannot be disabled");
       await tx.query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [userId]);
       await tx.query("UPDATE access_tokens SET revoked_at = now() WHERE user_id = $1 AND session_id IS NOT NULL AND revoked_at IS NULL", [userId]);
       await tx.query("DELETE FROM admin_sessions WHERE user_id = $1", [userId]);
@@ -247,7 +252,7 @@ export async function setDisabled(db: Database, userId: string, disabled: boolea
 /** Refuses deleting `userId` from the admin page while `active` is the locked admin list (ADR-0065 rule 6.2). */
 export function assertMayDelete(active: string[], userId: string, actorId: string): void {
   if (actorId === userId) throw new AdminError("you cannot delete your own account");
-  if (lastAdmin(active, userId)) throw new AdminError("the last server admin cannot be deleted");
+  if (isLastAdmin(active, userId)) throw new AdminError("the last server admin cannot be deleted");
 }
 
 /**
@@ -282,7 +287,7 @@ export async function grantAdminWithSetupLink(db: Database, setupId: string, use
     await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
     const live = await tx.query(`SELECT 1 FROM admin_setup_tokens WHERE id = $1 AND used_at IS NULL AND expires_at > now() AND ${NO_ADMIN}`, [setupId]);
     if (live.rowCount === 0) return false;
-    const granted = await tx.query("UPDATE users SET is_server_admin = true WHERE id = $1 AND deleted_at IS NULL", [userId]);
+    const granted = await tx.query("UPDATE users SET is_server_admin = true WHERE id = $1 AND deleted_at IS NULL AND disabled_at IS NULL", [userId]);
     if (granted.rowCount === 0) return false;
     await tx.query("UPDATE admin_setup_tokens SET used_at = now(), used_by = $2 WHERE id = $1", [setupId, userId]);
     await tx.query("INSERT INTO audit_events (actor_id, action, detail) VALUES ($1, 'admin.granted', $2)", [userId, JSON.stringify({ userId, via: "setup-link" })]);

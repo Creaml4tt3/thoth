@@ -197,7 +197,8 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       case "revoke-token": {
-        const revoked = await revokeToken(db, values["token-id"] ?? fail("--token-id is required"));
+        const tokenId = values["token-id"] ?? fail("--token-id is required");
+        const revoked = await db.tx((tx) => revokeToken(tx, tokenId));
         console.log(revoked ? "revoked" : "no active token with that ID");
         return revoked ? 0 : 1;
       }

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -107,6 +107,21 @@ describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
       await copy.close();
     }
     expect((await cli(["restore", "--from", out, "--into", into])).stderr).toMatch(/not empty/);
+  });
+
+  it("a lock from another container (the same PID 1 in its own namespace) holds while its heartbeat is fresh", async () => {
+    const own = join(dir, "container");
+    await writeFile(`${own}.lock`, `${process.pid} another-container 0123456789abcdef`);
+    expect(() => createDatabase(`pglite://${own}`)).toThrow(/in use by process \d+ on another-container/);
+    // Not refreshed for minutes: its container is gone, and the lock is taken over.
+    const old = new Date(Date.now() - 5 * 60_000);
+    await utimes(`${own}.lock`, old, old);
+    const db = createDatabase(`pglite://${own}`);
+    try {
+      expect((await db.query("SELECT 1 AS ok")).rows).toEqual([{ ok: 1 }]);
+    } finally {
+      await db.close();
+    }
   });
 
   it("takes over the lock of a process that is gone (a crash or kill -9)", async () => {

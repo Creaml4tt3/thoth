@@ -85,6 +85,20 @@ describe("inactive accounts: INACTIVE_ACCOUNT_DAYS=90", () => {
     for (const who of [recent, daily, cli]) expect(await exists(env, who.userId)).toBe(1);
   });
 
+  it("never deletes the last server admin, however long it is away; one of two admins goes", async () => {
+    const [a, b] = await Promise.all([env.user("Away Admin A"), env.user("Away Admin B")]);
+    await env.db.query("UPDATE users SET is_server_admin = true WHERE id = ANY($1)", [[a.userId, b.userId]]);
+    await lastActive(env, a, 400);
+    await lastActive(env, b, 400);
+    const result = await maintenance();
+    expect([result.inactiveAccountsDeleted, result.inactiveAccountsSkipped]).toEqual([1, 1]);
+    const left = (await env.db.query<{ id: string }>("SELECT id FROM users WHERE is_server_admin AND deleted_at IS NULL")).rows;
+    expect(left).toHaveLength(1);
+    expect(await maintenance()).toMatchObject({ inactiveAccountsDeleted: 0, inactiveAccountsSkipped: 1 });
+    // Back in use, so the tests below count only their own accounts.
+    await env.db.query("UPDATE users SET is_server_admin = false, last_seen_at = now() WHERE id = $1", [left[0]!.id]);
+  });
+
   it("skips an account that alone owns a workspace with other members, and counts it", async () => {
     const sharer = await env.user("Sharer");
     const member = await env.user("Member");
