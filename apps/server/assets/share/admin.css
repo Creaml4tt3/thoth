@@ -146,6 +146,7 @@
 .admin-created { margin: 0 0 24px; padding: 16px; border: 1px solid var(--thoth-accent); border-radius: 12px; background: var(--thoth-bg-sidebar); }
 .admin-created h2 { margin: 0 0 6px; }
 .admin-created p { margin: 0 0 10px; }
+.admin-warning { margin: 0 0 12px; padding: 10px 12px; border-left: 3px solid var(--thoth-text-red); background: var(--thoth-bg-sidebar); border-radius: 6px; }
 .admin-copy { display: flex; gap: 8px; }
 .admin-copy input { font-family: var(--thoth-font-mono); font-size: 13px; }
 

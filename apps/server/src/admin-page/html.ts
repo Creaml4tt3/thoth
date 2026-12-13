@@ -40,6 +40,7 @@ export interface Flash {
 export interface Signed {
   name: string;
   csrf: string;
+  userId?: string;
 }
 
 /** Errors of a form: by field ID (shown under the field and tied to it), or `alert` for the whole page. */
@@ -265,13 +266,17 @@ export interface TokenRow {
   expiresAt: Date | null;
 }
 
+/** ADR-0065 rule 3: a token made for another account reads everything that account can. Said before and after. */
+const OTHERS_TOKEN = "A token works as its owner: it can read and change every workspace and page that account can. Create one for another account only when its owner asks, and give it only to them. The audit log records you as the creator.";
+
 export function tokensPage(signed: Signed, flash: Flash | null, input: { tokens: TokenRow[]; page: number; hasNext: boolean; created?: { token: string; tokenId: string; ownerId: string }; errors?: Errors; values?: Record<string, string> }): string {
   const { csrf } = signed;
+  const forOther = input.created !== undefined && input.created.ownerId !== signed.userId;
   const rows = input.tokens.map((t) => [esc(t.id), t.label ? esc(t.label) : "—", `${esc(t.ownerName)}<span class="admin-id">${esc(t.ownerId)}</span>`, date(t.createdAt), date(t.lastUsedAt), t.expiresAt ? date(t.expiresAt) : "Never", action(`/admin/tokens/${t.id}/revoke`, csrf, "Revoke", "button small danger")]);
   // Shown once, in the answer to the POST that made it; never stored, redirected or shown again (ADR-0065 rule 6.4).
   const created = input.created
     ? `<section class="admin-created" aria-labelledby="created-title"><h2 id="created-title">New token ${esc(input.created.tokenId)}</h2>
-<p>Copy it now. It is shown only this once and cannot be shown again.</p>
+<p>Copy it now. It is shown only this once and cannot be shown again.</p>${forOther ? `\n<p class="admin-warning" role="note"><strong>This token belongs to account ${esc(input.created!.ownerId)}.</strong> ${OTHERS_TOKEN}</p>` : ""}
 <div class="admin-copy"><label class="visually-hidden" for="new-token">New personal access token</label><input id="new-token" type="text" readonly value="${esc(input.created.token)}" spellcheck="false" autocomplete="off">
 <button type="button" class="button small" data-copy="new-token" hidden>Copy</button></div><p class="visually-hidden" role="status" id="copy-status"></p></section>`
     : "";
@@ -285,7 +290,8 @@ export function tokensPage(signed: Signed, flash: Flash | null, input: { tokens:
     body: `${created}${table("tokens-list", "Personal access tokens", ["ID", "Label", "Owner", "Created", "Last used", "Expires", "Actions"], rows, "No live personal access tokens.")}
 ${pager("/admin/tokens", input.page, input.hasNext)}
 <h2 id="create-token">Create a token</h2>
-<form class="admin-form" method="post" action="/admin/tokens" aria-labelledby="create-token">${csrfField(csrf)}
+<p class="admin-warning" role="note" id="token-warning">${OTHERS_TOKEN}</p>
+<form class="admin-form" method="post" action="/admin/tokens" aria-labelledby="create-token" aria-describedby="token-warning">${csrfField(csrf)}
 ${field({ id: "token-user", name: "user", label: "Owner's user ID", value: v.user, errors: input.errors, required: true })}
 ${field({ id: "token-label", name: "label", label: "Label (optional)", value: v.label, errors: input.errors })}
 ${field({ id: "token-days", name: "days", label: "Expires after days (optional)", type: "text", value: v.days, errors: input.errors, hint: "1 to 3650; empty for no expiry.", extra: ' inputmode="numeric"' })}

@@ -473,6 +473,9 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     expect(res.location).toBeUndefined();
     const token = /value="(thoth_pat_[A-Za-z0-9_-]{43})"/.exec(res.text)![1]!;
     expect(res.text).toContain('data-copy="new-token"');
+    // ADR-0065 rule 3: made for another account, the token is warned about before and where it is shown.
+    expect(res.text).toContain(`This token belongs to account ${kim.userId}.`);
+    expect((await b.get("/admin/tokens")).text).toContain('id="token-warning"');
     const tokenId = (await env.db.query<{ id: string; ttl: number }>("SELECT id FROM access_tokens WHERE user_id = $1 AND label = 'laptop'", [kim.userId])).rows[0]!.id;
     expect(await lastAudit(env, "token.created")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { tokenId, userId: kim.userId } });
     expect((await env.api({ userId: kim.userId, token, tokenId, headers: { authorization: `Bearer ${token}` } }, "GET", "/me")).status).toBe(200);
@@ -490,6 +493,8 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     expect(await lastAudit(env, "token.revoked")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { tokenId } });
     expect((await env.api({ userId: kim.userId, token, tokenId, headers: { authorization: `Bearer ${token}` } }, "GET", "/me")).status).toBe(401);
     expect((await b.post(`/admin/tokens/${tokenId}/revoke`)).status).toBe(404);
+    // An admin's own token: no warning about another account.
+    expect((await b.post("/admin/tokens", { user: admin.userId, label: "own" })).text).not.toContain("This token belongs to account");
   });
 
   it("limits: every stored setting with its source; save refuses a bad value with the parser's message; save and reset apply at once", async () => {
