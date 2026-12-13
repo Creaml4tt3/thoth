@@ -106,6 +106,21 @@ describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
     }
   });
 
+  it("of several processes taking over one stale lock at once, exactly one opens the folder", async () => {
+    const own = join(dir, "contended");
+    const old = new Date(Date.now() - 5 * 60_000);
+    // A crashed container's lock: a PID 1 that says nothing here, not refreshed for minutes.
+    await writeFile(`${own}.lock`, "1 gone-container 00000000deadbeef");
+    await utimes(`${own}.lock`, old, old);
+    // Opened, it keeps the folder for a while, so the others are refused rather than finding it free.
+    const opener = `import { createDatabase } from ${JSON.stringify(new URL("../src/db.ts", import.meta.url).pathname)};
+      try { const db = createDatabase(${JSON.stringify(`pglite://${own}`)}); await db.query("SELECT 1"); process.stdout.write("opened"); await new Promise((r) => setTimeout(r, 3000)); await db.close(); }
+      catch (e) { process.stdout.write("refused: " + e.message); }`;
+    const results = await Promise.all(Array.from({ length: 4 }, () => run(process.execPath, ["--input-type=module", "-e", opener]).then((r) => r.stdout, (e: { stdout: string }) => e.stdout)));
+    expect(results.filter((r) => r === "opened"), results.join(" | ")).toHaveLength(1);
+    expect(results.filter((r) => r.startsWith("refused: ") && r.includes("in use"))).toHaveLength(3);
+  });
+
   it("serializes transactions: a statement outside waits for COMMIT and never sees the transaction half done", async () => {
     const db = createDatabase(`pglite://${join(dir, "serial")}`);
     try {
