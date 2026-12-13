@@ -124,7 +124,7 @@ ${field({ id, name: "confirm", label: `Type “${name}” to delete this ${what}
 
 // ------------------------------------------------------------------ sign-in
 
-export function signInPage(input: { providers: { id: string; name: string }[]; errors?: Errors }): string {
+export function signInPage(input: { providers: { id: string; name: string }[]; csrf: string; errors?: Errors }): string {
   const buttons = input.providers.length === 0 ? "" : `<div class="invite-actions">${input.providers.map((p) => `<a class="button primary" href="/admin/sign-in?provider=${esc(encodeURIComponent(p.id))}">Sign in with ${esc(p.name)}</a>`).join("")}</div>
 <p class="invite-note">Or paste a personal access token:</p>`;
   return shell({
@@ -132,7 +132,7 @@ export function signInPage(input: { providers: { id: string; name: string }[]; e
     errors: input.errors?.alert ? { alert: input.errors.alert } : {},
     body: `<section class="invite-card admin-signin" aria-label="Sign in">
 <p class="invite-lede">Only server admins can open these pages.</p>
-${buttons}<form method="post" action="/admin/sign-in">
+${buttons}<form method="post" action="/admin/sign-in">${csrfField(input.csrf)}
 ${field({ id: "token", name: "token", label: "Personal access token", type: "password", errors: input.errors, required: true, hint: "Make one with node src/cli.ts create-token. It is checked once and never stored." })}
 <button type="submit" class="button${input.providers.length === 0 ? " primary" : ""}">Sign in</button></form>
 </section>`,
