@@ -4,7 +4,7 @@ import { AdminError, createUser, createWorkspaceIn, makeAdmin, removeAdmin, revo
 import { ADMIN_HEADERS, feedbackPage, limitsPage, maintenancePage, messagePage, notFoundPage, overviewPage, signInPage, signedInPage, tokensPage, usersPage, workspacesPage, type Errors, type Flash } from "../admin-page/html.ts";
 import { limitRows } from "../admin-page/limits.ts";
 import { generateToken } from "../auth.ts";
-import { ConfigError, STORED_SETTINGS, type StoredSetting } from "../config.ts";
+import { ConfigError, isLoopbackHost, STORED_SETTINGS, type StoredSetting } from "../config.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../errors.ts";
 import { listFeedback } from "../feedback.ts";
@@ -79,6 +79,14 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   const cookieOf = (request: FastifyRequest, base: string, value: string, maxAge: number) =>
     `${nameFor(request, base)}=${value}; Max-Age=${maxAge}; Path=/admin; HttpOnly; SameSite=Strict${secureFor(request) ? "; Secure" : ""}`;
   const cookie = (request: FastifyRequest, value: string, maxAge: number) => cookieOf(request, "thoth_admin", value, maxAge);
+  /** ADR-0065 rule 5: plain http only on loopback. Elsewhere, no admin cookie goes out without Secure. */
+  const cookiesAllowed = (request: FastifyRequest) => {
+    if (secureFor(request)) return true;
+    const host = headerOf(request, "host");
+    return host !== undefined && URL.canParse(`http://${host}`) && isLoopbackHost(new URL(`http://${host}`).hostname);
+  };
+  const needsHttps = (reply: FastifyReply) =>
+    html(reply, 403, messagePage("The admin page needs HTTPS here", "Open it over HTTPS (set PUBLIC_URL to the https address, or TRUST_PROXY=true behind your TLS proxy), or from this machine at http://127.0.0.1."));
   /** Before a session: the sign-in form's CSRF value comes from this cookie (double submit), so a token form posted from elsewhere fails. */
   const PRE = "thoth_admin_signin";
   const formOptions = { bodyLimit: FORM_LIMIT };
@@ -117,6 +125,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
 
   /** A server admin who is not disabled gets a session; anyone else the 403 page and nothing stored. */
   async function openSession(request: FastifyRequest, reply: FastifyReply, userId: string, via: "token" | "provider", done: () => FastifyReply): Promise<FastifyReply> {
+    if (!cookiesAllowed(request)) return needsHttps(reply);
     const value = randomSecret();
     const opened = await db.tx(async (tx) => {
       const { rowCount } = await tx.query(
@@ -187,6 +196,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
 
   /** The sign-in page, with a CSRF value from the pre-session cookie (kept when there is one, made otherwise). */
   function signInForm(request: FastifyRequest, reply: FastifyReply, status: number, errors?: Errors): FastifyReply {
+    if (!cookiesAllowed(request)) return needsHttps(reply);
     let pre = cookieValue(headerOf(request, "cookie"), nameFor(request, PRE));
     if (pre === undefined || !/^[A-Za-z0-9_-]{43}$/.test(pre)) {
       pre = randomSecret();

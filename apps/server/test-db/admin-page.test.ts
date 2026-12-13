@@ -4,6 +4,7 @@
  * audit trail, last-admin and self protections, the token shown once, stored limits and their sources, disabled accounts,
  * and that no page content ever reaches an admin response.
  */
+import { request as httpRequest } from "node:http";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AdminError, makeAdmin, removeAdmin, setDisabled } from "../src/admin.ts";
@@ -668,6 +669,19 @@ describe("the admin page behind a TLS proxy, without PUBLIC_URL", () => {
       const admin = await untrusted.user("Direct Admin");
       await makeAdmin(untrusted.db, admin.userId);
       expect((await signIn(untrusted, admin.token, "https")).session).toMatch(/^thoth_admin=.*SameSite=Strict$/);
+      // Rule 5: plain http from another machine (a LAN address) gets no cookie at all, only the "needs HTTPS" page.
+      // fetch() cannot set Host, so a plain request (as if reached at a LAN address).
+      const lan = await new Promise<{ status: number; cookies: string[]; text: string }>((done, fail) => {
+        const req = httpRequest(`${untrusted.url}/admin`, { headers: { host: "192.168.1.20:8080", accept: "text/html" } }, (res) => {
+          let text = "";
+          res.on("data", (c: Buffer) => (text += c.toString()));
+          res.on("end", () => done({ status: res.statusCode ?? 0, cookies: res.headers["set-cookie"] ?? [], text }));
+        });
+        req.on("error", fail);
+        req.end();
+      });
+      expect([lan.status, lan.cookies]).toEqual([403, []]);
+      expect(lan.text).toContain("The admin page needs HTTPS here");
     } finally {
       await untrusted.close();
     }
