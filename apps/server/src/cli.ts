@@ -26,6 +26,7 @@ import { AdminError, addMember, createToken, createUser, createWorkspace, makeAd
 import { ConfigError, loadConfig } from "./config.ts";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { createDatabase, isPglite, PGLITE_SCHEME, restorePglite, type PgliteDatabase } from "./db.ts";
 import { ApiError } from "./errors.ts";
 import { runMaintenance } from "./maintenance.ts";
@@ -113,7 +114,10 @@ async function main(argv: string[]): Promise<number> {
     if (process.env.DATABASE_URL && !process.env.DATABASE_URL.startsWith(PGLITE_SCHEME)) fail("restore is for a PGlite server; restore PostgreSQL with pg_restore (see docs/deploy/self-host.md)");
     const from = values.from ?? fail("--from is required");
     const into = values.into ?? fail("--into is required");
-    await restorePglite(into, new Blob([await readFile(from)]));
+    const archive = await readFile(from);
+    // PGlite reports a damaged archive as a blank TypeError from inside its stream; check it here for a clear message.
+    try { gunzipSync(archive); } catch { fail(`${from} is not a complete backup (the gzip data is damaged or cut short)`); }
+    await restorePglite(into, new Blob([archive]));
     console.log(`restored into ${into}; start the server with DATABASE_URL=pglite://${resolve(into)}`);
     return 0;
   }

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { gzipSync } from "node:zlib";
 import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -111,7 +112,10 @@ describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
     const broken = join(dir, "broken.tar.gz");
     await writeFile(broken, (await readFile(out)).subarray(0, 4096));
     const half = join(dir, "half");
-    expect((await cli(["restore", "--from", broken, "--into", half])).code).not.toBe(0);
+    expect((await cli(["restore", "--from", broken, "--into", half])).stderr).toMatch(/not a complete backup/);
+    const notBackup = join(dir, "not-a-backup.tar.gz");
+    await writeFile(notBackup, gzipSync("not a data folder"));
+    expect((await cli(["restore", "--from", notBackup, "--into", half])).code).not.toBe(0);
     expect(await readdir(half)).toEqual([]);
     expect((await cli(["restore", "--from", out, "--into", half])).code).toBe(0);
   });
