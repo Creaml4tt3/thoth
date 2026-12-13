@@ -140,10 +140,9 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
     app.get(path, async (request, reply) => {
       const s = await sessionOf(request);
       if (!s) return path === "/admin" ? signInForm(request, reply, 200) : see(reply, "/admin");
-      const sent = await render(request, reply, s);
-      // Shown once: the next page has no message.
+      // Shown once: cleared before this page is sent, so a quick next request never shows it again.
       if (s.flash !== null) await db.query("UPDATE admin_sessions SET flash = NULL WHERE session_hash = $1", [sha256Hex(s.value)]);
-      return sent;
+      return render(request, reply, s);
     });
   }
 
