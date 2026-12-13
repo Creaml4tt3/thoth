@@ -40,6 +40,12 @@ services:
       BLOB_DIR: /data/blobs
       HOST: 0.0.0.0
       PORT: "8080"
+      # The admin page at /admin (ADR-0065). Off by default until the release that finishes it.
+      ADMIN_PAGE: ${THOTH_ADMIN_PAGE:-off}
+      # Behind an https reverse proxy, set the address people use, e.g. THOTH_PUBLIC_URL=https://notes.example.org.
+      PUBLIC_URL: ${THOTH_PUBLIC_URL:-}
+      # true only when that proxy is the only way in: client IPs and https come from its X-Forwarded-* headers.
+      TRUST_PROXY: ${THOTH_TRUST_PROXY:-}
     ports:
       - "127.0.0.1:${THOTH_PORT:-8080}:8080"
     volumes:
