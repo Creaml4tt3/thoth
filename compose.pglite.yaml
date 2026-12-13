@@ -1,0 +1,45 @@
+# Thoth reference server with PGlite (ADR-0065): one container, one volume, no database password.
+# No checkout needed: download this file and run it.
+#
+#   docker compose -f compose.pglite.yaml up -d      # or: podman compose -f compose.pglite.yaml up -d
+#
+# The server listens on http://127.0.0.1:${THOTH_PORT:-8080}. PGlite is PostgreSQL inside the server process: one
+# server per data folder, writes one at a time. It suits a household or a small team; for more, or for several server
+# instances, use compose.yaml (PostgreSQL). Backup, restore and the first admin: docs/deploy/self-host.md.
+name: thoth-pglite
+
+services:
+  server:
+    # The published image; THOTH_VERSION pins a release. `up --build` builds this checkout instead.
+    image: ${THOTH_IMAGE:-ghcr.io/creaml4tt3/thoth-server:${THOTH_VERSION:-latest}}
+    build:
+      context: .
+      dockerfile: apps/server/Containerfile
+    restart: unless-stopped
+    # Stop gracefully, so PGlite closes its data folder cleanly.
+    stop_grace_period: 30s
+    environment:
+      DATABASE_URL: pglite:///data/db
+      BLOB_DIR: /data/blobs
+      HOST: 0.0.0.0
+      PORT: "8080"
+      # The admin page at /admin (ADR-0065). Off by default until the release that finishes it.
+      ADMIN_PAGE: ${THOTH_ADMIN_PAGE:-off}
+      # Behind an https reverse proxy, set the address people use, e.g. THOTH_PUBLIC_URL=https://notes.example.org.
+      PUBLIC_URL: ${THOTH_PUBLIC_URL:-}
+      # true only when that proxy is the only way in: client IPs and https come from its X-Forwarded-* headers.
+      TRUST_PROXY: ${THOTH_TRUST_PROXY:-}
+    ports:
+      - "127.0.0.1:${THOTH_PORT:-8080}:8080"
+    volumes:
+      # The database (/data/db), its lock file (/data/db.lock) and the attachments (/data/blobs): one volume.
+      - data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/v1/capabilities').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  data:

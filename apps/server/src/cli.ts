@@ -12,6 +12,8 @@
  *   node src/cli.ts make-admin --user <id>
  *   node src/cli.ts remove-admin --user <id>
  *   node src/cli.ts maintenance
+ *   node src/cli.ts backup --out <file>          (PGlite, server stopped)
+ *   node src/cli.ts restore --from <file> --into <folder>   (PGlite, server stopped)
  *   node src/cli.ts feedback list [--since <date | 7d | 12h>]
  *   node src/cli.ts feedback export --json [--since <date | 7d | 12h>]
  *
@@ -20,9 +22,12 @@
  */
 import { parseArgs } from "node:util";
 import { BACKFILL_BATCH_DEFAULT, BACKFILL_BATCH_MAX, backfillPageKind, backfillPageTags } from "./backfill.ts";
-import { AdminError, addMember, createToken, createUser, createWorkspace, makeAdmin, removeAdmin, revokeToken } from "./admin.ts";
+import { AdminError, addMember, createToken, createUser, createWorkspace, makeAdmin, removeAdmin, revokeToken, writeSecretFile } from "./admin.ts";
 import { ConfigError, loadConfig } from "./config.ts";
-import { createDatabase } from "./db.ts";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { createDatabase, isPglite, PGLITE_SCHEME, restorePglite, type PgliteDatabase } from "./db.ts";
 import { ApiError } from "./errors.ts";
 import { runMaintenance } from "./maintenance.ts";
 import { FsBlobStore, PgBlobStore } from "./blob.ts";
@@ -52,6 +57,11 @@ Commands:
                                                             (REVISION_RETENTION_DAYS), expired idempotency records, rate-limit
                                                             rows, sign-in rows, used admin setup links and feedback older than 90 days;
                                                             prints what was removed
+  backup --out <file>                                       PGlite only, with the server stopped: the whole database as one
+                                                            .tar.gz (mode 0600; it holds every workspace). Attachments in
+                                                            BLOB_DIR (BLOB_STORE=fs) are not in it: copy that folder too
+  restore --from <file> --into <folder>                     PGlite only: a backup into a new or empty data folder; then point
+                                                            DATABASE_URL at pglite://<folder> and start the server
   feedback list [--since <when>]                            feedback from users (ADR-0033), newest first; <when> is a date
                                                             (2026-10-27, or an ISO time) or an age (7d, 12h)
   feedback export --json [--since <when>]                   the same as a JSON array on stdout
@@ -87,6 +97,8 @@ async function main(argv: string[]): Promise<number> {
       since: { type: "string" },
       json: { type: "boolean" },
       "export-restricted": { type: "boolean" },
+      from: { type: "string" },
+      into: { type: "string" },
     },
     strict: true,
     allowPositionals: true,
@@ -96,13 +108,26 @@ async function main(argv: string[]): Promise<number> {
   if (positionals.length > 0) fail(`unexpected argument: ${positionals[0]}`);
   if (command === "feedback" && sub !== "list" && sub !== "export") fail("feedback needs a sub-command: list or export --json");
   const since = values.since === undefined ? undefined : sinceFrom(values.since);
+  // ADR-0065 rule 17. Restore opens no database of the environment: it writes a new folder.
+  if (command === "restore") {
+    // Same guard as backup: a PostgreSQL server would never read the folder this makes.
+    if (process.env.DATABASE_URL && !process.env.DATABASE_URL.startsWith(PGLITE_SCHEME)) fail("restore is for a PGlite server; restore PostgreSQL with pg_restore (see docs/deploy/self-host.md)");
+    const from = values.from ?? fail("--from is required");
+    const into = values.into ?? fail("--into is required");
+    const archive = await readFile(from);
+    // PGlite reports a damaged archive as a blank TypeError from inside its stream; check it here for a clear message.
+    try { gunzipSync(archive); } catch { fail(`${from} is not a complete backup (the gzip data is damaged or cut short)`); }
+    await restorePglite(into, new Blob([archive]));
+    console.log(`restored into ${into}; start the server with DATABASE_URL=pglite://${resolve(into)}`);
+    return 0;
+  }
   const url = process.env.DATABASE_URL;
   if (!url) throw new ConfigError("DATABASE_URL is required");
   // Quotas and retention come from the same environment and stored settings as the server (the profile applies here too).
   const config = loadConfig(process.env);
   const db = createDatabase(url, { max: 2 });
   try {
-    if (command !== "migrate") await new Settings(config, db, { info: () => undefined, warn: (o, m) => console.error(m ?? o), error: (o, m) => console.error(m ?? o) }).load();
+    if (command !== "migrate" && command !== "backup") await new Settings(config, db, { info: () => undefined, warn: (o, m) => console.error(m ?? o), error: (o, m) => console.error(m ?? o) }).load();
     switch (command) {
       case "migrate": {
         const result = await migrate(db);
@@ -182,6 +207,14 @@ async function main(argv: string[]): Promise<number> {
         const revoked = await db.tx((tx) => revokeToken(tx, tokenId));
         console.log(revoked ? "revoked" : "no active token with that ID");
         return revoked ? 0 : 1;
+      }
+      case "backup": {
+        const out = values.out ?? fail("--out is required");
+        if (!isPglite(db)) fail("backup is for a PGlite server; back up PostgreSQL with pg_dump (see docs/deploy/self-host.md)");
+        const backup = await (db as PgliteDatabase).dump();
+        await writeSecretFile(out, Buffer.from(await backup.arrayBuffer() as ArrayBuffer));
+        console.log(`wrote ${out}`);
+        return 0;
       }
       default:
         console.error(`unknown command: ${command}\n\n${USAGE}`);

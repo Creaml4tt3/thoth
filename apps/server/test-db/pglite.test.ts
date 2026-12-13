@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
+import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -78,6 +79,45 @@ describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
       await server.close();
     }
     expect((await cli(["migrate"])).stdout).toContain("up to date");
+  });
+
+  it("backup and restore (rule 17): one file, refused while a server runs, restored only into an empty folder", async () => {
+    const userId = (await cli(["create-user", "--name", "Backed Up"])).stdout.trim();
+    const out = join(dir, "backup.tar.gz");
+    const made = await cli(["backup", "--out", out]);
+    expect([made.code, made.stderr]).toEqual([0, ""]);
+    expect((await stat(out)).mode & 0o777).toBe(0o600);
+    // A second backup never overwrites the first.
+    expect((await cli(["backup", "--out", out])).stderr).toMatch(/already exists/);
+
+    const config = loadConfig({ DATABASE_URL: url, BLOB_DIR: join(dir, "blobs"), HOST: "127.0.0.1", PORT: "0", LOG_LEVEL: "silent" });
+    const server = await startServer(config);
+    try {
+      expect((await cli(["backup", "--out", join(dir, "busy.tar.gz")])).stderr).toMatch(/in use by process/);
+    } finally {
+      await server.close();
+    }
+
+    const into = join(dir, "restored");
+    const restored = await cli(["restore", "--from", out, "--into", into]);
+    expect([restored.code, restored.stderr]).toEqual([0, ""]);
+    const copy = createDatabase(`pglite://${into}`);
+    try {
+      expect((await copy.query<{ name: string }>("SELECT display_name AS name FROM users WHERE id = $1", [userId])).rows).toEqual([{ name: "Backed Up" }]);
+    } finally {
+      await copy.close();
+    }
+    expect((await cli(["restore", "--from", out, "--into", into])).stderr).toMatch(/not empty/);
+    // A broken backup leaves no half folder behind: the target stays empty, so a retry works.
+    const broken = join(dir, "broken.tar.gz");
+    await writeFile(broken, (await readFile(out)).subarray(0, 4096));
+    const half = join(dir, "half");
+    expect((await cli(["restore", "--from", broken, "--into", half])).stderr).toMatch(/not a complete backup/);
+    const notBackup = join(dir, "not-a-backup.tar.gz");
+    await writeFile(notBackup, gzipSync("not a data folder"));
+    expect((await cli(["restore", "--from", notBackup, "--into", half])).code).not.toBe(0);
+    expect(await readdir(half)).toEqual([]);
+    expect((await cli(["restore", "--from", out, "--into", half])).code).toBe(0);
   });
 
   it("a lock from another container (the same PID 1 in its own namespace) holds while its heartbeat is fresh", async () => {

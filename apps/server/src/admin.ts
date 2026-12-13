@@ -113,7 +113,7 @@ export async function revokeToken(db: Queryable, tokenId: string, options: Actor
  * Writes `contents` to `path` with mode 0600, atomically, refusing to overwrite an existing file.
  * The temporary file is created with 0600 from the start, so the secret is never readable by others.
  */
-export async function writeSecretFile(path: string, contents: string): Promise<void> {
+export async function writeSecretFile(path: string, contents: string | Uint8Array): Promise<void> {
   const target = resolve(path);
   const temp = join(dirname(target), `.${randomBytes(6).toString("hex")}.tmp`);
   const handle = await open(temp, "wx", 0o600);
