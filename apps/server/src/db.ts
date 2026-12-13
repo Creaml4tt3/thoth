@@ -1,4 +1,6 @@
-import { linkSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { hostname } from "node:os";
 import { resolve } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
@@ -94,14 +96,27 @@ function lockDataDir(dir: string): () => void {
   for (let attempt = 0; attempt < 2; attempt++) {
     // Written aside, then linked into place: the lock never exists without its PID (link fails if it exists).
     const temp = `${lock}.${process.pid}.tmp`;
-    writeFileSync(temp, String(process.pid));
+    writeFileSync(temp, `${process.pid} ${hostname()} ${INSTANCE}`);
     try {
       linkSync(temp, lock);
-      return () => rmSync(lock, { force: true });
+      // The heartbeat: another container cannot check our PID, so it reads the lock's age instead (`held`).
+      const beat = setInterval(() => {
+        try {
+          utimesSync(lock, new Date(), new Date());
+        } catch {
+          // Gone or unwritable: the next start says so.
+        }
+      }, LOCK_BEAT_MS);
+      beat.unref();
+      return () => {
+        clearInterval(beat);
+        rmSync(lock, { force: true });
+      };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const pid = Number(readFileSync(lock, "utf8").trim());
-      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && alive(pid)) throw new Error(`the PGlite data folder is in use by process ${pid} (${lock}); stop that server first`);
+      const [pidText = "", host, instance] = readFileSync(lock, "utf8").trim().split(" ");
+      const pid = Number(pidText);
+      if (held(lock, pid, host, instance)) throw new Error(`the PGlite data folder is in use by process ${pid}${host && host !== hostname() ? ` on ${host}` : ""} (${lock}); stop that server first`);
       // shortcut: two processes taking over the same stale lock in the same instant can both win; Node has no flock.
       // It needs a crash and two starts at once on one folder; use a native lock if that ever matters.
       rmSync(lock, { force: true });
@@ -110,6 +125,27 @@ function lockDataDir(dir: string): () => void {
     }
   }
   throw new Error(`could not lock the PGlite data folder (${lock})`);
+}
+
+/** This process, once: two containers both run as PID 1, so a PID alone cannot tell them apart. */
+const INSTANCE = randomBytes(8).toString("hex");
+
+/** The holder refreshes its lock this often; a lock not refreshed for LOCK_STALE_MS is a crashed holder's. */
+const LOCK_BEAT_MS = 10_000;
+const LOCK_STALE_MS = 60_000;
+
+/**
+ * Whether the lock's writer may still hold the folder. A lock with only a PID (an older server): by that PID. Ours:
+ * no. Another process on this host: while its PID runs. Otherwise (another container: the server and a `run --rm`
+ * command are both PID 1 in their own namespaces, so a PID says nothing): while its heartbeat is fresh.
+ */
+function held(lock: string, pid: number, host: string | undefined, instance: string | undefined): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (instance === undefined) return pid !== process.pid && alive(pid);
+  if (instance === INSTANCE) return false;
+  if (host === hostname() && pid !== process.pid) return alive(pid);
+  // shortcut: an event loop blocked for over a minute (a huge migration) lets its lock look stale; a native lock fixes that.
+  return Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS;
 }
 
 function alive(pid: number): boolean {
