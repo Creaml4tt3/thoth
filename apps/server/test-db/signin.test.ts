@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { setDisabled } from "../src/admin.ts";
 import { runMaintenance } from "../src/maintenance.ts";
 import { startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { startFakeGithub, startFakeIssuer, type FakeGithub, type FakeIssuer } from "./fakes.ts";
@@ -535,6 +536,16 @@ describe("refresh tokens", () => {
       expect((await refresh(t.refresh)).json.error).toBe("invalid_grant");
     } finally {
       await env.db.query("UPDATE users SET disabled_at = NULL WHERE id = $1", [t.userId]);
+    }
+  });
+
+  it("refreshes racing an admin disabling the account never deadlock: the disable wins or waits, never fails", async () => {
+    for (let round = 0; round < 5; round++) {
+      const t = await desktopTokens();
+      const results = await Promise.allSettled([refresh(t.refresh), setDisabled(env.db, t.userId, true), refresh(t.refresh)]);
+      expect(results[1], JSON.stringify(results[1])).toMatchObject({ status: "fulfilled", value: true });
+      for (const r of [results[0], results[2]]) expect(r.status).toBe("fulfilled");
+      await setDisabled(env.db, t.userId, false);
     }
   });
 

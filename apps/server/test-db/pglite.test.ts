@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -107,6 +107,13 @@ describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
       await copy.close();
     }
     expect((await cli(["restore", "--from", out, "--into", into])).stderr).toMatch(/not empty/);
+    // A broken backup leaves no half folder behind: the target stays empty, so a retry works.
+    const broken = join(dir, "broken.tar.gz");
+    await writeFile(broken, (await readFile(out)).subarray(0, 4096));
+    const half = join(dir, "half");
+    expect((await cli(["restore", "--from", broken, "--into", half])).code).not.toBe(0);
+    expect(await readdir(half)).toEqual([]);
+    expect((await cli(["restore", "--from", out, "--into", half])).code).toBe(0);
   });
 
   it("a lock from another container (the same PID 1 in its own namespace) holds while its heartbeat is fresh", async () => {
@@ -133,6 +140,21 @@ describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
     } finally {
       await db.close();
     }
+  });
+
+  it("of several processes taking over one stale lock at once, exactly one opens the folder", async () => {
+    const own = join(dir, "contended");
+    const old = new Date(Date.now() - 5 * 60_000);
+    // A crashed container's lock: a PID 1 that says nothing here, not refreshed for minutes.
+    await writeFile(`${own}.lock`, "1 gone-container 00000000deadbeef");
+    await utimes(`${own}.lock`, old, old);
+    // Opened, it keeps the folder for a while, so the others are refused rather than finding it free.
+    const opener = `import { createDatabase } from ${JSON.stringify(new URL("../src/db.ts", import.meta.url).pathname)};
+      try { const db = createDatabase(${JSON.stringify(`pglite://${own}`)}); await db.query("SELECT 1"); process.stdout.write("opened"); await new Promise((r) => setTimeout(r, 3000)); await db.close(); }
+      catch (e) { process.stdout.write("refused: " + e.message); }`;
+    const results = await Promise.all(Array.from({ length: 4 }, () => run(process.execPath, ["--input-type=module", "-e", opener]).then((r) => r.stdout, (e: { stdout: string }) => e.stdout)));
+    expect(results.filter((r) => r === "opened"), results.join(" | ")).toHaveLength(1);
+    expect(results.filter((r) => r.startsWith("refused: ") && r.includes("in use"))).toHaveLength(3);
   });
 
   it("serializes transactions: a statement outside waits for COMMIT and never sees the transaction half done", async () => {

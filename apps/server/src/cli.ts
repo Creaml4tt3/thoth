@@ -26,7 +26,7 @@ import { AdminError, addMember, createToken, createUser, createWorkspace, makeAd
 import { ConfigError, loadConfig } from "./config.ts";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { createDatabase, isPglite, restorePglite, type PgliteDatabase } from "./db.ts";
+import { createDatabase, isPglite, PGLITE_SCHEME, restorePglite, type PgliteDatabase } from "./db.ts";
 import { ApiError } from "./errors.ts";
 import { runMaintenance } from "./maintenance.ts";
 import { FsBlobStore, PgBlobStore } from "./blob.ts";
@@ -109,6 +109,8 @@ async function main(argv: string[]): Promise<number> {
   const since = values.since === undefined ? undefined : sinceFrom(values.since);
   // ADR-0065 rule 17. Restore opens no database of the environment: it writes a new folder.
   if (command === "restore") {
+    // Same guard as backup: a PostgreSQL server would never read the folder this makes.
+    if (process.env.DATABASE_URL && !process.env.DATABASE_URL.startsWith(PGLITE_SCHEME)) fail("restore is for a PGlite server; restore PostgreSQL with pg_restore (see docs/deploy/self-host.md)");
     const from = values.from ?? fail("--from is required");
     const into = values.into ?? fail("--into is required");
     await restorePglite(into, new Blob([await readFile(from)]));

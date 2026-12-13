@@ -1,4 +1,4 @@
-import { linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { resolve } from "node:path";
@@ -88,14 +88,16 @@ export function pgliteDir(url: string): string {
 const lockPathOf = (dir: string) => `${dir.replace(/\/+$/, "")}.lock`;
 
 /**
- * ADR-0065 rule 16: one process per data folder. The lock file holds the owner's PID; a lock left by a process that
- * no longer runs (a crash, `kill -9`) is taken over. Returns the release function.
+ * ADR-0065 rule 16: one process per data folder. The lock file holds the owner's PID, host name and instance ID, and
+ * the owner refreshes its mtime; a lock whose owner is gone (a crash, `kill -9`) is taken over. Returns the release
+ * function.
  */
 function lockDataDir(dir: string): () => void {
   const lock = lockPathOf(dir);
   for (let attempt = 0; attempt < 2; attempt++) {
-    // Written aside, then linked into place: the lock never exists without its PID (link fails if it exists).
-    const temp = `${lock}.${process.pid}.tmp`;
+    // Written aside under a name no other process uses (two containers are both PID 1), then linked into place: the
+    // lock never exists half written, and the link fails if a lock exists.
+    const temp = `${lock}.${INSTANCE}.tmp`;
     writeFileSync(temp, `${process.pid} ${hostname()} ${INSTANCE}`);
     try {
       linkSync(temp, lock);
@@ -117,9 +119,26 @@ function lockDataDir(dir: string): () => void {
       const [pidText = "", host, instance] = readFileSync(lock, "utf8").trim().split(" ");
       const pid = Number(pidText);
       if (held(lock, pid, host, instance)) throw new Error(`the PGlite data folder is in use by process ${pid}${host && host !== hostname() ? ` on ${host}` : ""} (${lock}); stop that server first`);
-      // shortcut: two processes taking over the same stale lock in the same instant can both win; Node has no flock.
-      // It needs a crash and two starts at once on one folder; use a native lock if that ever matters.
-      rmSync(lock, { force: true });
+      // A stale lock is moved aside, not deleted: rename is atomic, so of two starters taking it over at once only one
+      // moves it (the other's rename fails), and neither deletes a lock the winner has just linked.
+      const aside = `${lock}.${INSTANCE}.stale`;
+      try {
+        renameSync(lock, aside);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw error;
+      }
+      const moved = readFileSync(aside, "utf8").trim();
+      if (moved !== `${pidText} ${host ?? ""} ${instance ?? ""}`.trim()) {
+        // What moved is another starter's fresh lock, not the stale one read above: put it back and give way.
+        try {
+          linkSync(aside, lock);
+        } finally {
+          rmSync(aside, { force: true });
+        }
+        throw new Error(`the PGlite data folder is in use (${lock}); stop that server first`);
+      }
+      rmSync(aside, { force: true });
     } finally {
       rmSync(temp, { force: true });
     }
@@ -140,8 +159,7 @@ const LOCK_STALE_MS = 60_000;
  * command are both PID 1 in their own namespaces, so a PID says nothing): while its heartbeat is fresh.
  */
 function held(lock: string, pid: number, host: string | undefined, instance: string | undefined): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  if (instance === undefined) return pid !== process.pid && alive(pid);
+  if (!Number.isInteger(pid) || pid <= 0 || instance === undefined) return false;
   if (instance === INSTANCE) return false;
   if (host === hostname() && pid !== process.pid) return alive(pid);
   // shortcut: an event loop blocked for over a minute (a huge migration) lets its lock look stale; a native lock fixes that.
@@ -173,11 +191,24 @@ async function openPglite(dir: string, loadDataDir?: Blob): Promise<PGlite> {
  */
 export async function restorePglite(dir: string, backup: Blob): Promise<void> {
   mkdirSync(dir, { recursive: true });
-  if (readdirSync(dir).length > 0) throw new Error(`${dir} is not empty; restore into a new or empty folder`);
-  const unlock = lockDataDir(resolve(dir));
+  // The same path and lock as opening it: a server starting on this folder meanwhile is refused, and so is this.
+  const target = realpathSync(resolve(dir));
+  const unlock = lockDataDir(target);
+  // Unpacked and checked in a staging folder next to it, then moved into place: a bad backup leaves no half folder.
+  const staging = `${target}.restoring`;
   try {
-    await (await openPglite(dir, backup)).close();
+    if (readdirSync(target).length > 0) throw new Error(`${dir} is not empty; restore into a new or empty folder`);
+    rmSync(staging, { recursive: true, force: true });
+    const db = await openPglite(staging, backup);
+    try {
+      await db.query("SELECT count(*) FROM schema_migrations");
+    } finally {
+      await db.close();
+    }
+    rmSync(target, { recursive: true });
+    renameSync(staging, target);
   } finally {
+    rmSync(staging, { recursive: true, force: true });
     unlock();
   }
 }

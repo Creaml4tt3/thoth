@@ -65,8 +65,17 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
     throw error;
   }
   // ADR-0065 rule 4: while no account is a server admin, a one-time setup link. Made once this instance listens, so one
-  // that fails to start never replaces the link another instance logged.
-  if (config.adminPage) setup = await issueSetupLink(db);
+  // that fails to start never replaces the link another instance logged; if making it fails, this start fails whole.
+  if (config.adminPage) {
+    try {
+      setup = await issueSetupLink(db);
+    } catch (error) {
+      await app.close().catch(() => undefined);
+      await hub?.close();
+      await db.close();
+      throw error;
+    }
+  }
   let closed = false;
   const address = app.server.address();
   const port = typeof address === "object" && address ? address.port : config.port;
