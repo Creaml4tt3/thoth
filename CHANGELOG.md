@@ -14,6 +14,10 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 - Self-hosting with PGlite: `compose.pglite.yaml` runs the server in one container with one volume and no database password, and `node src/cli.ts backup` and `restore` save and bring back the whole database as one file. The guide covers choosing PGlite or PostgreSQL, the admin page (`ADMIN_PAGE=on`) and its first admin, `PUBLIC_URL` behind a proxy, and upgrading several servers.
 
+### Changed
+
+- Self-hosted servers no longer limit how often one IP address opens invite pages or joins (they were 60 and 20 per window); like the other limits, none applies until you set one. To keep the old limits, set `INVITE_OPENS_PER_IP=60` and `INVITE_ACCEPTS_PER_IP=20`. The trial keeps its limits.
+
 ## [0.16.0] - 2026-12-11
 
 ### Added
