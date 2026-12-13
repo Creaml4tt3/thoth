@@ -8,6 +8,12 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Added
+
+- Self-hosting with PGlite: `compose.pglite.yaml` runs the server in one container with one volume and no database password, and `node src/cli.ts backup` and `restore` save and bring back the whole database as one file. The guide covers choosing PGlite or PostgreSQL, the admin page (`ADMIN_PAGE=on`) and its first admin, `PUBLIC_URL` behind a proxy, and upgrading several servers.
+
 ## [0.16.0] - 2026-12-11
 
 ### Added

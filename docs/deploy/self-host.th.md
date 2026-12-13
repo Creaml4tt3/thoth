@@ -5,7 +5,8 @@
 <!-- repo-only:end -->
 
 เซิร์ฟเวอร์ Thoth เก็บเวิร์กสเปซที่แชร์กัน แอปเดสก์ท็อปใช้งานได้โดยไม่ต้องมีเซิร์ฟเวอร์ ต้องมีก็ต่อเมื่อจะทำงานกับคนอื่น
-เซิร์ฟเวอร์คือคอนเทนเนอร์หนึ่งตัว (Node.js 24) กับฐานข้อมูล PostgreSQL 14 ขึ้นไป ค่าตั้งทั้งหมดอยู่ใน
+เซิร์ฟเวอร์คือคอนเทนเนอร์หนึ่งตัว (Node.js 24) กับฐานข้อมูล จะเป็น PostgreSQL 14 ขึ้นไป หรือ PGlite ก็ได้ PGlite คือ
+PostgreSQL ที่รันอยู่ในโปรเซสของเซิร์ฟเวอร์เอง และเก็บข้อมูลไว้ในโฟลเดอร์ ค่าตั้งทั้งหมดอยู่ใน
 [`apps/server/README.md`](../../apps/server/README.md) (ภาษาอังกฤษ)
 
 ใช้ได้ทั้ง Docker และ Podman คำสั่งด้านล่างเขียนเป็น `docker compose` ถ้าใช้ Podman ให้พิมพ์ `podman compose` แทน
@@ -14,7 +15,8 @@
 
 | คุณมี | ใช้ | การลงชื่อเข้าใช้ |
 | --- | --- | --- |
-| ยังไม่มีอะไร หรืออยากลองก่อน | [`compose.yaml`](../../compose.yaml): เซิร์ฟเวอร์พร้อม PostgreSQL ของตัวเอง | โทเคนจาก admin CLI หรือผู้ให้บริการด้านล่าง |
+| ใช้ในบ้านหรือทีมเล็ก และอยากดูแลให้น้อยที่สุด | [`compose.pglite.yaml`](../../compose.pglite.yaml): คอนเทนเนอร์เดียว วอลุ่มเดียว ไม่มีรหัสผ่านฐานข้อมูล | โทเคนจาก admin CLI หรือผู้ให้บริการด้านล่าง |
+| ทีม หรืออยากขยายทีหลัง | [`compose.yaml`](../../compose.yaml): เซิร์ฟเวอร์พร้อม PostgreSQL ของตัวเอง | โทเคนจาก admin CLI หรือผู้ให้บริการด้านล่าง |
 | PostgreSQL ของคุณเอง (แบบ managed หรือไม่ก็ได้) และผู้ให้บริการ OpenID Connect | [`compose.external.yaml`](../../compose.external.yaml): เฉพาะเซิร์ฟเวอร์ | ผู้ให้บริการของคุณ (Keycloak, Authentik, Zitadel, Entra ID...), Google หรือ GitHub |
 | เครื่องที่มี Node.js และไม่ใช้คอนเทนเนอร์ | `node apps/server/src/main.ts` จากโค้ดที่โคลนมา | เหมือนข้างบน |
 
@@ -32,6 +34,46 @@
 
 ตั้ง `THOTH_VERSION=0.2.7` (ใน shell หรือในไฟล์ `.env` ข้างไฟล์ compose) เพื่อล็อกเวอร์ชัน ถ้าโคลนโค้ดมา
 `docker compose up --build -d` จะสร้างอิมเมจจากซอร์สแทน
+
+### PGlite หรือ PostgreSQL
+
+| | PGlite (`compose.pglite.yaml`) | PostgreSQL (`compose.yaml`, `compose.external.yaml`) |
+| --- | --- | --- |
+| รันที่ไหน | ในโปรเซสของเซิร์ฟเวอร์ `DATABASE_URL=pglite:///data/db` | เป็นเซิร์ฟเวอร์ของตัวเอง |
+| ต้องดูแล | วอลุ่มเดียว | ฐานข้อมูล รหัสผ่าน และวอลุ่มของมัน |
+| การเขียน | ทีละรายการ | หลายรายการพร้อมกัน |
+| จำนวนเซิร์ฟเวอร์ | หนึ่งตัวต่อโฟลเดอร์ข้อมูลเท่านั้น | กี่ตัวก็ได้ |
+| สำรองข้อมูล | `node src/cli.ts backup` (ด้านล่าง) | `pg_dump` |
+| เหมาะกับ | ใช้ในบ้านหรือทีมเล็ก | ทีมใหญ่ขึ้น หลายเซิร์ฟเวอร์ หรือฐานข้อมูลแบบ managed |
+
+SQL และ migration เหมือนกันทั้งสองแบบ **หนึ่งโฟลเดอร์ PGlite ต่อหนึ่งโปรเซส:** เซิร์ฟเวอร์จองโฟลเดอร์ไว้ด้วยไฟล์ล็อกข้าง ๆ
+(`/data/db.lock`) ถ้ามีเซิร์ฟเวอร์ตัวที่สองหรือคำสั่ง CLI มาเปิดโฟลเดอร์ระหว่างที่ตัวแรกรันอยู่ จะถูกปฏิเสธพร้อมข้อความ
+`the PGlite data folder is in use by process ...` ดังนั้นคำสั่ง CLI ทุกคำสั่งที่เปิดฐานข้อมูล (`migrate`, `create-user`,
+`make-admin`, `backup`...) ต้องรันตอนหยุดเซิร์ฟเวอร์ไว้ ตามตัวอย่างด้านล่าง การย้ายข้อมูลระหว่าง PGlite กับ PostgreSQL
+ต้อง dump แล้ว restore ซึ่งยังไม่มีเครื่องมือให้ จึงควรเลือกก่อนมีข้อมูล
+
+## แบบที่ 0: คอนเทนเนอร์เดียวด้วย PGlite
+
+ไม่ต้องโคลนโค้ด:
+
+```sh
+mkdir thoth && cd thoth
+curl -fsSLO https://raw.githubusercontent.com/Creaml4tt3/thoth/main/compose.pglite.yaml
+docker compose -f compose.pglite.yaml up -d
+curl http://127.0.0.1:8080/api/v1/capabilities      # เซิร์ฟเวอร์ตอบกลับ
+```
+
+ฐานข้อมูล ไฟล์ล็อก และไฟล์แนบ อยู่ในวอลุ่ม `data` (`/data`) ทั้งหมด ถ้าจะสร้างผู้ใช้และโทเคนด้วย CLI ให้หยุดเซิร์ฟเวอร์
+รันคำสั่งในคอนเทนเนอร์ชั่วคราว แล้วเปิดเซิร์ฟเวอร์ใหม่:
+
+```sh
+docker compose -f compose.pglite.yaml stop server
+docker compose -f compose.pglite.yaml run --rm server node src/cli.ts create-user --name "Ada"   # พิมพ์ user ID ออกมา
+docker compose -f compose.pglite.yaml up -d
+```
+
+หรือเปิดหน้าผู้ดูแล (ด้านล่าง) แล้วทำผ่านเบราว์เซอร์ระหว่างที่เซิร์ฟเวอร์รันอยู่ คำสั่งอื่นเหมือนแบบที่ 1 แค่เติม
+`-f compose.pglite.yaml` และใช้ `run --rm` แทน `exec`
 
 ## แบบที่ 1: เซิร์ฟเวอร์พร้อมฐานข้อมูล
 
@@ -85,8 +127,16 @@ docker compose -f compose.external.yaml up -d
 
 ## HTTPS
 
-เซิร์ฟเวอร์ใช้ HTTP ธรรมดาที่ `127.0.0.1:8080` ให้วาง reverse proxy ไว้ข้างหน้า และตั้ง `TRUST_PROXY=true` เพื่อให้การจำกัด
-ต่อ IP เห็นผู้ใช้จริง การอัปเดตสดใช้ server-sent events ซึ่งเซิร์ฟเวอร์ส่ง `X-Accel-Buffering: no` ให้ nginx อยู่แล้ว
+เซิร์ฟเวอร์ใช้ HTTP ธรรมดาที่ `127.0.0.1:8080` ให้วาง reverse proxy ไว้ข้างหน้า แล้วตั้งค่า:
+
+- `PUBLIC_URL=https://thoth.example.org` คือที่อยู่ที่ผู้ใช้เปิด ลิงก์แชร์ ลิงก์เชิญ การลงชื่อเข้าใช้ รวมถึงคุกกี้และการตรวจฟอร์มของ
+  หน้าผู้ดูแล ใช้ค่านี้
+- `TRUST_PROXY=true` เพื่อให้การจำกัดต่อ IP เห็นผู้ใช้จริง และให้หน้าผู้ดูแลเชื่อ `X-Forwarded-Proto: https` จากพร็อกซีเมื่อตั้งคุกกี้
+  ตั้งค่านี้เฉพาะเมื่อพร็อกซีของคุณเป็นทางเข้าทางเดียว
+
+ถ้าใช้ `compose.pglite.yaml` ให้ตั้ง `THOTH_PUBLIC_URL` ใน `.env` แทน ระบบจะส่งต่อเป็น `PUBLIC_URL` ให้
+
+การอัปเดตสดใช้ server-sent events ซึ่งเซิร์ฟเวอร์ส่ง `X-Accel-Buffering: no` ให้ nginx อยู่แล้ว
 ถ้าใช้ [Caddy](https://caddyserver.com) ซึ่งขอใบรับรองให้เอง:
 
 ```caddyfile
@@ -96,6 +146,28 @@ thoth.example.org {
 ```
 
 ถ้าใช้ nginx ให้ตั้ง `proxy_buffering off;` และ `proxy_read_timeout 1h;` สำหรับ `/api/v1/workspaces/*/events` (หรือทั้งเว็บ) ด้วย
+
+## หน้าผู้ดูแล
+
+`/admin` คือหน้าสำหรับผู้ดูแลเซิร์ฟเวอร์ จัดการผู้ใช้ (สร้าง ปิดใช้งาน ลบ ตั้งเป็นผู้ดูแล) เวิร์กสเปซ โทเคน ขีดจำกัดที่มีผลทันทีโดยไม่ต้อง
+รีสตาร์ต ฟีดแบ็ก และงานดูแลรายวัน การเป็นผู้ดูแลเซิร์ฟเวอร์ไม่ได้ทำให้เห็นเนื้อหาในเวิร์กสเปซ และหน้านี้ไม่แสดงข้อความในหน้าหรือไฟล์แนบเลย
+มีข้อยกเว้นข้อเดียว: ผู้ดูแลสร้างโทเคนให้บัญชีอื่นได้ และโทเคนนั้นอ่านได้ทุกอย่างที่บัญชีนั้นอ่านได้ หน้านี้จึงเตือนไว้ และบันทึก audit
+ว่าผู้ดูแลคนไหนสร้างให้ใคร
+
+ตอนนี้ปิดไว้เป็นค่าเริ่มต้น เปิดด้วย `ADMIN_PAGE=on` ในค่าตั้งของเซิร์ฟเวอร์ (ถ้าใช้ `compose.pglite.yaml` ให้ตั้ง
+`THOTH_ADMIN_PAGE=on` ใน `.env`) แล้วรีสตาร์ต ถ้าอยู่หลังพร็อกซี ให้ตั้ง `PUBLIC_URL` ก่อน (ดูหัวข้อ HTTPS)
+
+**ผู้ดูแลคนแรก** ทำได้สองทาง:
+
+- **ลิงก์ตั้งค่า** ระหว่างที่ยังไม่มีบัญชีไหนเป็นผู้ดูแล เซิร์ฟเวอร์จะเขียนลิงก์ใช้ครั้งเดียวลงล็อกตอนเริ่ม ที่ระดับ `warn`:
+  `docker compose logs server | grep "admin setup link"` เปิดลิงก์ภายในหนึ่งชั่วโมงแล้วลงชื่อเข้าใช้ หรือวางโทเคนของบัญชีที่จะให้เป็น
+  ผู้ดูแล ลิงก์ใช้ได้ครั้งเดียว และถ้ารีสตาร์ตระหว่างที่ยังไม่มีผู้ดูแล จะได้ลิงก์ใหม่
+- **CLI** `node src/cli.ts make-admin --user <user-id>` (ถ้าใช้ PGlite ให้รันตอนหยุดเซิร์ฟเวอร์:
+  `docker compose -f compose.pglite.yaml run --rm server node src/cli.ts make-admin --user <user-id>`)
+  `remove-admin` ใช้ถอนสิทธิ์ ผู้ดูแลคนสุดท้ายถอนไม่ได้
+
+ลงชื่อเข้าใช้ที่ `https://<เซิร์ฟเวอร์ของคุณ>/admin` ด้วยผู้ให้บริการลงชื่อเข้าใช้ หรือวางโทเคน เซสชันผู้ดูแลอยู่ได้หนึ่งชั่วโมง
+และเก็บในเบราว์เซอร์เป็นคุกกี้เท่านั้น
 
 ## งานดูแลรายวัน
 
@@ -123,6 +195,31 @@ docker compose exec -T server tar -C /data -xz < blobs-2026-10-29.tar.gz
 
 ไฟล์แนบเก็บตามค่าแฮชของเนื้อหา ดังนั้นถ้าสำรองไฟล์แนบหลังสำรองฐานข้อมูล จะได้ครบเสมอ
 
+**ถ้าใช้ PGlite** (`compose.pglite.yaml`) คำสั่ง `backup` จะเขียนฐานข้อมูลทั้งหมดเป็นไฟล์ `.tar.gz` ไฟล์เดียว (สิทธิ์ 0600)
+ไฟล์นี้มีทุกเวิร์กสเปซ จึงต้องเก็บให้ปลอดภัยเท่ากับตัวเซิร์ฟเวอร์ ต้องหยุดเซิร์ฟเวอร์ก่อน เพราะโฟลเดอร์ถูกล็อกระหว่างที่เซิร์ฟเวอร์รัน:
+
+```sh
+docker compose -f compose.pglite.yaml stop server
+docker compose -f compose.pglite.yaml run --rm server node src/cli.ts backup --out /data/thoth-$(date +%F).tar.gz
+docker compose -f compose.pglite.yaml run --rm server tar -C /data -cz blobs > blobs-$(date +%F).tar.gz
+docker compose -f compose.pglite.yaml up -d
+docker compose -f compose.pglite.yaml cp server:/data/thoth-$(date +%F).tar.gz .   # แล้วลบไฟล์ใน /data ทิ้ง
+```
+
+`restore` สร้างโฟลเดอร์ข้อมูลใหม่จากไฟล์สำรอง และไม่ยอมเขียนลงโฟลเดอร์ที่มีของอยู่แล้ว ให้กู้คืนไว้ข้างโฟลเดอร์เดิม แล้วสลับให้
+เซิร์ฟเวอร์ใช้โฟลเดอร์ใหม่:
+
+```sh
+docker compose -f compose.pglite.yaml stop server
+docker compose -f compose.pglite.yaml cp thoth-2026-12-13.tar.gz server:/data/
+docker compose -f compose.pglite.yaml run --rm server node src/cli.ts restore --from /data/thoth-2026-12-13.tar.gz --into /data/db-restored
+docker compose -f compose.pglite.yaml run --rm server sh -c 'mv /data/db /data/db-old && mv /data/db-restored /data/db'
+docker compose -f compose.pglite.yaml run --rm -T server tar -C /data -xz < blobs-2026-12-13.tar.gz
+docker compose -f compose.pglite.yaml up -d
+```
+
+เมื่อเซิร์ฟเวอร์ที่กู้คืนแล้วใช้งานได้ ค่อยลบ `/data/db-old` ทิ้ง
+
 ## อัปเกรด
 
 อ่าน[ประวัติเวอร์ชัน](../../CHANGELOG.th.md) สำรองข้อมูล แล้วรัน:
@@ -133,6 +230,10 @@ docker compose pull && docker compose up -d     # แบบที่ 2 ให้
 
 เซิร์ฟเวอร์จะ migrate ฐานข้อมูลให้ตอนเริ่ม (ทุก migration จนถึงตอนนี้เป็นแบบเพิ่มอย่างเดียว) ถ้าตั้ง `MIGRATE_ON_START=false`
 ให้รัน `node src/cli.ts migrate` ด้วย URL ตรงก่อน ถ้าล็อก `THOTH_VERSION` ไว้ เวอร์ชันจะขยับก็ต่อเมื่อคุณเปลี่ยนค่าเอง
+
+**ถ้ามีเซิร์ฟเวอร์มากกว่าหนึ่งตัว** (เฉพาะ PostgreSQL): migrate ก่อน แล้วเปลี่ยน**ทุกตัว**เป็นเวอร์ชันใหม่ จากนั้นจึงเริ่มใช้สิ่งที่
+เวอร์ชันนั้นเพิ่มมา ตัวที่ยังเป็นเวอร์ชันเก่าไม่รู้จักกฎใหม่ เช่น บัญชีที่ผู้ดูแลปิดใช้งานแล้วอาจยังใช้โทเคนกับตัวเก่าได้ อย่าปล่อยให้
+ตัวเก่ากับตัวใหม่ให้บริการพร้อมกัน
 
 ## เว็บแอปสำหรับเซิร์ฟเวอร์ของคุณ
 
