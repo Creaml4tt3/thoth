@@ -159,6 +159,10 @@ Apache-2.0; the unchanged reference server over the socket package):
     5 minutes, and each download is written to `audit_events`. Restore is not in the page: replacing a live
     database from a browser is too easy to get wrong. A CLI command restores the file into an empty data folder
     while the server is stopped (`loadDataDir`), and `docs/deploy/self-host.md` documents it.
+    *Built so far (step 5):* the CLI half, for the database only: `backup` writes the PGlite database as one
+    `.tar.gz`, and `restore` unpacks it into a staging folder and moves it in only once it opens. The attachments are
+    a second archive in the documented recipe. Still to build, as its own step: the button, and attachments inside
+    the one file.
 18. **The published compose file offers both.** The default stays PostgreSQL; a second file, `compose.pglite.yaml`,
     runs one container with one volume and no password.
 19. **Tests run on both.** The `test-db` suite runs against PostgreSQL and against PGlite. With PGlite, each test file
