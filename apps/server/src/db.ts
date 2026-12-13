@@ -94,7 +94,7 @@ const lockPathOf = (dir: string) => `${dir.replace(/\/+$/, "")}.lock`;
  */
 function lockDataDir(dir: string): () => void {
   const lock = lockPathOf(dir);
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     // Written aside under a name no other process uses (two containers are both PID 1), then linked into place: the
     // lock never exists half written, and the link fails if a lock exists.
     const temp = `${lock}.${INSTANCE}.tmp`;
@@ -116,34 +116,55 @@ function lockDataDir(dir: string): () => void {
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const [pidText = "", host, instance] = readFileSync(lock, "utf8").trim().split(" ");
-      const pid = Number(pidText);
-      if (held(lock, pid, host, instance)) throw new Error(`the PGlite data folder is in use by process ${pid}${host && host !== hostname() ? ` on ${host}` : ""} (${lock}); stop that server first`);
-      // A stale lock is moved aside, not deleted: rename is atomic, so of two starters taking it over at once only one
-      // moves it (the other's rename fails), and neither deletes a lock the winner has just linked.
-      const aside = `${lock}.${INSTANCE}.stale`;
+      const seen = readLock(lock);
+      if (seen === undefined) continue; // released meanwhile: try again
+      if (held(lock, seen.pid, seen.host, seen.instance)) throw inUse(lock, seen.pid, seen.host);
+      // Only the holder of `.takeover` deletes a lock, and only the stale one it read: a fresh lock is only ever
+      // made by link, which fails while any lock exists, so of several starters exactly one ends up holding.
+      const takeover = `${lock}.takeover`;
       try {
-        renameSync(lock, aside);
+        linkSync(temp, takeover);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-        throw error;
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        // shortcut: a starter that crashed mid-takeover leaves this file; it is cleared once old, by whoever comes next.
+        if (Date.now() - (mtimeOf(takeover) ?? Date.now()) > LOCK_STALE_MS) rmSync(takeover, { force: true });
+        throw inUse(lock);
       }
-      const moved = readFileSync(aside, "utf8").trim();
-      if (moved !== `${pidText} ${host ?? ""} ${instance ?? ""}`.trim()) {
-        // What moved is another starter's fresh lock, not the stale one read above: put it back and give way.
-        try {
-          linkSync(aside, lock);
-        } finally {
-          rmSync(aside, { force: true });
-        }
-        throw new Error(`the PGlite data folder is in use (${lock}); stop that server first`);
+      try {
+        const again = readLock(lock);
+        if (again !== undefined && again.raw === seen.raw) rmSync(lock, { force: true });
+      } finally {
+        rmSync(takeover, { force: true });
       }
-      rmSync(aside, { force: true });
     } finally {
       rmSync(temp, { force: true });
     }
   }
   throw new Error(`could not lock the PGlite data folder (${lock})`);
+}
+
+function readLock(lock: string): { raw: string; pid: number; host: string | undefined; instance: string | undefined } | undefined {
+  let raw: string;
+  try {
+    raw = readFileSync(lock, "utf8").trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  const [pidText = "", host, instance] = raw.split(" ");
+  return { raw, pid: Number(pidText), host, instance };
+}
+
+function mtimeOf(path: string): number | undefined {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
+function inUse(lock: string, pid?: number, host?: string): Error {
+  return new Error(`the PGlite data folder is in use${pid === undefined ? "" : ` by process ${pid}${host && host !== hostname() ? ` on ${host}` : ""}`} (${lock}); stop that server first`);
 }
 
 /** This process, once: two containers both run as PID 1, so a PID alone cannot tell them apart. */
