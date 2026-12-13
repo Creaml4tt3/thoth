@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
@@ -120,9 +120,24 @@ const BYTEA_OID = 17;
 const PGLITE_PARSERS = { [INT8_OID]: Number, [BYTEA_OID]: (x: string) => Buffer.from(x.slice(2), "hex") };
 
 /** Loaded on first use only: a PostgreSQL server (and the serverless bundle, which leaves PGlite out) never loads it. */
-async function openPglite(dir: string): Promise<PGlite> {
+async function openPglite(dir: string, loadDataDir?: Blob): Promise<PGlite> {
   const [{ PGlite }, { pg_trgm }] = await Promise.all([import("@electric-sql/pglite"), import("@electric-sql/pglite/contrib/pg_trgm")]);
-  return PGlite.create(dir, { extensions: { pg_trgm }, parsers: PGLITE_PARSERS });
+  return PGlite.create(dir, { extensions: { pg_trgm }, parsers: PGLITE_PARSERS, ...(loadDataDir ? { loadDataDir } : {}) });
+}
+
+/**
+ * ADR-0065 rule 17: a backup made by `dump()` into `dir`, which must be missing or empty, under the folder's lock (so
+ * not while a server holds it). The migrations the backup has are the ones it gets; the server applies newer ones.
+ */
+export async function restorePglite(dir: string, backup: Blob): Promise<void> {
+  mkdirSync(dir, { recursive: true });
+  if (readdirSync(dir).length > 0) throw new Error(`${dir} is not empty; restore into a new or empty folder`);
+  const unlock = lockDataDir(resolve(dir));
+  try {
+    await (await openPglite(dir, backup)).close();
+  } finally {
+    unlock();
+  }
 }
 
 const resultOf = <R>(r: { rows: unknown[]; rowCount?: number; affectedRows?: number }): QueryResult<R> => ({ rows: r.rows as R[], rowCount: r.rowCount ?? r.affectedRows ?? null });
@@ -132,6 +147,8 @@ export interface PgliteDatabase extends Database {
   readonly kind: "pglite";
   /** NOTIFY on `channel` reaches `callback` after the sending transaction commits (the change hub, rule 15). */
   listen(channel: string, callback: (payload: string) => void): Promise<() => Promise<void>>;
+  /** The whole data folder as one gzipped tar (`dumpDataDir`), taken between statements: writes wait meanwhile. */
+  dump(): Promise<Blob>;
 }
 
 export const isPglite = (db: Database): db is PgliteDatabase => db.kind === "pglite";
@@ -207,6 +224,7 @@ function openPgliteInstance(dir: string): PgliteDatabase {
         }
       }),
     session: (fn) => serial(() => fn(raw)),
+    dump: () => serial(async () => (await ready).dumpDataDir("gzip")),
     // Through the queue, so LISTEN never lands inside another request's open transaction.
     listen: (channel, callback) => serial(async () => (await ready).listen(channel, callback)),
     close: () => serial(async () => (await ready).close()).catch(() => undefined).finally(unlock),
