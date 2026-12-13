@@ -20,6 +20,14 @@ export async function touchUser(q: Queryable, userId: string): Promise<void> {
   await q.query("UPDATE users SET last_seen_at = now() WHERE id = $1 AND (last_seen_at IS NULL OR last_seen_at < now() - interval '1 hour')", [userId]);
 }
 
+/**
+ * The account exists and is not disabled, with its row locked for the grant (disabling takes FOR UPDATE and waits).
+ * NO KEY UPDATE, not SHARE: the grant then updates `last_seen_at`, and two grants each holding SHARE would deadlock there.
+ */
+async function activeAccount(tx: Queryable, userId: string): Promise<boolean> {
+  return ((await tx.query("SELECT 1 FROM users WHERE id = $1 AND disabled_at IS NULL AND deleted_at IS NULL FOR NO KEY UPDATE", [userId])).rowCount ?? 0) > 0;
+}
+
 /** Revokes a session and every access token of it. Refresh tokens die with it (they are checked against the session). */
 export async function revokeSession(q: Queryable, sessionId: string, reason: string): Promise<boolean> {
   const { rows } = await q.query<{ user_id: string }>("UPDATE sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL RETURNING user_id", [sessionId]);
@@ -71,6 +79,8 @@ export async function redeemCode(db: Database, config: SignInConfig, input: { co
     if (code.client_id !== input.clientId) return { ok: false, reason: "client mismatch" };
     if (code.redirect_uri !== input.redirectUri) return { ok: false, reason: "redirect_uri mismatch" };
     if (!pkceMatches(input.verifier, code.code_challenge)) return { ok: false, reason: "PKCE mismatch" };
+    // Disabled after the code was issued (ADR-0065 rule 6.2): no session. Locked, so a disable at the same moment waits.
+    if (!(await activeAccount(tx, code.user_id))) return { ok: false, reason: "account disabled" };
 
     const sessionId = opaqueId("ses");
     await tx.query("INSERT INTO sessions (id, user_id, client_id, provider, expires_at) VALUES ($1, $2, $3, $4, now() + make_interval(days => $5))", [sessionId, code.user_id, code.client_id, code.provider, config.sessionMaxDays]);
@@ -90,6 +100,11 @@ export async function redeemCode(db: Database, config: SignInConfig, input: { co
 export async function refreshSession(db: Database, config: SignInConfig, input: { refreshToken: string; clientId: ClientId }): Promise<GrantResult> {
   return db.tx(async (tx) => {
     const hash = sha256Hex(input.refreshToken);
+    // The account's row first, as disabling it does (user, then its sessions): the two never wait on each other in a
+    // circle. Unlocked lookup of whose token it is; everything is re-read under the locks below.
+    const owner = (await tx.query<{ user_id: string }>("SELECT s.user_id FROM refresh_tokens r JOIN sessions s ON s.id = r.session_id WHERE r.token_hash = $1", [hash])).rows[0];
+    if (!owner) return { ok: false, reason: "unknown refresh token" };
+    const active = await activeAccount(tx, owner.user_id);
     const { rows } = await tx.query<{ session_id: string; user_id: string; client_id: string; used: boolean; token_live: boolean; session_live: boolean }>(
       `SELECT r.session_id, s.user_id, s.client_id, r.used_at IS NOT NULL AS used, r.expires_at > now() AS token_live,
               (s.revoked_at IS NULL AND s.expires_at > now()) AS session_live
@@ -108,6 +123,7 @@ export async function refreshSession(db: Database, config: SignInConfig, input: 
     }
     if (!row.session_live) return { ok: false, reason: "session revoked or expired" };
     if (!row.token_live) return { ok: false, reason: "refresh token expired" };
+    if (!active) return { ok: false, reason: "account disabled" };
     await tx.query("UPDATE refresh_tokens SET used_at = now() WHERE token_hash = $1", [hash]);
     const tokens = await issueTokens(tx, config, { id: row.session_id, userId: row.user_id, clientId: row.client_id });
     await touchUser(tx, row.user_id);

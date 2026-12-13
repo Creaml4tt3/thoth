@@ -4,10 +4,12 @@
  * logged once, single use, expiring, refused once an admin exists, used with a pasted token or through the broker.
  */
 import { createHash } from "node:crypto";
+import { createServer, type AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AdminError, makeAdmin, removeAdmin } from "../src/admin.ts";
 import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
 import { startTestEnv, type TestEnv } from "./helpers.ts";
+import { startServer } from "../src/server.ts";
 
 const sha256Hex = (v: string) => createHash("sha256").update(v).digest("hex");
 const PUBLIC_URL = "https://api.thoth.test";
@@ -78,6 +80,25 @@ describe("migration 022 and the admin CLI helpers", () => {
     await expect(env.db.query("INSERT INTO admin_setup_tokens (id, token_hash, expires_at) VALUES ('ast_x', 'not-a-hash', now())")).rejects.toThrow();
   });
 
+  it("a setup link that cannot be made fails the start whole: nothing is left listening", async () => {
+    await env.db.query("ALTER TABLE admin_setup_tokens RENAME TO admin_setup_tokens_away");
+    try {
+      // A free port, so we can tell afterwards that nothing holds it.
+      const port = await new Promise<number>((done) => {
+        const probe = createServer().listen(0, "127.0.0.1", () => {
+          const p = (probe.address() as AddressInfo).port;
+          probe.close(() => done(p));
+        });
+      });
+      await expect(startServer({ ...env.config, adminPage: true, port })).rejects.toThrow(/admin_setup_tokens/);
+      await new Promise<void>((done, fail) => {
+        const again = createServer().once("error", fail).listen(port, "127.0.0.1", () => again.close(() => done()));
+      });
+    } finally {
+      await env.db.query("ALTER TABLE admin_setup_tokens_away RENAME TO admin_setup_tokens");
+    }
+  });
+
   it("ADMIN_PAGE off (the default): no setup link is made or logged, and /admin/setup is 404 like any unknown route", async () => {
     expect(env.config.adminPage).toBe(false);
     expect(logLines.join("\n")).not.toContain("/admin/setup");
@@ -104,6 +125,10 @@ describe("migration 022 and the admin CLI helpers", () => {
     expect(await auditOf(env, "admin.removed")).toEqual([{ actor_id: null, detail: { userId: a.userId, via: "cli" } }]);
 
     await expect(makeAdmin(env.db, "usr_nobody")).rejects.toThrow(new AdminError("no such user"));
+    // A disabled account cannot sign in, so it is not made an admin.
+    const c = await env.user("Cid");
+    await env.db.query("UPDATE users SET disabled_at = now() WHERE id = $1", [c.userId]);
+    await expect(makeAdmin(env.db, c.userId)).rejects.toThrow(new AdminError("this account is disabled; enable it first"));
     await expect(removeAdmin(env.db, "usr_nobody")).rejects.toThrow(new AdminError("no such user"));
     await env.db.query("UPDATE users SET is_server_admin = false");
   });
@@ -214,6 +239,16 @@ describe("the setup link (ADMIN_PAGE=on)", () => {
     await env.restart();
     expect(logLines.slice(before).join("\n")).not.toContain("/admin/setup/thoth_setup_");
     expect((await env.db.query("SELECT 1 FROM admin_setup_tokens WHERE used_at IS NULL")).rowCount).toBe(0);
+  });
+
+  it("an admin who is disabled does not count: a restart still logs a link, and it cannot make a disabled account the admin", async () => {
+    const old = await env.user("Old Admin");
+    await env.db.query("UPDATE users SET is_server_admin = false");
+    await env.db.query("UPDATE users SET is_server_admin = true, disabled_at = now() WHERE id = $1", [old.userId]);
+    const before = logLines.length;
+    await env.restart();
+    expect(logLines.slice(before).filter((l) => LINK.test(l))).toHaveLength(1);
+    await env.db.query("UPDATE users SET is_server_admin = false, disabled_at = NULL WHERE id = $1", [old.userId]);
   });
 
   it("a live link stops working once an admin is made some other way (make-admin)", async () => {

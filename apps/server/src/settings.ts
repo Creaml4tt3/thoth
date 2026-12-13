@@ -1,6 +1,7 @@
 import type { Logger } from "./changes.ts";
 import { ConfigError, DEFAULT_CAPABILITIES, limitsFrom, STORED_SETTINGS, SWITCHES, type ServerConfig, type StoredSetting } from "./config.ts";
 import type { Database } from "./db.ts";
+import { audit } from "./http.ts";
 
 /** ADR-0065 rule 11: each instance re-reads `server_settings` at most this often, and at once after its own save. */
 export const SETTINGS_REFRESH_MS = 30_000;
@@ -64,18 +65,25 @@ export class Settings {
     const rows = await this.#rows();
     rows.set(key, value);
     limitsFrom({ ...this.#config.storedEnv, ...Object.fromEntries(rows) }, this.#config.profile);
-    await this.#db.query(
-      `INSERT INTO server_settings (key, value, updated_by) VALUES ($1, to_jsonb($2::text), $3)
-       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by`,
-      [key, value, actorId],
-    );
+    // The change and its audit event commit together (ADR-0065 rule 7). Limits and switches are not secret.
+    await this.#db.tx(async (tx) => {
+      await tx.query(
+        `INSERT INTO server_settings (key, value, updated_by) VALUES ($1, to_jsonb($2::text), $3)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by`,
+        [key, value, actorId],
+      );
+      await audit(tx, { actorId, action: "setting.saved", detail: { key, value } });
+    });
     await this.load();
   }
 
   /** Deletes the saved value, so the environment or profile default applies again. */
-  async reset(key: string): Promise<void> {
+  async reset(key: string, actorId: string | null = null): Promise<void> {
     if (!isStored(key)) throw new ConfigError(`${key} is not a stored setting`);
-    await this.#db.query("DELETE FROM server_settings WHERE key = $1", [key]);
+    await this.#db.tx(async (tx) => {
+      await tx.query("DELETE FROM server_settings WHERE key = $1", [key]);
+      await audit(tx, { actorId, action: "setting.reset", detail: { key } });
+    });
     await this.load();
   }
 
@@ -95,8 +103,17 @@ export class Settings {
     const { profile, storedEnv } = this.#config;
     const env: Partial<Record<string, string>> = { ...storedEnv };
     const used = new Set<StoredSetting>();
-    for (const [key, value] of rows) {
-      // A value that no longer parses (the environment changed under it) is skipped, never a stopped server.
+    // Saved together, so checked together first: a pair like a Markdown limit and the transfer limit above it holds
+    // only as a pair, whatever order the keys come in.
+    try {
+      limitsFrom({ ...env, ...Object.fromEntries(rows) }, profile);
+      Object.assign(env, Object.fromEntries(rows));
+      for (const key of rows.keys()) used.add(key);
+    } catch {
+      // Some value no longer parses (the environment changed under it): one at a time, the bad ones skipped.
+    }
+    if (used.size < rows.size) for (const [key, value] of rows) {
+      // A value that no longer parses is skipped, never a stopped server.
       try {
         limitsFrom({ ...env, [key]: value }, profile);
         env[key] = value;

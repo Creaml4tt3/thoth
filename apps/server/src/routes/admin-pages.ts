@@ -4,7 +4,7 @@ import { AdminError, createUser, createWorkspaceIn, makeAdmin, removeAdmin, revo
 import { ADMIN_HEADERS, feedbackPage, limitsPage, maintenancePage, messagePage, notFoundPage, overviewPage, signInPage, signedInPage, tokensPage, usersPage, workspacesPage, type Errors, type Flash } from "../admin-page/html.ts";
 import { limitRows } from "../admin-page/limits.ts";
 import { generateToken } from "../auth.ts";
-import { ConfigError, STORED_SETTINGS, type StoredSetting } from "../config.ts";
+import { ConfigError, isLoopbackHost, STORED_SETTINGS, type StoredSetting } from "../config.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../errors.ts";
 import { listFeedback } from "../feedback.ts";
@@ -68,10 +68,27 @@ class FormError extends Error {
 export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages {
   const { db, config, settings } = deps;
   let broker: SignInBroker | undefined;
-  const secure = (config.signIn?.publicUrl ?? config.publicUrl)?.startsWith("https:") ?? false;
-  // `__Host-` needs Path=/; this cookie stays on /admin, so `__Secure-` is the strongest prefix it can have.
-  const cookieName = secure ? "__Secure-thoth_admin" : "thoth_admin";
-  const cookie = (value: string, maxAge: number) => `${cookieName}=${value}; Max-Age=${maxAge}; Path=/admin; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}`;
+  const httpsUrl = (config.signIn?.publicUrl ?? config.publicUrl)?.startsWith("https:") ?? false;
+  /**
+   * Secure on an https PUBLIC_URL, or behind a TLS proxy that says the browser used https: `x-forwarded-proto` is
+   * trusted only with TRUST_PROXY, like the client address (the last value is the one our proxy set).
+   */
+  const secureFor = (request: FastifyRequest) => httpsUrl || (config.trustProxy && headerOf(request, "x-forwarded-proto")?.split(",").at(-1)?.trim().toLowerCase() === "https");
+  // `__Host-` needs Path=/; these cookies stay on /admin, so `__Secure-` is the strongest prefix they can have.
+  const nameFor = (request: FastifyRequest, base: string) => (secureFor(request) ? `__Secure-${base}` : base);
+  const cookieOf = (request: FastifyRequest, base: string, value: string, maxAge: number) =>
+    `${nameFor(request, base)}=${value}; Max-Age=${maxAge}; Path=/admin; HttpOnly; SameSite=Strict${secureFor(request) ? "; Secure" : ""}`;
+  const cookie = (request: FastifyRequest, value: string, maxAge: number) => cookieOf(request, "thoth_admin", value, maxAge);
+  /** ADR-0065 rule 5: plain http only on loopback. Elsewhere, no admin cookie goes out without Secure. */
+  const cookiesAllowed = (request: FastifyRequest) => {
+    if (secureFor(request)) return true;
+    const host = headerOf(request, "host");
+    return host !== undefined && URL.canParse(`http://${host}`) && isLoopbackHost(new URL(`http://${host}`).hostname);
+  };
+  const needsHttps = (reply: FastifyReply) =>
+    html(reply, 403, messagePage("The admin page needs HTTPS here", "Open it over HTTPS (set PUBLIC_URL to the https address, or TRUST_PROXY=true behind your TLS proxy), or from this machine at http://127.0.0.1."));
+  /** Before a session: the sign-in form's CSRF value comes from this cookie (double submit), so a token form posted from elsewhere fails. */
+  const PRE = "thoth_admin_signin";
   const formOptions = { bodyLimit: FORM_LIMIT };
 
   function html(reply: FastifyReply, status: number, body: string): FastifyReply {
@@ -86,7 +103,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   // ------------------------------------------------------------------ sessions
 
   async function sessionOf(request: FastifyRequest): Promise<Session | null> {
-    const value = cookieValue(headerOf(request, "cookie"), cookieName);
+    const value = cookieValue(headerOf(request, "cookie"), nameFor(request, "thoth_admin"));
     if (value === undefined) return null;
     const { rows } = await db.query<{ user_id: string; display_name: string; flash: string | null }>(
       `SELECT s.user_id, u.display_name, s.flash FROM admin_sessions s JOIN users u ON u.id = s.user_id
@@ -107,7 +124,8 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   }
 
   /** A server admin who is not disabled gets a session; anyone else the 403 page and nothing stored. */
-  async function openSession(reply: FastifyReply, userId: string, via: "token" | "provider", done: () => FastifyReply): Promise<FastifyReply> {
+  async function openSession(request: FastifyRequest, reply: FastifyReply, userId: string, via: "token" | "provider", done: () => FastifyReply): Promise<FastifyReply> {
+    if (!cookiesAllowed(request)) return needsHttps(reply);
     const value = randomSecret();
     const opened = await db.tx(async (tx) => {
       const { rowCount } = await tx.query(
@@ -120,7 +138,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
       return true;
     });
     if (!opened) return html(reply, 403, messagePage("This account is not a server admin", "Only server admins can open these pages. Ask an admin of this server to make your account one."));
-    reply.header("set-cookie", cookie(value, ADMIN_SESSION_TTL_SECONDS));
+    reply.header("set-cookie", [cookie(request, value, ADMIN_SESSION_TTL_SECONDS), cookieOf(request, PRE, "", 0)]);
     return done();
   }
 
@@ -130,11 +148,10 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   function section(path: string, render: (request: FastifyRequest, reply: FastifyReply, s: Session) => Promise<FastifyReply>) {
     app.get(path, async (request, reply) => {
       const s = await sessionOf(request);
-      if (!s) return path === "/admin" ? html(reply, 200, signInPage({ providers: providers() })) : see(reply, "/admin");
-      const sent = await render(request, reply, s);
-      // Shown once: the next page has no message.
+      if (!s) return path === "/admin" ? signInForm(request, reply, 200) : see(reply, "/admin");
+      // Shown once: cleared before this page is sent, so a quick next request never shows it again.
       if (s.flash !== null) await db.query("UPDATE admin_sessions SET flash = NULL WHERE session_hash = $1", [sha256Hex(s.value)]);
-      return sent;
+      return render(request, reply, s);
     });
   }
 
@@ -177,20 +194,34 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
     return reply;
   });
 
+  /** The sign-in page, with a CSRF value from the pre-session cookie (kept when there is one, made otherwise). */
+  function signInForm(request: FastifyRequest, reply: FastifyReply, status: number, errors?: Errors): FastifyReply {
+    if (!cookiesAllowed(request)) return needsHttps(reply);
+    let pre = cookieValue(headerOf(request, "cookie"), nameFor(request, PRE));
+    if (pre === undefined || !/^[A-Za-z0-9_-]{43}$/.test(pre)) {
+      pre = randomSecret();
+      reply.header("set-cookie", cookieOf(request, PRE, pre, ADMIN_SESSION_TTL_SECONDS));
+    }
+    return html(reply, status, signInPage({ providers: providers(), csrf: adminCsrfFor(pre), ...(errors ? { errors } : {}) }));
+  }
+
   app.post("/admin/sign-in", formOptions, async (request, reply) => {
     if (!sameOrigin(request, config)) return forbidden(reply);
     const form = formOf(request);
+    const pre = cookieValue(headerOf(request, "cookie"), nameFor(request, PRE));
+    const csrf = form?.getAll("csrf");
+    if (pre === undefined || csrf?.length !== 1 || !safeEqual(csrf[0]!, adminCsrfFor(pre))) return forbidden(reply);
     const token = form ? one(form, "token") : "";
     // The same lookup as an API request with this token (live, unrevoked, unexpired, account not disabled). Never stored.
     const principal = token === "" ? null : await deps.authenticator.authenticate({ headers: { authorization: `Bearer ${token}` } });
-    if (principal === null) return html(reply, 401, signInPage({ providers: providers(), errors: { token: "This token does not work: it may be mistyped, revoked or expired, or its account disabled." } }));
-    return openSession(reply, principal.id, "token", () => see(reply, "/admin"));
+    if (principal === null) return signInForm(request, reply, 401, { token: "This token does not work: it may be mistyped, revoked or expired, or its account disabled." });
+    return openSession(request, reply, principal.id, "token", () => see(reply, "/admin"));
   });
 
-  change("/admin/sign-out", async (_request, reply, s) => {
+  change("/admin/sign-out", async (request, reply, s) => {
     await db.query("DELETE FROM admin_sessions WHERE session_hash = $1", [sha256Hex(s.value)]);
     await audit(db, { actorId: s.userId, action: "admin.signed_out" });
-    reply.header("set-cookie", cookie("", 0));
+    reply.header("set-cookie", cookie(request, "", 0));
     return see(reply, "/admin");
   });
 
@@ -392,13 +423,13 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
     if ([...values.label].length > 200) return refuse("token-label", "Use at most 200 characters.");
     if (values.days !== "" && (!/^\d{1,4}$/.test(values.days) || Number(values.days) < 1 || Number(values.days) > 3650)) return refuse("token-days", "Enter a whole number from 1 to 3650, or leave it empty.");
     const token = generateToken();
-    const { tokenId } = await storeToken(db, token, { userId: values.user, ...(values.label ? { label: values.label } : {}), ...(values.days ? { expiresInDays: Number(values.days) } : {}) }, { actorId: s.userId });
+    const { tokenId } = await db.tx((tx) => storeToken(tx, token, { userId: values.user, ...(values.label ? { label: values.label } : {}), ...(values.days ? { expiresInDays: Number(values.days) } : {}) }, { actorId: s.userId }));
     // Not a redirect: the token is in this answer only (no-store), and nowhere else.
     return renderTokens(request, reply, s, 201, { created: { token, tokenId, ownerId: values.user } });
   });
 
   change<{ tokenId: string }>("/admin/tokens/:tokenId/revoke", async (request, reply, s) => {
-    const revoked = await revokeToken(db, request.params.tokenId, { actorId: s.userId });
+    const revoked = await db.tx((tx) => revokeToken(tx, request.params.tokenId, { actorId: s.userId }));
     if (!revoked) return renderTokens(request, reply, s, 404, { errors: { alert: "That token does not exist or is already revoked." } });
     await setFlash(s, { message: `Revoked ${request.params.tokenId}.` });
     return see(reply, "/admin/tokens");
@@ -426,8 +457,6 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
       if (error instanceof ConfigError) return renderLimits(reply, s, 422, { [`limit-${key}`]: error.message }, { [key]: value });
       throw error;
     }
-    // Stored settings are limits and switches, none of them secret: the value goes in the audit trail.
-    await audit(db, { actorId: s.userId, action: "setting.saved", detail: { key, value } });
     await setFlash(s, { message: `Saved ${key} = ${value}.` });
     return see(reply, "/admin/limits");
   });
@@ -435,8 +464,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   change<{ key: string }>("/admin/limits/:key/reset", async (request, reply, s) => {
     const { key } = request.params;
     if (!isStored(key)) return html(reply, 404, notFoundPage());
-    await settings.reset(key);
-    await audit(db, { actorId: s.userId, action: "setting.reset", detail: { key } });
+    await settings.reset(key, s.userId);
     await setFlash(s, { message: `Reset ${key}; the default applies again.` });
     return see(reply, "/admin/limits");
   });
@@ -478,8 +506,8 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
     useBroker(next) {
       broker = next;
     },
-    signedIn(_request, reply, account) {
-      return openSession(reply, account.userId, "provider", () => html(reply, 200, signedInPage()));
+    signedIn(request, reply, account) {
+      return openSession(request, reply, account.userId, "provider", () => html(reply, 200, signedInPage()));
     },
   };
 }

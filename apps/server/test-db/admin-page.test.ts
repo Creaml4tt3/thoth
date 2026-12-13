@@ -4,9 +4,10 @@
  * audit trail, last-admin and self protections, the token shown once, stored limits and their sources, disabled accounts,
  * and that no page content ever reaches an admin response.
  */
+import { request as httpRequest } from "node:http";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AdminError, makeAdmin, setDisabled } from "../src/admin.ts";
+import { AdminError, makeAdmin, removeAdmin, setDisabled } from "../src/admin.ts";
 import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
 import { startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { createPage, uploadAttachment } from "./support.ts";
@@ -79,6 +80,7 @@ class Browser {
   }
   /** Signs in with a pasted token and loads the overview (and its CSRF value). */
   async signIn(token: string): Promise<Page> {
+    await this.get("/admin");
     const res = await this.post("/admin/sign-in", { token });
     expect(res.status, res.text).toBe(303);
     expect(res.location).toBe("/admin");
@@ -170,6 +172,12 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
   beforeEach(() => issuer.reset());
 
   const browser = () => new Browser(() => env);
+  /** A browser that has loaded the sign-in form (its CSRF cookie and value). */
+  const atForm = async () => {
+    const b = browser();
+    await b.get("/admin");
+    return b;
+  };
   const signedIn = async (who: TestPrincipal = admin) => {
     const b = browser();
     await b.signIn(who.token);
@@ -189,10 +197,12 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
   });
 
   it("a pasted admin token opens a session: random cookie (HttpOnly, SameSite=Strict, Path=/admin, Secure), only its SHA-256 stored, for an hour", async () => {
-    const b = browser();
+    const b = await atForm();
     const res = await b.post("/admin/sign-in", { token: admin.token });
     expect([res.status, res.location]).toEqual([303, "/admin"]);
-    expect(res.setCookies).toHaveLength(1);
+    // The session cookie, and the sign-in form's cookie cleared.
+    expect(res.setCookies).toHaveLength(2);
+    expect(res.setCookies[1]).toMatch(/^__Secure-thoth_admin_signin=; Max-Age=0;/);
     const match = new RegExp(`^${COOKIE}=([A-Za-z0-9_-]{43}); Max-Age=3600; Path=/admin; HttpOnly; SameSite=Strict; Secure$`).exec(res.setCookies[0]!);
     expect(match, res.setCookies[0]).not.toBeNull();
     const value = match![1]!;
@@ -210,13 +220,13 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
   it("a non-admin's token is 403 with no session; a bad or disabled admin's token is refused at the form", async () => {
     const bea = await env.user("Bea Plain");
     const before = await count(env, "SELECT count(*) AS n FROM admin_sessions");
-    const refused = await browser().post("/admin/sign-in", { token: bea.token });
+    const refused = await (await atForm()).post("/admin/sign-in", { token: bea.token });
     expect(refused.status).toBe(403);
     expect(refused.setCookies).toEqual([]);
     expect(refused.text).toContain("This account is not a server admin");
     for (const [name, value] of Object.entries(HEADERS)) expect(refused.headers.get(name), name).toBe(value);
 
-    const bad = await browser().post("/admin/sign-in", { token: "thoth_pat_not-a-real-token-at-all" });
+    const bad = await (await atForm()).post("/admin/sign-in", { token: "thoth_pat_not-a-real-token-at-all" });
     expect(bad.status).toBe(401);
     expect(bad.text).toContain('aria-describedby="token-error token-hint"');
     expect(bad.text).toContain('id="token-error"');
@@ -227,9 +237,12 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     await env.db.query("UPDATE users SET disabled_at = now() WHERE id = $1", [cy.userId]);
     // Every request re-checks the account: the open session stops at once.
     expect((await session.get("/admin/users")).status).toBe(303);
-    expect((await browser().post("/admin/sign-in", { token: cy.token })).status).toBe(401);
+    expect((await (await atForm()).post("/admin/sign-in", { token: cy.token })).status).toBe(401);
     // A wrong Origin never reaches the lookup.
-    expect((await browser().post("/admin/sign-in", { token: admin.token }, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await (await atForm()).post("/admin/sign-in", { token: admin.token }, { origin: "https://evil.example" })).status).toBe(403);
+    // ADR-0065 rule 2: the token form carries a CSRF value too; without the form's cookie, or with a wrong value, 403.
+    expect((await browser().post("/admin/sign-in", { token: admin.token })).status).toBe(403);
+    expect((await (await atForm()).post("/admin/sign-in", { token: admin.token, csrf: "0".repeat(64) })).status).toBe(403);
     expect(await count(env, "SELECT count(*) AS n FROM admin_sessions")).toBe(before + 1);
   });
 
@@ -284,6 +297,12 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     await makeAdmin(env.db, dee.userId);
     const d = await signedIn(dee);
     await env.db.query("UPDATE users SET is_server_admin = false WHERE id = $1", [dee.userId]);
+    expect((await d.get("/admin")).text).toContain("Sign in to the server admin");
+    // Removed with remove-admin, the session row goes too: granted again, the old cookie opens nothing.
+    await env.db.query("UPDATE users SET is_server_admin = true WHERE id = $1", [dee.userId]);
+    expect((await d.get("/admin")).text).not.toContain("Sign in to the server admin");
+    await removeAdmin(env.db, dee.userId);
+    await makeAdmin(env.db, dee.userId);
     expect((await d.get("/admin")).text).toContain("Sign in to the server admin");
 
     const c = await signedIn();
@@ -467,6 +486,9 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     expect(res.location).toBeUndefined();
     const token = /value="(thoth_pat_[A-Za-z0-9_-]{43})"/.exec(res.text)![1]!;
     expect(res.text).toContain('data-copy="new-token"');
+    // ADR-0065 rule 3: made for another account, the token is warned about before and where it is shown.
+    expect(res.text).toContain(`This token belongs to account ${kim.userId}.`);
+    expect((await b.get("/admin/tokens")).text).toContain('id="token-warning"');
     const tokenId = (await env.db.query<{ id: string; ttl: number }>("SELECT id FROM access_tokens WHERE user_id = $1 AND label = 'laptop'", [kim.userId])).rows[0]!.id;
     expect(await lastAudit(env, "token.created")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { tokenId, userId: kim.userId } });
     expect((await env.api({ userId: kim.userId, token, tokenId, headers: { authorization: `Bearer ${token}` } }, "GET", "/me")).status).toBe(200);
@@ -484,6 +506,8 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     expect(await lastAudit(env, "token.revoked")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { tokenId } });
     expect((await env.api({ userId: kim.userId, token, tokenId, headers: { authorization: `Bearer ${token}` } }, "GET", "/me")).status).toBe(401);
     expect((await b.post(`/admin/tokens/${tokenId}/revoke`)).status).toBe(404);
+    // An admin's own token: no warning about another account.
+    expect((await b.post("/admin/tokens", { user: admin.userId, label: "own" })).text).not.toContain("This token belongs to account");
   });
 
   it("limits: every stored setting with its source; save refuses a bad value with the parser's message; save and reset apply at once", async () => {
@@ -577,6 +601,15 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     expect(logs()).not.toContain(b.csrf);
     expect(logs()).not.toContain(admin.token);
   });
+
+  it("an escaped path is checked as the router reads it: strict headers on /%61dmin, the API's sign-in on /%61pi, tokens redacted", async () => {
+    const res = await new Browser(() => env).get("/%61dmin");
+    expect([res.status, res.headers.get("content-security-policy")]).toEqual([200, expect.stringContaining("frame-ancestors 'none'")]);
+    expect((await fetch(`${env.url}/%61pi/v1/workspaces`)).status).toBe(401);
+    await fetch(`${env.url}/%73/thoth_share_escaped-secret`);
+    await fetch(`${env.url}/%61dmin/setup/thoth_setup_escaped-secret`);
+    expect(logs()).not.toContain("escaped-secret");
+  });
 });
 
 describe("the admin page's Limits on the trial profile, without sign-in providers", () => {
@@ -593,7 +626,7 @@ describe("the admin page's Limits on the trial profile, without sign-in provider
     const b = new Browser(() => env);
     const signIn = await b.get("/admin");
     expect(signIn.text).not.toContain("/admin/sign-in?provider=");
-    const res = await b.request("POST", "/admin/sign-in", { headers: { origin: env.url, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: admin.token }).toString() });
+    const res = await b.request("POST", "/admin/sign-in", { headers: { origin: env.url, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: admin.token, csrf: b.csrf }).toString() });
     expect(res.status).toBe(303);
     expect(res.setCookies[0]).toMatch(/^thoth_admin=[A-Za-z0-9_-]{43}; Max-Age=3600; Path=\/admin; HttpOnly; SameSite=Strict$/);
     const page = await b.get("/admin/limits");
@@ -604,5 +637,53 @@ describe("the admin page's Limits on the trial profile, without sign-in provider
     expect(rowOf("RATE_LIMIT_WINDOW_SECONDS")).toContain("source-none");
     expect(rowOf("PUBLIC_SHARE")).toContain("source-none");
     expect((await b.get("/admin")).text).toContain("Trial");
+  });
+});
+
+describe("the admin page behind a TLS proxy, without PUBLIC_URL", () => {
+  const signIn = async (env: TestEnv, token: string, proto?: string) => {
+    const b = new Browser(() => env);
+    const forwarded: Record<string, string> = proto ? { "x-forwarded-proto": proto } : {};
+    await b.get("/admin", forwarded);
+    const name = [...b.cookies.keys()][0]!;
+    const res = await b.request("POST", "/admin/sign-in", { headers: { ...forwarded, origin: env.url, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token, csrf: b.csrf }).toString() });
+    expect(res.status, res.text).toBe(303);
+    return { form: name, session: res.setCookies[0]! };
+  };
+
+  it("with TRUST_PROXY, x-forwarded-proto https makes both cookies Secure; without it the header is ignored", async () => {
+    const trusted = await startTestEnv({ env: { ADMIN_PAGE: "on", TRUST_PROXY: "true" } });
+    try {
+      const admin = await trusted.user("Proxy Admin");
+      await makeAdmin(trusted.db, admin.userId);
+      const viaTls = await signIn(trusted, admin.token, "https");
+      expect(viaTls.form).toBe("__Secure-thoth_admin_signin");
+      expect(viaTls.session).toMatch(/^__Secure-thoth_admin=[A-Za-z0-9_-]{43}; Max-Age=3600; Path=\/admin; HttpOnly; SameSite=Strict; Secure$/);
+      const plain = await signIn(trusted, admin.token, "http");
+      expect(plain.session).toMatch(/^thoth_admin=.*SameSite=Strict$/);
+    } finally {
+      await trusted.close();
+    }
+    const untrusted = await startTestEnv({ env: { ADMIN_PAGE: "on" } });
+    try {
+      const admin = await untrusted.user("Direct Admin");
+      await makeAdmin(untrusted.db, admin.userId);
+      expect((await signIn(untrusted, admin.token, "https")).session).toMatch(/^thoth_admin=.*SameSite=Strict$/);
+      // Rule 5: plain http from another machine (a LAN address) gets no cookie at all, only the "needs HTTPS" page.
+      // fetch() cannot set Host, so a plain request (as if reached at a LAN address).
+      const lan = await new Promise<{ status: number; cookies: string[]; text: string }>((done, fail) => {
+        const req = httpRequest(`${untrusted.url}/admin`, { headers: { host: "192.168.1.20:8080", accept: "text/html" } }, (res) => {
+          let text = "";
+          res.on("data", (c: Buffer) => (text += c.toString()));
+          res.on("end", () => done({ status: res.statusCode ?? 0, cookies: res.headers["set-cookie"] ?? [], text }));
+        });
+        req.on("error", fail);
+        req.end();
+      });
+      expect([lan.status, lan.cookies]).toEqual([403, []]);
+      expect(lan.text).toContain("The admin page needs HTTPS here");
+    } finally {
+      await untrusted.close();
+    }
   });
 });

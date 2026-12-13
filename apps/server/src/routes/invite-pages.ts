@@ -80,7 +80,7 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
     if (value === undefined) return null;
     const { rows } = await db.query<{ user_id: string; invite_id: string; display_name: string }>(
       `SELECT t.user_id, t.invite_id, u.display_name FROM invite_tickets t JOIN users u ON u.id = t.user_id
-        WHERE t.ticket_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()`,
+        WHERE t.ticket_hash = $1 AND t.used_at IS NULL AND t.expires_at > now() AND u.disabled_at IS NULL`,
       [sha256Hex(value)],
     );
     const row = rows[0];
@@ -131,7 +131,8 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
     try {
       const accepted = await db.tx(async (tx) => {
         // Single use: the ticket row is locked and burnt in the same transaction as the join (a refusal keeps it).
-        const live = await tx.query("SELECT 1 FROM invite_tickets WHERE ticket_hash = $1 AND used_at IS NULL AND expires_at > now() FOR UPDATE", [sha256Hex(ticket.value)]);
+        // The account is re-checked under the ticket's lock: disabled since the form was shown, it does not join.
+        const live = await tx.query("SELECT 1 FROM invite_tickets t JOIN users u ON u.id = t.user_id WHERE t.ticket_hash = $1 AND t.used_at IS NULL AND t.expires_at > now() AND u.disabled_at IS NULL FOR UPDATE OF t", [sha256Hex(ticket.value)]);
         if (live.rowCount === 0) throw new ApiError("not_found", "no such invite");
         const result = await acceptInviteIn(tx, ticket.inviteId, ticket.userId, config);
         await tx.query("UPDATE invite_tickets SET used_at = now() WHERE ticket_hash = $1", [sha256Hex(ticket.value)]);

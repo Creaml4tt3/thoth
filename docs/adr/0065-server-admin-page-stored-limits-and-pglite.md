@@ -65,8 +65,10 @@ Apache-2.0; the unchanged reference server over the socket package):
    the hosted trial included; `ADMIN_PAGE=off` (environment only) turns it off. While it is being built, the default
    is off, and it turns on in the release where the page is finished (rule 1).
 3. **A server-admin flag on accounts** (`users.is_server_admin`, default false). It is separate from workspace roles:
-   being a server admin gives no access to page content: the admin page never shows page text or attachments. The
-   one exception is the backup (rule 17), which holds everything on the server.
+   being a server admin gives no access to page content: the admin page never shows page text or attachments. There are
+   two exceptions. The backup (rule 17) holds everything on the server. And an admin can create a personal access
+   token for any account (rule 6.4), which reads whatever that account can: the page warns before it is made and
+   where it is shown, and the `token.created` audit event names the admin as actor and the account as `userId`.
 4. **The first admin.** `node src/cli.ts make-admin --user <id>` sets the flag. When no admin exists, the server also
    writes a one-time setup link to its log at start (single use, expires in 1 hour, stored as a SHA-256 like other
    tokens); opening it while signed in makes that account the admin. Once any admin exists, no setup link is made.
@@ -173,8 +175,9 @@ Apache-2.0; the unchanged reference server over the socket package):
   restart or a dropped request, and downloads a whole-server backup with one button.
 - Positive: the smallest self-hosted server is one container and one folder, with no password, and runs the same SQL
   as PostgreSQL, so there is one dialect and one set of migrations.
-- Positive: the admin role is separate from content access, so a server admin cannot read workspaces they are not a
-  member of.
+- Positive: the admin role is separate from content access, so the admin page never shows a workspace's content. An
+  admin who creates a token for another account can read what that account reads; that is warned about and audited
+  (rule 3).
 - Negative: PGlite writes one at a time. That suits a household or small team, not hundreds of people writing at once;
   `self-host.md` says so and points larger servers to PostgreSQL.
 - Negative: PGlite is a 0.x release and runs PostgreSQL 19 while the published PostgreSQL image is 18. Moving data

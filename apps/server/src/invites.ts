@@ -20,10 +20,11 @@ export const inviteNotFound = () => new ApiError("not_found", INVITE_NOT_FOUND);
 
 /**
  * When a link may be used: not revoked, not expired, not used up, and its creator still an owner or a manager of the
- * workspace (ADR-0043; a link carries its creator's authority, like a share link; ADR-0023 rule 3). `l` is the invite_links row.
+ * workspace and not disabled (ADR-0043, ADR-0065; a link carries its creator's authority, like a share link; ADR-0023 rule 3). `l` is the invite_links row.
  */
 export const INVITE_ACTIVE = `l.revoked_at IS NULL AND l.expires_at > now() AND l.uses < l.max_uses
-  AND EXISTS (SELECT 1 FROM memberships c WHERE c.workspace_id = l.workspace_id AND c.user_id = l.created_by AND c.role IN ('owner', 'manager'))`;
+  AND EXISTS (SELECT 1 FROM memberships c JOIN users cu ON cu.id = c.user_id AND cu.disabled_at IS NULL
+    WHERE c.workspace_id = l.workspace_id AND c.user_id = l.created_by AND c.role IN ('owner', 'manager'))`;
 
 export interface ActiveInvite {
   id: string;

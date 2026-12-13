@@ -86,7 +86,9 @@ export function registerEventRoutes(app: FastifyInstance, deps: Deps): void {
       setInterval(() => {
         void (async () => {
           const valid = authenticator.revalidate ? await authenticator.revalidate(me) : true;
-          if (valid) await workspaceAccess(db, ws.id, me.id, "read");
+          // Revoked, expired or disabled: the stream ends like the next request would be refused.
+          if (!valid) return end();
+          await workspaceAccess(db, ws.id, me.id, "read");
         })().catch((error: unknown) => {
           // Only a definite loss of access ends the stream; a database hiccup does not.
           if (error instanceof Error && error.name === "ApiError") end();

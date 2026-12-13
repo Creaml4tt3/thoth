@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { setDisabled } from "../src/admin.ts";
 import { runMaintenance } from "../src/maintenance.ts";
 import { startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { startFakeGithub, startFakeIssuer, type FakeGithub, type FakeIssuer } from "./fakes.ts";
@@ -521,6 +522,31 @@ describe("refresh tokens", () => {
     await env.db.query("UPDATE sessions SET expires_at = now() - interval '1 second' WHERE id = (SELECT session_id FROM refresh_tokens WHERE token_hash = $1)", [sha256Hex(t3.refresh)]);
     expect((await refresh(t3.refresh)).json.error).toBe("invalid_grant");
     expect(await meStatus(t3.access)).toBe(401); // the access token dies with the session's maximum age too
+  });
+
+  it("a disabled account gets no tokens: neither from a code issued before, nor from a refresh token (ADR-0065)", async () => {
+    const t = await desktopTokens();
+    const pending = await signIn();
+    const userOf = async (code: string) => (await env.db.query<{ user_id: string }>("SELECT user_id FROM auth_codes WHERE code_hash = $1", [sha256Hex(code)])).rows[0]!.user_id;
+    expect(await userOf(pending.code!)).toBe(t.userId);
+    // Disabled directly (the admin page also revokes sessions): only the grant checks stand between it and new tokens.
+    await env.db.query("UPDATE users SET disabled_at = now() WHERE id = $1", [t.userId]);
+    try {
+      expect((await exchange(pending)).json.error).toBe("invalid_grant");
+      expect((await refresh(t.refresh)).json.error).toBe("invalid_grant");
+    } finally {
+      await env.db.query("UPDATE users SET disabled_at = NULL WHERE id = $1", [t.userId]);
+    }
+  });
+
+  it("refreshes racing an admin disabling the account never deadlock: the disable wins or waits, never fails", async () => {
+    for (let round = 0; round < 5; round++) {
+      const t = await desktopTokens();
+      const results = await Promise.allSettled([refresh(t.refresh), setDisabled(env.db, t.userId, true), refresh(t.refresh)]);
+      expect(results[1], JSON.stringify(results[1])).toMatchObject({ status: "fulfilled", value: true });
+      for (const r of [results[0], results[2]]) expect(r.status).toBe("fulfilled");
+      await setDisabled(env.db, t.userId, false);
+    }
   });
 
   it("a session in use refreshes last_seen_at, so the inactive-account rule never deletes it", async () => {

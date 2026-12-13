@@ -101,6 +101,21 @@ const CAPABILITY_ROUTES: { capability: CapabilityId; test: (method: string, path
 export const redactSharePath = (url: string): string =>
   url.replace(/^\/s\/[^/]*/, "/s/[token]").replace(/^\/i\/(?!accept$)[^/]*/, "/i/[token]").replace(/^\/admin\/setup\/[^/]*/, "/admin/setup/[token]");
 
+/**
+ * The path the router matches: the router decodes the path with `decodeURI` (escaped `/`, `?` and `#` stay escaped), so
+ * every check on the path here does the same. Checking the raw URL let `/%61pi/v1/...` reach an API route past the
+ * gates and `/%73/<token>` reach the share page with its token in the log.
+ */
+export const routedPath = (url: string): string => {
+  const raw = url.split("?")[0] ?? "";
+  try {
+    return decodeURI(raw);
+  } catch {
+    // Not a valid escape: the router refuses it (400) as well.
+    return raw;
+  }
+};
+
 export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstance {
   const { config } = deps;
   const capabilities = { has: (c: string) => (config.capabilities as string[]).includes(c) };
@@ -110,7 +125,7 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
       redact: { paths: LOG_REDACT_PATHS, censor: "[redacted]" },
       // The default request serializer logs method, url, host and remote address; headers only via the redact paths above.
       serializers: {
-        req: (req: { method?: string; url?: string; id?: string }) => ({ method: req.method, url: redactSharePath((req.url ?? "").split("?")[0] ?? ""), id: req.id }),
+        req: (req: { method?: string; url?: string; id?: string }) => ({ method: req.method, url: redactSharePath(routedPath(req.url ?? "")), id: req.id }),
       },
       ...(options.logStream ? { stream: options.logStream } : {}),
     },
@@ -137,7 +152,7 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
     const limitedByAccount = rateLimit.perAccount !== undefined;
     reply.header("cache-control", "no-store");
     reply.header("x-content-type-options", "nosniff");
-    const path = request.url.split("?")[0] ?? "";
+    const path = routedPath(request.url);
     // ADR-0065 rule 2: every answer under /admin, errors included, has the admin page's strict headers.
     if (config.adminPage && (path === "/admin" || path.startsWith("/admin/"))) for (const [name, value] of Object.entries(ADMIN_HEADERS)) reply.header(name, value);
     const origin = typeof request.headers.origin === "string" ? request.headers.origin : undefined;
@@ -182,7 +197,7 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
   }
 
   app.setErrorHandler((error: FastifyError | Error, request, reply) => {
-    const path = request.url.split("?")[0] ?? "";
+    const path = routedPath(request.url);
     if (config.signIn !== undefined && isAuthPath(path)) {
       // OAuth endpoints answer OAuth JSON or an HTML page, never a problem document; nothing about the request is logged.
       if (error instanceof ApiError) return authErrorReply(path, error, reply);
@@ -200,7 +215,7 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
     else {
       const code = (error as FastifyError).code;
       if (code === "FST_ERR_CTP_BODY_TOO_LARGE") apiError = new ApiError("payload_too_large", "the request body exceeds the limit advertised in /capabilities");
-      else if (code === "FST_ERR_CTP_INVALID_MEDIA_TYPE" && request.method === "POST" && /\/attachments$/.test(request.url.split("?")[0] ?? "")) apiError = new ApiError("unsupported_media_type", "Content-Type must be a valid media type");
+      else if (code === "FST_ERR_CTP_INVALID_MEDIA_TYPE" && request.method === "POST" && /\/attachments$/.test(routedPath(request.url))) apiError = new ApiError("unsupported_media_type", "Content-Type must be a valid media type");
       else if (code === "FST_ERR_CTP_INVALID_CONTENT_LENGTH" || code === "FST_ERR_CTP_INVALID_MEDIA_TYPE" || code === "FST_ERR_CTP_EMPTY_JSON_BODY") apiError = new ApiError("validation_failed", "the request body is malformed");
       else if (isUnavailable(error)) {
         request.log.error({ err: { message: error.message, code: (error as { code?: string }).code } }, "database unavailable");
@@ -215,7 +230,7 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
 
   // 404 for an unknown path; 405 with Allow when the path exists for other methods.
   app.setNotFoundHandler((request, reply) => {
-    const path = request.url.split("?")[0] ?? "";
+    const path = routedPath(request.url);
     const allowed = methodsFor(templates, path).filter((m) => m !== "HEAD");
     if (allowed.length > 0) return send(reply, problemReply(new ApiError("method_not_allowed", "method not allowed", {}, { allow: allowed.join(", ") }), request.id));
     return send(reply, problemReply(new ApiError("not_found", "no such route"), request.id));

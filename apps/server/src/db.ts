@@ -1,4 +1,6 @@
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { hostname } from "node:os";
 import { resolve } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
@@ -86,24 +88,103 @@ export function pgliteDir(url: string): string {
 const lockPathOf = (dir: string) => `${dir.replace(/\/+$/, "")}.lock`;
 
 /**
- * ADR-0065 rule 16: one process per data folder. The lock file holds the owner's PID; a lock left by a process that
- * no longer runs (a crash, `kill -9`) is taken over. Returns the release function.
+ * ADR-0065 rule 16: one process per data folder. The lock file holds the owner's PID, host name and instance ID, and
+ * the owner refreshes its mtime; a lock whose owner is gone (a crash, `kill -9`) is taken over. Returns the release
+ * function.
  */
 function lockDataDir(dir: string): () => void {
   const lock = lockPathOf(dir);
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    // Written aside under a name no other process uses (two containers are both PID 1), then linked into place: the
+    // lock never exists half written, and the link fails if a lock exists.
+    const temp = `${lock}.${INSTANCE}.tmp`;
+    writeFileSync(temp, `${process.pid} ${hostname()} ${INSTANCE}`);
     try {
-      closeSync(openSync(lock, "wx"));
-      writeFileSync(lock, String(process.pid));
-      return () => rmSync(lock, { force: true });
+      linkSync(temp, lock);
+      // The heartbeat: another container cannot check our PID, so it reads the lock's age instead (`held`).
+      const beat = setInterval(() => {
+        try {
+          utimesSync(lock, new Date(), new Date());
+        } catch {
+          // Gone or unwritable: the next start says so.
+        }
+      }, LOCK_BEAT_MS);
+      beat.unref();
+      return () => {
+        clearInterval(beat);
+        rmSync(lock, { force: true });
+      };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const pid = Number(readFileSync(lock, "utf8").trim());
-      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && alive(pid)) throw new Error(`the PGlite data folder is in use by process ${pid} (${lock}); stop that server first`);
-      rmSync(lock, { force: true });
+      const seen = readLock(lock);
+      if (seen === undefined) continue; // released meanwhile: try again
+      if (held(lock, seen.pid, seen.host, seen.instance)) throw inUse(lock, seen.pid, seen.host);
+      // Only the holder of `.takeover` deletes a lock, and only the stale one it read: a fresh lock is only ever
+      // made by link, which fails while any lock exists, so of several starters exactly one ends up holding.
+      const takeover = `${lock}.takeover`;
+      try {
+        linkSync(temp, takeover);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        // shortcut: a starter that crashed mid-takeover leaves this file; it is cleared once old, by whoever comes next.
+        if (Date.now() - (mtimeOf(takeover) ?? Date.now()) > LOCK_STALE_MS) rmSync(takeover, { force: true });
+        throw inUse(lock);
+      }
+      try {
+        const again = readLock(lock);
+        if (again !== undefined && again.raw === seen.raw) rmSync(lock, { force: true });
+      } finally {
+        rmSync(takeover, { force: true });
+      }
+    } finally {
+      rmSync(temp, { force: true });
     }
   }
   throw new Error(`could not lock the PGlite data folder (${lock})`);
+}
+
+function readLock(lock: string): { raw: string; pid: number; host: string | undefined; instance: string | undefined } | undefined {
+  let raw: string;
+  try {
+    raw = readFileSync(lock, "utf8").trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  const [pidText = "", host, instance] = raw.split(" ");
+  return { raw, pid: Number(pidText), host, instance };
+}
+
+function mtimeOf(path: string): number | undefined {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
+function inUse(lock: string, pid?: number, host?: string): Error {
+  return new Error(`the PGlite data folder is in use${pid === undefined ? "" : ` by process ${pid}${host && host !== hostname() ? ` on ${host}` : ""}`} (${lock}); stop that server first`);
+}
+
+/** This process, once: two containers both run as PID 1, so a PID alone cannot tell them apart. */
+const INSTANCE = randomBytes(8).toString("hex");
+
+/** The holder refreshes its lock this often; a lock not refreshed for LOCK_STALE_MS is a crashed holder's. */
+const LOCK_BEAT_MS = 10_000;
+const LOCK_STALE_MS = 60_000;
+
+/**
+ * Whether the lock's writer may still hold the folder. A lock with only a PID (an older server): by that PID. Ours:
+ * no. Another process on this host: while its PID runs. Otherwise (another container: the server and a `run --rm`
+ * command are both PID 1 in their own namespaces, so a PID says nothing): while its heartbeat is fresh.
+ */
+function held(lock: string, pid: number, host: string | undefined, instance: string | undefined): boolean {
+  if (!Number.isInteger(pid) || pid <= 0 || instance === undefined) return false;
+  if (instance === INSTANCE) return false;
+  if (host === hostname() && pid !== process.pid) return alive(pid);
+  // shortcut: an event loop blocked for over a minute (a huge migration) lets its lock look stale; a native lock fixes that.
+  return Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS;
 }
 
 function alive(pid: number): boolean {
@@ -138,15 +219,19 @@ export const isPglite = (db: Database): db is PgliteDatabase => db.kind === "pgl
 
 /** Open PGlite instances by data folder: every handle in this process on one folder shares one instance. */
 const pgliteByDir = new Map<string, { db: PgliteDatabase; handles: number }>();
+/** Instances still closing: one opened on the same folder meanwhile waits for it, so the two never overlap. */
+const closingByDir = new Map<string, Promise<void>>();
 
 /**
  * A handle on the PGlite database in `dir`. Handles in one process share one instance (two instances on one folder
  * would corrupt it); another process is refused by the folder's lock file (rule 16). The last `close()` closes it.
  */
 export function createPgliteDatabase(dir: string): PgliteDatabase {
-  const key = resolve(dir);
+  mkdirSync(dir, { recursive: true });
+  // The real path: a symlink to the folder is the same folder.
+  const key = realpathSync(resolve(dir));
   let entry = pgliteByDir.get(key);
-  if (!entry) pgliteByDir.set(key, (entry = { db: openPgliteInstance(key), handles: 0 }));
+  if (!entry) pgliteByDir.set(key, (entry = { db: openPgliteInstance(key, closingByDir.get(key)), handles: 0 }));
   entry.handles++;
   const shared = entry;
   let closed = false;
@@ -157,7 +242,10 @@ export function createPgliteDatabase(dir: string): PgliteDatabase {
       closed = true;
       if (--shared.handles > 0) return;
       pgliteByDir.delete(key);
-      await shared.db.close();
+      const done = shared.db.close();
+      closingByDir.set(key, done);
+      await done;
+      if (closingByDir.get(key) === done) closingByDir.delete(key);
     },
   };
 }
@@ -168,11 +256,17 @@ export function createPgliteDatabase(dir: string): PgliteDatabase {
  * another request's statements. Results are mapped to `pg`'s shape (`rowCount`, numbers, Buffers), so route code is the
  * same for both kinds.
  */
-function openPgliteInstance(dir: string): PgliteDatabase {
-  mkdirSync(dir, { recursive: true });
-  const unlock = lockDataDir(dir);
+function openPgliteInstance(dir: string, closing?: Promise<void>): PgliteDatabase {
+  // Another process is refused at once. After an instance of this process that is still closing (and still holds the
+  // lock), the lock and the open wait for it.
+  let unlock = closing ? () => undefined : lockDataDir(dir);
   // Opening fails at the first query (at start, the migration runner's), which then says why.
-  const ready = openPglite(dir);
+  const ready = closing
+    ? closing.then(() => {
+        unlock = lockDataDir(dir);
+        return openPglite(dir);
+      })
+    : openPglite(dir);
   ready.catch(() => undefined);
   // Like `pg`: without values, the simple protocol, which allows several statements (migration files); the last result counts.
   const raw: Queryable = {
@@ -209,7 +303,7 @@ function openPgliteInstance(dir: string): PgliteDatabase {
     session: (fn) => serial(() => fn(raw)),
     // Through the queue, so LISTEN never lands inside another request's open transaction.
     listen: (channel, callback) => serial(async () => (await ready).listen(channel, callback)),
-    close: () => serial(async () => (await ready).close()).catch(() => undefined).finally(unlock),
+    close: () => serial(async () => (await ready).close()).catch(() => undefined).finally(() => unlock()),
   };
 }
 
