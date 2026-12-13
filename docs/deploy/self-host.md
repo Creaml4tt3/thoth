@@ -71,7 +71,8 @@ docker compose -f compose.pglite.yaml up -d
 ```
 
 Or turn on the admin page (below) and do it from a browser while the server runs. The other commands are the same
-as in Option 1, with `-f compose.pglite.yaml` and `run --rm` instead of `exec`.
+as in Option 1, in that pattern: `stop server`, then `-f compose.pglite.yaml run --rm server` instead of
+`exec server`, then `up -d`.
 
 ## Option 1: the server and its database
 
@@ -118,8 +119,14 @@ docker compose -f compose.external.yaml up -d
 - **Accounts.** Anyone your provider lets sign in gets an account; a workspace owner then adds them to a workspace,
   or sends an invite link from the app.
 - **A connection pooler** (PgBouncer, a `-pooler` host): set `MIGRATE_ON_START=false`, migrate once with a direct
-  URL (`docker compose -f compose.external.yaml run --rm -e DATABASE_URL=<direct url> server node src/cli.ts migrate`),
-  and keep `DATABASE_POOL_MAX` small.
+  URL (below), and keep `DATABASE_POOL_MAX` small. Read the URL at a prompt so that it stays out of your shell
+  history; `-e DATABASE_URL` without a value passes it on from there:
+
+  ```sh
+  read -rs DATABASE_URL && export DATABASE_URL      # paste the direct URL; it is not shown
+  docker compose -f compose.external.yaml run --rm -e DATABASE_URL server node src/cli.ts migrate
+  unset DATABASE_URL
+  ```
 
 Without containers: `pnpm install --prod --filter @thoth/server...` in a checkout, export the same variables, then
 `node apps/server/src/main.ts`.
@@ -133,8 +140,14 @@ The server speaks plain HTTP on `127.0.0.1:8080`. Put a reverse proxy in front o
 - `TRUST_PROXY=true`, so the per-IP limits see the real client, and the admin page trusts the proxy's
   `X-Forwarded-Proto: https` for its cookies. Set it only when a proxy you run is the only way in.
 
-With `compose.pglite.yaml`, set `THOTH_PUBLIC_URL` in `.env` instead; it is passed on as `PUBLIC_URL`. Live updates use server-sent events; the server already sends
-`X-Accel-Buffering: no` for nginx. With [Caddy](https://caddyserver.com), which gets the certificate itself:
+With `compose.yaml` or `compose.pglite.yaml`, put them in the `.env` file next to it as `THOTH_PUBLIC_URL` and
+`THOTH_TRUST_PROXY`; they are passed on as `PUBLIC_URL` and `TRUST_PROXY`. With `compose.external.yaml`, they go
+in `server.env`. Apply a change with `docker compose up -d` (add your `-f` file), which recreates the container;
+`restart` keeps the old environment.
+
+Live updates use server-sent events; the server already sends `X-Accel-Buffering: no` for nginx. With
+[Caddy](https://caddyserver.com), which gets the certificate itself and sends `X-Forwarded-Proto` and
+`X-Forwarded-For` on its own:
 
 ```caddyfile
 thoth.example.org {
@@ -142,7 +155,18 @@ thoth.example.org {
 }
 ```
 
-With nginx, also set `proxy_buffering off;` and `proxy_read_timeout 1h;` for `/api/v1/workspaces/*/events` (or the whole site).
+With nginx, send the headers yourself, and keep live updates open:
+
+```nginx
+location / {
+	proxy_pass http://127.0.0.1:8080;
+	proxy_set_header Host $host;
+	proxy_set_header X-Forwarded-Proto $scheme;
+	proxy_set_header X-Forwarded-For $remote_addr;   # the client, not a list the client could add to
+	proxy_buffering off;
+	proxy_read_timeout 1h;
+}
+```
 
 ## The admin page
 
@@ -152,18 +176,20 @@ content, and the page never shows page text or attachments. One exception: an ad
 for another account, which can read whatever that account can. The page warns about it, and the audit log records
 which admin made it for whom.
 
-It is off by default for now. Turn it on with `ADMIN_PAGE=on` in the server's environment (with
-`compose.pglite.yaml`, `THOTH_ADMIN_PAGE=on` in `.env`) and restart. Behind a proxy, set `PUBLIC_URL` first
-(see HTTPS).
+It is off by default for now. Turn it on with `ADMIN_PAGE=on` in the server's environment: with `compose.yaml` or
+`compose.pglite.yaml`, `THOTH_ADMIN_PAGE=on` in `.env`; with `compose.external.yaml`, `ADMIN_PAGE=on` in
+`server.env`. Then `docker compose up -d` (with your `-f` file). Behind a proxy, set `PUBLIC_URL` first (see
+HTTPS). Over plain HTTP the page works only on `127.0.0.1` or `localhost`; from any other address it asks for HTTPS.
 
 **The first admin**, either way:
 
 - **The setup link.** While no account is a server admin, the server writes a one-time link to its log at start, at
-  `warn` level: `docker compose logs server | grep "admin setup link"`. Open it within an hour and sign in, or
+  `warn` level: `docker compose -f compose.pglite.yaml logs server | grep "admin setup link"` (or your compose file). Open it within an hour and sign in, or
   paste an access token of the account that should be admin. It works once; a restart makes a new one while there
   is still no admin.
-- **The CLI.** `node src/cli.ts make-admin --user <user-id>` (with PGlite, while the server is stopped:
-  `docker compose -f compose.pglite.yaml run --rm server node src/cli.ts make-admin --user <user-id>`).
+- **The CLI.** With PostgreSQL, `docker compose exec server node src/cli.ts make-admin --user <user-id>`. With
+  PGlite, stop the server first, then
+  `docker compose -f compose.pglite.yaml run --rm server node src/cli.ts make-admin --user <user-id>` and `up -d`.
   `remove-admin` takes it away; the last admin cannot be removed.
 
 Sign in at `https://<your server>/admin` with a sign-in provider or a pasted access token. The admin session lasts
@@ -176,71 +202,101 @@ deletes accounts with no sign-in for `INACTIVE_ACCOUNT_DAYS` days with the works
 off by default), deletes feedback older than 90 days, and clears expired sign-in and rate-limit rows. Nothing runs it on its own; schedule it daily, for example with cron:
 
 ```sh
+# PostgreSQL: runs next to the live server
 15 3 * * *  cd /srv/thoth && docker compose exec -T server node src/cli.ts maintenance
+```
+
+With PGlite, the CLI cannot open the folder while the server runs. Run it from the admin page instead
+(**Maintenance → Run maintenance**), or stop the server for it:
+
+```sh
+15 3 * * *  cd /srv/thoth && docker compose -f compose.pglite.yaml stop server && docker compose -f compose.pglite.yaml run --rm -T server node src/cli.ts maintenance; docker compose -f compose.pglite.yaml up -d
 ```
 
 ## Backups
 
 Two things hold data: the database, and the `blobs` volume (attachments; not used with `BLOB_STORE=postgres`).
 
+Backups hold every workspace, so keep them as safe as the server. The recipes below make them private to you
+(`umask 077`) and write each run into its own folder, which gets its final name only once every part is complete.
+
 ```sh
 # Back up (Option 1; with your own database, use your provider's backups or pg_dump against it)
-docker compose exec -T postgres pg_dump -U thoth -Fc thoth > thoth-$(date +%F).dump
-docker compose exec -T server tar -C /data -cz blobs > blobs-$(date +%F).tar.gz
+umask 077; b=thoth-$(date +%F-%H%M%S); mkdir "$b.partial"
+docker compose exec -T postgres pg_dump -U thoth -Fc thoth > "$b.partial/thoth.dump" &&
+docker compose exec -T server tar -C /data -cz blobs > "$b.partial/blobs.tar.gz" &&
+mv "$b.partial" "$b"
 
-# Restore into a fresh install, before anyone uses it
+# Restore into a fresh install, before anyone uses it (b= the backup folder)
 docker compose up -d postgres
-docker compose exec -T postgres pg_restore -U thoth -d thoth --clean --if-exists < thoth-2026-10-29.dump
+docker compose exec -T postgres pg_restore -U thoth -d thoth --clean --if-exists < "$b/thoth.dump"
 docker compose up -d server
-docker compose exec -T server tar -C /data -xz < blobs-2026-10-29.tar.gz
+docker compose exec -T server tar -C /data -xz < "$b/blobs.tar.gz"
 ```
 
 Attachments are stored by content hash, so a blobs backup taken after the database backup is always complete.
 
-**With PGlite** (`compose.pglite.yaml`), `backup` writes the whole database as one `.tar.gz` (mode 0600). It holds
-every workspace, so keep it as safe as the server. Stop the server for it; the folder is locked while it runs:
+**With PGlite** (`compose.pglite.yaml`), `backup` writes the whole database as one `.tar.gz`. Stop the server for
+it; the folder is locked while the server runs. The backup is written inside a one-off container and streamed out,
+so nothing is left in the volume:
 
 ```sh
+umask 077; b=thoth-$(date +%F-%H%M%S); mkdir "$b.partial"
 docker compose -f compose.pglite.yaml stop server
-docker compose -f compose.pglite.yaml run --rm server node src/cli.ts backup --out /data/thoth-$(date +%F).tar.gz
-docker compose -f compose.pglite.yaml run --rm server tar -C /data -cz blobs > blobs-$(date +%F).tar.gz
-docker compose -f compose.pglite.yaml up -d
-docker compose -f compose.pglite.yaml cp server:/data/thoth-$(date +%F).tar.gz .   # then delete it from /data
-```
-
-`restore` makes a new data folder from a backup; it refuses a folder that is not empty. Restore next to the old
-folder, then point the server at the new one:
-
-```sh
-docker compose -f compose.pglite.yaml stop server
-docker compose -f compose.pglite.yaml cp thoth-2026-12-13.tar.gz server:/data/
-docker compose -f compose.pglite.yaml run --rm server node src/cli.ts restore --from /data/thoth-2026-12-13.tar.gz --into /data/db-restored
-docker compose -f compose.pglite.yaml run --rm server sh -c 'mv /data/db /data/db-old && mv /data/db-restored /data/db'
-docker compose -f compose.pglite.yaml run --rm -T server tar -C /data -xz < blobs-2026-12-13.tar.gz
+docker compose -f compose.pglite.yaml run --rm -T server sh -c 'node src/cli.ts backup --out /tmp/db.tar.gz >&2 && cat /tmp/db.tar.gz' > "$b.partial/db.tar.gz" &&
+docker compose -f compose.pglite.yaml run --rm -T server tar -C /data/blobs -cz . > "$b.partial/blobs.tar.gz" &&
+mv "$b.partial" "$b"
 docker compose -f compose.pglite.yaml up -d
 ```
 
-Delete `/data/db-old` once the restored server works.
+Check that the folder `$b` exists (not `$b.partial`) before you rely on it. To restore, stream the backup into a
+one-off container. It unpacks the database and the attachments next to the old ones, and swaps them in only when
+both are complete. This works on a fresh install too: create the volume with `up -d` once, then stop it.
+
+```sh
+b=thoth-2026-12-13-031500        # the backup folder
+docker compose -f compose.pglite.yaml stop server
+tar -C "$b" -c db.tar.gz blobs.tar.gz | docker compose -f compose.pglite.yaml run --rm -T server sh -ec '
+  if [ -e /data/db-old ] || [ -e /data/blobs-old ]; then echo "delete /data/db-old and /data/blobs-old first" >&2; exit 1; fi
+  mkdir /tmp/b && tar -C /tmp/b -x
+  node src/cli.ts restore --from /tmp/b/db.tar.gz --into /data/db-new
+  mkdir /data/blobs-new && tar -C /data/blobs-new -xz -f /tmp/b/blobs.tar.gz
+  if [ -e /data/db ]; then mv /data/db /data/db-old; fi
+  if [ -e /data/blobs ]; then mv /data/blobs /data/blobs-old; fi
+  mv /data/db-new /data/db && mv /data/blobs-new /data/blobs'
+docker compose -f compose.pglite.yaml up -d
+```
+
+`restore` refuses a damaged backup and a folder that is not empty, and leaves nothing behind when it fails. If the
+script stops before the swap, delete `/data/db-new` and `/data/blobs-new` and run it again; it also stops if
+`db-old` or `blobs-old` from an earlier restore are still there. Delete `/data/db-old` and `/data/blobs-old` once
+the restored server works:
+`docker compose -f compose.pglite.yaml exec server sh -c 'rm -r /data/db-old /data/blobs-old'`.
 
 ## Upgrades
 
-Read the [changelog](../../CHANGELOG.md), back up, then:
+Read the [changelog](../../CHANGELOG.md), back up, then, with your compose file:
 
 ```sh
-docker compose pull && docker compose up -d     # add -f compose.external.yaml for Option 2
+docker compose -f compose.pglite.yaml pull && docker compose -f compose.pglite.yaml up -d    # or compose.yaml, compose.external.yaml
 ```
 
 The server applies new database migrations at start (all so far are additive). With `MIGRATE_ON_START=false`, run
-`node src/cli.ts migrate` with the direct URL first. A pinned `THOTH_VERSION` moves only when you change it.
+`migrate` with the direct URL first (see Option 2). A pinned `THOTH_VERSION` moves only when you change it.
 
-**More than one server instance** (PostgreSQL only): migrate first, then replace **every** instance with the new
-version, and only then rely on what the release adds. An instance still on the old version does not know the new
-rules: for example, an account an admin disabled could still use its tokens there. Do not leave old and new
-instances serving side by side.
+**More than one server instance** (PostgreSQL only). An instance still on the old version does not know the new
+rules: for example, an account an admin disabled could still use its tokens there. So:
+
+1. Back up.
+2. Migrate once with the new image and the direct URL. The old instances keep serving; migrations are additive.
+3. Replace **every** instance with the new version. If no old instance may serve even briefly under the new rules,
+   take them all out of your load balancer first and accept a short outage.
+4. Only then turn on what the release adds (for example `ADMIN_PAGE=on`), and send traffic to the new instances.
 
 Some updates also ask you to run a command once after the migration; `migrate` prints a hint when one applies. From
 0.7.0, `node src/cli.ts backfill-tags` fills in the tags and dates of pages written earlier, for workspace Timelines
 (`docker compose exec server node src/cli.ts backfill-tags`; safe to repeat and to run while the server is serving).
+A PGlite database is newer than those updates, so it never needs one.
 
 ## A web client for your server
 
