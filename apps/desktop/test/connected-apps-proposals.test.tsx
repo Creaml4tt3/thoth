@@ -151,7 +151,8 @@ describe("Proposed changes, under the bell", () => {
     await waitFor(() => expect(apps.calls).toContainEqual(["settle", made, "conflicted"]));
     expect(await onDisk("Plan.md")).toBe(edited);
     const conflicted = item(dialog, "Plan.md");
-    expect(conflicted.getByRole("note").textContent).toMatch(/changed after the app proposed this/);
+    // settle is recorded before the page is read back and the item re-renders, so wait for the note.
+    expect((await conflicted.findByRole("note")).textContent).toMatch(/changed after the app proposed this/);
     // The diff is now against Bo's version.
     await waitFor(() => expect(conflicted.getByRole("group", { name: /Plan\.md/ }).textContent).toContain("says Bo"));
     expect(await axeViolations(screen.getByRole("dialog", { name: "Proposed changes" }))).toEqual([]);
@@ -170,7 +171,7 @@ describe("Proposed changes, under the bell", () => {
     await waitFor(() => expect(apps.calls).toContainEqual(["settle", made, "conflicted"]));
     expect(await onDisk("Ideas.md")).toBe("# My ideas\n");
     const ideas = item(dialog, "Ideas.md");
-    expect(ideas.getByRole("note").textContent).toMatch(/cannot be made/);
+    expect((await ideas.findByRole("note")).textContent).toMatch(/cannot be made/);
     expect(ideas.queryByRole("button", { name: /Apply/ })).toBeNull();
     await app.user.click(ideas.getByRole("button", { name: "Decline" }));
     await waitFor(() => expect(apps.calls).toContainEqual(["settle", made, "declined"]));
