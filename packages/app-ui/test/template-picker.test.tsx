@@ -50,6 +50,21 @@ describe("TemplatePicker", () => {
     expect(screen.getByRole("option", { name: "Meeting notes" }).getAttribute("aria-selected")).toBe("true");
   });
 
+  it("keeps the highlighted template when the list grows above it", async () => {
+    const on = { pick: vi.fn(), edit: vi.fn(), toggle: vi.fn(), close: vi.fn() };
+    const picker = (items: PickerItem[]) => (
+      <TemplatePicker items={items} startersHidden={false} onPick={on.pick} onEdit={on.edit} onToggleStarters={on.toggle} onClose={on.close} preview={preview} />
+    );
+    const { rerender } = render(picker(ITEMS));
+    await userEvent.hover(screen.getByRole("option", { name: /^Meeting notes/ }));
+    expect(activeName()).toBe("Meeting notes");
+    // A template of the person's own is written while the picker is open: it lands above.
+    rerender(picker([ITEMS[0]!, { id: "page:Templates/Weekly.md", name: "Weekly review", group: "yours" }, ...ITEMS.slice(1)]));
+    expect(activeName()).toBe("Meeting notes");
+    await userEvent.keyboard("{Enter}");
+    expect(on.pick).toHaveBeenCalledWith("starter:meeting");
+  });
+
   it("scrolls the highlighted option into view as it moves", async () => {
     const seen: string[] = [];
     const spy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
