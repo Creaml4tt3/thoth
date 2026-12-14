@@ -16,7 +16,7 @@
 
 ### Fixed
 
-- Windows: Thoth ตั้งค่า Claude Desktop ที่ติดตั้งจาก Microsoft Store ในโฟลเดอร์ที่แอปอ่านจริงแล้ว รุ่น Store ใหม่ ๆ เก็บการตั้งค่าไว้ใน `AppData\Local\Claude-Data` ส่วนรุ่นเก่าเก็บไว้ในโฟลเดอร์ของตัวเองใต้ `AppData\Local\Packages` การตั้งค่าของ Thoth จึงไม่ถูกโหลด ถ้าของคุณยังไม่ทำงาน ให้ตั้งค่า Claude Desktop อีกครั้งใน ตั้งค่า → แอปที่เชื่อมต่อ <!-- REVIEW -->
+- Windows: ตอนนี้ Thoth ตั้งค่า Claude Desktop ที่ติดตั้งจาก Microsoft Store ในโฟลเดอร์ที่แอปอ่านจริง รุ่น Store ใหม่ ๆ เก็บการตั้งค่าไว้ใน `AppData\Local\Claude-Data` ส่วนรุ่นเก่าเก็บไว้ในโฟลเดอร์ของตัวเองใต้ `AppData\Local\Packages` ก่อนหน้านี้ Claude Desktop จึงไม่ได้โหลดการตั้งค่าที่ Thoth เพิ่มไว้ ถ้าของคุณยังไม่ได้โหลด ให้ตั้งค่า Claude Desktop อีกครั้งที่ การตั้งค่า → แอปที่เชื่อมต่อ <!-- REVIEW -->
 
 ## [0.16.0] - 2026-12-11
 
