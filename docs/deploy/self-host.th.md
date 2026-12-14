@@ -73,7 +73,7 @@ docker compose -f compose.pglite.yaml up -d
 ```
 
 หรือเปิดหน้าผู้ดูแล (ด้านล่าง) แล้วทำผ่านเบราว์เซอร์ระหว่างที่เซิร์ฟเวอร์รันอยู่ คำสั่งอื่นเหมือนแบบที่ 1 โดยทำตามแบบนี้:
-`stop server` ก่อน แล้วใช้ `-f compose.pglite.yaml run --rm server` แทน `exec server` จากนั้น `up -d` <!-- REVIEW -->
+`stop server` ก่อน แล้วใช้ `-f compose.pglite.yaml run --rm server` แทน `exec server` จากนั้น `up -d`
 
 ## แบบที่ 1: เซิร์ฟเวอร์พร้อมฐานข้อมูล
 
@@ -145,7 +145,7 @@ docker compose -f compose.external.yaml up -d
 `docker compose up -d` (เติม `-f` ไฟล์ของคุณ) ซึ่งสร้างคอนเทนเนอร์ใหม่ ส่วน `restart` จะยังใช้ค่าเดิม <!-- REVIEW -->
 
 การอัปเดตสดใช้ server-sent events ซึ่งเซิร์ฟเวอร์ส่ง `X-Accel-Buffering: no` ให้ nginx อยู่แล้ว
-ถ้าใช้ [Caddy](https://caddyserver.com) ซึ่งขอใบรับรองให้เอง และส่ง `X-Forwarded-Proto` กับ `X-Forwarded-For` ให้เอง: <!-- REVIEW -->
+ถ้าใช้ [Caddy](https://caddyserver.com) ซึ่งขอใบรับรองให้เอง และส่ง `X-Forwarded-Proto` กับ `X-Forwarded-For` ให้เอง:
 
 ```caddyfile
 thoth.example.org {
@@ -176,7 +176,7 @@ location / {
 ตอนนี้ปิดไว้เป็นค่าเริ่มต้น เปิดด้วย `ADMIN_PAGE=on` ในค่าตั้งของเซิร์ฟเวอร์: ถ้าใช้ `compose.yaml` หรือ `compose.pglite.yaml`
 ให้ตั้ง `THOTH_ADMIN_PAGE=on` ใน `.env` ถ้าใช้ `compose.external.yaml` ให้ตั้ง `ADMIN_PAGE=on` ใน `server.env` แล้วรัน
 `docker compose up -d` (เติม `-f` ไฟล์ของคุณ) ถ้าอยู่หลังพร็อกซี ให้ตั้ง `PUBLIC_URL` ก่อน (ดูหัวข้อ HTTPS) ผ่าน HTTP ธรรมดา
-หน้านี้ใช้ได้เฉพาะที่ `127.0.0.1` หรือ `localhost` จากที่อยู่อื่นจะขอให้ใช้ HTTPS <!-- REVIEW -->
+หน้านี้ใช้ได้เฉพาะที่ `127.0.0.1` หรือ `localhost` จากที่อยู่อื่นจะขอให้ใช้ HTTPS
 
 **ผู้ดูแลคนแรก** ทำได้สองทาง:
 
@@ -201,7 +201,7 @@ location / {
 ```
 
 ถ้าใช้ PGlite CLI จะเปิดโฟลเดอร์ไม่ได้ระหว่างที่เซิร์ฟเวอร์รัน ให้กดจากหน้าผู้ดูแลแทน (**Maintenance → Run maintenance**)
-หรือหยุดเซิร์ฟเวอร์ก่อนรัน: <!-- REVIEW -->
+หรือหยุดเซิร์ฟเวอร์ก่อนรัน:
 
 ```sh
 15 3 * * *  cd /srv/thoth && docker compose -f compose.pglite.yaml stop server && docker compose -f compose.pglite.yaml run --rm -T server node src/cli.ts maintenance; docker compose -f compose.pglite.yaml up -d
@@ -263,7 +263,7 @@ docker compose -f compose.pglite.yaml up -d
 `restore` ไม่รับไฟล์สำรองที่เสีย และไม่เขียนลงโฟลเดอร์ที่มีของอยู่แล้ว ถ้าล้มเหลวจะไม่ทิ้งอะไรค้างไว้ ถ้าสคริปต์หยุดก่อนสลับ ให้ลบ
 `/data/db-new` และ `/data/blobs-new` แล้วรันใหม่ และสคริปต์จะหยุดถ้ายังมี `db-old` หรือ `blobs-old` จากการกู้คืนครั้งก่อน
 เมื่อเซิร์ฟเวอร์ที่กู้คืนแล้วใช้งานได้ ค่อยลบ `/data/db-old` และ `/data/blobs-old` ทิ้ง:
-`docker compose -f compose.pglite.yaml exec server sh -c 'rm -r /data/db-old /data/blobs-old'` <!-- REVIEW -->
+`docker compose -f compose.pglite.yaml exec server sh -c 'rm -r /data/db-old /data/blobs-old'`
 
 ## อัปเกรด
 
@@ -277,7 +277,7 @@ docker compose -f compose.pglite.yaml pull && docker compose -f compose.pglite.y
 ให้รัน `migrate` ด้วย URL ตรงก่อน (ดูแบบที่ 2) ถ้าล็อก `THOTH_VERSION` ไว้ เวอร์ชันจะขยับก็ต่อเมื่อคุณเปลี่ยนค่าเอง
 
 **ถ้ามีเซิร์ฟเวอร์มากกว่าหนึ่งตัว** (เฉพาะ PostgreSQL) ตัวที่ยังเป็นเวอร์ชันเก่าไม่รู้จักกฎใหม่ เช่น บัญชีที่ผู้ดูแลปิดใช้งานแล้วอาจยังใช้โทเคน
-กับตัวเก่าได้ จึงให้ทำตามลำดับนี้: <!-- REVIEW -->
+กับตัวเก่าได้ จึงให้ทำตามลำดับนี้:
 
 1. สำรองข้อมูล
 2. migrate หนึ่งครั้งด้วยอิมเมจใหม่และ URL ตรง ตัวเก่ายังให้บริการต่อได้ เพราะ migration เป็นแบบเพิ่มอย่างเดียว
