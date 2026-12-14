@@ -18,6 +18,10 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 - Self-hosted servers no longer limit how often one IP address opens invite pages or joins (they were 60 and 20 per window); like the other limits, none applies until you set one. To keep the old limits, set `INVITE_OPENS_PER_IP=60` and `INVITE_ACCEPTS_PER_IP=20`. The trial keeps its limits.
 
+### Fixed
+
+- Windows: Thoth now sets up the Microsoft Store copy of Claude Desktop in the folder it reads. Newer Store builds keep their settings in `AppData\Local\Claude-Data`, older ones in their own folder under `AppData\Local\Packages`, so Thoth's setup was not loaded. If yours wasn't, set up Claude Desktop again in Settings → Connected apps.
+
 ## [0.16.0] - 2026-12-11
 
 ### Added

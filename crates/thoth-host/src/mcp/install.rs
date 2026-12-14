@@ -171,17 +171,35 @@ fn app_dir(home: &Path, dir: &str, name: &str) -> HostResult<PathBuf> {
     Ok(path)
 }
 
-/// Where Claude Desktop keeps its settings: Application Support on macOS, roaming AppData on Windows.
-// shortcut: the installer's folder under the home folder; the Microsoft Store copy (under Packages\) and a redirected
-// AppData are not found, so the user pastes the setup there. Read %APPDATA% and the Store folder if people ask.
+/// Where Claude Desktop keeps its settings: Application Support on macOS, AppData on Windows.
+// shortcut: AppData under the home folder; a redirected AppData is not found, so the user pastes the setup there.
 fn claude_desktop_path(home: &Path) -> PathBuf {
     if cfg!(target_os = "macos") {
         home.join("Library/Application Support/Claude")
     } else if cfg!(windows) {
-        home.join("AppData").join("Roaming").join("Claude")
+        windows_claude_desktop(home)
     } else {
         home.join(".config/Claude")
     }
+}
+
+/// The Microsoft Store (MSIX) package of Claude Desktop, `Claude_<publisher id>`.
+const CLAUDE_STORE_PACKAGE: &str = "Claude_pzs8sxrjxfjjc";
+
+/// The folder the Windows app reads. Newer Store builds moved their data to `Local\Claude-Data\<package>` (leaving a
+/// `.user-data-left.*` marker behind); older ones read their private copy under `Packages\<package>`, and before they
+/// save one, the installer's `Roaming\Claude` file, which is also where the installer's build keeps it.
+fn windows_claude_desktop(home: &Path) -> PathBuf {
+    let local = home.join("AppData").join("Local");
+    let moved = local.join("Claude-Data").join(CLAUDE_STORE_PACKAGE);
+    if moved.is_dir() {
+        return moved;
+    }
+    let private = local.join("Packages").join(CLAUDE_STORE_PACKAGE).join("LocalCache").join("Roaming").join("Claude");
+    if private.join("claude_desktop_config.json").is_file() {
+        return private;
+    }
+    home.join("AppData").join("Roaming").join("Claude")
 }
 
 fn claude_desktop_dir(home: &Path) -> HostResult<PathBuf> {
@@ -668,5 +686,24 @@ mod tests {
         assert!(text.starts_with("<!-- thoth:start") && text.contains(INSTRUCTIONS));
         assert!(!home.path().join(".codex/AGENTS.md.thoth.bak").exists());
         assert_eq!(code(instruct("cursor", home.path())), "BAD_ARGUMENT");
+    }
+
+    #[test]
+    fn finds_the_folder_the_windows_claude_desktop_reads() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let roaming = h.join("AppData/Roaming/Claude");
+        // The installer's build, and a Store build that has not saved its own copy: Roaming.
+        assert_eq!(windows_claude_desktop(h), roaming);
+        let private = h.join("AppData/Local/Packages").join(CLAUDE_STORE_PACKAGE).join("LocalCache/Roaming/Claude");
+        std::fs::create_dir_all(&private).unwrap();
+        assert_eq!(windows_claude_desktop(h), roaming);
+        // A Store build with its private copy.
+        std::fs::write(private.join("claude_desktop_config.json"), "{}").unwrap();
+        assert_eq!(windows_claude_desktop(h), private);
+        // A newer Store build that moved its data out: Claude-Data, even before it writes a settings file there.
+        let moved = h.join("AppData/Local/Claude-Data").join(CLAUDE_STORE_PACKAGE);
+        std::fs::create_dir_all(&moved).unwrap();
+        assert_eq!(windows_claude_desktop(h), moved);
     }
 }
