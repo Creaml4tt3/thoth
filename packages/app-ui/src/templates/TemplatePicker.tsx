@@ -37,7 +37,8 @@ export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggle
   const t = useStrings().templates;
   const listId = useId();
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  // The highlighted template by id, not place: a list that grows while open (a template written meanwhile) keeps it.
+  const [activeItem, setActiveItem] = useState<string | null>(null);
   const shown = useMemo(() => {
     const words = searchable(query).split(" ").filter(Boolean);
     const matches = (item: PickerItem) => {
@@ -47,8 +48,9 @@ export function TemplatePicker({ items, startersHidden, onPick, onEdit, onToggle
     // Grouped as listed: the person's own, then the starters.
     return [...items.filter((i) => i.group === "yours" && matches(i)), ...items.filter((i) => i.group === "starters" && matches(i))];
   }, [items, query]);
-  useEffect(() => setActive(0), [query]);
-  const index = Math.min(active, Math.max(0, shown.length - 1));
+  useEffect(() => setActiveItem(null), [query]);
+  const index = Math.max(0, shown.findIndex((item) => item.id === activeItem));
+  const setActive = (i: number) => setActiveItem(shown[i]?.id ?? null);
   const current = shown[index];
   const optionId = (i: number) => `${listId}-${i}`;
   // The highlighted option stays in view as the keys move it (the list scrolls).
