@@ -45,12 +45,14 @@ or the List view.
   ring). The prototype ordered folders biggest-first, so any change could reshuffle the whole ring.
 - **Three zoom levels.** Whole sky (the whole ring, folder names, rings; not "Sky", which names the view), Stars (page names, the focused page's links, ring
   names), Scrolls (each page a small paper scroll with title, first line, up to two tags and its link count). Level
-  buttons fly to each; the level is derived from the camera scale (`levelOf`). From the whole sky, Stars frames one of
-  this week's linked pages as the prototype does: the Moon rises from the bottom edge (its centre at or below it, at
-  least 140 px of it showing, with its top arc, lit edge and Today inside) and the page sits about 40 % across and
-  40 % down, giving way when the layout cannot have both (`frameWithMoon`); of those pages, the frame that gives way
-  least and shows the most stars wins. Scrolls flies to the selected page, or this week's in the biggest
-  constellation, centred.
+  buttons fly to each; the level is derived from the camera scale (`levelOf`). Stars and Scrolls frame one hub and its
+  spokes. The hub is the selected page, else the page with the most links among those edited in the last 30 days
+  (the newer on a tie), else the most recently edited page (`skyHub`); its group is the hub and the pages it links to
+  or from, the 12 nearest at most (`hubGroup`). Stars centres on the group's box at a scale that fits it in about 70 %
+  of the stage, within the Stars' range; Scrolls keeps that centre at the Scrolls' scale and moves toward the hub only
+  as far as keeps it on screen, so Stars → Scrolls never slides away from it; Whole sky → Scrolls lands in the same
+  place (`groupFrame`). The Moon is not part of the frame. This applies from the middle of the sky, with a page
+  selected, or from the hub's own Stars frame; elsewhere a level zooms to the nearest page.
 - **Hover and focus show a card:** folder, title, first line, tags, links, "Edited 3 days ago", and the most linked
   pages it links with. Click, or Enter on a focused star, flies to the page and opens it. Cmd/Ctrl+Enter or
   Cmd/Ctrl+click opens it in a new tab, as on the desk.

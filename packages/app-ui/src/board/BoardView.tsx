@@ -162,7 +162,8 @@ export function cancelPresses() {
  * Follows one press until it ends. `released` is true only for a real pointerup: pointercancel, a lost capture, Esc,
  * the window hidden or left, and the returned cancel (the board going away mid-drag) end it with `released` false.
  */
-export function track(start: ReactPointerEvent, onMove: (dx: number, dy: number) => void, onUp: (moved: boolean, released: boolean) => void): () => void {
+/** `onUp` gets the release event itself (a pointerup or pointercancel) when there is one, so the caller reads where it let go. */
+export function track(start: ReactPointerEvent, onMove: (dx: number, dy: number) => void, onUp: (moved: boolean, released: boolean, up?: PointerEvent) => void): () => void {
   const el = start.currentTarget as Element;
   el.setPointerCapture?.(start.pointerId);
   let moved = false;
@@ -173,7 +174,7 @@ export function track(start: ReactPointerEvent, onMove: (dx: number, dy: number)
     moved = true;
     onMove(dx, dy);
   };
-  const end = (released: boolean) => {
+  const end = (released: boolean, at?: PointerEvent) => {
     if (ended) return;
     ended = true;
     presses.delete(cancel);
@@ -184,9 +185,9 @@ export function track(start: ReactPointerEvent, onMove: (dx: number, dy: number)
     window.removeEventListener("keydown", esc, true);
     window.removeEventListener("blur", cancel);
     document.removeEventListener("visibilitychange", hidden);
-    onUp(moved, released);
+    onUp(moved, released, at);
   };
-  const up = (e: Event) => end(e.type === "pointerup");
+  const up = (e: Event) => end(e.type === "pointerup", e.type === "lostpointercapture" ? undefined : (e as PointerEvent));
   const cancel = () => end(false);
   const hidden = () => document.hidden && cancel();
   const esc = (e: globalThis.KeyboardEvent) => {

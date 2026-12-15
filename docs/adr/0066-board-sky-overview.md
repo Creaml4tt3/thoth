@@ -23,7 +23,9 @@ ADR-0056's own alternatives noted that a canvas is not accessible without a para
    modified (the index's `pages.mtime_ms`, now on `Vault.graph()` pages as `modifiedMs`), on a log scale out to a
    year, then one outer "Older" band in age order. Named time rings (A week ago, A month ago, Three months ago, A year
    ago, Older) are never crossed when crowded stars are spread. Three zoom levels: Whole sky, Stars, Scrolls (not
-   "Sky", which names the view beside them).
+   "Sky", which names the view beside them). Stars and Scrolls frame one hub (the selected page, else the most linked
+   page of the last 30 days) with its nearest spokes, by one fixed rule in one pass over the pages; scored searches
+   for a frame (with the Moon rising in it, or the most scrolls) were tried and dropped as fragile.
 2. **Stable folder places.** Each top-level folder is a slice of the ring whose home angle is a hash of its name.
    Slices are as wide as their page counts (at least 2.5 % of the pages, in 10 % steps), centred as near their homes
    as they can be without overlapping, in the order of their homes, and take 82 % of the ring so a new folder fits.

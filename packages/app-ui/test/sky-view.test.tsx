@@ -9,8 +9,8 @@ import type { MemoryLayerProps } from "../src/board/BoardView.tsx";
 import type { MemoryCard, MentionString } from "../src/board/memory-model.ts";
 import type { GraphLink } from "../src/board/model.ts";
 import { fitScale, FOLDER_REACH, MOON_R, ringAt, scrollBox, toScreen } from "../src/board/sky-draw.ts";
-import { SKY, skyLayout } from "../src/board/sky-model.ts";
-import { cardPlace, frameDue, frameWithMoon, HOVER_GRACE_MS, HUB_AT, MOON_SHOWS_PX, IDLE_FRAME_MS, scrollsFrame, skyAnimates, SkyView, starsFrame, STILL_MS, type SkyPage } from "../src/board/SkyView.tsx";
+import { levelScale, SKY, skyLayout } from "../src/board/sky-model.ts";
+import { cardPlace, frameDue, GROUP_SPOKES, groupFrame, HOVER_GRACE_MS, hubGroup, IDLE_FRAME_MS, skyAnimates, skyHub, SkyView, STILL_MS, type SkyPage } from "../src/board/SkyView.tsx";
 import type { SkyStar } from "../src/board/sky-model.ts";
 
 const NOW = new Date(2026, 11, 15, 12).getTime();
@@ -575,87 +575,113 @@ describe("SkyView", () => {
     expect(cardPlace({ x: 100, y: 100 }, view, card, null)).toEqual({ left: 118, top: 118 });
   });
 
-  it("the Stars level frames this week's hub as the prototype does: the Moon rising from the bottom edge, the hub about 40 % across and down", () => {
+  it("the hub: the most linked page of the last 30 days, the newer on a tie; else the most recent; the same whatever the order", () => {
+    const st = (path: string, days: number, x = 0, y = 0): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 0, days, degree: 0, band: 1 });
+    const [a, b, c, old, lone] = [st("a", 5), st("b", 2), st("c", 9), st("old", 40), st("lone", 0.5)];
+    const nb = new Map<string, SkyStar[]>([["a", [c, old]], ["b", [c, old]], ["c", [a, b]], ["old", [a, b, c]]]);
+    // a, b and c have two links each and b is the newest of them; old has three but is 40 days old; lone has none.
+    const all = [a, b, c, old, lone];
+    for (let i = 0; i < all.length; i++) expect(skyHub([...all.slice(i), ...all.slice(0, i)].reverse(), nb)?.path).toBe("b");
+    expect(skyHub([old, a], new Map([["old", [a]]]))?.path).toBe("a"); // no link in 30 days: the most recent
+    expect(skyHub([lone], new Map())?.path).toBe("lone");
+    expect(skyHub([], new Map())).toBeUndefined();
+    // Its group: the hub and its 12 nearest spokes.
+    const far = Array.from({ length: 20 }, (_, i) => st(`s${i}`, 3, (i + 1) * 100, 0));
+    const g = hubGroup(st("h", 1), new Map([["h", [...far].reverse()]]));
+    expect(g.map((p) => p.path)).toEqual(["h", ...far.slice(0, GROUP_SPOKES).map((p) => p.path)]);
+  });
+
+  it("the Stars fit the hub's group in about 70 % of the stage, hub and spokes on screen; the Scrolls never move away from the hub", () => {
     const view = { w: 1440, h: 860 };
-    const s = 0.45;
-    const R = MOON_R * s;
-    const f = { ...view, fit: 0.05 };
-    for (const hub of [{ x: -300, y: -1450 }, { x: 900, y: -1300 }, { x: -1525, y: 210 }, { x: 0, y: 1400 }, { x: 1300, y: 300 }])
-      for (const waxing of [true, false]) {
-        const c = frameWithMoon(hub, s, view, waxing);
-        const m = toScreen({ ...c, s }, f, 0, 0);
-        expect(m.y).toBeGreaterThanOrEqual(view.h - 0.01); // its centre at or below the bottom edge
-        expect(m.y - R).toBeLessThanOrEqual(view.h - MOON_SHOWS_PX + 0.01); // its top arc, with enough of it showing
-        expect(m.y - R - 50).toBeGreaterThanOrEqual(0); // Today above it
-        expect(m.x).toBeGreaterThanOrEqual(60 - 0.01);
-        expect(m.x).toBeLessThanOrEqual(view.w - 60 + 0.01);
-        // Its lit edge where it meets the lower part of the view.
-        const limb = R * Math.sin(Math.acos(Math.min(1, (m.y - view.h + 40) / R)));
-        if (waxing) expect(m.x + limb).toBeLessThanOrEqual(view.w - 60 + 0.01);
-        else expect(m.x - limb).toBeGreaterThanOrEqual(60 - 0.01);
+    const fit = fitScale(view.w, view.h);
+    const f = { ...view, fit };
+    const on = (c: { x: number; y: number; s: number }, p: { x: number; y: number }, m = 0) => {
+      const q = toScreen(c, f, p.x, p.y);
+      return q.x >= m && q.x <= view.w - m && q.y >= m && q.y <= view.h - m;
+    };
+    const hub = { x: -1500, y: 200 };
+    for (const spokes of [
+      [{ x: -1300, y: 300 }, { x: -1900, y: -100 }, { x: -1450, y: 650 }], // round the hub
+      [{ x: -800, y: 200 }, { x: -700, y: 500 }, { x: -900, y: -100 }], // all to one side
+      [{ x: 2500, y: -2500 }], // far: the Stars' least scale cannot hold it
+    ]) {
+      const stars = groupFrame(hub, spokes, "stars", fit, view);
+      expect(stars.s).toBeGreaterThanOrEqual(fit * 2.2);
+      expect(stars.s).toBeLessThan(1);
+      expect(on(stars, hub, 0.15 * Math.min(view.w, view.h) - 1)).toBe(true);
+      const scrolls = groupFrame(hub, spokes, "scrolls", fit, view);
+      expect(scrolls.s).toBeCloseTo(1.3, 6);
+      expect(on(scrolls, hub, 100)).toBe(true);
+      // Stars → Scrolls: the camera moves toward the hub on each axis, or not at all.
+      for (const k of ["x", "y"] as const) expect((scrolls[k] - stars[k]) * (hub[k] - stars[k])).toBeGreaterThanOrEqual(-1e-9);
+      if (spokes.length > 1) {
+        for (const p of spokes) expect(on(stars, p)).toBe(true);
+        const xs = [hub, ...spokes].map((p) => toScreen(stars, f, p.x, p.y).x);
+        const ys = [hub, ...spokes].map((p) => toScreen(stars, f, p.x, p.y).y);
+        // About 70 % of the stage, less only where the Stars' greatest scale stops it.
+        const fill = Math.max((Math.max(...xs) - Math.min(...xs)) / view.w, (Math.max(...ys) - Math.min(...ys)) / view.h);
+        expect(fill).toBeLessThanOrEqual(0.7 + 1e-9);
+        if (stars.s < 0.95) expect(fill).toBeCloseTo(0.7, 6);
       }
-    // A hub well above the Moon goes where the prototype puts it, nothing given way.
-    const hub = { x: -300, y: -1450 };
-    const c = frameWithMoon(hub, s, view, true);
-    const h = toScreen({ ...c, s }, f, hub.x, hub.y);
-    expect(c.miss).toBeCloseTo(0, 6);
-    expect(h.x).toBeCloseTo(view.w * HUB_AT.x, 6);
-    expect(h.y).toBeCloseTo(view.h * HUB_AT.y, 6);
-    // One beside it cannot have both: it gives way and says by how much.
-    expect(frameWithMoon({ x: -1525, y: 210 }, s, view, true).miss).toBeGreaterThan(100);
+    }
+    // A box that fits at the Scrolls' scale: the same centre at both levels.
+    const close = [{ x: -1450, y: 230 }];
+    const [a, b] = [groupFrame(hub, close, "stars", fit, view), groupFrame(hub, close, "scrolls", fit, view)];
+    expect([b.x, b.y]).toEqual([a.x, a.y]);
+    // One page: centred on it at the Stars' usual scale.
+    expect(groupFrame(hub, [], "stars", fit, view)).toEqual({ ...hub, s: levelScale("stars", fit) });
   });
 
-  it("the Scrolls level flies to this week's page at the scrolls' scale: its scroll in view, the Moon's centre off screen", async () => {
+  it("Stars then Scrolls frame the hub's group without a sideways jump, and Whole sky → Scrolls lands where Stars → Scrolls does", async () => {
     const { region } = setup();
-    fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: "Scrolls" }));
+    const levels = within(screen.getByRole("group", { name: "Zoom level" }));
+    const centre = (path: string) => {
+      const b = stars(region).find((x) => x.dataset.path === path);
+      if (!b) return undefined;
+      const [l, t, w, h] = ["left", "top", "width", "height"].map((k) => parseFloat(b.style.getPropertyValue(k))) as [number, number, number, number];
+      return { x: l + w / 2, y: t + h / 2 };
+    };
+    const inView = (p?: { x: number; y: number }) => !!p && p.x >= 0 && p.x <= 1200 && p.y >= 0 && p.y <= 800;
+    fireEvent.click(levels.getByRole("button", { name: "Stars" }));
     await frames();
-    const s = 1.3;
-    const shown = stars(region).filter((b) => b.dataset.kind === "star");
-    expect(shown.length).toBeGreaterThan(0);
-    // The page it flew to is in the middle, its scroll wholly in view; where the camera is follows from it.
-    const box = (x: HTMLElement) => ["left", "top", "width", "height"].map((k) => parseFloat(x.style.getPropertyValue(k))) as [number, number, number, number];
-    const b = shown.find((x) => {
-      const [l, t, w, h] = box(x);
-      return Math.hypot(l + w / 2 - 600, t + h / 2 - 400) < 1;
-    })!;
-    expect(b).toBeDefined();
-    const [l, t, w, h] = box(b);
-    expect(l >= 0 && t >= 0 && l + w <= 1200 && t + h <= 800).toBe(true);
-    const at = skyLayout(pages, links, NOW).stars.find((x) => x.path === b.dataset.path)!;
-    const moon = toScreen({ x: at.x, y: at.y, s }, { w: 1200, h: 800, fit: 0.05 }, 0, 0);
-    expect(moon.x < 0 || moon.x > 1200 || moon.y < 0 || moon.y > 800).toBe(true);
+    // Plan (2 links, 3 days) is the hub; Notes and Ideas its spokes.
+    const s1 = centre("Work/Plan.md")!;
+    for (const p of ["Work/Plan.md", "Work/Notes.md", "Ideas.md"]) expect(inView(centre(p))).toBe(true);
+    fireEvent.click(levels.getByRole("button", { name: "Scrolls" }));
+    await frames();
+    const s2 = centre("Work/Plan.md")!;
+    expect(inView(s2)).toBe(true);
+    // The hub stays on its side of the middle: the camera moved toward it, not past it.
+    expect((s2.x - 600) * (s1.x - 600)).toBeGreaterThanOrEqual(-1);
+    expect((s2.y - 400) * (s1.y - 400)).toBeGreaterThanOrEqual(-1);
+    fireEvent.click(levels.getByRole("button", { name: "Whole sky" }));
+    await frames();
+    fireEvent.click(levels.getByRole("button", { name: "Scrolls" }));
+    await frames();
+    expect(centre("Work/Plan.md")!.x).toBeCloseTo(s2.x, 3);
+    expect(centre("Work/Plan.md")!.y).toBeCloseTo(s2.y, 3);
   });
 
-  it("the Stars frame a hub of this week's best-linked pages, with its links counted; never one with its hub or every star off screen", () => {
-    const view = { w: 1440, h: 860 };
-    const s = 0.45;
-    const st = (path: string, x: number, y: number, degree: number, days = 2): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: Math.hypot(x, y), days, degree, band: 1 });
-    // A page with one link amid many stars, and a hub with eight links where fewer stars are.
-    const lone = st("lone", 900, -1300, 1);
-    const crowd = Array.from({ length: 30 }, (_, i) => st(`c${i}`, 900 + (i % 6) * 120 - 300, -1300 + Math.floor(i / 6) * 90 - 200, 0, 40));
-    const hub = st("hub", -300, -1450, 8);
-    const ranked = [hub, lone, ...crowd].sort((a, b) => b.degree - a.degree);
-    expect(starsFrame(ranked, s, view, true)?.hub.path).toBe("hub");
-    // Only this week's pages with three links or more are hubs when there are any: a 2-link page is never framed.
-    expect(starsFrame([st("two", -300, -1450, 2), hub], s, view, true)?.hub.path).toBe("hub");
-    // A hub that cannot be on screen with the Moon rising (beside the Moon, level with it) is no frame.
-    expect(starsFrame([st("beside", 1530, 460, 5)], s, view, true)).toBeUndefined();
-  });
-
-  it("the Moon rises on the left; a hub far left of it mirrors the frame: the Moon on the right, the hub about 60 % across", () => {
-    const view = { w: 1440, h: 860 };
-    const s = 0.45;
-    const f = { ...view, fit: 0.05 };
-    const right = frameWithMoon({ x: 300, y: -1450 }, s, view, true);
-    expect(right.side).toBe("left");
-    expect(toScreen({ ...right, s }, f, 0, 0).x).toBeLessThan(view.w / 2);
-    const left = frameWithMoon({ x: -500, y: -1450 }, s, view, false);
-    expect(left.side).toBe("right");
-    const m = toScreen({ ...left, s }, f, 0, 0);
-    const h = toScreen({ ...left, s }, f, -500, -1450);
-    expect(m.x).toBeGreaterThan(view.w / 2);
-    expect(left.miss).toBeCloseTo(0, 6);
-    expect(h.x).toBeCloseTo(view.w * (1 - HUB_AT.x), 6);
+  it("the levels with no links, one page, or none: the most recent page in the middle, and no error", async () => {
+    const middle = async (label: string, list: SkyPage[], path: string) => {
+      render(<SkyView label={label} pages={list} links={[]} colors={{}} actions={{ open: vi.fn() }} now={NOW} />);
+      const region = screen.getByRole("application", { name: label });
+      for (const l of ["Stars", "Scrolls"]) {
+        fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: l }));
+        await frames();
+        const b = stars(region).find((x) => x.dataset.path === path)!;
+        expect(parseFloat(b.style.left) + parseFloat(b.style.width) / 2).toBeCloseTo(600, 3);
+        expect(parseFloat(b.style.top) + parseFloat(b.style.height) / 2).toBeCloseTo(400, 3);
+      }
+      cleanup();
+    };
+    // No links: the newest page, even in the smaller constellation.
+    await middle("Unlinked", [page("Big/x.md", "X", 5), page("Big/y.md", "Y", 6), page("Small/z.md", "Z", 1)], "Small/z.md");
+    await middle("One", [page("Solo.md", "Solo", 100)], "Solo.md");
+    render(<SkyView label="None" pages={[]} links={[]} colors={{}} actions={{ open: vi.fn() }} now={NOW} />);
+    for (const l of ["Stars", "Scrolls", "Whole sky"]) fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: l }));
+    await frames();
+    expect(screen.getByRole("application", { name: "None" })).toBeDefined();
   });
 
   it("the Stars from the whole sky never land with every page off screen", async () => {
@@ -681,25 +707,6 @@ describe("SkyView", () => {
     expect(b).toBeDefined();
     const [l, t, w, h] = ["left", "top", "width", "height"].map((k) => parseFloat(b!.style.getPropertyValue(k))) as [number, number, number, number];
     expect(l >= 0 && t >= 0 && l + w <= 1200 && t + h <= 800).toBe(true);
-  });
-
-  it("the Scrolls frame the spot near the hub where the most scrolls fit wholly on screen, with their links", () => {
-    const view = { w: 1200, h: 800 };
-    const s = 1.3;
-    const st = (path: string, x: number, y: number, degree: number, days = 2): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: Math.hypot(x, y), days, degree, band: 1 });
-    const hub = st("hub", -2000, -2000, 6);
-    // Five linked pages together, 1200 units from the hub: more than one view away at the Scrolls' scale.
-    const desk = Array.from({ length: 5 }, (_, i) => st(`d${i}`, -800 + (i % 3) * 220, -2000 + Math.floor(i / 3) * 200, 1));
-    const ranked = [hub, ...desk];
-    const links = desk.slice(1).map((d) => [desk[0]!, d] as const);
-    const box = { x0: -3500, y0: -3000, x1: 0, y1: -1000 };
-    const at = scrollsFrame(ranked, links, hub, box, s, view)!;
-    for (const d of desk) {
-      const p = toScreen({ ...at, s }, { ...view, fit: 0.05 }, d.x, d.y);
-      const b = scrollBox(d.degree, p.x, p.y, s);
-      expect(b.x0 >= 0 && b.y0 >= 0 && b.x1 <= view.w && b.y1 <= view.h).toBe(true);
-    }
-    expect(scrollsFrame(ranked, links, hub, { x0: 5000, y0: 5000, x1: 6000, y1: 6000 }, s, view)).toBeUndefined();
   });
 
   it("Escape during a zoom keeps the preview closed when the camera settles, until the pointer moves", async () => {
@@ -733,6 +740,25 @@ describe("SkyView", () => {
     expect(status.textContent).toBe("");
   });
 
+  it("a cap message still waiting to be said goes when the view comes back under the cap before it is said", async () => {
+    const card = (i: number): MemoryCard => ({ path: `Memory/m${i}.md`, title: `Memory ${i}`, kind: "note", agent: "Claude Code", stated: true, stale: false, ageDays: 1, area: null, x: 0, y: 0 });
+    const memories: MemoryLayerProps = { cards: Array.from({ length: 450 }, (_, i) => card(i)), links: [], dotted: [], badges: [], areas: [], agent: null, onAgent: vi.fn(), onLink: vi.fn(), onTurnIntoPage: vi.fn() };
+    setup({ memories });
+    const status = screen.getByRole("status");
+    const levels = within(screen.getByRole("group", { name: "Zoom level" }));
+    fireEvent.click(levels.getByRole("button", { name: "Scrolls" }));
+    await frames(200);
+    expect(status.textContent).toBe("");
+    // Whole sky (capped: its message is queued), then back to the Scrolls inside the 100 ms.
+    fireEvent.click(levels.getByRole("button", { name: "Whole sky" }));
+    await frames(40);
+    fireEvent.click(levels.getByRole("button", { name: "Scrolls" }));
+    for (let i = 0; i < 10; i++) {
+      await frames(30);
+      expect(status.textContent).toBe("");
+    }
+  });
+
   it("after a drag, what is under the pointer where it let go takes the preview", async () => {
     const { region } = setup();
     const card = () => region.querySelector(".board-sky-card");
@@ -746,6 +772,40 @@ describe("SkyView", () => {
     fireEvent.pointerUp(window, { button: 0, clientX: p.x + 60, clientY: p.y });
     await frames(120);
     expect(card()?.querySelector("h3")?.textContent).toBe("Archive");
+  });
+
+  it("a drag's preview is picked where the pointer let go, not where it last moved", async () => {
+    const { region } = setup();
+    const card = () => region.querySelector(".board-sky-card");
+    const fit = fitScale(1200, 800);
+    const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Old/Archive.md")!;
+    const p = toScreen({ x: 0, y: 0, s: fit }, { w: 1200, h: 800, fit }, at.x, at.y);
+    // Pressed on empty sky 100 px left of the star and dragged 30 px: the star is now 30 px right of where it was. The
+    // release comes 100 px further on, on the star, with no move in between.
+    fireEvent.pointerDown(region, { button: 0, clientX: p.x - 100, clientY: p.y });
+    fireEvent.pointerMove(window, { clientX: p.x - 70, clientY: p.y });
+    fireEvent.pointerUp(window, { button: 0, clientX: p.x + 30, clientY: p.y });
+    await frames(120);
+    expect(card()?.querySelector("h3")?.textContent).toBe("Archive");
+  });
+
+  it("Escape while a trackpad pan settles keeps the preview it was about to show closed", async () => {
+    const { region } = setup();
+    const card = () => region.querySelector(".board-sky-card");
+    const fit = fitScale(1200, 800);
+    const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Ideas.md")!;
+    const p = toScreen({ x: 0, y: 0, s: fit }, { w: 1200, h: 800, fit }, at.x, at.y);
+    fireEvent.pointerMove(region, { clientX: p.x, clientY: p.y });
+    expect(card()).not.toBeNull();
+    // A slight pan: hover goes at once and comes back when the pan settles (120 ms), unless Escape came first.
+    fireEvent.wheel(region, { deltaX: 1.5, deltaY: 0.5 });
+    expect(card()).toBeNull();
+    fireEvent.keyDown(region, { key: "Escape" });
+    // jsdom's frame clock runs behind performance.now: the 120 ms window ends some frames later than it says.
+    await frames(700);
+    expect(card()).toBeNull();
+    fireEvent.pointerMove(region, { clientX: p.x + 1, clientY: p.y });
+    expect(card()).not.toBeNull();
   });
 
   it("a trackpad pan moves the preview off with the star; once it stops, what is under the pointer leads", async () => {

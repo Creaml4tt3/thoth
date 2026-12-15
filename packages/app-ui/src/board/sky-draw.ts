@@ -771,8 +771,6 @@ export interface SkyPaintState {
   motion?: SkyMotion | null;
   /** A box on screen (the status pill) that page names keep 8 px clear of. */
   avoid?: { x0: number; y0: number; x1: number; y1: number } | null;
-  /** A box on screen (the preview card when it sits fixed in a corner): no scroll but the current one is painted under it. */
-  cover?: { x0: number; y0: number; x1: number; y1: number } | null;
 }
 
 /** What a frame lettered: each page name's box on screen (x0, y0, x1, y1). */
@@ -871,11 +869,12 @@ export function ringAt(layout: SkyLayout, cam: SkyCamera, f: SkyFrame, px: numbe
 /**
  * Where a ring's name goes beside the pointer: of the places either side of it along the ring (nearest first) where the
  * name is wholly on screen, the one with fewest stars under it; with none on screen, at the pointer. Kept per scene,
- * ring and camera, with the pointer's angle to a degree.
+ * ring, camera, the name's width and font, with the pointer's angle to a degree.
  */
 const ringLabels = new WeakMap<SkyScene, { key: string; mid: number }>();
 export function ringLabelAt(scene: SkyScene, ring: number, rr: number, pa: number, half: number, fs: number, X: (x: number) => number, Y: (y: number) => number, cx: number, cy: number, W: number, H: number): number {
-  const key = `${ring}|${rr}|${cx}|${cy}|${W}|${H}|${Math.round((pa * 180) / Math.PI)}`;
+  // The name's width (`half`, its size and the font generation): a font that loads late measures it again.
+  const key = `${ring}|${rr}|${cx}|${cy}|${W}|${H}|${Math.round((pa * 180) / Math.PI)}|${half}|${fs}|${fontGen}`;
   const known = ringLabels.get(scene);
   if (known?.key === key) return known.mid;
   // Stars near the ring's lettering, by angle in 2° bins.
@@ -1313,9 +1312,12 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     // layout order); those well behind it are batched again.
     let crestFrom = wave - CREST_BAND;
     let crests = 0;
-    // One budget for every star drawn on its own in an intro frame (crest-lit or large alike): the rest are batched.
-    let singles = 0;
-    // A star that has a name does not flare: it would grow under its name (the names the last placement lettered).
+    // One budget for every star drawn on its own in an intro frame, to its last (crest-lit, large and the current one
+    // alike, which keeps its place in it): the rest are batched.
+    const inIntro = g < 1;
+    let singles = current ? 1 : 0;
+    // A star that has a name does not flare: it would grow under its name. That is one the last placement lettered, or
+    // one ranked for a name this frame (so the first frame names show in does not flare a star it is about to name).
     const named = placements.get(scene)?.paths;
     if (waveOn) {
       const { rads } = indexOf(scene);
@@ -1329,7 +1331,9 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const crest = waveOn && p.rad >= crestFrom && crests < MAX_CREST ? Math.exp(-(((wave - p.rad) / 260) ** 2)) : 0;
       if (crest) crests++;
       const at = motion?.flares.get(p.path);
-      const flare = at === undefined || named?.has(p.path) ? 0 : Math.max(0, 1 - (t - at) / FLARE_MS);
+      const la = p.degree >= 10 ? Math.max(hubA, labelA) : labelA;
+      const forName = !!ix && la > 0.02 && !dim(p) && (p === current || ix.rank[i]! < MAX_LABELS);
+      const flare = at === undefined || forName || named?.has(p.path) ? 0 : Math.max(0, 1 - (t - at) / FLARE_MS);
       const r = starRadius(p.degree, s) * (1 + 0.8 * crest + 0.9 * flare);
       // A star under the lettering round the Moon fades with it: the caption stays readable.
       const under = cap && roomFromCaption(x, y, r) < r ? 1 - cap.ma : 1;
@@ -1337,7 +1341,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const tone = th.star[scene.color.get(p.path) ?? "cream"]!;
       const color = p === current ? th.accent : tone;
       let tiny = r < 4 && p !== current && p.degree < 10 && !crest && !flare;
-      if (!tiny && waveOn && p !== current) {
+      if (!tiny && inIntro && p !== current) {
         if (singles < MAX_CREST) singles++;
         else tiny = true;
       }
@@ -1367,7 +1371,6 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
           ctx.stroke();
         }
       }
-      const la = p.degree >= 10 ? Math.max(hubA, labelA) : labelA;
       if (drawn) {
         if (la > 0.02 && !dim(p) && under === 1) labels.push({ p, x, y, r, a: la, big: p.degree >= 10, i: drawn.length, rank: p === current ? -1 : ix!.rank[i]! });
         drawn.push(x, y, starRadius(p.degree, s));
@@ -1437,8 +1440,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   // Page names at the Stars level, the current page's first, then the most linked (MAX_LABELS of them at most), each
   // placed before the ones ranked below it. A name goes right of its star, else left, above or below it, and only where
   // it is wholly on screen, clear of names placed before it, of every other star (4 px round it) and of the status pill.
-  // The first SURE_NAMES and every hub's are not left out for a star in the way: with no clear place they may cross a
-  // smaller star than their own (never a larger one). Placed once per camera, scene, size, hover and font load: a frame
+  // The first SURE_NAMES and every hub's are not left out for a star in the way: with no clear place they may cross the
+  // halo of a smaller star than their own (never its core, never a larger one), else go farther off. Placed once per camera, scene, size, hover and font load: a frame
   // where only the sky's own motion moves letters the same names again.
   if (labels.length && drawn) {
     const av = st.avoid;
@@ -1461,14 +1464,15 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       }
       // A star reaches into the box from as far as the largest star's radius (plus its 4 px) beyond it.
       const reach = maxR + 4;
-      // `under`: stars smaller than this radius may be crossed (a sure name with no clear place).
+      // `under`: stars smaller than this radius may have their halo crossed, never their core (a sure name with no clear place).
       const onStar = (b: number[], self: number, under = 0) => {
         for (let gx = Math.floor((b[0]! - reach) / CELL); gx <= Math.floor((b[2]! + reach) / CELL); gx++)
           for (let gy = Math.floor((b[1]! - reach) / CELL); gy <= Math.floor((b[3]! + reach) / CELL); gy++)
             for (const i of grid.get(cellKey(gx, gy)) ?? []) {
-              if (i === self || drawn[i + 2]! < under) continue;
-              // The star's disc (and 4 px round it) against the box: the nearest point of the box is inside it.
-              const [x, y, r] = [drawn[i]!, drawn[i + 1]!, drawn[i + 2]! + 4];
+              if (i === self) continue;
+              // The star's disc (and 4 px round it, but for a smaller star a sure name may cross) against the box.
+              const [x, y, r0] = [drawn[i]!, drawn[i + 1]!, drawn[i + 2]!];
+              const r = r0 < under ? r0 : r0 + 4;
               if (Math.hypot(clamp(x, b[0]!, b[2]!) - x, clamp(y, b[1]!, b[3]!) - y) < r) return true;
             }
         return false;
@@ -1479,17 +1483,19 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         const big = it.big ? 13 : 12;
         ctx.font = font(it.big ? 600 : 500, big);
         const tw = widthOf(ctx, it.p.title);
-        // Right, left, above and below the star (x, baseline).
-        const spots: [number, number][] = [
-          [it.x + it.r + 6, it.y + 4],
-          [it.x - it.r - 6 - tw, it.y + 4],
-          [it.x - tw / 2, it.y - it.r - 6],
-          [it.x - tw / 2, it.y + it.r + 4 + big * 0.8],
+        // Right, left, above and below the star (x, baseline), `g` px off its disc.
+        const spots = (g: number): [number, number][] => [
+          [it.x + it.r + g, it.y + 4],
+          [it.x - it.r - g - tw, it.y + 4],
+          [it.x - tw / 2, it.y - it.r - g],
+          [it.x - tw / 2, it.y + it.r + g - 2 + big * 0.8],
         ];
         const sure = n < SURE_NAMES || it.big;
+        const own = drawn[it.i + 2]!;
         let at: { x: number; y: number; pad: number[]; box: number[] } | null = null;
-        for (const under of sure ? [0, drawn[it.i + 2]!] : [0]) {
-          for (const [x, y] of spots) {
+        // A sure name with no clear place: across a smaller star's halo, then farther off; only then left out.
+        for (const [under, g] of sure ? [[0, 6], [own, 6], [own, 22], [own, 40]] : [[0, 6]]) {
+          for (const [x, y] of spots(g!)) {
             const text = [x, y - big * 0.8, x + tw, y + 3];
             if (text[0]! < 0 || text[2]! > W || text[1]! < 0 || text[3]! > H) continue;
             if (av && text[0]! < av.x1 + PILL_CLEAR && text[2]! > av.x0 - PILL_CLEAR && text[1]! < av.y1 + PILL_CLEAR && text[3]! > av.y0 - PILL_CLEAR) continue;
@@ -1545,15 +1551,9 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     const vis = scrollsOnScreen(scene.stars, cam, f, st.current);
     const pat = papyrus();
     const grain = pat ? ctx.createPattern(pat, "repeat") : null;
-    const cover = st.cover;
     for (const p of vis) {
       const sz = cardScale(p.degree);
       const [cw, ch] = [CARD_W * sz, CARD_H * sz];
-      // Under the fixed preview card a scroll would only poke out at its edge: it is left out (not the current one).
-      if (cover && p !== current) {
-        const b = scrollBox(p.degree, X(p.x), Y(p.y), s);
-        if (b.x0 < cover.x1 && b.x1 > cover.x0 && b.y0 < cover.y1 && b.y1 > cover.y0) continue;
-      }
       const quiet = dim(p);
       ctx.save();
       ctx.globalAlpha = cardsA * (quiet ? 0.35 : 1);
