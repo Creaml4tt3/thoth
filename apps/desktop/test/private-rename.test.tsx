@@ -310,7 +310,7 @@ describe("New folder", () => {
     const app = await start();
     fireEvent.contextMenu(await rowEl("Docs"));
     const menu = await screen.findByRole("menu", { name: "Actions for Docs" });
-    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["RenameF2", "New page inside", "New page from template…", "New folder inside", "Color…", "Move up⌥⇧↑", "Move down⌥⇧↓", "Move to…", "DuplicateCtrl+Shift+D", "Duplicate structure only", "Duplicate to…", "Delete…"]);
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Add to Favorites", "RenameF2", "New page inside", "New page from template…", "New folder inside", "Color…", "Move up⌥⇧↑", "Move down⌥⇧↓", "Move to…", "DuplicateCtrl+Shift+D", "Duplicate structure only", "Duplicate to…", "Delete…"]);
     await app.user.click(within(menu).getByRole("menuitem", { name: "New folder inside" }));
     const field = await naming("Untitled folder");
     expect((await stat(join(root, "Docs/Untitled folder"))).isDirectory()).toBe(true);
@@ -418,6 +418,6 @@ describe("in Thai", () => {
 
     fireEvent.contextMenu(within(tree).getByRole("treeitem", { name: "Docs" }));
     const menu = await screen.findByRole("menu", { name: sharedTh.tree.menuLabel("Docs") });
-    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([`${sharedTh.tree.rename}F2`, sharedTh.tree.newPageInside, sharedTh.tree.newPageFromTemplate, sharedTh.tree.newFolderInside, sharedTh.tree.color, `${sharedTh.tree.moveUp}⌥⇧↑`, `${sharedTh.tree.moveDown}⌥⇧↓`, sharedTh.tree.moveTo, `${sharedTh.tree.duplicate}Ctrl+Shift+D`, sharedTh.tree.duplicateStructure, sharedTh.tree.duplicateTo, sharedTh.tree.delete]);
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([sharedTh.favorites.add, `${sharedTh.tree.rename}F2`, sharedTh.tree.newPageInside, sharedTh.tree.newPageFromTemplate, sharedTh.tree.newFolderInside, sharedTh.tree.color, `${sharedTh.tree.moveUp}⌥⇧↑`, `${sharedTh.tree.moveDown}⌥⇧↓`, sharedTh.tree.moveTo, `${sharedTh.tree.duplicate}Ctrl+Shift+D`, sharedTh.tree.duplicateStructure, sharedTh.tree.duplicateTo, sharedTh.tree.delete]);
   });
 });

@@ -2,11 +2,11 @@
 // Favorites and pinned tabs in the desktop app (ADR-0027): the star in a page's header, the tree's menu, the Favorites
 // section (first, hidden while empty), opening, reordering, restart and rename; workspace pages kept in this app only;
 // pinned tabs from the tab's menu, Cmd/Ctrl+W leaving them, and the restart.
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FAVORITES_PATH } from "@thoth/local-store";
+import { FAVORITES_PATH, FOLDER_FAVORITES_PATH } from "@thoth/local-store";
 import { WORKSPACE_FAVORITES_KEY } from "@thoth/app-ui/favorites/workspace-favorites.ts";
 import { cleanup, editorBox, openApp, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
@@ -123,6 +123,92 @@ describe("Favorites of the Private Space", () => {
     await waitFor(() => expect(favoritesRegion()).toBeNull());
     expect(await storedIds()).toEqual([]);
     expect((await star()).getAttribute("aria-pressed")).toBe("false");
+  });
+});
+
+describe("Favorite folders of the Private Space (2026-12-15)", () => {
+  const folders = async () => (JSON.parse(await readFile(join(root, FOLDER_FAVORITES_PATH), "utf8")) as { folders: string[] }).folders;
+  const addFromMenu = async (app: Harness, name: string) => {
+    fireEvent.contextMenu(await row(name));
+    await app.user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Add to Favorites" }));
+  };
+  beforeEach(async () => {
+    await seed(root, { "Projects/Plan.md": "# Plan\n", "Projects/Deep/Note.md": "# Note\n" });
+  });
+
+  it("stars a folder from its menu: first in its space, a folder row, kept by path in a file of its own", async () => {
+    const app = await start();
+    await app.user.click(await star()); // Alpha
+    await addFromMenu(app, "Projects");
+    await waitFor(() => expect(favoriteNames()).toEqual(["Projects", "Alpha"]));
+    expect(await folders()).toEqual(["Projects"]);
+    expect(await storedIds()).toHaveLength(1); // the page record is untouched by the folder
+    expect(within(favoritesRegion()!).getByRole("button", { name: "Projects, folder" }).querySelector(".tree-icon-folder")).not.toBeNull();
+    expect(document.querySelector("[data-favorites-note]")?.textContent).toBe("Projects added to Favorites");
+    // A folder moves among folders only: Alpha cannot go above it.
+    favoriteRow("Alpha").focus();
+    await app.user.keyboard("{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}");
+    expect(favoriteNames()).toEqual(["Projects", "Alpha"]);
+    fireEvent.contextMenu(favoriteRow("Projects"));
+    const menu = await screen.findByRole("menu", { name: "Favorite: Projects" });
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Show in sidebar", "Move up⌥⇧↑", "Move down⌥⇧↓", "Remove from Favorites"]);
+    await app.user.keyboard("{Escape}");
+    // The tree's menu now offers to take it out.
+    fireEvent.contextMenu(await row("Projects"));
+    expect(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Remove from Favorites" })).toBeDefined();
+    await app.user.keyboard("{Escape}");
+  });
+
+  it("a click shows the folder in the sidebar, unfolded and focused, and opens no page; Cmd/Ctrl+click does the same", async () => {
+    const app = await start();
+    await addFromMenu(app, "Projects");
+    await waitFor(() => expect(favoriteNames()).toEqual(["Projects"]));
+    const projects = await row("Projects");
+    if (projects.getAttribute("aria-expanded") === "true") await app.user.click(projects); // fold it first
+    await waitFor(async () => expect((await row("Projects")).getAttribute("aria-expanded")).toBe("false"));
+    await app.user.keyboard("{Control>}");
+    await app.user.click(favoriteRow("Projects"));
+    await app.user.keyboard("{/Control}");
+    await waitFor(async () => expect((await row("Projects")).getAttribute("aria-expanded")).toBe("true"));
+    await waitFor(async () => expect(document.activeElement).toBe(await row("Projects")));
+    expect(tabNames()).toEqual(["Alpha"]);
+  });
+
+  it("follows a rename in the tree, and a folder deleted in Thoth leaves Favorites", async () => {
+    const app = await start();
+    const projects = await row("Projects");
+    if (projects.getAttribute("aria-expanded") !== "true") await app.user.click(projects);
+    await addFromMenu(app, "Deep");
+    await waitFor(() => expect(favoriteNames()).toEqual(["Deep"]));
+    (await row("Projects")).focus();
+    await app.user.keyboard("{F2}");
+    const field = await screen.findByRole("textbox", { name: /Rename/ });
+    await app.user.clear(field);
+    await app.user.type(field, "Work{Enter}");
+    await waitFor(async () => expect(await folders()).toEqual(["Work/Deep"]));
+    await waitFor(() => expect(within(favoritesRegion()!).getByRole("button", { name: "Deep, folder" }).getAttribute("title")).toBe("Work/Deep"));
+
+    fireEvent.contextMenu(await row("Work"));
+    await app.user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Delete…" }));
+    await app.user.click(within(await screen.findByRole("dialog", { name: "Delete “Work”?" })).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(favoritesRegion()).toBeNull());
+    expect(await folders()).toEqual([]);
+  });
+
+  it("a folder gone outside Thoth stays as Not found, says so when opened, and can be removed", async () => {
+    const app = await start();
+    await addFromMenu(app, "Projects");
+    await waitFor(() => expect(favoriteNames()).toEqual(["Projects"]));
+    await rm(join(root, "Projects"), { recursive: true, force: true });
+    window.dispatchEvent(new Event("focus")); // the favorites are read again when the window comes back
+    await waitFor(() => expect(favoriteRow("Projects").getAttribute("aria-description")).toBe("Not found"));
+    await app.user.click(favoriteRow("Projects"));
+    expect(await screen.findByText(/Projects is not in this Private Space now/)).toBeDefined();
+    expect(await folders()).toEqual(["Projects"]); // never dropped by itself
+    fireEvent.contextMenu(favoriteRow("Projects"));
+    await app.user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Remove from Favorites" }));
+    await waitFor(() => expect(favoritesRegion()).toBeNull());
+    expect(await folders()).toEqual([]);
   });
 });
 

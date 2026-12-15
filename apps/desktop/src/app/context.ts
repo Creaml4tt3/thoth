@@ -110,10 +110,11 @@ export interface Session {
   /**
    * Expands a folder in the sidebar and opens its first page (e.g. "Open imported folder"); with `openFirstPage: false`
    * it only expands it (a breadcrumb: the open page stays). With `keepCurrent` (a notification) the first page goes to
-   * its tab, or opens in a new one, instead of replacing the current tab's page.
+   * its tab, or opens in a new one, instead of replacing the current tab's page. With `focus` (a favorite folder) the
+   * Private Space's section unfolds too and the folder's row takes focus.
    */
-  openFolder(path: string, options?: { openFirstPage?: boolean; keepCurrent?: boolean }): void;
-  reveal: { path: string; nonce: number } | null;
+  openFolder(path: string, options?: { openFirstPage?: boolean; keepCurrent?: boolean; focus?: boolean }): void;
+  reveal: { path: string; nonce: number; focus?: boolean } | null;
   /** The open page registers how to write its pending edits, and `name`s itself for "could not be saved"; returns the unregister function. */
   registerFlush(flush: () => Promise<boolean>, name?: string): () => void;
   /** Writes every pending edit. False when something (a conflict, an error) still needs the user. */

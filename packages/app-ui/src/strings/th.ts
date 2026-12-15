@@ -873,7 +873,7 @@ export const th: Strings = {
 
   favorites: {
     section: "รายการโปรด",
-    list: "หน้าในรายการโปรด",
+    list: "รายการโปรด", // REVIEW
     button: "รายการโปรด",
     add: "เพิ่มในรายการโปรด",
     remove: "เอาออกจากรายการโปรด",
@@ -885,6 +885,12 @@ export const th: Strings = {
     moveDown: "ย้ายลง",
     moved: (title: string, position: number, total: number) => `ย้าย ${title} ไปตำแหน่งที่ ${position} จาก ${total}`,
     unavailable: "ใช้งานไม่ได้ในขณะนี้",
+    showInSidebar: "แสดงในแถบด้านข้าง", // REVIEW
+    folderName: (title: string) => `${title}, โฟลเดอร์`, // REVIEW
+    missing: "ไม่พบ", // REVIEW
+    missingFolder: "ไม่พบโฟลเดอร์", // REVIEW
+    missingSaid: (title: string) => `ไม่พบ ${title} ใน Private Space นี้แล้ว เอาออกจากรายการโปรด หรือย้ายโฟลเดอร์กลับมาที่เดิม`, // REVIEW
+    full: (max: number) => `รายการโปรดเก็บได้สูงสุด ${max} รายการ เอาออกหนึ่งรายการก่อนจึงจะเพิ่มได้`, // REVIEW
     failed: (reason: string) => `เปลี่ยนรายการโปรดไม่ได้: ${reason}`,
   },
   tabs: {

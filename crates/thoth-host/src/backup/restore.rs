@@ -354,16 +354,23 @@ mod tests {
     }
 
     #[test]
-    fn drops_thoth_files_other_than_order_and_favorites() {
+    fn drops_thoth_files_other_than_order_and_the_favorites() {
         let (_d, base) = dir();
         let zip = zip_of(
             &base,
-            &[("a.md", b"x"), (".thoth/order.json", b"{}"), (".thoth/favorites.json", b"{}"), (".thoth/config.json", b"{}"), (".THOTH/sync/x", b"{}")],
+            &[
+                ("a.md", b"x"),
+                (".thoth/order.json", b"{}"),
+                (".thoth/favorites.json", b"{}"),
+                (".thoth/folder-favorites.json", b"{}"),
+                (".thoth/config.json", b"{}"),
+                (".THOTH/sync/x", b"{}"),
+            ],
             true,
         );
         let restored = restore(&zip, &base, today()).unwrap();
-        assert_eq!(listing(&restored.root), [".thoth/favorites.json", ".thoth/order.json", "a.md"]);
-        assert_eq!(restored.files, 3);
+        assert_eq!(listing(&restored.root), [".thoth/favorites.json", ".thoth/folder-favorites.json", ".thoth/order.json", "a.md"]);
+        assert_eq!(restored.files, 4);
     }
 
     #[test]

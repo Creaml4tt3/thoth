@@ -13,7 +13,7 @@
  */
 import { z } from "zod";
 import { isStableId } from "@thoth/domain";
-import { ConflictError } from "./errors.ts";
+import { ConflictError, FavoritesFullError } from "./errors.ts";
 import type { Vault } from "./vault.ts";
 
 export const FAVORITES_PATH = ".thoth/favorites.json";
@@ -73,9 +73,10 @@ export async function updateFavorites(
   let last: unknown;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const now = await readFavorites(vault);
-    const next = unique(await change(now.pages))
-      .filter((id) => !options.keep || options.keep.has(id))
-      .slice(0, MAX_FAVORITES);
+    const all = unique(await change(now.pages)).filter((id) => !options.keep || options.keep.has(id));
+    // A star past the cap is refused, never written and dropped.
+    if (all.length > MAX_FAVORITES && all.length > now.pages.length) throw new FavoritesFullError(MAX_FAVORITES);
+    const next = all.slice(0, MAX_FAVORITES);
     if (now.hash !== null && JSON.stringify(next) === JSON.stringify(now.pages)) return next; // nothing to write
     if (now.hash === null && next.length === 0) return next; // no file appears for nothing
     const record: FavoritesRecord = { version: 1, pages: next };
@@ -95,6 +96,8 @@ export async function updateFavorites(
  * that id at the end of the favorites. Returns the id. Unsaved edits to the page must be written first.
  */
 export async function favoritePage(vault: Pick<Vault, "adoptPage" | "readRecordText" | "writeRecordIfUnchanged">, path: string): Promise<string> {
+  // A full list refuses before the page is touched (adopting writes its frontmatter).
+  if ((await readFavorites(vault)).pages.length >= MAX_FAVORITES) throw new FavoritesFullError(MAX_FAVORITES);
   const id = await vault.adoptPage(path);
   await updateFavorites(vault, (pages) => (pages.includes(id) ? pages : [...pages, id]));
   return id;

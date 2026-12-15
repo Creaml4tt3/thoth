@@ -10,7 +10,7 @@
  */
 import { parsePage, updateFrontmatter } from "@thoth/content";
 import { basename, collisionKey, dirname, isMarkdownPath, isReservedPath, stripExtension } from "@thoth/domain";
-import { ConflictError, entryNameProblem, readOrder, renameInOrder, writeOrder, type NameProblem, type OrderRecord, type Vault } from "@thoth/local-store";
+import { ConflictError, entryNameProblem, readOrder, renameFolderFavorites, renameInOrder, writeOrder, type NameProblem, type OrderRecord, type Vault } from "@thoth/local-store";
 import type { Strings } from "@thoth/app-ui/strings/index.ts";
 
 /** Why a rename was refused before anything changed: a bad name, or `exists` (a sibling with that name, in any letter case). */
@@ -85,6 +85,9 @@ export async function renamePrivate(vault: Vault, from: string, name: string, op
     if (error instanceof ConflictError) throw new RenameError("exists");
     throw error;
   }
+  // A starred folder follows (on the latest record); if that cannot be written, the star stays on the old path,
+  // shown as not found, and the rename itself still stands.
+  if (folder) await renameFolderFavorites(vault, report.moved).catch(() => undefined);
   const moved = renameInOrder(order, report.moved);
   const changed = JSON.stringify(moved) !== JSON.stringify(order);
   if (changed) await writeOrder(vault, moved); // no order file appears just for a rename

@@ -975,7 +975,7 @@ export const en = {
 
   favorites: {
     section: "Favorites",
-    list: "Favorite pages",
+    list: "Favorites",
     /** The star in a page's header: one name, its state is `aria-pressed`. */
     button: "Favorite",
     add: "Add to Favorites",
@@ -989,6 +989,14 @@ export const en = {
     moved: (title: string, position: number, total: number) => `${title} moved to position ${position} of ${total}`,
     /** A workspace favorite whose server is signed out or not loaded yet: it stays, and opening it says why. */
     unavailable: "Not available right now",
+    /** A starred folder (2026-12-15): its row's menu shows it in the sidebar, and its name says it is a folder. */
+    showInSidebar: "Show in sidebar",
+    folderName: (title: string) => `${title}, folder`,
+    /** A starred folder that is not there now; it stays until it is back or removed. */
+    missing: "Not found",
+    missingFolder: "Folder not found",
+    missingSaid: (title: string) => `${title} is not in this Private Space now. Remove it from Favorites, or put the folder back.`,
+    full: (max: number) => `Favorites can hold ${max} of these. Remove one to add another.`,
     failed: (reason: string) => `Could not change Favorites: ${reason}`,
   },
   tabs: {

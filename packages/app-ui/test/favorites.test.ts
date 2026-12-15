@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { moveInGroup, toggleId } from "../src/favorites/list.ts";
-import { createWorkspaceFavorites, WORKSPACE_FAVORITES_KEY } from "../src/favorites/workspace-favorites.ts";
+import { createWorkspaceFavorites, WORKSPACE_FAVORITES_KEY, WORKSPACE_FOLDER_FAVORITES_KEY } from "../src/favorites/workspace-favorites.ts";
 
 /** A Storage that is a map, as localStorage is. */
 function memory(): Pick<Storage, "getItem" | "setItem" | "removeItem"> & { data: Map<string, string> } {
@@ -74,5 +74,42 @@ describe("workspace favorites (per person, in this app only, ADR-0027)", () => {
     const store = createWorkspaceFavorites(() => null);
     store.set(scope, ["p1"]);
     expect(store.get(scope)).toEqual(["p1"]);
+  });
+
+  it("keeps starred folders under a key of their own (2026-12-15), so an older build writing pages cannot erase them", () => {
+    const storage = memory();
+    const store = createWorkspaceFavorites(() => storage);
+    expect(store.set(scope, ["f1"], "folders")).toBe(true);
+    expect(store.get(scope)).toEqual([]);
+    expect(store.get(scope, "folders")).toEqual(["f1"]);
+    expect(JSON.parse(storage.data.get(WORKSPACE_FOLDER_FAVORITES_KEY)!)).toEqual({ v: 1, lists: [{ ...scope, pages: ["f1"] }] });
+    expect(storage.data.has(WORKSPACE_FAVORITES_KEY)).toBe(false);
+    expect(store.lists(scope.server, scope.account)).toEqual([{ ...scope, pages: [], folders: ["f1"] }]);
+    // What an older build does on a page star: rewrite the pages key from what it understands.
+    storage.setItem(WORKSPACE_FAVORITES_KEY, JSON.stringify({ v: 1, lists: [{ ...scope, pages: ["p1"] }] }));
+    expect(store.get(scope, "folders")).toEqual(["f1"]);
+    expect(store.lists(scope.server, scope.account)).toEqual([{ ...scope, pages: ["p1"], folders: ["f1"] }]);
+    store.set(scope, [], "folders");
+    expect(storage.data.has(WORKSPACE_FOLDER_FAVORITES_KEY)).toBe(false);
+  });
+
+  it("refuses a 65th workspace's first star instead of dropping it", () => {
+    const storage = memory();
+    const store = createWorkspaceFavorites(() => storage);
+    for (let i = 0; i < 64; i++) expect(store.set({ ...scope, workspace: `ws_${i}` }, ["p"])).toBe(true);
+    expect(store.set({ ...scope, workspace: "ws_64" }, ["p"])).toBe(false);
+    expect(store.get({ ...scope, workspace: "ws_64" })).toEqual([]);
+  });
+
+  it("refuses the 201st folder or page, writing nothing, and still lets one be removed at the cap", () => {
+    const storage = memory();
+    const store = createWorkspaceFavorites(() => storage);
+    const many = Array.from({ length: 200 }, (_, i) => `id${i}`);
+    expect(store.set(scope, many, "folders")).toBe(true);
+    expect(store.set(scope, [...many, "one more"], "folders")).toBe(false);
+    expect(store.get(scope, "folders")).toHaveLength(200);
+    expect(store.set(scope, many.slice(1), "folders")).toBe(true);
+    expect(store.set(scope, many)).toBe(true);
+    expect(store.set(scope, [...many, "one more"])).toBe(false);
   });
 });

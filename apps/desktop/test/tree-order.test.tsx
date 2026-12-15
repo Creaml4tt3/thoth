@@ -623,8 +623,8 @@ describe("Private Space tree", () => {
     await app.user.keyboard("{ArrowDown}{ArrowDown}");
     fireEvent.contextMenu(document.activeElement!);
     const menu = await screen.findByRole("menu");
-    // The row is the "Empty" folder: Rename and New folder inside come first.
-    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["RenameF2", "New page inside", "New page from template…", "New folder inside", "Color…", "Move up⌥⇧↑", "Move down⌥⇧↓", "Move to…", "DuplicateCtrl+Shift+D", "Duplicate structure only", "Duplicate to…", "Delete…"]);
+    // The row is the "Empty" folder: Add to Favorites, Rename and New folder inside come first.
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Add to Favorites", "RenameF2", "New page inside", "New page from template…", "New folder inside", "Color…", "Move up⌥⇧↑", "Move down⌥⇧↓", "Move to…", "DuplicateCtrl+Shift+D", "Duplicate structure only", "Duplicate to…", "Delete…"]);
     await app.user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
   });

@@ -484,7 +484,8 @@ export function Shell() {
     const target = { server: ref.server, workspace: ref.workspace, page: ref.page };
     return { id: `w:${ref.server}\n${ref.workspace}\n${ref.page}`, ...workspaceRow(directory, target, { untitled: tt.untitled, pending }), at, open: (o) => openWorkspacePage(target, how(o)) };
   });
-  const homeFavorites: HomeRow[] = favorites.items.map((item) => {
+  // Home lists pages; a starred folder is for the sidebar.
+  const homeFavorites: HomeRow[] = favorites.items.filter((item) => !item.folder).map((item) => {
     const ref = workspaceRefOf(item.key);
     const folder = ref ? workspaceRow(directory, ref, { untitled: tt.untitled, pending }).folder : item.detail ? folderOf(item.detail) : undefined;
     return { id: item.key, title: item.title, space: item.hint ?? "", ...(ref ? {} : { local: true }), ...(folder ? { folder } : {}), ...(item.unavailable ? { unavailable: true } : {}), open: (o) => favorites.open(item.key, o) };
