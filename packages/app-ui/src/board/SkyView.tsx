@@ -388,9 +388,17 @@ export function SkyView({
     const a = editedAgo(ms, now);
     return ts.ago(a.unit, a.n);
   };
+  // Built once per page and data change, not per frame: plural() formats numbers with toLocaleString, which is slow
+  // enough at 400 buttons to show in a profile while the sky moves.
+  const names = useMemo(() => new Map<string, string>(), [layout, info, now, ts]);
   const starName = (s: SkyStar) => {
-    const p = info.get(s.path);
-    return ts.starLabel(s.title, p?.excerpt ?? "", p?.tags ?? [], s.degree, ago(p?.modifiedMs ?? now));
+    let name = names.get(s.path);
+    if (name === undefined) {
+      const p = info.get(s.path);
+      name = ts.starLabel(s.title, p?.excerpt ?? "", p?.tags ?? [], s.degree, ago(p?.modifiedMs ?? now));
+      names.set(s.path, name);
+    }
+    return name;
   };
   const cardLabel = (c: MemoryCard) => tm.cardLabel(tm.kind[c.kind], c.title, c.agent, c.ageDays, c.stale, c.past);
   const cardsOn = scrollsAlpha(view.s) > 0.5;

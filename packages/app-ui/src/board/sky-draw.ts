@@ -217,7 +217,8 @@ const CARD_H = 116;
 /** The scale that shows the whole sky in this viewport. */
 export function fitScale(w: number, h: number): number {
   const span = 2 * SKY.R;
-  return Math.min(Math.max(w * 0.6, w - 60) / span, Math.max(h * 0.5, h - 150) / span);
+  // The stage already sits below the bar, so the same small margin on every side.
+  return Math.min(Math.max(w * 0.6, w - 60) / span, Math.max(h * 0.6, h - 60) / span);
 }
 /** How far the Scrolls show (0 to 1): above it a page is a scroll, not a star. */
 export const scrollsAlpha = (s: number) => smooth(0.85, 1.05, s);
@@ -277,14 +278,15 @@ const inSlice = (a: number, f: SkyFolder) => {
   return x <= f.a1;
 };
 
-/** Where a memory mark goes: beside the page it is about (a hashed side), or just outside the Moon when it has none. */
+/** Where a memory mark goes: beside the page it is about (a hashed side, never the right where its label is), or just outside the Moon when it has none. */
 export function markPlace(path: string, near: SkyStar | undefined): { x: number; y: number } {
   const a = hash01(path) * 2 * Math.PI;
   if (!near) {
     const r = MOON_R + 90 + hash01(path, 0x9e3779b9) * 120;
     return { x: Math.cos(a) * r, y: Math.sin(a) * r };
   }
-  return { x: near.x + Math.cos(a) * 110, y: near.y + Math.sin(a) * 110 };
+  const left = Math.PI * (0.6 + 0.8 * hash01(path, 0x85ebca6b));
+  return { x: near.x + Math.cos(left) * 110, y: near.y + Math.sin(left) * 110 };
 }
 
 // ---------------------------------------------------------------- tonight's Moon

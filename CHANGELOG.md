@@ -12,6 +12,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 ### Added
 
+- The Board Overview is now Thoth's Sky: every page is a star, nearer the Moon the more recently you edited it, and each top-level folder is a constellation with a fixed place on the ring. Zoom from the whole Sky to Stars (page names, links, time rings) and Scrolls (title, first line, tags), filter by date, tag or folder, and find a page with search and Enter. Memories show as marks beside their pages. The old Overview stays as the Notes and List views, and each Space remembers the view you chose.
 - Self-hosting with PGlite: `compose.pglite.yaml` runs the server in one container with one volume and no database password, and `node src/cli.ts backup` and `restore` save and bring back the whole database as one file. The guide covers choosing PGlite or PostgreSQL, the admin page (`ADMIN_PAGE=on`) and its first admin, `PUBLIC_URL` behind a proxy, and upgrading several servers.
 
 ### Changed

@@ -14,7 +14,7 @@
 .board-bar .select.board-switcher { min-width: 0; min-height: var(--thoth-control); margin-inline-start: calc(var(--thoth-space-2) * -1); padding: 0 var(--thoth-space-2); border: 0; background: transparent; font: var(--thoth-text-ui); font-weight: 600; color: var(--thoth-ink-primary); }
 .board-bar .select.board-switcher:hover:not(:disabled) { background: var(--thoth-bg-hover); }
 .board-bar .board-chip { min-width: 0; min-height: var(--thoth-control); padding: 0 var(--thoth-space-3); border: 0; border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); font: var(--thoth-text-chrome); }
-.board-bar .board-chip:hover:not(:disabled) { background: var(--thoth-bg-active); }
+.board-bar .board-chip:hover:not(:disabled, .is-on, [aria-pressed="true"]) { background: var(--thoth-bg-active); }
 .board-bar .board-chip.is-on, .board-bar .board-chip[aria-pressed="true"] { background: var(--thoth-accent-soft); color: var(--thoth-accent-ink); }
 .board-bar .select.board-chip .select-chevron { color: currentColor; }
 
