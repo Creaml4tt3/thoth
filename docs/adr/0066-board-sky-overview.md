@@ -42,8 +42,11 @@ ADR-0056's own alternatives noted that a canvas is not accessible without a para
    so no page needs a pan or zoom to reach.
 6. **Redraw on demand.** No animation frame loop while idle: a frame is drawn on input, data, theme or size changes,
    and while a flight or the intro runs. Reduced motion (the OS setting or the app's) turns flights into jumps. A
-   gesture during a flight stops it where it is, and the page it was flying to still opens. The clock is read again
-   at each local midnight, so "Today" and the "Edited today" filter follow the day.
+   drag, the wheel or + / - during a flight stops it where it is, and the page it was flying to still opens; a press
+   holds that open until it ends, so a click on another star opens that one instead. Escape, or a flight elsewhere
+   (a constellation, a zoom level, Show everything, 0), drops the open and the status says so. The clock is read
+   again at each local midnight and when the window comes back (timers do not count time asleep), so "Today" and the
+   "Edited today" filter follow the day.
 7. **Notes and List stay.** The Overview's bar switches between Sky (default), Notes (ADR-0056's desk, unchanged) and
    List, remembered per Space for the session. The Memory layer and its Memories toggle keep working in all three: in
    the Sky a memory is a focusable mark beside its page, whose card links its mentions; agent badges, topic areas and

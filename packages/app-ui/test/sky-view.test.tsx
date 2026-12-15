@@ -95,15 +95,84 @@ describe("SkyView", () => {
     const { open, region } = setup();
     fireEvent.keyDown(star("Plan")!, { key: "Enter" });
     expect(open).not.toHaveBeenCalled();
+    // The press holds the open until it is known to be a drag, not a click.
     fireEvent.pointerDown(region, { button: 0, clientX: 600, clientY: 400 });
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.pointerMove(window, { clientX: 640, clientY: 400 });
+    fireEvent.pointerUp(window, { button: 0, clientX: 640, clientY: 400 });
     expect(open).toHaveBeenCalledWith("Work/Plan.md");
-    fireEvent.pointerUp(window, { button: 0, clientX: 620, clientY: 400 });
     fireEvent.keyDown(star("Notes")!, { key: "Enter" });
     fireEvent.wheel(region, { deltaY: 120 });
     expect(open).toHaveBeenLastCalledWith("Work/Notes.md");
     fireEvent.keyDown(star("Ideas")!, { key: "Enter" });
     fireEvent.keyDown(region, { key: "+" });
     expect(open).toHaveBeenLastCalledWith("Ideas.md");
+  });
+
+  it("a click on another star during the flight opens that star, not the one the flight was heading to", () => {
+    reduced = false;
+    const { open, region } = setup();
+    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
+    // No frame has run yet: the camera is still the intro's first one.
+    const fit = fitScale(1200, 800);
+    const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Old/Archive.md")!;
+    const p = toScreen({ x: 0, y: 0, s: fit * 0.55 }, { w: 1200, h: 800, fit }, at.x, at.y);
+    fireEvent.pointerDown(region, { button: 0, clientX: p.x, clientY: p.y });
+    fireEvent.pointerUp(window, { button: 0, clientX: p.x, clientY: p.y });
+    expect(open).not.toHaveBeenCalled();
+    // A zoom key lands the flight now (no wait on frames): the open it runs is the clicked star's.
+    fireEvent.keyDown(region, { key: "+" });
+    expect(open.mock.calls).toEqual([["Old/Archive.md"]]);
+  });
+
+  it("a click on empty sky during the flight still opens the page", () => {
+    reduced = false;
+    const { open, region } = setup();
+    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
+    fireEvent.pointerDown(region, { button: 0, clientX: 2, clientY: 2 });
+    fireEvent.pointerUp(window, { button: 0, clientX: 2, clientY: 2 });
+    expect(open).toHaveBeenCalledWith("Work/Plan.md");
+  });
+
+  it("Escape, 0, Show everything or a level button during the flight drops the open and says so", async () => {
+    reduced = false;
+    const { open, region } = setup();
+    const status = () => screen.getByRole("status").textContent;
+    const box = screen.getByRole("combobox", { name: "Find a page" });
+    const stops = [
+      () => fireEvent.keyDown(box, { key: "Escape" }),
+      () => fireEvent.keyDown(region, { key: "Escape" }),
+      () => fireEvent.keyDown(region, { key: "0" }),
+      () => fireEvent.click(screen.getByRole("button", { name: "Show everything" })),
+      () => fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: "Scrolls" })),
+    ];
+    for (const stop of stops) {
+      fireEvent.change(box, { target: { value: "plan" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      await waitFor(() => expect(status()).toBe("Opening Plan"), { timeout: 4000 });
+      stop();
+      await waitFor(() => expect(status()).toBe("Stopped, Plan not opened"), { timeout: 4000 });
+    }
+    await frames(1800); // longer than any flight
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("the day is read again when the window comes back, since timers do not count time asleep", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 15, 23));
+      render(<SkyView label="Overview" pages={pages} links={links} colors={{}} actions={{ open: vi.fn() }} />);
+      expect(star("Ideas")!.getAttribute("aria-label")).toMatch(/edited today$/);
+      // Asleep until 08:00: the clock moved, no timer fired.
+      vi.setSystemTime(new Date(2026, 11, 16, 8));
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      expect(star("Ideas")!.getAttribute("aria-label")).toMatch(/edited yesterday$/);
+      vi.setSystemTime(new Date(2026, 11, 17, 8));
+      act(() => void window.dispatchEvent(new Event("focus")));
+      expect(star("Ideas")!.getAttribute("aria-label")).toMatch(/edited 2 days ago$/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("the edited times and Today follow the clock past midnight, with no change to the data", async () => {

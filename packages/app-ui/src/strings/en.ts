@@ -1359,7 +1359,7 @@ export const en = {
       notes: "Notes",
       list: "List",
       instructions:
-        "Each page is a star. Pages edited recently sit near the Moon, and each folder is a constellation. Tab to the stars, use the arrow keys to move between them, Enter to open, Cmd or Ctrl+Enter for a new tab. Press / to search. Plus and minus zoom, 0 shows everything. The List view lists every page.",
+        "Each page is a star. Pages edited recently sit near the Moon, and each folder is a constellation. Tab to the stars, use the arrow keys to move between them, Enter to open, Cmd or Ctrl+Enter for a new tab, Escape to stop on the way. Press / to search. Plus and minus zoom, 0 shows everything. The List view lists every page.",
       search: "Find a page",
       searchPlaceholder: "Find a page (/)",
       results: "Pages found",
@@ -1389,6 +1389,8 @@ export const en = {
       /** Shown when the pages in view are more than get a button. */
       capped: (buttons: number, inView: number) => `${inView.toLocaleString()} pages in view, the ${buttons.toLocaleString()} most linked have buttons. Search or the List view reaches every page.`,
       opening: (title: string) => `Opening ${title}`,
+      /** Escape, or a flight elsewhere, after "Opening …": the page does not open. */
+      stopped: (title: string) => `Stopped, ${title} not opened`,
       filterDate: "Edited",
       date: { any: "Any time", today: "Edited today", week: "This week", month: "This month", year: "This year", older: "Older than a year" },
       emptyFiltered: "No page matches the filters.",

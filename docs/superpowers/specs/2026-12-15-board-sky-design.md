@@ -27,8 +27,9 @@ or the List view.
   log scale out to a year; anything older sits in one outer "Older" band, still in age order (it saturates at five
   years). Time rings are drawn and named: Today (at the Moon), A week ago, A month ago, Three months ago, A year ago,
   Older. Spreading crowded stars never moves one across a ring, so a star inside "A week ago" really is that recent.
-  The time is read when the data changes and again at each local midnight (`useToday`), so an Overview left open
-  overnight moves yesterday's pages out of Today, and the "Edited today" filter follows.
+  The time is read when the data changes, again at each local midnight (`useToday`), and on `visibilitychange` or
+  window focus (a laptop asleep past midnight, whose timers did not run), so an Overview left open overnight moves
+  yesterday's pages out of Today, and the "Edited today" filter follows.
 - **Folders are constellations.** Each top-level folder owns a slice of the ring, named along an outer band. Pages at
   the top of the Space form their own constellation. Folder colours are the ADR-0037 colours (`readOrder` colours);
   a folder without one is cream ink.
@@ -120,7 +121,10 @@ change, and positions are never written.
   to a `role="status"` region (a flight to a page, a filter's count).
 - `prefers-reduced-motion` and the app's motion setting (`motionOff()`): flights become jumps, no intro, no breathing
   stars or travelling light. A drag, the wheel or a zoom key during a flight stops it where it is, and the page it
-  was flying to still opens, as "Opening …" said.
+  was flying to still opens, as "Opening …" said. A press holds that open until it ends: a drag or a click on empty
+  sky runs it, a click on another star or memory opens that one instead. Escape (on the sky or in search), or a
+  flight elsewhere (a constellation, a zoom level, Show everything, 0), drops the open, and the status says
+  "Stopped, … not opened".
 - Light and dark: the night sky is the Papyrus Black ink (ADR-0053), the day sky is papyrus paper, not blue. Colours
   come from the theme tokens in `packages/ui/src/tokens.css`; Moon orange marks only what is current (the focused
   star, its links, Today). Type is Inter and Noto Sans Thai, no serif, no italics; Thai is never uppercased.

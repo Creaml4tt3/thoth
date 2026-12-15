@@ -8,8 +8,9 @@
  *   The search combobox and the List view reach every page without panning or zooming.
  * - Drag pans, the wheel zooms (a trackpad's two-finger scroll pans, pinch or Ctrl/Cmd zooms), + / - / 0 on the sky.
  *   A click or Enter flies to the page, then opens it; Cmd/Ctrl opens it in a new tab at once. A drag, the wheel or a
- *   zoom key during the flight stops it there and still opens the page. Reduced motion (or the app's setting): no
- *   intro and no flight, the page opens at once.
+ *   zoom key during the flight stops it there and still opens the page. Escape, or a flight elsewhere (another star,
+ *   a constellation, a zoom level, Show everything, 0), drops the open and says so. Reduced motion (or the app's
+ *   setting): no intro and no flight, the page opens at once.
  * - Frames are drawn on demand: on input, a data or theme change, a resize, and while a flight or the intro runs. No
  *   animation frame is asked for while the sky is still.
  * - The Memory layer: each memory is a small mark beside the page it links or mentions most (a ring outside the Moon
@@ -45,7 +46,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const hitKey = (h: SkyHit | null) => (h ? `${h.kind}:${h.kind === "folder" ? h.name : h.path}` : "");
-/** A gesture stops a flight where it is, but the page it was flying to still opens: the status already said so. */
+/** A drag, the wheel or + / - stops a flight where it is, but the page it was flying to still opens: the status already said so. */
 const stopFlight = (fly: { current: Fly | null }) => {
   const f = fly.current;
   fly.current = null;
@@ -64,10 +65,21 @@ export function useToday(): number {
     const id = setTimeout(() => setDay(new Date().setHours(0, 0, 0, 0)), Math.max(1000, next.getTime() - Date.now() + 1000));
     return () => clearTimeout(id);
   }, [day]);
+  // Timers do not count time asleep: a laptop opened after midnight checks the day when the window comes back.
+  useEffect(() => {
+    const check = () => setDay(new Date().setHours(0, 0, 0, 0));
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => {
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
+  }, []);
   return day;
 }
 
-type Fly = { from: SkyCamera; to: SkyCamera; t0: number; dur: number; dip: number; done?: (() => void) | undefined };
+/** `opens`: the page the flight opens when it lands (its `done`), so a cancel can name it. */
+type Fly = { from: SkyCamera; to: SkyCamera; t0: number; dur: number; dip: number; done?: (() => void) | undefined; opens?: string | undefined };
 /** A page or memory in the DOM layer, at its place on screen. */
 type Item = { kind: "star" | "memory"; path: string; x: number; y: number; box: { x0: number; y0: number; x1: number; y1: number }; label: string };
 
@@ -284,11 +296,14 @@ export function SkyView({
     fitted.current = false;
     intro.current.p = 1;
   };
-  const flyTo = (x: number, y: number, s: number, done?: () => void) => {
+  /** Flies the camera; `opens` is the page to open on landing. A flight elsewhere replaces one that was to open a page: say so. */
+  const flyTo = (x: number, y: number, s: number, opens?: string) => {
     userMoved();
     zoom.current = null;
     const c = cam.current;
     const to = clamp(s, sMin, MAX_ZOOM);
+    const done = opens === undefined ? undefined : () => actions.open(opens);
+    if (!opens) dropOpen(fly.current?.opens);
     if (reduced.current || motionOff()) {
       Object.assign(c, { x, y, s: to });
       fly.current = null;
@@ -298,7 +313,7 @@ export function SkyView({
     }
     const dist = Math.hypot(x - c.x, y - c.y);
     const dip = Math.max(0, Math.log((dist * Math.max(c.s, to)) / size.w)) * 0.5;
-    fly.current = { from: { ...c }, to: { x, y, s: to }, t0: performance.now(), dur: clamp(700 + dist * c.s * 0.4, 800, 1600), dip, done };
+    fly.current = { from: { ...c }, to: { x, y, s: to }, t0: performance.now(), dur: clamp(700 + dist * c.s * 0.4, 800, 1600), dip, done, opens };
     requestDraw();
   };
   const fitAll = () => {
@@ -318,13 +333,23 @@ export function SkyView({
   };
   const placeOf = (path: string): { x: number; y: number } | undefined => scene.byPath.get(path) ?? marks.find((m) => m.path === path);
   const titleOf = (path: string) => all.get(path)?.title ?? cardOf.get(path)?.title ?? path;
+  /** "Opening …" was announced for this page and it will not open now. */
+  const dropOpen = (path: string | undefined) => void (path !== undefined && announce(ts.stopped(titleOf(path))));
+  /** Escape during a flight that was to open a page: it stops there and the page does not open. */
+  const cancelOpen = () => {
+    const f = fly.current;
+    if (!f?.opens) return false;
+    fly.current = null;
+    dropOpen(f.opens);
+    return true;
+  };
   /** Flies to a page or memory, then opens it; reduced motion opens it at once. */
   const go = (path: string) => {
     const at = placeOf(path);
     setSelected(path);
     announce(ts.opening(titleOf(path)));
-    if (!at) return actions.open(path);
-    flyTo(at.x, at.y, Math.max(cam.current.s, 1.3), () => actions.open(path));
+    if (!at) return void ((fly.current = null), actions.open(path));
+    flyTo(at.x, at.y, Math.max(cam.current.s, 1.3), path);
   };
 
   // ---------------------------------------------------------------- pointer
@@ -336,7 +361,9 @@ export function SkyView({
   };
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    stopFlight(fly);
+    // The flight stops now, but its open waits for the press to end: a click on another star or a constellation wins.
+    const held = fly.current;
+    fly.current = null;
     zoom.current = null;
     const start = { ...cam.current };
     const at = local(e);
@@ -352,21 +379,24 @@ export function SkyView({
       },
       (moved, released) => {
         dragging.current = false;
-        if (!moved && released) clickAt(at.x, at.y, mods);
-        else if (!released) (Object.assign(cam.current, start), requestDraw()); // Esc or leaving puts the sky back
+        if (!moved && released) return clickAt(at.x, at.y, mods, held);
+        if (!released) (Object.assign(cam.current, start), requestDraw()); // Esc or leaving puts the sky back
+        held?.done?.();
       },
     );
   };
-  const clickAt = (x: number, y: number, mods: { metaKey: boolean; ctrlKey: boolean }) => {
+  const clickAt = (x: number, y: number, mods: { metaKey: boolean; ctrlKey: boolean }, held: Fly | null = null) => {
     const hit = pickAt(scene, cam.current, frame, x, y);
-    if (!hit) return setSelected(null);
+    if (!hit) return void (setSelected(null), held?.done?.());
+    // Another destination: the held open is dropped (go announces its own).
     if (hit.kind === "folder") {
+      dropOpen(held?.opens);
       const f = layout.folders.find((o) => o.name === hit.name)!;
       const r = (SKY.R0 + SKY.ARCH) / 2;
       return flyTo(Math.cos(f.am) * r, Math.sin(f.am) * r, clamp(Math.min(size.w, size.h) / (2.3 * ((SKY.ARCH - SKY.R0) / 2)), fit * 1.8, 0.5));
     }
     const newTab = clickOpens(mods);
-    if (newTab) return actions.open(hit.path, newTab);
+    if (newTab) return void (dropOpen(held?.opens), actions.open(hit.path, newTab));
     go(hit.path);
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -492,6 +522,7 @@ export function SkyView({
     if (e.key === "+" || e.key === "=") zoomBy(1.5);
     else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.5);
     else if (e.key === "0") fitAll();
+    else if (e.key === "Escape" && cancelOpen()) return void e.preventDefault();
     else if (e.key === "Escape" && (selected !== null || hover !== null)) (setSelected(null), setHover(null));
     else return;
     e.preventDefault();
@@ -521,7 +552,7 @@ export function SkyView({
       if (e.metaKey || e.ctrlKey) (setQuery(""), actions.open(s.path, { newTab: true }));
       else choose(s);
     } else if (e.key === "Escape" && query) setQuery("");
-    else return;
+    else if (!(e.key === "Escape" && cancelOpen())) return; // Escape stops the flight search+Enter started
     e.preventDefault();
     e.stopPropagation();
   };
