@@ -64,7 +64,8 @@ describe("scrolls at maximum zoom", () => {
   it("picks only a scroll it paints, and the one painted last under the point", () => {
     const { ctx, texts } = recorder();
     paintSky(ctx, scene, cam, f, readSkyTheme(null), { hover: null, current: "Below.md", hoverFolder: null, intro: 1, now: 0 }, words);
-    const painted = ["Visible.md", "Below.md"].filter((t) => texts.includes(t));
+    // In the order they were drawn (a title can be filled more than once; its last fill counts).
+    const painted = ["Visible.md", "Below.md"].filter((t) => texts.includes(t)).sort((x, y) => texts.lastIndexOf(x) - texts.lastIndexOf(y));
     for (const py of [560, 595, 599]) {
       const hit = pickAt(scene, cam, f, 400, py, "Below.md");
       expect(hit?.kind).toBe("star");

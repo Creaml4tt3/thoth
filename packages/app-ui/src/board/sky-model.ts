@@ -149,11 +149,11 @@ export function skySearch<T extends { path: string; title: string; degree: numbe
   const q = query.trim().toLocaleLowerCase();
   if (!q) return [];
   const hits: { item: T; rank: number }[] = [];
-  // ".md" is implied only when the query does not end in it: "Work/Plan.md" is not "Work/Plan.md.md".
+  // The literal path beats the path with ".md" implied: "Work/Plan.md" finds Work/Plan.md first, then Work/Plan.md.md.
   for (const item of items) {
     const title = item.title.toLocaleLowerCase();
     const path = item.path.toLocaleLowerCase();
-    const rank = path === q || (!q.endsWith(".md") && path === `${q}.md`) ? 0 : title === q ? 1 : title.startsWith(q) ? 2 : title.includes(q) ? 3 : path.includes(q) ? 4 : -1;
+    const rank = path === q ? 0 : path === `${q}.md` ? 1 : title === q ? 2 : title.startsWith(q) ? 3 : title.includes(q) ? 4 : path.includes(q) ? 5 : -1;
     if (rank >= 0) hits.push({ item, rank });
   }
   hits.sort((a, b) => a.rank - b.rank || a.item.days - b.item.days || b.item.degree - a.item.degree || a.item.title.localeCompare(b.item.title) || (a.item.path < b.item.path ? -1 : 1));

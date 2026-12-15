@@ -211,6 +211,13 @@ describe("skySearch", () => {
     expect(skySearch(copies, "Work/Plan.md")[0]!.path).toBe("Work/Plan.md");
     expect(skySearch(copies, "work/plan")[0]!.path).toBe("Work/Plan.md");
     expect(skySearch(copies, "Archive 3/Work/Plan.md")[0]!.path).toBe("Archive 3/Work/Plan.md");
+    // "Work/X.md" finds Work/X.md first and still finds Work/X.md.md second, ahead of newer pages that only hold it.
+    const doubled = [
+      { path: "Work/X.md", title: "X", degree: 0, days: 50 },
+      { path: "Work/X.md.md", title: "X.md", degree: 0, days: 60 },
+      ...Array.from({ length: 7 }, (_, i) => ({ path: `Work/X.md-${i}.md`, title: `X.md-${i}`, degree: 0, days: i })),
+    ];
+    expect(skySearch(doubled, "Work/X.md").slice(0, 2).map((i) => i.path)).toEqual(["Work/X.md", "Work/X.md.md"]);
     // The exact title beats a title that only starts with it.
     expect(skySearch([{ path: "A/Planning.md", title: "Planning", degree: 9, days: 0 }, ...copies.slice(0, 1)], "plan")[0]!.path).toBe("Work/Plan.md");
   });

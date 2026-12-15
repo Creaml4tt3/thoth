@@ -454,7 +454,49 @@ describe("SkyView", () => {
       rerender(ui(pages.filter((q) => q.path !== "Old/Archive.md")));
       fireEvent.pointerUp(window, { button: 0, clientX: p.x, clientY: p.y });
     }
-    expect(open.mock.calls.filter((c) => c[0] === "Old/Archive.md")).toEqual([]);
+    // Nothing opens, not even a neighbour that the release now lands on.
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("a star replaced during the press by another at the same spot: the release opens neither", () => {
+    const open = vi.fn();
+    const ui = (ps: SkyPage[]) => <SkyView label="Overview" pages={ps} links={links} colors={{}} actions={{ open }} now={NOW} />;
+    const fit = fitScale(1200, 800);
+    const shown = (ps: SkyPage[], path: string) => {
+      const at = skyLayout(ps, links, NOW).stars.find((s) => s.path === path)!;
+      return toScreen({ x: 0, y: 0, s: fit }, { w: 1200, h: 800, fit }, at.x, at.y);
+    };
+    const p = shown(pages, "Old/Archive.md");
+    const rest = pages.filter((q) => q.path !== "Old/Archive.md");
+    // A page in the same folder and age whose star lands within a pixel of the deleted one.
+    const next = Array.from({ length: 5000 }, (_, i) => page(`Old/N${i}.md`, `N${i}`, 400)).find((n) => {
+      const q = shown([...rest, n], n.path);
+      return Math.hypot(q.x - p.x, q.y - p.y) < 1;
+    })!;
+    expect(next).toBeDefined();
+    const { rerender } = render(ui(pages));
+    const region = screen.getByRole("application", { name: "Overview" });
+    fireEvent.pointerDown(region, { button: 0, clientX: p.x, clientY: p.y, metaKey: true });
+    rerender(ui([...rest, next]));
+    fireEvent.pointerUp(window, { button: 0, clientX: p.x, clientY: p.y });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("Escape with focus on the toolbar closes a pointer preview, and a move within the same star keeps it closed", () => {
+    render(<SkyView label="Overview" pages={pages} links={links} colors={{}} actions={{ open: vi.fn() }} now={NOW} />);
+    const region = screen.getByRole("application", { name: "Overview" });
+    const card = () => region.querySelector(".board-sky-card");
+    const fit = fitScale(1200, 800);
+    const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Old/Archive.md")!;
+    const p = toScreen({ x: 0, y: 0, s: fit }, { w: 1200, h: 800, fit }, at.x, at.y);
+    fireEvent.pointerMove(region, { clientX: p.x, clientY: p.y });
+    expect(card()).not.toBeNull();
+    const whole = within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: "Whole sky" });
+    act(() => whole.focus());
+    fireEvent.keyDown(whole, { key: "Escape" });
+    expect(card()).toBeNull();
+    fireEvent.pointerMove(region, { clientX: p.x + 1, clientY: p.y });
+    expect(card()).toBeNull();
   });
 
   it("Escape closes the preview while its star keeps focus; the next focus move shows it again", () => {

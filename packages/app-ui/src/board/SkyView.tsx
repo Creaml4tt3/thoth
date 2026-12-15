@@ -424,6 +424,8 @@ export function SkyView({
     const start = { ...cam.current };
     const at = local(e);
     const mods = { metaKey: e.metaKey, ctrlKey: e.ctrlKey };
+    // What the press landed on: if the scene changes under it, the release opens nothing rather than a neighbour.
+    const pressed = hitKey(pickAt(scene, cam.current, frame, at.x, at.y, current));
     dragging.current = true;
     endPress.current = track(
       e,
@@ -436,15 +438,16 @@ export function SkyView({
       (moved, released) => {
         dragging.current = false;
         // Picked at release, from the scene as it is then: a star deleted during the press is not there to open.
-        if (!moved && released) return latest.current.clickAt(at.x, at.y, mods, held);
+        if (!moved && released) return latest.current.clickAt(at.x, at.y, mods, held, pressed);
         // Esc, a blur or leaving the Board puts the sky back and cancels the open, like Escape anywhere else.
         if (!released) return void (Object.assign(cam.current, start), requestDraw(), dropOpen(held?.opens));
         held?.done?.();
       },
     );
   };
-  const clickAt = (x: number, y: number, mods: { metaKey: boolean; ctrlKey: boolean }, held: Fly | null = null) => {
+  const clickAt = (x: number, y: number, mods: { metaKey: boolean; ctrlKey: boolean }, held: Fly | null = null, pressed?: string) => {
     const hit = pickAt(scene, cam.current, frame, x, y, current);
+    if (pressed !== undefined && hitKey(hit) !== pressed) return void held?.done?.();
     if (!hit) return void (setSelected(null), held?.done?.());
     // Another destination: the held open is dropped (go announces its own).
     if (hit.kind === "folder") {
@@ -595,11 +598,13 @@ export function SkyView({
     else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.5);
     else if (e.key === "0") fitAll();
     else if (e.key === "Escape" && cancelOpen()) return void e.preventDefault();
-    else if (e.key === "Escape" && !dismissed && (selected !== null || hover !== null || focusPath !== null)) (setSelected(null), setHover(null), setDismissed(true));
+    else if (e.key === "Escape" && !dismissed && (selected !== null || hover !== null || focusPath !== null)) (setSelected(null), setDismissed(true));
     else return;
     e.preventDefault();
   };
   const onRootKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Escape with focus on the toolbar still closes a pointer preview (hover is kept, so it stays closed until the pointer moves to another star).
+    if (e.key === "Escape" && !e.defaultPrevented && hover !== null && !dismissed) return void (e.preventDefault(), setDismissed(true));
     if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
     e.preventDefault();
