@@ -114,14 +114,20 @@ export const HUB_AT = { x: 0.4, y: 0.4 } as const;
 /**
  * Where the camera centres to frame `hub` with the Moon as the prototype frames the Stars: the hub about 40 % across and
  * 40 % down, the Moon rising from the bottom edge (its centre at or below it, so MOON_SHOWS_PX up to half of it shows),
- * its top arc, its lit edge and Today inside. The hub gives way when they cannot all hold; `miss` is
- * how far it moved from its place, in px, so the caller can pick the hub that fits best.
+ * its top arc, its lit edge and Today inside. The Moon rises on the left; when the hub lies so far left of it that the
+ * Moon would sit right of the middle, the frame is mirrored (`side: "right"`, the hub about 60 % across). The hub gives
+ * way when they cannot all hold; `miss` is how far it moved from its place, in px, so the caller can pick the hub that
+ * fits best.
  */
-export function frameWithMoon(hub: { x: number; y: number }, s: number, view: { w: number; h: number }, waxing: boolean): { x: number; y: number; miss: number } {
+export function frameWithMoon(hub: { x: number; y: number }, s: number, view: { w: number; h: number }, waxing: boolean): { x: number; y: number; miss: number; side: "left" | "right" } {
+  const left = frameAt(hub, s, view, waxing, HUB_AT.x);
+  return left.mx <= view.w / 2 ? { ...left.at, side: "left" } : { ...frameAt(hub, s, view, waxing, 1 - HUB_AT.x).at, side: "right" };
+}
+function frameAt(hub: { x: number; y: number }, s: number, view: { w: number; h: number }, waxing: boolean, across: number): { at: { x: number; y: number; miss: number }; mx: number } {
   const { w: W, h: H } = view;
   const R = MOON_R * s;
   // The Moon's centre on screen were the hub exactly in its place.
-  const [wx, wy] = [W * HUB_AT.x + (0 - hub.x) * s, H * HUB_AT.y + (0 - hub.y) * s];
+  const [wx, wy] = [W * across + (0 - hub.x) * s, H * HUB_AT.y + (0 - hub.y) * s];
   // Down: centre at or below the bottom edge, enough of the disc showing; Today (about 50 px above the top arc) inside.
   const yLo = Math.max(H, R + 74);
   const yHi = Math.max(yLo, H + R - MOON_SHOWS_PX);
@@ -130,7 +136,113 @@ export function frameWithMoon(hub: { x: number; y: number }, s: number, view: { 
   const limb = R * Math.sin(Math.acos(clamp((my - H + 40) / R, -1, 1)));
   const [xLo, xHi] = waxing ? [MOON_SIDE, W - MOON_SIDE - limb] : [MOON_SIDE + limb, W - MOON_SIDE];
   const mx = xLo <= xHi ? clamp(wx, xLo, xHi) : (xLo + xHi) / 2;
-  return { x: (W / 2 - mx) / s, y: (H / 2 - my) / s, miss: Math.hypot(mx - wx, my - wy) };
+  return { at: { x: (W / 2 - mx) / s, y: (H / 2 - my) / s, miss: Math.hypot(mx - wx, my - wy) }, mx };
+}
+
+/** At the Stars level a hub's links count this much each in its frame's score; a mirrored frame (Moon on the right) costs this. */
+export const HUB_LINK_WEIGHT = 5;
+const RIGHT_COST = 12;
+type Pt = { x: number; y: number };
+/**
+ * The Stars level from the middle: of this week's best-linked pages (those with three links or more when there are
+ * any, at most five), the one whose `frameWithMoon` frame scores best. A frame counts the stars it shows outside the
+ * Moon (this week's three times), its hub's links HUB_LINK_WEIGHT times each, less a point for each 10 px the hub gave
+ * way and RIGHT_COST when mirrored. A frame with its hub off screen, or with no star on screen, is not a frame.
+ */
+export function starsFrame<S extends SkyStar>(ranked: readonly S[], s: number, view: { w: number; h: number }, waxing: boolean): { hub: S; x: number; y: number } | undefined {
+  const week = ranked.filter((p) => p.days < 7 && p.degree > 0);
+  const strong = week.filter((p) => p.degree >= 3);
+  const { w: W, h: H } = view;
+  let best: { hub: S; x: number; y: number; n: number } | undefined;
+  for (const hub of (strong.length ? strong : week).slice(0, 5)) {
+    const at = frameWithMoon(hub, s, view, waxing);
+    const P = (p: Pt) => ({ x: (p.x - at.x) * s + W / 2, y: (p.y - at.y) * s + H / 2 });
+    const h = P(hub);
+    if (h.x < 24 || h.x > W - 24 || h.y < 24 || h.y > H - 24) continue;
+    const m = P({ x: 0, y: 0 });
+    let n = 0;
+    let seen = 0;
+    for (const st of ranked) {
+      const p = P(st);
+      if (p.x > 0 && p.x < W && p.y > 0 && p.y < H && Math.hypot(p.x - m.x, p.y - m.y) > MOON_R * s) (seen++, (n += st.days < 7 ? 3 : 1));
+    }
+    if (!seen) continue;
+    n += hub.degree * HUB_LINK_WEIGHT - at.miss / 10 - (at.side === "right" ? RIGHT_COST : 0);
+    if (!best || n > best.n) best = { hub, x: at.x, y: at.y, n };
+  }
+  return best && { hub: best.hub, x: best.x, y: best.y };
+}
+
+/**
+ * The Scrolls level near `around` (a page, and the part of the sky to look in, a world box): the camera that shows the
+ * most scrolls wholly on screen and clear of the Moon (this week's count one and a half), plus half a point for each
+ * link between two of them, never with the Moon's centre on screen. It puts one of the pages in the box (this week's
+ * when `onlyWeek` and the box has any; the most linked first, 24 at most) in the middle or 30 % of the view off it each
+ * way, then moves to the middle of the scrolls it shows while that keeps them all and that page in view. Of equal
+ * frames, the one nearest `around`. Undefined when there is none (the caller then centres on `around`).
+ */
+export function scrollsFrame<S extends SkyStar>(ranked: readonly S[], links: readonly (readonly [S, S])[], around: Pt, box: { x0: number; y0: number; x1: number; y1: number }, s: number, view: { w: number; h: number }, onlyWeek = true): { path: string; x: number; y: number } | undefined {
+  const { w: W, h: H } = view;
+  const inBox = ranked.filter((p) => p.x >= box.x0 && p.x <= box.x1 && p.y >= box.y0 && p.y <= box.y1);
+  const week = inBox.filter((p) => p.days < 7);
+  const cands = (week.length && onlyWeek ? week : inBox).slice(0, 24);
+  if (!cands.length) return undefined;
+  // The pages that could show from any of these: within half a view of the box.
+  const [mx, my] = [W / s, H / s];
+  // shortcut: the 1,500 most linked of them at most, so a click stays quick at 10,000 pages; enough to tell a busy desk.
+  const pool = ranked.filter((p) => p.x >= box.x0 - mx && p.x <= box.x1 + mx && p.y >= box.y0 - my && p.y <= box.y1 + my).slice(0, 1500);
+  const near = new Set(pool);
+  const ties = new Map<S, S[]>();
+  for (const [a, b] of links) if (near.has(a) && near.has(b)) (ties.get(a) ?? ties.set(a, []).get(a)!).push(b), (ties.get(b) ?? ties.set(b, []).get(b)!).push(a);
+  // The pool by cells one view across: a view's scrolls are in the 3 × 3 cells round its middle.
+  const cell = (x: number, y: number) => Math.floor(x / mx) * 65536 + Math.floor(y / my);
+  const grid = new Map<number, S[]>();
+  for (const p of pool) (grid.get(cell(p.x, p.y)) ?? grid.set(cell(p.x, p.y), []).get(cell(p.x, p.y))!).push(p);
+  const R = MOON_R * s;
+  const view0 = (c: Pt) => {
+    const shown = new Set<S>();
+    const [ox, oy] = [W / 2 - c.x * s, H / 2 - c.y * s];
+    const [m0, m1] = [ox, oy]; // the Moon's centre on screen
+    // The Moon's centre on screen: not a Scrolls frame.
+    if (m0 >= 0 && m0 <= W && m1 >= 0 && m1 <= H) return { shown, n: -Infinity };
+    for (let gx = -1; gx <= 1; gx++)
+      for (let gy = -1; gy <= 1; gy++)
+        for (const p of grid.get(cell(c.x + gx * mx, c.y + gy * my)) ?? []) {
+          const [x, y] = [p.x * s + ox, p.y * s + oy];
+          if (x < 0 || x > W || y < 0 || y > H) continue;
+          const b = scrollBox(p.degree, x, y, s);
+          if (b.x0 < 0 || b.y0 < 0 || b.x1 > W || b.y1 > H) continue;
+          if (Math.hypot(clamp(m0, b.x0, b.x1) - m0, clamp(m1, b.y0, b.y1) - m1) < R) continue;
+          shown.add(p);
+        }
+    let n = 0;
+    for (const p of shown) {
+      n += p.days < 7 ? 1.5 : 1;
+      for (const q of ties.get(p) ?? []) if (shown.has(q)) n += 0.25; // each link is met from both ends
+    }
+    return { shown, n };
+  };
+  let best: { path: string; x: number; y: number; n: number; d: number } | undefined;
+  const OFFSETS = [[0, 0], [-0.3, 0], [0.3, 0], [0, -0.3], [0, 0.3], [-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]] as const;
+  for (const c of cands)
+    for (const [fx, fy] of OFFSETS) {
+      const at0 = { x: c.x - (fx * W) / s, y: c.y - (fy * H) / s };
+      const v = view0(at0);
+      if (!v.shown.has(c)) continue;
+      let at: Pt = at0;
+      let n = v.n;
+      // The middle of what it shows, if that keeps all of it (and this page) in view.
+      if (v.shown.size > 1) {
+        const xs = [...v.shown].map((p) => p.x);
+        const ys = [...v.shown].map((p) => p.y);
+        const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+        const w = view0(mid);
+        if (w.n >= n && w.shown.has(c) && [...v.shown].every((p) => w.shown.has(p))) (at = mid), (n = w.n);
+      }
+      const d = Math.hypot(at.x - around.x, at.y - around.y);
+      if (!best || n > best.n || (n === best.n && d < best.d)) best = { path: c.path, x: at.x, y: at.y, n, d };
+    }
+  return best && { path: best.path, x: best.x, y: best.y };
 }
 
 /** The start of today, local time; it changes just after each midnight, so "Today" and "Edited today" follow the clock. */
@@ -251,6 +363,8 @@ export function SkyView({
   const kick = useRef(false);
   const lastPaint = useRef(-1e9);
   const busyAt = useRef(-1e9);
+  /** A trackpad's two-finger pan moves the camera until this time (performance.now): it counts as moving till then. */
+  const pan = useRef(0);
   /** The glide after a drag is let go, in world units per ms. */
   const glide = useRef<{ vx: number; vy: number } | null>(null);
   const motion = useRef(skyMotion());
@@ -270,6 +384,8 @@ export function SkyView({
   /** The page names the last frame lettered (screen boxes), and the status pill's box the names keep clear of. */
   const labelBoxes = useRef<readonly (readonly number[])[]>([]);
   const pillBox = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  /** The preview card's box while it sits fixed in a corner: scrolls are not painted under it. */
+  const coverBox = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   /** Counts the times the camera came to rest (a flight, a zoom, a glide or a drag ended). */
   const [settled, setSettled] = useState(0);
   const wasMoving = useRef(false);
@@ -320,8 +436,9 @@ export function SkyView({
     const kicked = kick.current;
     kick.current = false;
     const anim = animates();
-    const camBusy = intro.current.p < 1 || !!fly.current || !!zoom.current || dragging.current || !!glide.current;
-    if (kicked || intro.current.p < 1 || fly.current || zoom.current || dragging.current || glide.current) busyAt.current = time;
+    const panning = time < pan.current;
+    const camBusy = intro.current.p < 1 || !!fly.current || !!zoom.current || dragging.current || !!glide.current || panning;
+    if (kicked || camBusy) busyAt.current = time;
     // The sky's own motion alone, still for a while: paint at about 30 fps and keep the loop going.
     if (!kicked && anim && !frameDue(time, lastPaint.current, busyAt.current)) return void schedule();
     lastPaint.current = time;
@@ -331,7 +448,7 @@ export function SkyView({
     const dt = Math.min(50, last.current ? time - last.current : 16);
     last.current = time;
     if (anim) clock.current += dt;
-    let more = false;
+    let more = panning;
     if (intro.current.p < 1) {
       if (intro.current.t0 < 0) intro.current.t0 = time;
       intro.current.p = clamp((time - intro.current.t0) / INTRO_MS, 0, 1);
@@ -378,7 +495,7 @@ export function SkyView({
     const g = ctx.current;
     if (g && canvas.current) {
       g.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-      const out = paintSky(g, L.scene, c, L.frame, L.theme, { hover: L.hover, current: L.current, hoverFolder: L.hoverFolder, intro: intro.current.p, now: L.now, time: clock.current, moving: !reduced.current, ambient: anim, pointer: pointerAt.current, motion: motion.current, avoid: pillBox.current }, L.words);
+      const out = paintSky(g, L.scene, c, L.frame, L.theme, { hover: L.hover, current: L.current, hoverFolder: L.hoverFolder, intro: intro.current.p, now: L.now, time: clock.current, moving: !reduced.current, ambient: anim, pointer: pointerAt.current, motion: motion.current, avoid: pillBox.current, cover: coverBox.current }, L.words);
       labelBoxes.current = out.labels;
     }
     setView((v) => (v.x === c.x && v.y === c.y && v.s === c.s ? v : { ...c }));
@@ -464,10 +581,15 @@ export function SkyView({
   // frame) when any of those ends. A font finishing loading redraws the lettering in it.
   useEffect(() => {
     const el = region.current;
-    const wake = () => void (animates() && schedule());
+    // A loop that starts again (or a tab shown again, whose frames stopped meanwhile) starts its clocks afresh.
+    const wake = () => {
+      if (!pending.current) last.current = 0;
+      if (animates()) schedule();
+    };
+    const onVisible = () => ((last.current = 0), wake());
     const onFocus = () => ((focused.current = true), wake());
     const onBlur = () => void (focused.current = false);
-    document.addEventListener("visibilitychange", wake);
+    document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
     const io = typeof IntersectionObserver === "function" && el ? new IntersectionObserver((es) => ((onScreen.current = es.some((e) => e.isIntersecting)), wake())) : null;
@@ -476,7 +598,7 @@ export function SkyView({
     fonts?.addEventListener?.("loadingdone", requestDraw);
     wake();
     return () => {
-      document.removeEventListener("visibilitychange", wake);
+      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
       io?.disconnect();
@@ -617,9 +739,11 @@ export function SkyView({
     glide.current = null;
     // The drag's speed, smoothed over its last moves, so letting go mid-drag glides on and slows to a stop.
     const vel = { x: 0, y: 0, t: performance.now(), cx: start.x, cy: start.y };
+    const drag = { dx: 0, dy: 0 };
     endPress.current = track(
       e,
       (dx, dy) => {
+        Object.assign(drag, { dx, dy });
         userMoved();
         Object.assign(cam.current, { x: start.x - dx / start.s, y: start.y - dy / start.s });
         const now = performance.now();
@@ -631,12 +755,15 @@ export function SkyView({
       },
       (moved, released) => {
         dragging.current = false;
-        requestDraw(); // the frame where the camera comes to rest
+        wasMoving.current = moved; // the next frame is where it comes to rest, even if none ran during the drag
+        requestDraw();
         if (moved && released && !reduced.current && performance.now() - vel.t < 80 && Math.hypot(vel.x, vel.y) * cam.current.s > 0.05) (glide.current = { vx: vel.x, vy: vel.y }), requestDraw();
         // Picked at release, from the scene as it is then: a star deleted during the press is not there to open.
         if (!moved && released) return latest.current.clickAt(at.x, at.y, mods, held, pressed);
         // Esc, a blur or leaving the Board puts the sky back and cancels the open, like Escape anywhere else.
         if (!released) return void (Object.assign(cam.current, start), requestDraw(), dropOpen(held?.opens));
+        // Where the drag let go is where the pointer is: once the camera rests, what is under it there takes the preview.
+        pointRing({ x: at.x + drag.dx, y: at.y + drag.dy });
         held?.done?.();
       },
     );
@@ -725,7 +852,14 @@ export function SkyView({
         const r = el.getBoundingClientRect();
         const f = fitScale(r.width || FALLBACK.w, r.height || FALLBACK.h);
         zoom.current = { s: clamp((zoom.current?.s ?? c.s) * Math.exp(-dy * (e.ctrlKey ? 0.012 : 0.0022)), f * 0.5, MAX_ZOOM), sx: e.clientX - r.left, sy: e.clientY - r.top };
-      } else (c.x += e.deltaX / c.s), (c.y += e.deltaY / c.s);
+      } else {
+        c.x += e.deltaX / c.s;
+        c.y += e.deltaY / c.s;
+        // Moving, like a drag: the preview goes, and what is under the pointer once the pan stops takes over.
+        pan.current = time + 120;
+        keepHover();
+        setHover(null);
+      }
       requestDraw();
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -783,7 +917,7 @@ export function SkyView({
   }, [ranked, marks, view, size.w, size.h, fit, selected, hoverPath, focusPath, cardsOn, cardOf, info, now, ts]); // eslint-disable-line react-hooks/exhaustive-deps
   // The line under the sky goes where fewest stars, scrolls or page names are under it (the middle unless a side is
   // clearer), chosen when the camera comes to rest so it does not jump about during a flight or a drag.
-  const camMoving = () => !!(fly.current || zoom.current || glide.current || dragging.current || intro.current.p < 1);
+  const camMoving = () => !!(fly.current || zoom.current || glide.current || dragging.current || intro.current.p < 1 || performance.now() < pan.current);
   const [hintAt, setHintAt] = useState<"center" | "start" | "end">("center");
   const itemsNow = useRef(items);
   itemsNow.current = items;
@@ -811,7 +945,8 @@ export function SkyView({
   // the whole sky does not stay over the Stars).
   useEffect(() => {
     const p = pointerAt.current;
-    if (!p || camMoving() || overCard.current) return;
+    // Escape closed the preview: it stays closed until the pointer really moves.
+    if (!p || camMoving() || overCard.current || dismissed) return;
     const hit = pickAt(scene, cam.current, frame, p.x, p.y, current);
     if (hitKey(hit) !== hitKey(hoverNow.current)) showHover(hit, p);
   }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -819,9 +954,17 @@ export function SkyView({
   // description carries the same count for whoever moves into it later (one live message, not two).
   const capped = inView > SKY_BUTTONS;
   const cappedSaid = useRef(capped);
+  /** The cap message the status says, while it says it. */
+  const cappedMsg = useRef("");
   useEffect(() => {
     if (camMoving()) return;
-    if (zoomedBy.current && capped && !cappedSaid.current) announce(ts.capped(SKY_BUTTONS, inView));
+    if (zoomedBy.current && capped && !cappedSaid.current) announce((cappedMsg.current = ts.capped(SKY_BUTTONS, inView)));
+    // Back under the cap: the count it gave is wrong now, so it goes.
+    if (!capped && cappedMsg.current) {
+      const said = cappedMsg.current;
+      cappedMsg.current = "";
+      setStatus((v) => (v === said ? "" : v));
+    }
     zoomedBy.current = false;
     cappedSaid.current = capped;
   }, [settled, capped]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1022,6 +1165,16 @@ export function SkyView({
     );
   }
 
+  // The card fixed in its corner (not beside the pointer): no scroll is painted under it, so none pokes out at its edge.
+  useLayoutEffect(() => {
+    const r = card && !following ? cardRef.current?.getBoundingClientRect() : undefined;
+    const o = region.current?.getBoundingClientRect();
+    const next = r && o && r.width ? { x0: r.left - o.left, y0: r.top - o.top, x1: r.right - o.left, y1: r.bottom - o.top } : null;
+    const was = coverBox.current;
+    if (next?.x0 === was?.x0 && next?.y0 === was?.y0 && next?.x1 === was?.x1 && next?.y1 === was?.y1) return;
+    coverBox.current = next;
+    requestDraw();
+  });
   const pointing = hover !== null;
   return (
     <div ref={root} className="board board-sky" onKeyDown={onRootKeyDown}>
@@ -1078,39 +1231,41 @@ export function SkyView({
                 const to = levelScale(l, fit);
                 const nearest = (at: { x: number; y: number }) => scene.stars.reduce<SkyStar | undefined>((a, s) => (!a || Math.hypot(s.x - at.x, s.y - at.y) < Math.hypot(a.x - at.x, a.y - at.y) ? s : a), undefined);
                 const chosen = selected ? scene.byPath.get(selected) : undefined;
-                // From the middle, the levels head for this week's pages in the biggest constellation, not into the Moon
-                // (nor into the empty gap at the top, where the ring names go).
+                // From the middle, the levels head for this week's pages, not into the Moon (nor into the empty gap at the
+                // top, where the ring names go).
                 const big = layout.folders.reduce<(typeof layout.folders)[number] | undefined>((a, f) => (!a || (scene.counts.get(f.name) ?? 0) > (scene.counts.get(a.name) ?? 0) ? f : a), undefined);
                 const middle = !chosen && Math.hypot(c.x, c.y) <= SKY.R0 + 400 && big;
-                // The Stars, from the middle: the Moon rising below one of this week's linked pages, the one whose frame fits
-                // the prototype's best and shows the most stars (this week's count three times; each 10 px the hub gives way
-                // costs one).
+                // The Stars, from the middle: the Moon rising below one of this week's best-linked pages (starsFrame).
                 if (l === "stars" && middle) {
-                  const week = ranked.filter((s) => s.days < 7);
-                  const hubs = week.filter((s) => s.degree > 0).slice(0, 24);
-                  const waxing = moonPhase(now).waxing;
-                  const f = { ...size, fit };
-                  const score = (at: ReturnType<typeof frameWithMoon>) => {
-                    const cam = { ...at, s: to };
-                    const m = toScreen(cam, f, 0, 0);
-                    let n = 0;
-                    for (const st of scene.stars) {
-                      const p = toScreen(cam, f, st.x, st.y);
-                      if (p.x > 0 && p.x < size.w && p.y > 0 && p.y < size.h && Math.hypot(p.x - m.x, p.y - m.y) > MOON_R * to) n += st.days < 7 ? 3 : 1;
-                    }
-                    return n - at.miss / 10;
-                  };
-                  const best = hubs.map((hub) => ({ hub, at: frameWithMoon(hub, to, size, waxing) })).map((h) => ({ ...h, n: score(h.at) })).reduce<{ hub: SkyStar; at: ReturnType<typeof frameWithMoon>; n: number } | undefined>((a, b) => (!a || b.n > a.n ? b : a), undefined);
+                  const best = starsFrame(ranked, to, size, moonPhase(now).waxing);
                   if (best) {
-                    flyTo(best.at.x, best.at.y, to);
-                    return void (framed.current = { path: best.hub.path, x: best.at.x, y: best.at.y, s: to });
+                    flyTo(best.x, best.y, to);
+                    return void (framed.current = { path: best.hub.path, x: best.x, y: best.y, s: to });
                   }
                 }
-                // The Scrolls (and the Stars with no page this week): centred on the page, the hub the Stars framed (while the
-                // camera is still there), or this week's in the biggest constellation.
+                // The Stars framed a hub (and the camera is still there): the Scrolls go where the most scrolls fit in
+                // what that frame showed. From the middle: near this week's page in the biggest constellation (else its
+                // most recent one).
                 const f = framed.current;
-                const hub = f && Math.hypot(c.x - f.x, c.y - f.y) < 1 && Math.abs(c.s - f.s) < 1e-3 ? scene.byPath.get(f.path) : undefined;
-                const target = chosen ?? hub ?? (middle && big ? nearest({ x: Math.cos(big.am) * radiusOf(4), y: Math.sin(big.am) * radiusOf(4) }) : nearest(c));
+                const fromStars = !chosen && f && Math.hypot(c.x - f.x, c.y - f.y) < 1 && Math.abs(c.s - f.s) < 1e-3 ? scene.byPath.get(f.path) : undefined;
+                let anchor: SkyStar | undefined;
+                if (!chosen && !fromStars && middle && big) {
+                  const at = { x: Math.cos(big.am) * radiusOf(4), y: Math.sin(big.am) * radiusOf(4) };
+                  const own = scene.stars.filter((p) => p.folder === big.name);
+                  const week = own.filter((p) => p.days < 7);
+                  const soonest = Math.min(...own.map((p) => p.days));
+                  const pool = week.length ? week : own.filter((p) => p.days === soonest);
+                  anchor = pool.length ? pool.reduce((a, p) => (Math.hypot(p.x - at.x, p.y - at.y) < Math.hypot(a.x - at.x, a.y - at.y) ? p : a)) : nearest(at);
+                }
+                if (l === "scrolls" && (fromStars || anchor)) {
+                  const around = (fromStars ?? anchor)!;
+                  // The box to look in: what the Stars frame shows (from the middle, a Stars-sized view round the page).
+                  const [cx, cy, hs] = fromStars ? [c.x, c.y, c.s] : [around.x, around.y, levelScale("stars", fit)];
+                  const box = { x0: cx - size.w / 2 / hs, y0: cy - size.h / 2 / hs, x1: cx + size.w / 2 / hs, y1: cy + size.h / 2 / hs };
+                  const best = scrollsFrame(ranked, [...scene.lines, ...scene.cross], around, box, to, size, !fromStars);
+                  if (best) return flyTo(best.x, best.y, to);
+                }
+                const target = chosen ?? fromStars ?? anchor ?? nearest(c);
                 flyTo(target?.x ?? c.x, target?.y ?? c.y, to);
               }}
             >

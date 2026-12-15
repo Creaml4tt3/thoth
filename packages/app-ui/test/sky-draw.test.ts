@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ellipsize, FLARE_MS, hubGroups, MAX_CREST, MAX_FLARES, paintSky, pickAt, readSkyTheme, ringAt, scrollBox, scrollOrder, skyMotion, skyScene, type SkyFrame, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, MAX_CREST, MAX_FLARES, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, type SkyFrame, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 
 const star = (path: string, x: number, y: number, degree = 0): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 0, days: 1, degree, band: 1 });
@@ -274,7 +274,7 @@ describe("ellipsize without Intl.Segmenter", () => {
 
 /** A 2D context that draws nothing and records what a frame asks for: fills, ring strokes, and text with its place. */
 function counter() {
-  const out = { fills: 0, dottedRim: [] as string[], texts: [] as { text: string; x: number; y: number; font: string }[] };
+  const out = { fills: 0, dottedRim: [] as string[], texts: [] as { text: string; x: number; y: number; font: string }[], points: [] as [number, number][] };
   let dash: number[] = [];
   const noop = () => undefined;
   const t: Record<string | symbol, unknown> = {};
@@ -282,6 +282,7 @@ function counter() {
     get(_, k) {
       if (k in t) return t[k];
       if (k === "fill") return () => void out.fills++;
+      if (k === "lineTo") return (x: number, y: number) => void out.points.push([x, y]);
       if (k === "setLineDash") return (d: number[]) => void (dash = d);
       if (k === "stroke") return () => void (dash.join() === "1,5" && out.dottedRim.push(String(t.strokeStyle)));
       if (k === "fillText") return (text: string, x: number, y: number) => void out.texts.push({ text, x, y, font: String(t.font) });
@@ -369,10 +370,13 @@ describe("paint costs and placement", () => {
     const { at, res } = paint(null);
     expect(at!.x).toBeLessThan(X(a.x)); // moved to the left of its star
     expect(res.labels.length).toBeGreaterThan(0);
-    // A pill where the name now goes, 5 px off its box: it is left out.
+    // A pill where the name now goes, 5 px off its box: the name goes elsewhere (or is left out), 8 px clear of it.
     const box = res.labels.find((b) => b[0]! < X(a.x))!;
-    expect(paint({ x0: box[0]! - 30, y0: box[3]! + 5, x1: box[2]! + 30, y1: box[3]! + 25 }).at).toBeUndefined();
-    expect(paint({ x0: box[0]! - 30, y0: box[3]! + 9, x1: box[2]! + 30, y1: box[3]! + 25 }).at).toBeDefined();
+    const pill = { x0: box[0]! - 30, y0: box[3]! + 5, x1: box[2]! + 30, y1: box[3]! + 25 };
+    const moved = paint(pill);
+    for (const b of moved.res.labels) expect(b[0]! >= pill.x1 + 8 || b[2]! <= pill.x0 - 8 || b[1]! >= pill.y1 + 8 || b[3]! <= pill.y0 - 8).toBe(true);
+    expect(moved.at?.x).not.toBe(at!.x);
+    expect(paint({ x0: box[0]! - 30, y0: box[3]! + 9, x1: box[2]! + 30, y1: box[3]! + 25 }).at).toEqual(at);
   });
 
   it("letters the names placed before on a frame where only the sky's own motion moved: they are not placed again", () => {
@@ -422,6 +426,123 @@ describe("paint costs and placement", () => {
         const r = Math.max(2.2, (13 + 6 * Math.sqrt(p.degree)) * s) + 4;
         expect(Math.hypot(Math.max(t.x, Math.min(px, t.x + w)) - px, Math.max(t.y - 13, Math.min(py, t.y + 3)) - py)).toBeGreaterThanOrEqual(r - 0.01);
       }
+    }
+  });
+  it("an intro frame draws at most MAX_CREST stars one by one in all, large and linked ones too", () => {
+    const now = 2000 * DAY;
+    const pages = Array.from({ length: 501 }, (_, i) => ({ path: `F${i % 6}/${i}.md`, title: `${i}`, tags: [], excerpt: "", modifiedMs: now - (i % 300) * DAY }));
+    const links = pages.flatMap((p, i) => [1, 2, 3, 4, 5].map((k) => ({ from: p.path, to: pages[(i + k) % 501]!.path })));
+    const layout = skyLayout(pages, links, now);
+    expect(layout.stars.every((s) => s.degree >= 10)).toBe(true);
+    const scene = skyScene(layout, [], links, null, new Map());
+    const f: SkyFrame = { w: 1200, h: 800, fit: 0.05 };
+    for (const intro of [0.5, 0.7]) {
+      const { ctx, out } = counter();
+      paintSky(ctx, scene, { x: 0, y: 0, s: f.fit }, f, th, { hover: null, current: null, hoverFolder: null, intro, now, time: 0 }, words2);
+      expect(out.fills).toBeLessThan(MAX_CREST + 120);
+    }
+  });
+
+  it("letters a top-ranked name even with smaller stars on every side of it, never over a larger one", () => {
+    const st = (path: string, x: number, y: number, degree: number): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 2000, days: 3, degree, band: 1 });
+    const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+    const s = 0.5;
+    const cam = { x: 0, y: 0, s };
+    // A hub with small stars right, left, above and below where its name could go.
+    const hub = st("Hub", 0, 0, 20);
+    const ring = [[36, 0], [-36, 0], [0, -30], [0, 30]].map(([dx, dy], i) => st(`s${i}`, dx! / s, dy! / s, 0));
+    const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [hub, ...ring] };
+    const scene = skyScene(layout, [], [], null, new Map());
+    const { ctx, out } = counter();
+    paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0 }, words2);
+    expect(out.texts.some((t) => t.text === "Hub")).toBe(true);
+    // The same small stars round a page with fewer links than a big star in the way: that one's name is left out.
+    const small = st("Small", 0, 0, 0);
+    const big = st("Big", 36 / s, 0, 30);
+    const others = [[-36, 0], [0, -30], [0, 30]].map(([dx, dy], i) => st(`o${i}`, dx! / s, dy! / s, 0));
+    const scene2 = skyScene({ ...skyLayout([], [], 0), stars: [small, big, ...others] }, [], [], null, new Map());
+    const c2 = counter();
+    paintSky(c2.ctx, scene2, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0 }, words2);
+    expect(c2.out.texts.some((t) => t.text === "Small")).toBe(false);
+  });
+
+  it("paints no scroll but the current one under the fixed preview card", () => {
+    const st = (path: string, x: number, y: number): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 2000, days: 3, degree: 1, band: 1 });
+    const f: SkyFrame = { w: 1200, h: 800, fit: 0.05 };
+    const cam = { x: 0, y: 0, s: 1.3 };
+    const under = st("Under", 450 / 1.3, -250 / 1.3);
+    const free = st("Free", -300 / 1.3, 0);
+    const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [under, free] };
+    const scene = skyScene(layout, [], [], null, new Map());
+    const titles = (cover: NonNullable<SkyPaintState["cover"]> | null, current: string | null = null) => {
+      const { ctx, out } = counter();
+      paintSky(ctx, scene, cam, f, th, { hover: null, current, hoverFolder: null, intro: 1, now: 0, time: 0, cover }, words2);
+      return out.texts.map((t) => t.text);
+    };
+    const card = { x0: 1200 - 16 - 280, y0: 16, x1: 1200 - 16, y1: 16 + 260 };
+    expect(titles(null)).toEqual(expect.arrayContaining(["Under", "Free"]));
+    expect(titles(card)).not.toContain("Under");
+    expect(titles(card)).toContain("Free");
+    expect(titles(card, "Under")).toContain("Under");
+  });
+
+  it("places the names again once a font has loaded, even with the camera still", () => {
+    const st = (path: string, x: number, y: number): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 2000, days: 3, degree: 12, band: 1 });
+    const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+    const cam = { x: 0, y: 0, s: 0.6 };
+    const one = st("Font", 0, 0);
+    const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [one] };
+    const scene = skyScene(layout, [], [], null, new Map());
+    const texts = () => {
+      const { ctx, out } = counter();
+      paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0 }, words2);
+      return out.texts.map((x) => x.text);
+    };
+    expect(texts()).toContain("Font");
+    (one as { title: string }).title = "Loaded";
+    expect(texts()).toContain("Font"); // reused while nothing changed
+    fontsLoaded();
+    expect(texts()).toContain("Loaded");
+  });
+
+  it("a star with a name does not flare under it", () => {
+    const st = (path: string, x: number, y: number, degree: number): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 2000, days: 3, degree, band: 1 });
+    const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+    const cam = { x: 0, y: 0, s: 0.6 };
+    const a = st("Named", 0, 0, 12);
+    const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [a] };
+    const scene = skyScene(layout, [], [], null, new Map());
+    const motion = skyMotion();
+    const reach = () => {
+      const { ctx, out } = counter();
+      paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 1000, moving: true, ambient: false, motion }, words2);
+      return { named: out.texts.some((t) => t.text === "Named"), r: Math.max(...out.points.filter(([x, y]) => Math.hypot(x - 400, y - 300) < 80).map(([x, y]) => Math.hypot(x - 400, y - 300))) };
+    };
+    const still = reach();
+    expect(still.named).toBe(true);
+    motion.flares.set("Named", 1000);
+    const lit = reach();
+    expect(lit.named).toBe(true);
+    expect(lit.r).toBeCloseTo(still.r, 6);
+  });
+
+  it("a ring's name beside the pointer is wholly on screen", () => {
+    const now = 400 * DAY;
+    const pages = Array.from({ length: 40 }, (_, i) => ({ path: `F/${i}.md`, title: `${i}`, tags: [], excerpt: "", modifiedMs: now - i * 10 * DAY }));
+    const layout = skyLayout(pages, [], now);
+    const scene = skyScene(layout, [], [], null, new Map());
+    const [W, H] = [800, 600];
+    // The Moon off the left edge; a ring of 700 px radius crosses the screen; the pointer on it near the bottom edge.
+    const [cx, cy, rr, fs] = [-300, 300, 700, 12];
+    const half = 0.12;
+    const pa = Math.asin((H - 20 - cy) / rr);
+    const X = (x: number) => x * 0.1 + cx;
+    const Y = (y: number) => y * 0.1 + cy;
+    const mid = ringLabelAt(scene, 1, rr, pa, half, fs, X, Y, cx, cy, W, H);
+    for (let u = -1; u <= 1; u += 0.25) {
+      const a = mid + u * half;
+      const [x, y] = [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr];
+      expect(x >= 0 && x <= W && y >= 0 && y <= H).toBe(true);
     }
   });
 });
