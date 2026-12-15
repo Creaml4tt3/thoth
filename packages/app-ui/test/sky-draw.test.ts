@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ellipsize, FLARE_MS, hubGroups, MAX_FLARES, paintSky, pickAt, readSkyTheme, ringAt, scrollBox, scrollOrder, skyMotion, skyScene, type SkyFrame, type SkyWords } from "../src/board/sky-draw.ts";
+import { ellipsize, FLARE_MS, hubGroups, MAX_CREST, MAX_FLARES, paintSky, pickAt, readSkyTheme, ringAt, scrollBox, scrollOrder, skyMotion, skyScene, type SkyFrame, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 
 const star = (path: string, x: number, y: number, degree = 0): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 0, days: 1, degree, band: 1 });
@@ -317,6 +317,19 @@ describe("paint costs and placement", () => {
     expect(out.fills).toBeLessThan(reached / 3);
   });
 
+  it("during the intro, at most MAX_CREST stars a frame are drawn one by one, even with 10,000 pages from the same day", () => {
+    const now = 2000 * DAY;
+    const pages = Array.from({ length: 10_000 }, (_, i) => ({ path: `F${i % 12}/${i}.md`, title: `${i}`, tags: [], excerpt: "", modifiedMs: now - ((i * 7919) % 86_000) * 1000 }));
+    const layout = skyLayout(pages, [], now);
+    const scene = skyScene(layout, [], [], null, new Map());
+    const f: SkyFrame = { w: 1200, h: 800, fit: 0.05 };
+    for (const intro of [0.2, 0.29, 0.4]) {
+      const { ctx, out } = counter();
+      paintSky(ctx, scene, { x: 0, y: 0, s: f.fit }, f, th, { hover: null, current: null, hoverFolder: null, intro, now, time: 0 }, words2);
+      expect(out.fills).toBeLessThan(MAX_CREST + 120);
+    }
+  });
+
   it("lights a time ring only where the pointer is on it by the same test that asks for a frame (none just beside it)", () => {
     const now = 400 * DAY;
     const pages = Array.from({ length: 40 }, (_, i) => ({ path: `F/${i}.md`, title: `${i}`, tags: [], excerpt: "", modifiedMs: now - i * 10 * DAY }));
@@ -334,6 +347,51 @@ describe("paint costs and placement", () => {
     expect(lit(0)).toEqual({ brighter: 1, asks: layout.rings.indexOf(week) });
     // About 330 units off the ring: its light would fall to a fifth, but no frame is asked there, so it is not lit at all.
     expect(lit(330)).toEqual({ brighter: 0, asks: -1 });
+  });
+
+  it("keeps a name off a large star whose centre is far from it, and 8 px clear of the status pill", () => {
+    const st = (path: string, x: number, y: number, degree: number): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 2000, days: 3, degree, band: 1 });
+    const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+    const s = 0.6;
+    const cam = { x: 0, y: 0, s };
+    const X = (x: number) => (x - cam.x) * s + f.w / 2;
+    const a = st("Name", -200, 0, 12);
+    // A hub (radius about 59 px) whose centre is 60 px below where the name goes on the right, so its disc covers it.
+    const rA = (13 + 6 * Math.sqrt(12)) * s;
+    const hub = st("H", -200 + (rA + 6 + 14) / s, (4 + 3 + 60) / s, 300);
+    const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [a, hub] };
+    const scene = skyScene(layout, [], [], null, new Map());
+    const paint = (avoid: NonNullable<SkyPaintState["avoid"]> | null) => {
+      const { ctx, out } = counter();
+      const res = paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0, avoid }, words2);
+      return { at: out.texts.find((x) => x.text === "Name"), res };
+    };
+    const { at, res } = paint(null);
+    expect(at!.x).toBeLessThan(X(a.x)); // moved to the left of its star
+    expect(res.labels.length).toBeGreaterThan(0);
+    // A pill where the name now goes, 5 px off its box: it is left out.
+    const box = res.labels.find((b) => b[0]! < X(a.x))!;
+    expect(paint({ x0: box[0]! - 30, y0: box[3]! + 5, x1: box[2]! + 30, y1: box[3]! + 25 }).at).toBeUndefined();
+    expect(paint({ x0: box[0]! - 30, y0: box[3]! + 9, x1: box[2]! + 30, y1: box[3]! + 25 }).at).toBeDefined();
+  });
+
+  it("letters the names placed before on a frame where only the sky's own motion moved: they are not placed again", () => {
+    const st = (path: string, x: number, y: number): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 2000, days: 3, degree: 12, band: 1 });
+    const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+    const cam = { x: 0, y: 0, s: 0.6 };
+    const one = st("One", 0, 0);
+    const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [one, st("Two", 300, 200)] };
+    const scene = skyScene(layout, [], [], null, new Map());
+    const texts = (time: number, c = cam) => {
+      const { ctx, out } = counter();
+      paintSky(ctx, scene, c, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time, moving: true, motion: skyMotion() }, words2);
+      return out.texts.map((x) => x.text);
+    };
+    expect(texts(0)).toContain("One");
+    // A placement is reused, not redone: a title changed under it shows only once the camera moves.
+    (one as { title: string }).title = "Renamed";
+    expect(texts(500)).toContain("One");
+    expect(texts(500, { ...cam, x: 1 })).toContain("Renamed");
   });
 
   it("never letters a page's name over another star or off the screen; it moves to the star's left or is left out", () => {
@@ -362,7 +420,7 @@ describe("paint costs and placement", () => {
         if (p.title === t.text) continue;
         const [px, py] = [X(p.x), (p.y - cam.y) * s + f.h / 2];
         const r = Math.max(2.2, (13 + 6 * Math.sqrt(p.degree)) * s) + 4;
-        expect(px + r > t.x && px - r < t.x + w && py + r > t.y - 13 && py - r < t.y + 3).toBe(false);
+        expect(Math.hypot(Math.max(t.x, Math.min(px, t.x + w)) - px, Math.max(t.y - 13, Math.min(py, t.y + 3)) - py)).toBeGreaterThanOrEqual(r - 0.01);
       }
     }
   });

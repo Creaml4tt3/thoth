@@ -314,6 +314,9 @@ export function scrollsOnScreen<S extends SkyStar>(stars: readonly S[], cam: Sky
   return vis.sort((a, b) => scrollOrder(a, b, current));
 }
 
+/** A constellation's hit area reaches this far past the band (world units); its card sits within it. */
+export const FOLDER_REACH = 200;
+
 /** What is under the screen point: a scroll, else the nearest star or memory mark within reach, else a constellation. */
 export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number, py: number, current: string | null = null): SkyHit | null {
   const s = cam.s;
@@ -341,7 +344,7 @@ export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number,
     const dx = px - X(0);
     const dy = py - Y(0);
     const r = Math.hypot(dx, dy) / s;
-    if (r > SKY.R0 - 100 && r < SKY.BAND1 + 200) {
+    if (r > SKY.R0 - 100 && r < SKY.BAND1 + FOLDER_REACH) {
       const a = Math.atan2(dy, dx);
       for (const fo of scene.layout.folders) if (inSlice(a, fo)) return { kind: "folder", name: fo.name };
     }
@@ -762,7 +765,12 @@ export interface SkyPaintState {
   pointer?: { x: number; y: number } | null;
   /** What moves across frames (SkyView keeps one per view); without it nothing moves on its own. */
   motion?: SkyMotion | null;
+  /** A box on screen (the status pill) that page names keep 8 px clear of. */
+  avoid?: { x0: number; y0: number; x1: number; y1: number } | null;
 }
+
+/** What a frame lettered: each page name's box on screen (x0, y0, x1, y1). */
+export interface SkyPainted { labels: readonly (readonly number[])[] }
 
 /** Motion that lasts across frames: a meteor on its way, pages it reached (flaring), the current page's links drawing out, the ripple of a click. */
 export interface SkyMotion {
@@ -780,8 +788,44 @@ export const MAX_FLARES = 32;
 /** A meteor's flight, and the breathing rings drawn in one frame at most. */
 const METEOR_MS = 1500;
 const MAX_BREATHS = 400;
-/** Stars this far behind the intro's wavefront (world units) are drawn one by one, lit by its crest; the rest are batched. */
+/**
+ * Stars this far behind the intro's wavefront (world units) are drawn one by one, lit by its crest, at most MAX_CREST a
+ * frame (those nearest the crest: the brightest); the rest are batched.
+ */
 const CREST_BAND = 520;
+export const MAX_CREST = 300;
+/** Page names a frame considers at most (the current page's, then the most linked in view). */
+export const MAX_LABELS = 400;
+/** Names keep this clear of the lettering round the Moon's caption and of the status pill (px). */
+const CAPTION_CLEAR = 10;
+const PILL_CLEAR = 8;
+
+/** Per scene: its stars' distances from the Moon, sorted (the crest's window), and each star's rank (most linked first). */
+const sceneIndex = new WeakMap<SkyScene, { rads: Float64Array; rank: Int32Array }>();
+function indexOf(scene: SkyScene) {
+  let ix = sceneIndex.get(scene);
+  if (!ix) {
+    const order = scene.stars.map((_, i) => i).sort((a, b) => scene.stars[b]!.degree - scene.stars[a]!.degree || scene.stars[a]!.days - scene.stars[b]!.days || a - b);
+    const rank = new Int32Array(scene.stars.length);
+    for (const [r, i] of order.entries()) rank[i] = r;
+    ix = { rads: Float64Array.from(scene.stars, (p) => p.rad).sort(), rank };
+    sceneIndex.set(scene, ix);
+  }
+  return ix;
+}
+/** The first index in `xs` (sorted) whose value is above `v`. */
+const above = (xs: Float64Array, v: number) => {
+  let [lo, hi] = [0, xs.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (xs[mid]! <= v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
+/** The names a still frame lettered, kept per scene with what placed them: a frame that only moves the sky's own motion reuses them. */
+type Placed = { title: string; x: number; y: number; big: boolean; a: number; box: number[] };
+const placements = new WeakMap<SkyScene, { key: string; placed: Placed[] }>();
 
 function fourPoint(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number) {
   ctx.beginPath();
@@ -816,8 +860,47 @@ export function ringAt(layout: SkyLayout, cam: SkyCamera, f: SkyFrame, px: numbe
   return layout.rings.findIndex((r) => r.key !== "today" && nearRing(pr, r.radius) > 0.5);
 }
 
+/**
+ * Where a ring's name goes beside the pointer: of the places either side of it along the ring (nearest first), the one
+ * with fewest stars under the name. Kept per scene, ring and camera, with the pointer's angle to a degree.
+ */
+const ringLabels = new WeakMap<SkyScene, { key: string; mid: number }>();
+function ringLabelAt(scene: SkyScene, ring: number, rr: number, pa: number, half: number, fs: number, X: (x: number) => number, Y: (y: number) => number, cx: number, cy: number, W: number, H: number): number {
+  const key = `${ring}|${rr}|${cx}|${cy}|${W}|${H}|${Math.round((pa * 180) / Math.PI)}`;
+  const known = ringLabels.get(scene);
+  if (known?.key === key) return known.mid;
+  // Stars near the ring's lettering, by angle in 2° bins.
+  const BINS = 180;
+  const bins = new Uint16Array(BINS);
+  const band = fs + 8;
+  for (const p of scene.stars) {
+    const [x, y] = [X(p.x), Y(p.y)];
+    if (x < 0 || x > W || y < 0 || y > H || Math.abs(Math.hypot(x - cx, y - cy) - (rr - 5)) > band) continue;
+    const b = Math.floor((((Math.atan2(y - cy, x - cx) / (2 * Math.PI)) % 1) + 1) % 1 * BINS) % BINS;
+    bins[b] = Math.min(65535, bins[b]! + 1);
+  }
+  const count = (mid: number) => {
+    let n = 0;
+    const [b0, b1] = [Math.floor(((mid - half) / (2 * Math.PI)) * BINS), Math.floor(((mid + half) / (2 * Math.PI)) * BINS)];
+    for (let b = b0; b <= b1; b++) n += bins[((b % BINS) + BINS) % BINS]!;
+    return n;
+  };
+  const step = half + 30 / rr;
+  let mid = pa + step;
+  let best = Infinity;
+  for (const k of [1, -1, 2, -2, 3, -3]) {
+    const m = pa + k * step;
+    const n = count(m);
+    if (n < best) (best = n), (mid = m);
+    if (n === 0) break;
+  }
+  ringLabels.set(scene, { key, mid });
+  return mid;
+}
+
 /** Paints one frame of the sky. */
-export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: SkyCamera, f: SkyFrame, th: SkyTheme, st: SkyPaintState, w: SkyWords): void {
+export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: SkyCamera, f: SkyFrame, th: SkyTheme, st: SkyPaintState, w: SkyWords): SkyPainted {
+  let painted: Placed[] = [];
   const { w: W, h: H, fit } = f;
   const s = cam.s;
   const X = (x: number) => (x - cam.x) * s + W / 2;
@@ -1197,23 +1280,36 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   const hubA = smooth(fit * 1.5, fit * 2.4, s) * (1 - cardsA);
   const near = new Set(linked.map((n) => n.path));
   const dim = (p: SkyStar) => st.hover !== null && current !== undefined && p !== current && !near.has(p.path);
-  const labels: { p: SkyStar; x: number; y: number; r: number; a: number; big: boolean; i: number }[] = [];
-  // The stars drawn (x, y, r), only while names may show: a name never sits on a star.
+  const labels: { p: SkyStar; x: number; y: number; r: number; a: number; big: boolean; i: number; rank: number }[] = [];
+  // The stars drawn (x, y, r), only while names may show: a name never sits on a star. `maxR`: the largest of them.
   const drawn: number[] | null = labelA > 0.02 || hubA > 0.02 ? [] : null;
+  let maxR = 0;
   if (cardsA < 0.98) {
     if (th.night) ctx.globalCompositeOperation = "lighter";
     // shortcut: tiny stars are plain squares batched by colour with no glow, so 10,000 pages stay smooth; a WebGL layer would keep the glow.
     const batch = new Map<string, number[]>();
     let breaths = 0;
-    for (const p of scene.stars) {
+    // Only stars the light has just reached are lit by its crest, the MAX_CREST nearest behind it at most (ties in
+    // layout order); those well behind it are batched again.
+    let crestFrom = wave - CREST_BAND;
+    let crests = 0;
+    if (waveOn) {
+      const { rads } = indexOf(scene);
+      const lo = above(rads, wave) - MAX_CREST;
+      if (lo >= 0) crestFrom = Math.max(crestFrom, rads[lo]!);
+    }
+    const ix = drawn ? indexOf(scene) : null;
+    for (const [i, p] of scene.stars.entries()) {
       const [x, y] = [X(p.x), Y(p.y)];
       if (x < -40 || x > W + 40 || y < -40 || y > H + 40 || p.rad > wave) continue;
-      // Only stars the light has just reached are lit by its crest; those well behind it are batched again.
-      const crest = waveOn && wave - p.rad < CREST_BAND ? Math.exp(-(((wave - p.rad) / 260) ** 2)) : 0;
+      const crest = waveOn && p.rad >= crestFrom && crests < MAX_CREST ? Math.exp(-(((wave - p.rad) / 260) ** 2)) : 0;
+      if (crest) crests++;
       const at = motion?.flares.get(p.path);
       const flare = at === undefined ? 0 : Math.max(0, 1 - (t - at) / FLARE_MS);
       const r = starRadius(p.degree, s) * (1 + 0.8 * crest + 0.9 * flare);
-      const a = (1 - cardsA) * (dim(p) ? 0.2 : 1);
+      // A star under the lettering round the Moon fades with it: the caption stays readable.
+      const under = cap && roomFromCaption(x, y, r) < r ? 1 - cap.ma : 1;
+      const a = (1 - cardsA) * (dim(p) ? 0.2 : 1) * under;
       const tone = th.star[scene.color.get(p.path) ?? "cream"]!;
       const color = p === current ? th.accent : tone;
       const tiny = r < 4 && p !== current && p.degree < 10 && !crest && !flare;
@@ -1231,7 +1327,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       if (motion && p.days < 1 && a > 0.3 && breaths < MAX_BREATHS && x > -20 && x < W + 20 && y > -20 && y < H + 20) {
         const k = (t / 2600 + hash01(p.path, 0x27d4eb2f)) % 1;
         const r0 = Math.max(r, 2.5);
-        const rr = Math.min(r0 * (1 + k * 3), roomFromCaption(x, y, r0 * 4));
+        // A breathing ring stops CAPTION_CLEAR short of the lettering (none at all closer than that).
+        const rr = Math.min(r0 * (1 + k * 3), roomFromCaption(x, y, r0 * 4 + CAPTION_CLEAR) - CAPTION_CLEAR);
         if (rr > r0) {
           breaths++;
           ctx.lineWidth = 1;
@@ -1244,8 +1341,9 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       }
       const la = p.degree >= 10 ? Math.max(hubA, labelA) : labelA;
       if (drawn) {
-        if (la > 0.02 && !dim(p)) labels.push({ p, x, y, r, a: la, big: p.degree >= 10, i: drawn.length });
-        drawn.push(x, y, r);
+        if (la > 0.02 && !dim(p) && under === 1) labels.push({ p, x, y, r, a: la, big: p.degree >= 10, i: drawn.length, rank: p === current ? -1 : ix!.rank[i]! });
+        drawn.push(x, y, starRadius(p.degree, s));
+        maxR = Math.max(maxR, starRadius(p.degree, s));
       }
     }
     for (const [key, q] of batch) {
@@ -1291,7 +1389,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       if (a < 0.02) continue;
       ctx.globalAlpha = ringsA * a;
       ctx.fillStyle = close > fits ? th.ink : th.muted;
-      const mid = close > fits && st.pointer ? Math.atan2(st.pointer.y - cy, st.pointer.x - cx) + 60 / rr : -Math.PI / 2;
+      const mid = close > fits && st.pointer ? ringLabelAt(scene, i, rr, Math.atan2(st.pointer.y - cy, st.pointer.x - cx), widthOf(ctx, w.rings[ring.key]) / 2 / rr, fs, X, Y, cx, cy, W, H) : -Math.PI / 2;
       arcText(ctx, w.rings[ring.key], cx, cy, rr + (ring.key === "older" ? 0 : -5), mid, 0.2, th.halo);
     }
     ctx.globalAlpha = 1;
@@ -1308,52 +1406,75 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     ctx.globalAlpha = 1;
   }
 
-  // Page names at the Stars level, the current page's first, then the most linked. A name goes right of its star, else
-  // left of it, and only where it is wholly on screen, clear of other names and of every other star (4 px round it).
+  // Page names at the Stars level, the current page's first, then the most linked (MAX_LABELS of them at most). A name
+  // goes right of its star, else left of it, and only where it is wholly on screen, clear of other names, of every other
+  // star (4 px round it) and of the status pill. Placed once per camera, scene, size and hover: a frame where only the
+  // sky's own motion moves letters the same names again.
   if (labels.length && drawn) {
-    labels.sort((a, b) => Number(b.p === current) - Number(a.p === current) || b.p.degree - a.p.degree);
-    const CELL = 64;
-    const grid = new Map<number, number[]>();
-    const cellKey = (gx: number, gy: number) => (gx + 1024) * 4096 + (gy + 1024);
-    for (let i = 0; i < drawn.length; i += 3) {
-      const k = cellKey(Math.floor(drawn[i]! / CELL), Math.floor(drawn[i + 1]! / CELL));
-      (grid.get(k) ?? grid.set(k, []).get(k)!).push(i);
-    }
-    const onStar = (b: number[], self: number) => {
-      for (let gx = Math.floor((b[0]! - 40) / CELL); gx <= Math.floor((b[2]! + 40) / CELL); gx++)
-        for (let gy = Math.floor((b[1]! - 40) / CELL); gy <= Math.floor((b[3]! + 40) / CELL); gy++)
-          for (const i of grid.get(cellKey(gx, gy)) ?? []) {
-            if (i === self) continue;
-            const [x, y, r] = [drawn[i]!, drawn[i + 1]!, drawn[i + 2]! + 4];
-            if (x + r > b[0]! && x - r < b[2]! && y + r > b[1]! && y - r < b[3]!) return true;
-          }
-      return false;
-    };
-    const placed: number[][] = [];
-    for (const it of labels) {
-      const big = it.big ? 13 : 12;
-      ctx.font = font(it.big ? 600 : 500, big);
-      const tw = widthOf(ctx, it.p.title);
-      const y = it.y + 4;
-      let at: { x: number; pad: number[] } | null = null;
-      for (const x of [it.x + it.r + 6, it.x - it.r - 6 - tw]) {
-        const text = [x, y - big * 0.8, x + tw, y + 3];
-        if (text[0]! < 0 || text[2]! > W || text[1]! < 0 || text[3]! > H) continue;
-        const pad = [x - 8, y - big - 5, x + tw + 8, y + 8];
-        if (placed.some((q) => pad[0]! < q[2]! && pad[2]! > q[0]! && pad[1]! < q[3]! && pad[3]! > q[1]!)) continue;
-        if (onStar(text, it.i)) continue;
-        at = { x, pad };
-        break;
+    const av = st.avoid;
+    const key = [cam.x, cam.y, s, W, H, th.font, current?.path ?? "", st.hover ?? "", waveOn ? wave : -1, labelA.toFixed(3), hubA.toFixed(3), av ? `${av.x0},${av.y0},${av.x1},${av.y1}` : ""].join("|");
+    const known = placements.get(scene);
+    if (known?.key === key) painted = known.placed;
+    else {
+      let cand = labels;
+      if (cand.length > MAX_LABELS) {
+        const cut = Int32Array.from(cand, (l) => l.rank).sort()[MAX_LABELS - 1]!;
+        cand = cand.filter((l) => l.rank <= cut);
       }
-      if (!at) continue;
-      placed.push(at.pad);
-      ctx.globalAlpha = it.a;
-      ctx.lineWidth = 3.5;
-      ctx.lineJoin = "round";
+      cand.sort((a, b) => a.rank - b.rank);
+      const CELL = 64;
+      const grid = new Map<number, number[]>();
+      const cellKey = (gx: number, gy: number) => (gx + 1024) * 4096 + (gy + 1024);
+      for (let i = 0; i < drawn.length; i += 3) {
+        const k = cellKey(Math.floor(drawn[i]! / CELL), Math.floor(drawn[i + 1]! / CELL));
+        (grid.get(k) ?? grid.set(k, []).get(k)!).push(i);
+      }
+      // A star reaches into the box from as far as the largest star's radius (plus its 4 px) beyond it.
+      const reach = maxR + 4;
+      const onStar = (b: number[], self: number) => {
+        for (let gx = Math.floor((b[0]! - reach) / CELL); gx <= Math.floor((b[2]! + reach) / CELL); gx++)
+          for (let gy = Math.floor((b[1]! - reach) / CELL); gy <= Math.floor((b[3]! + reach) / CELL); gy++)
+            for (const i of grid.get(cellKey(gx, gy)) ?? []) {
+              if (i === self) continue;
+              // The star's disc (and 4 px round it) against the box: the nearest point of the box is inside it.
+              const [x, y, r] = [drawn[i]!, drawn[i + 1]!, drawn[i + 2]! + 4];
+              if (Math.hypot(clamp(x, b[0]!, b[2]!) - x, clamp(y, b[1]!, b[3]!) - y) < r) return true;
+            }
+        return false;
+      };
+      const placed: number[][] = [];
+      painted = [];
+      for (const it of cand) {
+        const big = it.big ? 13 : 12;
+        ctx.font = font(it.big ? 600 : 500, big);
+        const tw = widthOf(ctx, it.p.title);
+        const y = it.y + 4;
+        let at: { x: number; pad: number[]; box: number[] } | null = null;
+        for (const x of [it.x + it.r + 6, it.x - it.r - 6 - tw]) {
+          const text = [x, y - big * 0.8, x + tw, y + 3];
+          if (text[0]! < 0 || text[2]! > W || text[1]! < 0 || text[3]! > H) continue;
+          if (av && text[0]! < av.x1 + PILL_CLEAR && text[2]! > av.x0 - PILL_CLEAR && text[1]! < av.y1 + PILL_CLEAR && text[3]! > av.y0 - PILL_CLEAR) continue;
+          const pad = [x - 8, y - big - 5, x + tw + 8, y + 8];
+          if (placed.some((q) => pad[0]! < q[2]! && pad[2]! > q[0]! && pad[1]! < q[3]! && pad[3]! > q[1]!)) continue;
+          if (onStar(text, it.i)) continue;
+          at = { x, pad, box: text };
+          break;
+        }
+        if (!at) continue;
+        placed.push(at.pad);
+        painted.push({ title: it.p.title, x: at.x, y, big: it.big, a: it.a, box: at.box });
+      }
+      placements.set(scene, { key, placed: painted });
+    }
+    ctx.lineWidth = 3.5;
+    ctx.lineJoin = "round";
+    for (const n of painted) {
+      ctx.font = font(n.big ? 600 : 500, n.big ? 13 : 12);
+      ctx.globalAlpha = n.a;
       ctx.strokeStyle = th.halo;
-      ctx.strokeText(it.p.title, at.x, y);
+      ctx.strokeText(n.title, n.x, n.y);
       ctx.fillStyle = th.ink;
-      ctx.fillText(it.p.title, at.x, y);
+      ctx.fillText(n.title, n.x, n.y);
     }
     ctx.globalAlpha = 1;
   }
@@ -1535,4 +1656,5 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   vg.addColorStop(1, th.night ? "rgba(4,3,3,.5)" : "rgba(120,90,50,.1)");
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, W, H);
+  return { labels: painted.map((n) => n.box) };
 }

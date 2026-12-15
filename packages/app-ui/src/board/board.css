@@ -30,7 +30,8 @@
 .board-paper:active { cursor: grabbing; }
 .board-hint { position: absolute; left: var(--thoth-space-6); right: calc(var(--thoth-space-16) * 3); bottom: calc(var(--thoth-space-2) + var(--thoth-space-3)); display: flex; gap: var(--thoth-space-2); align-items: center; min-width: 0; min-height: var(--thoth-control); font: var(--thoth-text-small); color: var(--thoth-ink-secondary); pointer-events: none; }
 .board-hint > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.board-hint > .board-status:empty { display: none; }
+/* Empty, the live region stays in the accessibility tree (display: none can leave its first message unspoken). */
+.board .board-hint > span.board-status:empty { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .board-zoom-group { position: absolute; right: calc(var(--thoth-space-2) + var(--thoth-space-3)); bottom: calc(var(--thoth-space-2) + var(--thoth-space-3)); display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); }
 .board-zoom-group .icon-btn { font: var(--thoth-text-ui); }
 .board-zoom { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }

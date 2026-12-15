@@ -27,7 +27,7 @@ import { KIND_COLOR, track, type BoardActions, type MemoryLayerProps } from "./B
 import type { MemoryCard } from "./memory-model.ts";
 import { folderColor, type GraphLink } from "./model.ts";
 import { editedAgo, levelOf, levelScale, nearestInDirection, radiusOf, skyLayout, skySearch, SKY, type SkyDirection, type SkyLevel, type SkyStar } from "./sky-model.ts";
-import { fitScale, markPlace, MOON_R, moonPhase, paintSky, pickAt, rankStars, readSkyTheme, ringAt, scrollBox, scrollsAlpha, skyMotion, skyScene, starRadius, starsInView, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
+import { fitScale, FOLDER_REACH, markPlace, MOON_R, moonPhase, paintSky, pickAt, rankStars, readSkyTheme, ringAt, scrollBox, scrollsAlpha, skyMotion, skyScene, starRadius, starsInView, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
 
 export interface SkyPage { path: string; title: string; tags: readonly string[]; excerpt: string; modifiedMs: number }
 
@@ -70,17 +70,20 @@ const unraf = (id: number) => (typeof cancelAnimationFrame === "function" ? canc
 
 /**
  * Where the pointer preview goes (left, top): beside the pointer, or for a constellation outside the band by its name,
- * 16 px past the rim. Never over the band where the names are lettered when a place clear of it fits on screen; else
- * the first place that fits.
+ * just past the rim and within the constellation's hit area (`reach`, its outer radius in px), so the pointer reaches
+ * the card without leaving the constellation. Never over the band where the names are lettered when a place clear of it
+ * fits on screen; else the first place that fits.
  */
-export function cardPlace(pointer: { x: number; y: number }, view: { w: number; h: number }, card: { w: number; h: number }, band: { x: number; y: number; r0: number; r1: number } | null, folderAngle?: number): { left: number; top: number } {
+export function cardPlace(pointer: { x: number; y: number }, view: { w: number; h: number }, card: { w: number; h: number }, band: { x: number; y: number; r0: number; r1: number; reach?: number } | null, folderAngle?: number): { left: number; top: number } {
   const { w, h } = card;
   const m = 12;
-  const clear = (x: number, y: number) => {
+  // A star's card keeps 16 px off the band; a constellation's starts 4 px inside its hit area (2 px past the rim at least).
+  const past = band ? Math.max(band.r1 + 2, Math.min(band.r1 + 16, (band.reach ?? Infinity) - 4)) : 0;
+  const clear = (x: number, y: number, out = band ? band.r1 + 16 : 0) => {
     if (!band) return true;
     const near = Math.hypot(clamp(band.x, x, x + w) - band.x, clamp(band.y, y, y + h) - band.y);
     const far = Math.max(...[x, x + w].flatMap((cx) => [y, y + h].map((cy) => Math.hypot(cx - band.x, cy - band.y))));
-    return far < band.r0 - 8 || near > band.r1 + 16 - 0.5;
+    return far < band.r0 - 8 || near > out - 0.5;
   };
   const fits = (x: number, y: number) => x >= m && y >= m && x + w <= view.w - m && y + h <= view.h - m;
   const spots: [number, number][] = [];
@@ -92,39 +95,42 @@ export function cardPlace(pointer: { x: number; y: number }, view: { w: number; 
       const [ax, ay] = [band.x + ux * r, band.y + uy * r];
       return [Math.abs(ux) < 0.3 ? ax - w / 2 : ux * out > 0 ? ax : ax - w, Math.abs(uy) < 0.3 ? ay - h / 2 : uy * out > 0 ? ay : ay - h];
     };
-    spots.push(at(band.r1 + 16, 1), at(band.r0 - 8, -1));
+    spots.push(at(past, 1), at(band.r0 - 8, -1));
   }
   const { x: px, y: py } = pointer;
   spots.push([px + 18, py + 18], [px - w - 18, py + 18], [px + 18, py - h - 18], [px - w - 18, py - h - 18]);
-  const best = spots.find(([x, y]) => fits(x, y) && clear(x, y)) ?? spots.slice(folder ? 2 : 0).find(([x, y]) => fits(x, y));
+  const best = spots.find(([x, y], i) => fits(x, y) && clear(x, y, folder && i < 2 ? past : undefined)) ?? spots.slice(folder ? 2 : 0).find(([x, y]) => fits(x, y));
   if (best) return { left: best[0], top: best[1] };
   const x = px + 18 + w > view.w - m ? px - w - 18 : px + 18;
   return { left: Math.max(m, x), top: Math.min(py + 18, Math.max(m, view.h - h - m)) };
 }
 
-/** The Moon's lit edge stays this far inside the view when a level frames it with this week's pages. */
-const MOON_EDGE = 120;
+/** At the Stars level the Moon rises from the bottom edge: at least this much of its disc shows (and at most half of it). */
+export const MOON_SHOWS_PX = 140;
+/** Its lit edge, its top arc and Today stay this far inside the sides and the top. */
+const MOON_SIDE = 60;
+/** Where the hub of this week's pages goes, as fractions of the view (the prototype's Stars frame). */
+export const HUB_AT = { x: 0.4, y: 0.4 } as const;
 /**
- * Where the camera centres to show `hub` with the Moon beside it, as the prototype frames the Stars: between them,
- * nearer the hub, then moved so the Moon's lit edge is at least MOON_EDGE px inside the view, the hub shows, and Today if it fits.
+ * Where the camera centres to frame `hub` with the Moon as the prototype frames the Stars: the hub about 40 % across and
+ * 40 % down, the Moon rising from the bottom edge (its centre at or below it, so MOON_SHOWS_PX up to half of it shows),
+ * its top arc, its lit edge and Today inside. The hub gives way when they cannot all hold; `miss` is
+ * how far it moved from its place, in px, so the caller can pick the hub that fits best.
  */
-export function frameWithMoon(hub: { x: number; y: number }, s: number, view: { w: number; h: number }, waxing: boolean): { x: number; y: number } {
-  // Each wish is "this point at least `px` inside the view"; the later ones give way when they cannot all hold.
-  const axis = (half: number, start: number, wishes: [number, number][]) => {
-    let [lo, hi] = [-Infinity, Infinity];
-    for (const [p, px] of wishes) {
-      const r = Math.max(0, half - px / s);
-      const [a, b] = [Math.max(lo, p - r), Math.min(hi, p + r)];
-      if (a <= b) [lo, hi] = [a, b];
-    }
-    return clamp(start, lo, hi);
-  };
-  // The lit edge (east while waxing) first, then the hub, then Today above the Moon.
-  const edge = waxing ? MOON_R : -MOON_R;
-  const today = -(MOON_R + 44 / s);
-  const x = axis(view.w / 2 / s, hub.x * 0.6 + edge * 0.4, [[edge, MOON_EDGE], [hub.x, 60], [0, 60]]);
-  const y = axis(view.h / 2 / s, hub.y * 0.6, [[0, MOON_EDGE], [hub.y, 60], [today, 24]]);
-  return { x, y };
+export function frameWithMoon(hub: { x: number; y: number }, s: number, view: { w: number; h: number }, waxing: boolean): { x: number; y: number; miss: number } {
+  const { w: W, h: H } = view;
+  const R = MOON_R * s;
+  // The Moon's centre on screen were the hub exactly in its place.
+  const [wx, wy] = [W * HUB_AT.x + (0 - hub.x) * s, H * HUB_AT.y + (0 - hub.y) * s];
+  // Down: centre at or below the bottom edge, enough of the disc showing; Today (about 50 px above the top arc) inside.
+  const yLo = Math.max(H, R + 74);
+  const yHi = Math.max(yLo, H + R - MOON_SHOWS_PX);
+  const my = clamp(wy, yLo, yHi);
+  // Across: the top arc inside, and the lit limb where it meets the view's lower part (40 px above the bottom).
+  const limb = R * Math.sin(Math.acos(clamp((my - H + 40) / R, -1, 1)));
+  const [xLo, xHi] = waxing ? [MOON_SIDE, W - MOON_SIDE - limb] : [MOON_SIDE + limb, W - MOON_SIDE];
+  const mx = xLo <= xHi ? clamp(wx, xLo, xHi) : (xLo + xHi) / 2;
+  return { x: (W / 2 - mx) / s, y: (H / 2 - my) / s, miss: Math.hypot(mx - wx, my - wy) };
 }
 
 /** The start of today, local time; it changes just after each midnight, so "Today" and "Edited today" follow the clock. */
@@ -259,6 +265,18 @@ export function SkyView({
   const [dprRaw, setDprRaw] = useState(() => globalThis.devicePixelRatio || 1);
   const dpr = Math.min(2, dprRaw);
   const dprRef = useRef(dpr);
+  /** The ring under the pointer as the last frame lit it: a pointer move asks a frame whenever that changes, to none as well. */
+  const ringUnder = useRef(-1);
+  /** The page names the last frame lettered (screen boxes), and the status pill's box the names keep clear of. */
+  const labelBoxes = useRef<readonly (readonly number[])[]>([]);
+  const pillBox = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  /** Counts the times the camera came to rest (a flight, a zoom, a glide or a drag ended). */
+  const [settled, setSettled] = useState(0);
+  const wasMoving = useRef(false);
+  /** Where the Stars level framed its hub: Scrolls from there goes to that page. */
+  const framed = useRef<{ path: string; x: number; y: number; s: number } | null>(null);
+  /** The user zoomed (a key, the wheel, a level button): the next rest says if the buttons now stop short of the stars in view. */
+  const zoomedBy = useRef(false);
   /** Set while the view unmounts: nothing may queue a frame or a status after that. */
   const torn = useRef(false);
 
@@ -271,7 +289,9 @@ export function SkyView({
   /** Escape closed the preview; the next focus move, hover or selection shows it again. Focus stays where it was. */
   const [dismissed, setDismissed] = useState(false);
   const cardRef = useRef<HTMLElement | null>(null);
-  const setCard = useRef((el: HTMLElement | null) => void (cardRef.current = el)).current;
+  /** The pointer is on the card. Cleared when the card goes (Escape, a focus move): no pointerleave comes then. */
+  const overCard = useRef(false);
+  const setCard = useRef((el: HTMLElement | null) => void ((cardRef.current = el), el || (overCard.current = false))).current;
   /** The card's size as last laid out (its largest until then), so it is placed clear of the band. */
   const [cardSize, setCardSize] = useState(CARD_BOX);
   useLayoutEffect(() => {
@@ -300,6 +320,7 @@ export function SkyView({
     const kicked = kick.current;
     kick.current = false;
     const anim = animates();
+    const camBusy = intro.current.p < 1 || !!fly.current || !!zoom.current || dragging.current || !!glide.current;
     if (kicked || intro.current.p < 1 || fly.current || zoom.current || dragging.current || glide.current) busyAt.current = time;
     // The sky's own motion alone, still for a while: paint at about 30 fps and keep the loop going.
     if (!kicked && anim && !frameDue(time, lastPaint.current, busyAt.current)) return void schedule();
@@ -350,15 +371,25 @@ export function SkyView({
       if (Math.abs(nl - lt) < 0.002) zoom.current = null;
       else more = true;
     }
+    // The camera may have moved under a still pointer (a zoom key, the wheel, a flight landing): the ring under it is
+    // what this frame lights, so a later move off it asks for the frame that puts it out.
+    ringUnder.current = pointerAt.current ? ringAt(L.scene.layout, c, L.frame, pointerAt.current.x, pointerAt.current.y) : -1;
     if (ctx.current === undefined) ctx.current = canvas.current?.getContext("2d") ?? null;
     const g = ctx.current;
     if (g && canvas.current) {
       g.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-      paintSky(g, L.scene, c, L.frame, L.theme, { hover: L.hover, current: L.current, hoverFolder: L.hoverFolder, intro: intro.current.p, now: L.now, time: clock.current, moving: !reduced.current, ambient: anim, pointer: pointerAt.current, motion: motion.current }, L.words);
+      const out = paintSky(g, L.scene, c, L.frame, L.theme, { hover: L.hover, current: L.current, hoverFolder: L.hoverFolder, intro: intro.current.p, now: L.now, time: clock.current, moving: !reduced.current, ambient: anim, pointer: pointerAt.current, motion: motion.current, avoid: pillBox.current }, L.words);
+      labelBoxes.current = out.labels;
     }
     setView((v) => (v.x === c.x && v.y === c.y && v.s === c.s ? v : { ...c }));
+    // The camera came to rest: what waits for that (the status pill's side, the button count) is decided now.
+    const moving = more || dragging.current;
+    if ((camBusy || wasMoving.current) && !moving) setSettled((n) => n + 1);
+    wasMoving.current = moving;
     L.onDraw?.();
     if (more || anim) schedule();
+    // The loop stops: the next frame (a refocus, a key) starts its clocks afresh rather than jumping up to 50 ms.
+    else last.current = 0;
   };
   const stepRef = useRef(step);
   stepRef.current = step;
@@ -481,6 +512,7 @@ export function SkyView({
     if (reduced.current || motionOff()) {
       Object.assign(c, { x, y, s: to });
       fly.current = null;
+      wasMoving.current = true; // the frame below is where it comes to rest
       requestDraw();
       done?.();
       return;
@@ -491,10 +523,12 @@ export function SkyView({
     requestDraw();
   };
   const fitAll = () => {
+    zoomedBy.current = true;
     flyTo(0, 0, fit);
     fitted.current = true;
   };
   const zoomBy = (factor: number) => {
+    zoomedBy.current = true;
     userMoved();
     stopFlight(fly);
     zoom.current = { s: clamp((zoom.current?.s ?? cam.current.s) * factor, sMin, MAX_ZOOM), sx: size.w / 2, sy: size.h / 2 };
@@ -597,6 +631,7 @@ export function SkyView({
       },
       (moved, released) => {
         dragging.current = false;
+        requestDraw(); // the frame where the camera comes to rest
         if (moved && released && !reduced.current && performance.now() - vel.t < 80 && Math.hypot(vel.x, vel.y) * cam.current.s > 0.05) (glide.current = { vx: vel.x, vy: vel.y }), requestDraw();
         // Picked at release, from the scene as it is then: a star deleted during the press is not there to open.
         if (!moved && released) return latest.current.clickAt(at.x, at.y, mods, held, pressed);
@@ -626,7 +661,6 @@ export function SkyView({
   // then stays put while the pointer is on it; once on neither, what is under the pointer then (empty sky, or the
   // constellation around the star) takes over.
   const grace = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const overCard = useRef(false);
   /** What hovering shows once the grace runs out. */
   const after = useRef<{ hit: SkyHit | null; at: { x: number; y: number } | null }>({ hit: null, at: null });
   const keepHover = () => {
@@ -649,8 +683,6 @@ export function SkyView({
   };
   const hoverNow = useRef<SkyHit | null>(null);
   hoverNow.current = hover;
-  /** The ring last asked a frame for under the pointer: a frame is asked whenever it changes, to none as well. */
-  const ringUnder = useRef(-1);
   const pointRing = (p: { x: number; y: number } | null) => {
     pointerAt.current = p;
     const ring = p ? ringAt(layout, cam.current, frame, p.x, p.y) : -1;
@@ -663,9 +695,9 @@ export function SkyView({
     // The ring under the pointer brightens: a frame only when that ring changes (the loop draws the rest).
     pointRing(p);
     const hit = pickAt(scene, cam.current, frame, p.x, p.y, current);
-    // From a star or memory to anything else (empty sky, its constellation): the card waits a moment where it is.
-    const fromItem = hover !== null && hover.kind !== "folder";
-    if (fromItem && (!hit || hit.kind === "folder")) return leaveSoon(hit, p);
+    // From a star or memory to anything else (empty sky, its constellation), or from a constellation to empty sky: the
+    // card waits a moment where it is.
+    if (hover && (hover.kind === "folder" ? !hit : !hit || hit.kind === "folder")) return leaveSoon(hit, p);
     showHover(hit, p);
   };
   const onPointerLeave = () => {
@@ -683,6 +715,7 @@ export function SkyView({
       e.preventDefault();
       userMoved();
       stopFlight(fly);
+      zoomedBy.current = true;
       const time = performance.now();
       // A trackpad sends small, fractional or sideways steps; a mouse wheel sends whole steps of 40 px or more.
       if (e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 40)) trackpadUntil = time + 400;
@@ -748,13 +781,51 @@ export function SkyView({
     out.sort((a, b) => a.y - b.y || a.x - b.x);
     return { items: out, inView };
   }, [ranked, marks, view, size.w, size.h, fit, selected, hoverPath, focusPath, cardsOn, cardOf, info, now, ts]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The line under the sky goes where fewest stars or scrolls are under it: the middle unless a side is clearer.
-  const hintAt = useMemo(() => {
+  // The line under the sky goes where fewest stars, scrolls or page names are under it (the middle unless a side is
+  // clearer), chosen when the camera comes to rest so it does not jump about during a flight or a drag.
+  const camMoving = () => !!(fly.current || zoom.current || glide.current || dragging.current || intro.current.p < 1);
+  const [hintAt, setHintAt] = useState<"center" | "start" | "end">("center");
+  const itemsNow = useRef(items);
+  itemsNow.current = items;
+  useEffect(() => {
+    if (camMoving()) return;
     const [w, y0] = [Math.min(420, size.w / 3), size.h - 56];
     const slots = { center: (size.w - w) / 2, start: 24, end: size.w - 24 - w } as const;
-    const under = (x0: number) => items.filter((it) => it.box.y1 > y0 && it.box.x1 > x0 && it.box.x0 < x0 + w).length;
-    return (["center", "start", "end"] as const).reduce((best, k) => (under(slots[k]) < under(slots[best]) ? k : best), "center" as "center" | "start" | "end");
-  }, [items, size.w, size.h]);
+    const boxes = [...itemsNow.current.map((it) => [it.box.x0, it.box.y0, it.box.x1, it.box.y1] as const), ...labelBoxes.current];
+    const under = (x0: number) => boxes.filter((b) => b[3]! > y0 - 8 && b[2]! > x0 - 8 && b[0]! < x0 + w + 8).length;
+    setHintAt((["center", "start", "end"] as const).reduce((best, k) => (under(slots[k]) < under(slots[best]) ? k : best), "center" as "center" | "start" | "end"));
+  }, [settled, items, size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Page names keep 8 px clear of the pill: its box, measured where it now is.
+  const hintRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const pill = [...(hintRef.current?.children ?? [])].find((el) => !el.classList.contains("sr-only") && el.textContent);
+    const r = pill?.getBoundingClientRect();
+    const o = region.current?.getBoundingClientRect();
+    const next = r && o && r.width ? { x0: r.left - o.left, y0: r.top - o.top, x1: r.right - o.left, y1: r.bottom - o.top } : null;
+    const was = pillBox.current;
+    if (next?.x0 === was?.x0 && next?.y0 === was?.y0 && next?.x1 === was?.x1 && next?.y1 === was?.y1) return;
+    pillBox.current = next;
+    requestDraw();
+  });
+  // The camera came to rest under a still pointer: what is under it now leads the preview (a constellation card from
+  // the whole sky does not stay over the Stars).
+  useEffect(() => {
+    const p = pointerAt.current;
+    if (!p || camMoving() || overCard.current) return;
+    const hit = pickAt(scene, cam.current, frame, p.x, p.y, current);
+    if (hitKey(hit) !== hitKey(hoverNow.current)) showHover(hit, p);
+  }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
+  // When a zoom crosses the button cap, the status says how many of the stars in view have buttons; the region's
+  // description carries the same count for whoever moves into it later (one live message, not two).
+  const capped = inView > SKY_BUTTONS;
+  const cappedSaid = useRef(capped);
+  useEffect(() => {
+    if (camMoving()) return;
+    if (zoomedBy.current && capped && !cappedSaid.current) announce(ts.capped(SKY_BUTTONS, inView));
+    zoomedBy.current = false;
+    cappedSaid.current = capped;
+  }, [settled, capped]); // eslint-disable-line react-hooks/exhaustive-deps
+  const capId = useId();
   const tabStop = items.find((i) => i.path === selected)?.path ?? items[0]?.path;
   const layer = useRef<HTMLDivElement>(null);
   const focusItem = (path: string) => {
@@ -850,12 +921,15 @@ export function SkyView({
   /** The card follows the pointer only while keyboard focus is not on an item or in the card. */
   const following = hover !== null && focusPath === null;
   const cardStar = cardPath ? scene.byPath.get(cardPath) : undefined;
+  // Another card (or none) is not the one the pointer was on.
+  const cardFor = cardPath ?? (shownFolder ? `folder:${shownFolder.name}` : null);
+  useEffect(() => void (overCard.current = false), [cardFor]);
   const cardMemory = cardPath ? cardOf.get(cardPath) : undefined;
   // Beside the pointer while hovering, else at the top right of the sky.
   const placeCard = (): CSSProperties => {
     if (!following || !pointer) return { right: 16, top: 16 };
     const centre = toScreen(view, frame, 0, 0);
-    const band = view.s < fit * 3.6 ? { x: centre.x, y: centre.y, r0: SKY.BAND0 * view.s, r1: SKY.BAND1 * view.s } : null;
+    const band = view.s < fit * 3.6 ? { x: centre.x, y: centre.y, r0: SKY.BAND0 * view.s, r1: SKY.BAND1 * view.s, reach: (SKY.BAND1 + FOLDER_REACH) * view.s } : null;
     return cardPlace(pointer, size, cardSize, band, shownFolder?.am);
   };
   /** The pointer reached the card: it stays; it goes once the pointer has left it (and is on no star) for a moment. */
@@ -998,6 +1072,7 @@ export function SkyView({
               className="btn btn-sm board-chip"
               aria-pressed={level === l}
               onClick={() => {
+                zoomedBy.current = true;
                 if (l === "sky") return fitAll();
                 const c = cam.current;
                 const to = levelScale(l, fit);
@@ -1006,13 +1081,37 @@ export function SkyView({
                 // From the middle, the levels head for this week's pages in the biggest constellation, not into the Moon
                 // (nor into the empty gap at the top, where the ring names go).
                 const big = layout.folders.reduce<(typeof layout.folders)[number] | undefined>((a, f) => (!a || (scene.counts.get(f.name) ?? 0) > (scene.counts.get(a.name) ?? 0) ? f : a), undefined);
-                if (chosen || Math.hypot(c.x, c.y) > SKY.R0 + 400 || !big) {
-                  const target = chosen ?? nearest(c);
-                  return flyTo(target?.x ?? c.x, target?.y ?? c.y, to);
+                const middle = !chosen && Math.hypot(c.x, c.y) <= SKY.R0 + 400 && big;
+                // The Stars, from the middle: the Moon rising below one of this week's linked pages, the one whose frame fits
+                // the prototype's best and shows the most stars (this week's count three times; each 10 px the hub gives way
+                // costs one).
+                if (l === "stars" && middle) {
+                  const week = ranked.filter((s) => s.days < 7);
+                  const hubs = week.filter((s) => s.degree > 0).slice(0, 24);
+                  const waxing = moonPhase(now).waxing;
+                  const f = { ...size, fit };
+                  const score = (at: ReturnType<typeof frameWithMoon>) => {
+                    const cam = { ...at, s: to };
+                    const m = toScreen(cam, f, 0, 0);
+                    let n = 0;
+                    for (const st of scene.stars) {
+                      const p = toScreen(cam, f, st.x, st.y);
+                      if (p.x > 0 && p.x < size.w && p.y > 0 && p.y < size.h && Math.hypot(p.x - m.x, p.y - m.y) > MOON_R * to) n += st.days < 7 ? 3 : 1;
+                    }
+                    return n - at.miss / 10;
+                  };
+                  const best = hubs.map((hub) => ({ hub, at: frameWithMoon(hub, to, size, waxing) })).map((h) => ({ ...h, n: score(h.at) })).reduce<{ hub: SkyStar; at: ReturnType<typeof frameWithMoon>; n: number } | undefined>((a, b) => (!a || b.n > a.n ? b : a), undefined);
+                  if (best) {
+                    flyTo(best.at.x, best.at.y, to);
+                    return void (framed.current = { path: best.hub.path, x: best.at.x, y: best.at.y, s: to });
+                  }
                 }
-                const hub = nearest({ x: Math.cos(big.am) * radiusOf(4), y: Math.sin(big.am) * radiusOf(4) });
-                const at = frameWithMoon(hub ?? { x: 0, y: 0 }, to, size, moonPhase(now).waxing);
-                flyTo(at.x, at.y, to);
+                // The Scrolls (and the Stars with no page this week): centred on the page, the hub the Stars framed (while the
+                // camera is still there), or this week's in the biggest constellation.
+                const f = framed.current;
+                const hub = f && Math.hypot(c.x - f.x, c.y - f.y) < 1 && Math.abs(c.s - f.s) < 1e-3 ? scene.byPath.get(f.path) : undefined;
+                const target = chosen ?? hub ?? (middle && big ? nearest({ x: Math.cos(big.am) * radiusOf(4), y: Math.sin(big.am) * radiusOf(4) }) : nearest(c));
+                flyTo(target?.x ?? c.x, target?.y ?? c.y, to);
               }}
             >
               {ts.level[l]}
@@ -1028,7 +1127,7 @@ export function SkyView({
           className="board-sky-stage"
           role="application"
           aria-label={label}
-          aria-describedby={help}
+          aria-describedby={capped ? `${help} ${capId}` : help}
           tabIndex={items.length ? -1 : 0}
           data-pointing={pointing || undefined}
           onKeyDown={onRegionKeyDown}
@@ -1062,10 +1161,10 @@ export function SkyView({
         </div>
         {empty && <p className="board-empty">{empty}</p>}
         {/* A short line for the eyes; how many of the stars in view have buttons is for screen readers. */}
-        <div className="board-hint" data-place={hintAt}>
+        <div ref={hintRef} className="board-hint" data-place={hintAt}>
           <span className="board-status" role="status">{status}</span>
           {!status && <span className="board-sky-legend">{ts.legend}</span>}
-          {inView > SKY_BUTTONS && <span className="sr-only">{ts.capped(SKY_BUTTONS, inView)}</span>}
+          {capped && <span id={capId} className="sr-only">{ts.capped(SKY_BUTTONS, inView)}</span>}
         </div>
       </div>
     </div>
