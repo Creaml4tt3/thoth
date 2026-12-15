@@ -62,8 +62,8 @@ export function useFavoritesController({ pages, current }: { pages: readonly Pag
   const local = useDesktopStrings().shell.local;
   const [privateIds, setPrivateIds] = useState<string[]>([]);
   const [privateFolders, setPrivateFolders] = useState<string[]>([]);
-  /** The folders there now, and their label colours (`.thoth/order.json`). */
-  const [folderInfo, setFolderInfo] = useState<{ there: Set<string>; colors: Record<string, string> }>(() => ({ there: new Set(), colors: {} }));
+  /** The starred folders found missing when last looked at, and the label colours (`.thoth/order.json`). */
+  const [folderInfo, setFolderInfo] = useState<{ missing: Set<string>; colors: Record<string, string> }>(() => ({ missing: new Set(), colors: {} }));
   const [said, setSaid] = useState("");
   const [error, setError] = useState<string | null>(null);
   const remote = useWorkspaceFavorites(servers, workspaceFavorites, current?.kind === "workspace" ? current : null);
@@ -79,9 +79,13 @@ export function useFavoritesController({ pages, current }: { pages: readonly Pag
   useEffect(() => {
     let live = true;
     void readFavorites(vault).then((read) => live && setPrivateIds(read.pages));
-    void readFolderFavorites(vault).then((read) => live && setPrivateFolders(read.folders));
-    void Promise.all([vault.listFolders().catch(() => null), readOrder(vault)]).then(([there, order]) => {
-      if (live && there) setFolderInfo({ there: new Set(there), colors: order.colors ?? {} });
+    // Only the starred folders are looked at (one stat each), never the whole Private Space: a save stays cheap.
+    void readFolderFavorites(vault).then(async (read) => {
+      if (!live) return;
+      setPrivateFolders(read.folders);
+      if (read.folders.length === 0) return;
+      const [kinds, order] = await Promise.all([Promise.all(read.folders.map((f) => vault.fs.stat(f).then((s) => s?.kind, () => undefined))), readOrder(vault)]);
+      if (live) setFolderInfo({ missing: new Set(read.folders.filter((_, i) => kinds[i] !== "directory")), colors: order.colors ?? {} });
     });
     return () => {
       live = false;
@@ -106,7 +110,7 @@ export function useFavoritesController({ pages, current }: { pages: readonly Pag
         hint: local,
         detail: path,
         folder: { color: folderInfo.colors[path] ?? null },
-        ...(folderInfo.there.has(path) ? {} : { missing: true }),
+        ...(folderInfo.missing.has(path) ? { missing: true } : {}),
       }),
     );
     return [...folders, ...mine, ...remote.items];
