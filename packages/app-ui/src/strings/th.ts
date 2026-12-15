@@ -1233,7 +1233,6 @@ export const th: Strings = {
       noMatch: "ไม่มีหน้าที่ตรงกัน", // REVIEW
       levels: "ระดับการซูม", // REVIEW
       level: { sky: "ทั้งท้องฟ้า", stars: "ดวงดาว", scrolls: "ม้วนกระดาษ" }, // REVIEW
-      fitAll: "แสดงทั้งหมด", // REVIEW
       rings: { today: "วันนี้", week: "สัปดาห์ก่อน", month: "เดือนก่อน", quarter: "สามเดือนก่อน", year: "ปีก่อน", older: "เก่ากว่านั้น" }, // REVIEW
       phases: ["จันทร์ดับ", "ข้างขึ้นเสี้ยว", "ข้างขึ้นครึ่งดวง", "ข้างขึ้นค่อนดวง", "จันทร์เต็มดวง", "ข้างแรมค่อนดวง", "ข้างแรมครึ่งดวง", "ข้างแรมเสี้ยว"], // REVIEW
       pages: (n) => `${count(n)} หน้า`, // REVIEW
@@ -1248,9 +1247,10 @@ export const th: Strings = {
       cardHint: "คลิกหรือกด Enter เพื่อเปิด", // REVIEW
       folderHint: "คลิกเพื่อบินไปที่นั่น", // REVIEW
       mostLinked: "ลิงก์มากที่สุด", // REVIEW
-      capped: (buttons, inView) => `มี ${count(inView)} หน้าในมุมมองนี้ ${count(buttons)} หน้าที่ลิงก์มากที่สุดมีปุ่ม ค้นหาหรือมุมมองรายการเข้าถึงได้ทุกหน้า`, // REVIEW
+      capped: (buttons, inView) => `มี ${count(inView)} หน้าและความจำในมุมมองนี้ มีปุ่ม ${count(buttons)} รายการ เริ่มจากที่ลิงก์มากที่สุด ค้นหาหรือมุมมองรายการเข้าถึงได้ทุกหน้า`, // REVIEW
       opening: (title) => `กำลังเปิด ${title}`, // REVIEW
       stopped: (title) => `หยุดแล้ว ไม่ได้เปิด ${title}`, // REVIEW
+      gone: (title) => `${title} ไม่อยู่แล้ว จึงไม่ได้เปิด`, // REVIEW
       filterDate: "แก้ไขเมื่อ", // REVIEW
       date: { any: "ทุกช่วงเวลา", today: "แก้ไขวันนี้", week: "สัปดาห์นี้", month: "เดือนนี้", year: "ปีนี้", older: "เก่ากว่าหนึ่งปี" }, // REVIEW
       emptyFiltered: "ไม่มีหน้าที่ตรงกับตัวกรอง", // REVIEW

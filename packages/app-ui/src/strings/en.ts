@@ -1367,7 +1367,6 @@ export const en = {
       levels: "Zoom level",
       /** Not "Sky": the view switch beside it has a "Sky" button. */
       level: { sky: "Whole sky", stars: "Stars", scrolls: "Scrolls" },
-      fitAll: "Show everything",
       /** The time rings' names, lettered along each ring. */
       rings: { today: "Today", week: "A week ago", month: "A month ago", quarter: "Three months ago", year: "A year ago", older: "Older" },
       phases: ["New Moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full Moon", "Waning gibbous", "Last quarter", "Waning crescent"],
@@ -1387,10 +1386,12 @@ export const en = {
       folderHint: "Click to fly there.",
       mostLinked: "Most linked",
       /** Shown when the pages in view are more than get a button. */
-      capped: (buttons: number, inView: number) => `${inView.toLocaleString()} pages in view, the ${buttons.toLocaleString()} most linked have buttons. Search or the List view reaches every page.`,
+      capped: (buttons: number, inView: number) => `${inView.toLocaleString()} pages and memories in view, ${buttons.toLocaleString()} have buttons, the most linked first. Search or the List view reaches every page.`,
       opening: (title: string) => `Opening ${title}`,
       /** Escape, or a flight elsewhere, after "Opening …": the page does not open. */
       stopped: (title: string) => `Stopped, ${title} not opened`,
+      /** The page a flight was opening was deleted or renamed before it landed. */
+      gone: (title: string) => `${title} is no longer here, not opened`,
       filterDate: "Edited",
       date: { any: "Any time", today: "Edited today", week: "This week", month: "This month", year: "This year", older: "Older than a year" },
       emptyFiltered: "No page matches the filters.",

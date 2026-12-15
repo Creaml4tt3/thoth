@@ -195,12 +195,24 @@ describe("skySearch", () => {
     { path: "Notes/The plan.md", title: "The plan", degree: 9, days: 0 },
     { path: "Plans/Budget.md", title: "Budget", degree: 0, days: 2 },
   ];
-  it("finds titles case-insensitively, Thai too, title starts first, then links, then recent", () => {
+  it("finds titles case-insensitively, Thai too, title starts first, then recent, then links", () => {
     expect(skySearch(items, "เชียง").map((i) => i.title)).toEqual(["เชียงใหม่"]);
-    expect(skySearch(items, " PLAN ").map((i) => i.title)).toEqual(["Plan A", "Plan B", "The plan", "Budget"]);
-    expect(skySearch(items, "plan", 2).map((i) => i.title)).toEqual(["Plan A", "Plan B"]);
+    expect(skySearch(items, " PLAN ").map((i) => i.title)).toEqual(["Plan B", "Plan A", "The plan", "Budget"]);
+    expect(skySearch(items, "plan", 2).map((i) => i.title)).toEqual(["Plan B", "Plan A"]);
     expect(skySearch(items, "   ")).toEqual([]);
     expect(skySearch(items, "nothing")).toEqual([]);
+  });
+
+  it("puts an exact path first, however many newer copies share its title and path", () => {
+    const copies = [
+      { path: "Work/Plan.md", title: "Plan", degree: 0, days: 40 },
+      ...Array.from({ length: 7 }, (_, i) => ({ path: `Archive ${i + 1}/Work/Plan.md`, title: "Plan", degree: 5, days: i })),
+    ];
+    expect(skySearch(copies, "Work/Plan.md")[0]!.path).toBe("Work/Plan.md");
+    expect(skySearch(copies, "work/plan")[0]!.path).toBe("Work/Plan.md");
+    expect(skySearch(copies, "Archive 3/Work/Plan.md")[0]!.path).toBe("Archive 3/Work/Plan.md");
+    // The exact title beats a title that only starts with it.
+    expect(skySearch([{ path: "A/Planning.md", title: "Planning", degree: 9, days: 0 }, ...copies.slice(0, 1)], "plan")[0]!.path).toBe("Work/Plan.md");
   });
 });
 

@@ -9,7 +9,7 @@
  * - Drag pans, the wheel zooms (a trackpad's two-finger scroll pans, pinch or Ctrl/Cmd zooms), + / - / 0 on the sky.
  *   A click or Enter flies to the page, then opens it; Cmd/Ctrl opens it in a new tab at once. A drag, the wheel or a
  *   zoom key during the flight stops it there and still opens the page. Escape, or a flight elsewhere (another star,
- *   a constellation, a zoom level, Show everything, 0), drops the open and says so. Reduced motion (or the app's
+ *   a constellation, a zoom level, 0), drops the open and says so. Reduced motion (or the app's
  *   setting): no intro and no flight, the page opens at once.
  * - Frames are drawn on demand: on input, a data or theme change, a resize, and while a flight or the intro runs. No
  *   animation frame is asked for while the sky is still.
@@ -170,11 +170,27 @@ export function SkyView({
   const last = useRef(0);
   const pending = useRef(0);
   const [theme, setTheme] = useState(() => readSkyTheme(null));
+  /** The device pixel ratio the canvas is sized for; every frame paints with this same value. */
+  const [dprRaw, setDprRaw] = useState(() => globalThis.devicePixelRatio || 1);
+  const dpr = Math.min(2, dprRaw);
+  const dprRef = useRef(dpr);
+  /** Set while the view unmounts: nothing may queue a frame or a status after that. */
+  const torn = useRef(false);
 
   const [hover, setHover] = useState<SkyHit | null>(null);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   /** The page or memory last focused, clicked or found: its card shows while nothing is hovered. */
   const [selected, setSelected] = useState<string | null>(null);
+  /** The page or memory keyboard focus is on (its button, or inside its card): it wins over the pointer's hover. */
+  const [focusPath, setFocusPath] = useState<string | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  /** Focus left the button and the card both: hover may lead the card again. */
+  const onFocusOut = (e: { relatedTarget: EventTarget | null }) => {
+    const to = e.relatedTarget instanceof Node ? e.relatedTarget : null;
+    if (to && cardRef.current?.contains(to)) return;
+    if (to instanceof HTMLElement && to.classList.contains("board-sky-star")) return; // the next button's focus sets it
+    setFocusPath(null);
+  };
   const [status, setStatus] = useState("");
   const statusTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -224,8 +240,7 @@ export function SkyView({
     if (ctx.current === undefined) ctx.current = canvas.current?.getContext("2d") ?? null;
     const g = ctx.current;
     if (g && canvas.current) {
-      const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
       paintSky(g, L.scene, c, L.frame, L.theme, { hover: L.hover, current: L.current, hoverFolder: L.hoverFolder, intro: intro.current.p, now: L.now }, L.words);
     }
     setView((v) => (v.x === c.x && v.y === c.y && v.s === c.s ? v : { ...c }));
@@ -236,9 +251,8 @@ export function SkyView({
   stepRef.current = step;
   /** At most one frame is pending; none is asked for while nothing moves. */
   const requestDraw = () => {
-    if (!pending.current) pending.current = raf((time) => stepRef.current(time));
+    if (!pending.current && !torn.current) pending.current = raf((time) => stepRef.current(time));
   };
-  useEffect(() => () => void (pending.current && unraf(pending.current)), []);
 
   // Measure the stage, and size the canvas to it.
   useLayoutEffect(() => {
@@ -257,10 +271,18 @@ export function SkyView({
   }, []);
   useLayoutEffect(() => {
     const c = canvas.current;
-    const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+    dprRef.current = dpr;
     if (c) (c.width = Math.round(size.w * dpr)), (c.height = Math.round(size.h * dpr));
     if (fitted.current && !fly.current) cam.current.s = intro.current.p < 1 ? cam.current.s : fit;
-  }, [size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [size.w, size.h, dpr]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Moving the window to a display with another pixel ratio: resize the backing store and redraw at the new one.
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const mq = matchMedia(`(resolution: ${dprRaw}dppx)`);
+    const onChange = () => setDprRaw(globalThis.devicePixelRatio || 1);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, [dprRaw]);
 
   // The theme's tokens, read again when the app's theme or the system's changes.
   useLayoutEffect(() => {
@@ -288,8 +310,7 @@ export function SkyView({
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Anything drawn changed: one frame.
-  useEffect(requestDraw, [scene, size.w, size.h, theme, hoverPath, current, hover]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => clearTimeout(statusTimer.current), []);
+  useEffect(requestDraw, [scene, size.w, size.h, dpr, theme, hoverPath, current, hover]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sMin = fit * 0.5;
   const userMoved = () => {
@@ -302,7 +323,7 @@ export function SkyView({
     zoom.current = null;
     const c = cam.current;
     const to = clamp(s, sMin, MAX_ZOOM);
-    const done = opens === undefined ? undefined : () => actions.open(opens);
+    const done = opens === undefined ? undefined : openIfThere(opens);
     if (!opens) dropOpen(fly.current?.opens);
     if (reduced.current || motionOff()) {
       Object.assign(c, { x, y, s: to });
@@ -329,10 +350,13 @@ export function SkyView({
   const announce = (text: string) => {
     clearTimeout(statusTimer.current);
     setStatus("");
-    statusTimer.current = setTimeout(() => setStatus(text), ANNOUNCE_MS);
+    if (!torn.current) statusTimer.current = setTimeout(() => setStatus(text), ANNOUNCE_MS);
   };
   const placeOf = (path: string): { x: number; y: number } | undefined => scene.byPath.get(path) ?? marks.find((m) => m.path === path);
   const titleOf = (path: string) => all.get(path)?.title ?? cardOf.get(path)?.title ?? path;
+  /** Whether a page or memory is in the current data (read when a flight lands, not when it starts). */
+  const exists = useRef<(path: string) => boolean>(() => true);
+  exists.current = (path) => info.has(path) || cardOf.has(path);
   /** "Opening …" was announced for this page and it will not open now. */
   const dropOpen = (path: string | undefined) => void (path !== undefined && announce(ts.stopped(titleOf(path))));
   /** Escape during a flight that was to open a page: it stops there and the page does not open. */
@@ -348,6 +372,11 @@ export function SkyView({
     if (!cancelOpen()) dropOpen(held?.opens);
     actions.open(path, { newTab: true });
   };
+  /** Opens `path` when the flight lands (or a held press ends), unless it was deleted or renamed meanwhile: then it says so. */
+  const openIfThere = (path: string) => {
+    const title = titleOf(path);
+    return () => (exists.current(path) ? actions.open(path) : announce(ts.gone(title)));
+  };
   /** Flies to a page or memory, then opens it; reduced motion opens it at once. */
   const go = (path: string) => {
     const at = placeOf(path);
@@ -359,7 +388,17 @@ export function SkyView({
 
   // ---------------------------------------------------------------- pointer
   const endPress = useRef<() => void>(undefined);
-  useEffect(() => () => endPress.current?.(), []);
+  // Teardown: block new frames and statuses first, then end a press, then drop what is pending.
+  useEffect(() => {
+    torn.current = false;
+    return () => {
+      torn.current = true;
+      endPress.current?.();
+      if (pending.current) unraf(pending.current);
+      pending.current = 0;
+      clearTimeout(statusTimer.current);
+    };
+  }, []);
   const local = (e: { clientX: number; clientY: number }) => {
     const r = region.current?.getBoundingClientRect();
     return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
@@ -392,7 +431,7 @@ export function SkyView({
     );
   };
   const clickAt = (x: number, y: number, mods: { metaKey: boolean; ctrlKey: boolean }, held: Fly | null = null) => {
-    const hit = pickAt(scene, cam.current, frame, x, y);
+    const hit = pickAt(scene, cam.current, frame, x, y, live.current.current);
     if (!hit) return void (setSelected(null), held?.done?.());
     // Another destination: the held open is dropped (go announces its own).
     if (hit.kind === "folder") {
@@ -407,7 +446,7 @@ export function SkyView({
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (dragging.current) return;
     const p = local(e);
-    const hit = pickAt(scene, cam.current, frame, p.x, p.y);
+    const hit = pickAt(scene, cam.current, frame, p.x, p.y, current);
     setHover((h) => (hitKey(h) === hitKey(hit) ? h : hit));
     setPointer(hit ? p : null);
   };
@@ -467,19 +506,29 @@ export function SkyView({
       const r = Math.max(HIT / 2, starRadius(degree, view.s));
       return { x0: x - r, y0: y - r, x1: x + r, y1: y + r };
     };
-    const keep = new Set([selected, hoverPath].filter((p) => p !== null));
-    const { kept, inView } = starsInView(ranked, view, f, keep, SKY_BUTTONS);
-    const out: Item[] = kept.map(({ star: s, x, y }) => ({ kind: "star", path: s.path, x, y, box: boxOf(s.degree, x, y), label: starName(s) }));
+    const keep = new Set([selected, hoverPath, focusPath].filter((p) => p !== null));
+    // One cap across pages and memories: the kept ones (focused, selected, hovered) always, then the most linked pages,
+    // then the memories in view, while there is room.
+    const keptMarks: Item[] = [];
+    const otherMarks: Item[] = [];
+    let marksInView = 0;
     for (const m of marks) {
       const p = toScreen(view, f, m.x, m.y);
       const c = cardOf.get(m.path);
-      if (!c || (m.path !== selected && (p.x < 0 || p.x > f.w || p.y < 0 || p.y > f.h))) continue;
-      out.push({ kind: "memory", path: m.path, x: p.x, y: p.y, box: { x0: p.x - HIT / 2, y0: p.y - HIT / 2, x1: p.x + HIT / 2, y1: p.y + HIT / 2 }, label: cardLabel(c) });
+      if (!c) continue;
+      const on = p.x >= 0 && p.x <= f.w && p.y >= 0 && p.y <= f.h;
+      if (on) marksInView++;
+      if (!on && !keep.has(m.path)) continue;
+      (keep.has(m.path) ? keptMarks : otherMarks).push({ kind: "memory", path: m.path, x: p.x, y: p.y, box: { x0: p.x - HIT / 2, y0: p.y - HIT / 2, x1: p.x + HIT / 2, y1: p.y + HIT / 2 }, label: cardLabel(c) });
     }
+    const { kept, inView: starsOn } = starsInView(ranked, view, f, keep, Math.max(0, SKY_BUTTONS - keptMarks.length));
+    const out: Item[] = kept.map(({ star: s, x, y }) => ({ kind: "star", path: s.path, x, y, box: boxOf(s.degree, x, y), label: starName(s) }));
+    out.push(...keptMarks, ...otherMarks.slice(0, Math.max(0, SKY_BUTTONS - out.length - keptMarks.length)));
+    const inView = starsOn + marksInView;
     // Reading order: top to bottom, then left to right.
     out.sort((a, b) => a.y - b.y || a.x - b.x);
     return { items: out, inView };
-  }, [ranked, marks, view, size.w, size.h, fit, selected, hoverPath, cardsOn, cardOf, info, now, ts]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ranked, marks, view, size.w, size.h, fit, selected, hoverPath, focusPath, cardsOn, cardOf, info, now, ts]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabStop = items.find((i) => i.path === selected)?.path ?? items[0]?.path;
   const layer = useRef<HTMLDivElement>(null);
   const focusItem = (path: string) => {
@@ -497,6 +546,7 @@ export function SkyView({
   /** Keyboard focus on a star pans just enough to show it, with a margin (WCAG 2.4.11). */
   const onItemFocus = (it: Item) => {
     setSelected(it.path);
+    setFocusPath(it.path);
     const shift = (a: number, b: number, room: number) => (a < FOCUS_MARGIN ? a - FOCUS_MARGIN : b > room - FOCUS_MARGIN ? Math.min(b - room + FOCUS_MARGIN, a - FOCUS_MARGIN) : 0);
     const dx = shift(it.box.x0, it.box.x1, size.w);
     const dy = shift(it.box.y0, it.box.y1, size.h);
@@ -567,12 +617,14 @@ export function SkyView({
   // ---------------------------------------------------------------- the preview card
   const level = levelOf(view.s, fit);
   const shownFolder = hover?.kind === "folder" ? layout.folders.find((f) => f.name === hover.name) : undefined;
-  const cardPath = hoverPath ?? (hover ? null : selected);
+  const cardPath = focusPath ?? hoverPath ?? (hover ? null : selected);
+  /** The card follows the pointer only while keyboard focus is not on an item or in the card. */
+  const following = hover !== null && focusPath === null;
   const cardStar = cardPath ? scene.byPath.get(cardPath) : undefined;
   const cardMemory = cardPath ? cardOf.get(cardPath) : undefined;
   // Beside the pointer while hovering, else at the top right of the sky.
   const placeCard = (): CSSProperties => {
-    if (hover && pointer) {
+    if (following && pointer) {
       const [w, h] = [320, 240];
       const x = pointer.x + 18 + w > size.w - 12 ? pointer.x - w - 18 : pointer.x + 18;
       const y = Math.min(pointer.y + 18, Math.max(12, size.h - h - 12));
@@ -604,15 +656,16 @@ export function SkyView({
     );
   } else if (cardMemory && memories) {
     const mentions = memories.dotted.filter((d) => d.from === cardMemory.path);
-    const following = hover !== null;
     card = (
       <div
+        ref={cardRef}
         className="board-sky-card"
         role="group"
         data-fixed={!following || undefined}
         aria-label={cardLabel(cardMemory)}
         style={placeCard()}
         onPointerDown={(e) => e.stopPropagation()}
+        onBlur={onFocusOut}
         // Escape in the card goes back to its mark (the sky's Escape would close the card under the focus).
         onKeyDown={(e) => {
           if (e.key !== "Escape") return;
@@ -696,7 +749,8 @@ export function SkyView({
               >
                 <span className="board-sky-dot" style={dot(s.path)} />
                 <span className="board-sky-option">{s.title}</span>
-                <small>{folderName(s)}</small>
+                {/* The folder path, so pages with one title tell apart; cut at its start when long. */}
+                <small><bdi>{s.path.includes("/") ? s.path.slice(0, s.path.lastIndexOf("/")) : ts.top}</bdi></small>
               </li>
             ))}
           </ul>
@@ -722,9 +776,6 @@ export function SkyView({
             </button>
           ))}
         </div>
-        <button type="button" className="btn btn-sm board-chip" onClick={fitAll}>
-          {ts.fitAll}
-        </button>
         <span className="board-grow" />
         {viewSwitch}
       </div>
@@ -757,6 +808,7 @@ export function SkyView({
                 aria-label={it.label}
                 style={{ left: it.box.x0, top: it.box.y0, width: it.box.x1 - it.box.x0, height: it.box.y1 - it.box.y0 }}
                 onFocus={() => onItemFocus(it)}
+                onBlur={onFocusOut}
                 onKeyDown={(e) => onItemKeyDown(e, it)}
                 // A pointer never lands here (the stage takes it); this is a screen reader's or Space's press.
                 onClick={(e) => (clickOpens(e) ? openNewTab(it.path) : go(it.path))}

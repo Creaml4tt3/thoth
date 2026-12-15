@@ -134,7 +134,7 @@ describe("SkyView", () => {
     expect(open).toHaveBeenCalledWith("Work/Plan.md");
   });
 
-  it("Escape, 0, Show everything or a level button during the flight drops the open and says so", async () => {
+  it("Escape, 0, Whole sky or another level button during the flight drops the open and says so", async () => {
     reduced = false;
     const { open, region } = setup();
     const status = () => screen.getByRole("status").textContent;
@@ -143,7 +143,7 @@ describe("SkyView", () => {
       () => fireEvent.keyDown(box, { key: "Escape" }),
       () => fireEvent.keyDown(region, { key: "Escape" }),
       () => fireEvent.keyDown(region, { key: "0" }),
-      () => fireEvent.click(screen.getByRole("button", { name: "Show everything" })),
+      () => fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: "Whole sky" })),
       () => fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: "Scrolls" })),
     ];
     for (const stop of stops) {
@@ -231,9 +231,12 @@ describe("SkyView", () => {
     expect(document.activeElement).toBe(box);
     fireEvent.change(box, { target: { value: "a" } });
     const list = screen.getByRole("listbox", { name: "Pages found" });
-    expect(within(list).getAllByRole("option").map((o) => o.querySelector(".board-sky-option")!.textContent)).toEqual(["Archive", "Plan", "Ideas"]);
+    expect(within(list).getAllByRole("option").map((o) => o.querySelector(".board-sky-option")!.textContent)).toEqual(["Archive", "Ideas", "Plan"]);
+    // Each result shows its folder path, so pages with one title tell apart.
+    expect(within(list).getAllByRole("option").map((o) => o.querySelector("small")!.textContent)).toEqual(["Old", "Top level", "Work"]);
     expect(box.getAttribute("aria-expanded")).toBe("true");
     expect(box.getAttribute("aria-activedescendant")).toBe(within(list).getAllByRole("option")[0]!.id);
+    fireEvent.keyDown(box, { key: "ArrowDown" });
     fireEvent.keyDown(box, { key: "ArrowDown" });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(open).toHaveBeenCalledWith("Work/Plan.md");
@@ -266,7 +269,7 @@ describe("SkyView", () => {
     await waitFor(() => expect(pressed()).toEqual(["Scrolls"]));
     fireEvent.click(within(group).getByRole("button", { name: "Stars" }));
     await waitFor(() => expect(pressed()).toEqual(["Stars"]));
-    fireEvent.click(screen.getByRole("button", { name: "Show everything" }));
+    fireEvent.click(within(group).getByRole("button", { name: "Whole sky" }));
     await waitFor(() => expect(pressed()).toEqual(["Whole sky"]));
   });
 
@@ -359,5 +362,91 @@ describe("SkyView", () => {
       },
       { timeout: 4000 },
     );
+  });
+  it("one button cap counts pages and memories together, keeps the focused one and says how many are in view", () => {
+    const card = (i: number): MemoryCard => ({ path: `Memory/m${i}.md`, title: `Memory ${i}`, kind: "note", agent: "Claude Code", stated: true, stale: false, ageDays: 1, area: null, x: 0, y: 0 });
+    const cards = Array.from({ length: 410 }, (_, i) => card(i));
+    const memories: MemoryLayerProps = { cards, links: [], dotted: [], badges: [], areas: [], agent: null, onAgent: vi.fn(), onLink: vi.fn(), onTurnIntoPage: vi.fn() };
+    const { region } = setup({ memories });
+    expect(stars(region).length).toBe(400);
+    expect(stars(region).filter((b) => b.dataset.kind === "star")).toHaveLength(4); // pages first
+    expect(screen.getByText(/414 pages and memories in view, 400 have buttons/)).toBeTruthy();
+    const last = stars(region).find((b) => b.dataset.kind === "memory")!;
+    act(() => last.focus());
+    expect(stars(region).some((b) => b.dataset.path === last.dataset.path)).toBe(true);
+    expect(stars(region).length).toBe(400);
+  });
+
+  it("keyboard focus on a memory wins over the pointer hovering it: its Link stays reachable and the card stays put", () => {
+    const card: MemoryCard = { path: "Memory/a.md", title: "Plan first", kind: "preference", agent: "Claude Code", stated: true, stale: false, ageDays: 2, area: null, x: 0, y: 0 };
+    const dotted: MentionString = { from: "Memory/a.md", to: "Work/Notes.md", name: "Notes", mention: { start: 0, text: "Notes", occurrence: 0 } };
+    const memories: MemoryLayerProps = { cards: [card], links: [], dotted: [dotted], badges: [], areas: [], agent: null, onAgent: vi.fn(), onLink: vi.fn(), onTurnIntoPage: vi.fn() };
+    const { region } = setup({ memories });
+    const mark = screen.getByRole("button", { name: /^Preference memory: Plan first,/ });
+    act(() => mark.focus());
+    const x = parseFloat(mark.style.left) + 12;
+    const y = parseFloat(mark.style.top) + 12;
+    fireEvent.pointerMove(region, { clientX: x, clientY: y });
+    const group = screen.getByRole("group", { name: /Plan first/ });
+    expect(group.hasAttribute("data-fixed")).toBe(true);
+    const link = within(group).getByRole("button", { name: "Link Notes" });
+    expect(link.tabIndex).toBe(0);
+    act(() => link.focus());
+    fireEvent.pointerMove(region, { clientX: x + 1, clientY: y });
+    expect(screen.getByRole("group", { name: /Plan first/ }).hasAttribute("data-fixed")).toBe(true);
+  });
+
+  it("a page deleted or renamed during the flight does not open when it lands or a held press ends: it says so", async () => {
+    reduced = false;
+    const open = vi.fn();
+    const ui = (ps: SkyPage[]) => <SkyView label="Overview" pages={ps} links={links} colors={{}} actions={{ open }} now={NOW} />;
+    const { rerender } = render(ui(pages));
+    const region = screen.getByRole("application", { name: "Overview" });
+    const status = () => screen.getByRole("status").textContent;
+    const without = pages.filter((p) => p.path !== "Work/Plan.md");
+    // Finished by +: the flight stops there and its open runs, against the pages as they are now.
+    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
+    await waitFor(() => expect(status()).toBe("Opening Plan"), { timeout: 4000 });
+    rerender(ui(without));
+    fireEvent.keyDown(region, { key: "+" });
+    await waitFor(() => expect(status()).toBe("Plan is no longer here, not opened"), { timeout: 4000 });
+    // Held by a press, then a drag: the press ends and the open is checked again.
+    rerender(ui(pages));
+    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
+    await waitFor(() => expect(status()).toBe("Opening Plan"), { timeout: 4000 });
+    fireEvent.pointerDown(region, { button: 0, clientX: 600, clientY: 400 });
+    rerender(ui(without));
+    fireEvent.pointerMove(window, { clientX: 660, clientY: 430 });
+    fireEvent.pointerUp(window, { button: 0, clientX: 660, clientY: 430 });
+    await waitFor(() => expect(status()).toBe("Plan is no longer here, not opened"), { timeout: 4000 });
+    await frames(1800);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("a move to a display with another pixel ratio resizes the canvas and paints at that ratio", async () => {
+    const listeners: (() => void)[] = [];
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener: (_: string, l: () => void) => query.includes("resolution") && listeners.push(l), removeEventListener() {} }));
+    vi.stubGlobal("devicePixelRatio", 1);
+    const { region } = setup();
+    const canvas = region.querySelector("canvas")!;
+    expect(canvas.width).toBe(1200);
+    vi.stubGlobal("devicePixelRatio", 2);
+    act(() => listeners.at(-1)!());
+    await waitFor(() => expect(canvas.width).toBe(2400));
+    expect(canvas.height).toBe(1600);
+  });
+
+  it("unmounting mid-press asks for no more frames", async () => {
+    reduced = false;
+    const raf = vi.spyOn(window, "requestAnimationFrame");
+    const { region } = setup();
+    await frames(100);
+    fireEvent.pointerDown(region, { button: 0, clientX: 600, clientY: 400 });
+    fireEvent.pointerMove(window, { clientX: 640, clientY: 420 });
+    await frames(100); // the drag's frame has run: nothing is pending when the view goes
+    const asked = raf.mock.calls.length;
+    cleanup();
+    await frames(100);
+    expect(raf.mock.calls.length).toBe(asked);
   });
 });

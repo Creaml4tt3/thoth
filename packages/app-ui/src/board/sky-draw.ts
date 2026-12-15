@@ -186,10 +186,12 @@ export function skyScene(
   const neighbours = new Map([...near].map(([p, set]) => [p, [...set].sort((a, b) => b.degree - a.degree || (a.path < b.path ? -1 : 1))]));
   const counts = new Map<string, number>();
   for (const s of stars) counts.set(s.folder, (counts.get(s.folder) ?? 0) + 1);
-  // Each constellation's glow sits where its most recent pages gather.
+  // Each constellation's glow sits where its most recent pages gather (stars grouped by folder in one pass).
+  const byFolder = new Map<string, SkyStar[]>();
+  for (const s of stars) (byFolder.get(s.folder) ?? byFolder.set(s.folder, []).get(s.folder)!).push(s);
   const clouds: SkyScene["clouds"] = [];
   for (const f of layout.folders) {
-    const recent = stars.filter((s) => s.folder === f.name).sort((a, b) => a.days - b.days).slice(0, 30);
+    const recent = (byFolder.get(f.name) ?? []).sort((a, b) => a.days - b.days).slice(0, 30);
     if (recent.length < 3) continue;
     const x = recent.reduce((t, s) => t + s.x, 0) / recent.length;
     const y = recent.reduce((t, s) => t + s.y, 0) / recent.length;
@@ -259,18 +261,24 @@ export function starsInView<S extends SkyStar>(ranked: readonly S[], cam: SkyCam
 
 export type SkyHit = { kind: "star"; path: string } | { kind: "memory"; path: string } | { kind: "folder"; name: string };
 
+/**
+ * Paint order of scrolls, shared by paintSky and pickAt so a click opens the scroll on top: lower on screen is drawn
+ * later, the current page last of all. Negative when `a` is drawn under `b`; a stable sort keeps layout order on ties.
+ */
+export const scrollOrder = (a: SkyStar, b: SkyStar, current: string | null) => Number(a.path === current) - Number(b.path === current) || a.y - b.y;
+
 /** What is under the screen point: a scroll, else the nearest star or memory mark within reach, else a constellation. */
-export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number, py: number): SkyHit | null {
+export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number, py: number, current: string | null = null): SkyHit | null {
   const s = cam.s;
   const X = (x: number) => (x - cam.x) * s + f.w / 2;
   const Y = (y: number) => (y - cam.y) * s + f.h / 2;
   for (const m of scene.marks) if (Math.hypot(X(m.x) - px, Y(m.y) - py) < Math.max(10, 40 * s)) return { kind: "memory", path: m.path };
   if (scrollsAlpha(s) > 0.5) {
-    // The one drawn last (the lowest) is on top.
+    // The one drawn last is on top.
     let top: SkyStar | null = null;
     for (const st of scene.stars) {
       const b = scrollBox(st.degree, X(st.x), Y(st.y), s);
-      if (px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1 && (!top || st.y >= top.y)) top = st;
+      if (px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1 && (!top || scrollOrder(st, top, current) >= 0)) top = st;
     }
     if (top) return { kind: "star", path: top.path };
   } else {
@@ -440,6 +448,9 @@ const widthOf = (ctx: CanvasRenderingContext2D, text: string) => {
   return w;
 };
 
+/** The length `arcText` lays `text` along its circle. */
+const arcLength = (ctx: CanvasRenderingContext2D, text: string, track: number) => splitGraphemes(text).reduce((t, ch) => t + widthOf(ctx, ch) + track, 0) - track;
+
 /** Text set along a circle, upright and left to right on both the top and the bottom of the sky. */
 function arcText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, r: number, mid: number, track: number, halo: string | null) {
   const glyphs = splitGraphemes(text).map((ch) => ({ ch, w: widthOf(ctx, ch) + track }));
@@ -476,11 +487,33 @@ function bandName(text: string): BandName {
     for (const w of thaiWords.segment(label)) ends.add((at += splitGraphemes(w.segment).length));
   }
   const cuts = new Set<number>();
-  // A cut never ends on a Thai vowel written before its consonant (U+0E40 to U+0E44).
-  for (let k = 1; k <= glyphs.length; k++) if ((!thai || !thaiWords || ends.has(k)) && !/[\u0E40-\u0E44]$/.test(glyphs.slice(0, k).join("").trimEnd())) cuts.add(k);
+  // Latin names of several words are cut only at a word's end; a single word anywhere between graphemes.
+  const spaced = !thai && /\S\s+\S/.test(label);
+  const ok = (k: number) => (thai ? !thaiWords || ends.has(k) : !spaced || k === glyphs.length || /\s/.test(glyphs[k]!));
+  for (let k = 1; k <= glyphs.length; k++) if (ok(k) && !LEADING_VOWEL.test(glyphs.slice(0, k).join("").trimEnd())) cuts.add(k);
   n = { thai, track: thai ? 0.02 : 0.16, glyphs, cuts, w100: null, ell100: 0 };
   names.set(text, n);
   return n;
+}
+
+/** A Thai vowel written before its consonant (U+0E40 to U+0E44) never ends a cut. */
+const LEADING_VOWEL = /[\u0E40-\u0E44]$/;
+/**
+ * `line` cut to fit `maxW` with an ellipsis: whole words dropped from the end (Thai words too, by Intl.Segmenter); a
+ * single word too long for the line is cut between graphemes, never inside one.
+ */
+export function ellipsize(ctx: CanvasRenderingContext2D, line: string, maxW: number): string {
+  const fits = (t: string) => ctx.measureText(`${t.trimEnd()}…`).width <= maxW;
+  if (fits(line)) return `${line.trimEnd()}…`;
+  const parts = words ? [...words.segment(line)].map((x) => x.segment) : line.split(/(?<=\s)/);
+  while (parts.length > 1) {
+    parts.pop();
+    const t = parts.join("");
+    if (t.trim() && !LEADING_VOWEL.test(t.trimEnd()) && fits(t)) return `${t.trimEnd()}…`;
+  }
+  const gs = splitGraphemes(parts[0] ?? "");
+  while (gs.length > 1 && (!fits(gs.join("")) || LEADING_VOWEL.test(gs.join("").trimEnd()))) gs.pop();
+  return `${gs.join("").trimEnd()}…`;
 }
 
 /** Lines of `text` that fit `maxW`, wrapped at words (Thai too), the last one cut with an ellipsis. */
@@ -509,9 +542,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLine
   if (!over && cur) lines.push(cur);
   if (over || lines.length > maxLines) {
     lines.length = maxLines;
-    let l = lines[maxLines - 1]!;
-    while (l.length > 1 && ctx.measureText(`${l}…`).width > maxW) l = l.slice(0, -1);
-    lines[maxLines - 1] = `${l.trimEnd()}…`;
+    lines[maxLines - 1] = ellipsize(ctx, lines[maxLines - 1]!, maxW);
   }
   wraps.set(key, lines);
   return lines;
@@ -780,12 +811,17 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     if (ma > 0.01) {
       const fs = Math.round(clamp(14 * Math.sqrt(s / fit), 12, 20));
       ctx.globalAlpha = ma;
+      // Each name keeps clear of the Moon and its glow, and bends at most ~70° round it, so it never hugs the Moon's sides.
+      const today = THAI.test(w.today) ? w.today : w.today.toLocaleUpperCase();
+      const todayTrack = THAI.test(w.today) ? 0.2 : fs * 0.14;
       ctx.font = font(700, Math.round(fs * 0.78));
       ctx.fillStyle = th.accent;
-      arcText(ctx, THAI.test(w.today) ? w.today : w.today.toLocaleUpperCase(), cx, cy, mr + fs * 0.9, -Math.PI / 2, THAI.test(w.today) ? 0.2 : fs * 0.14, th.halo);
+      arcText(ctx, today, cx, cy, Math.max(mr + fs * 0.9, arcLength(ctx, today, todayTrack) / 1.2), -Math.PI / 2, todayTrack, th.halo);
+      const phaseText = `${w.phases[phase.index]} · ${Math.round(phase.lit * 100)}%`;
       ctx.font = font(500, Math.round(fs * 0.8));
       ctx.fillStyle = th.ink;
-      arcText(ctx, `${w.phases[phase.index]} · ${Math.round(phase.lit * 100)}%`, cx, cy, mr + fs * 1.6, Math.PI / 2, 0.8, th.halo);
+      // At the bottom the letters stand toward the Moon: the baseline sits a full line plus a gap outside its edge.
+      arcText(ctx, phaseText, cx, cy, Math.max(mr + fs * 2.1, arcLength(ctx, phaseText, 0.8) / 1.2 + fs), Math.PI / 2, 0.8, th.halo);
       ctx.globalAlpha = 1;
     }
   }
@@ -820,8 +856,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const [x, y] = [X(p.x), Y(p.y)];
       return x > -200 && x < W + 200 && y > -150 && y < H + 150;
     });
-    vis.sort((a, b) => a.y - b.y);
-    if (current && vis.includes(current)) (vis.splice(vis.indexOf(current), 1), vis.push(current));
+    vis.sort((a, b) => scrollOrder(a, b, st.current));
     const pat = papyrus();
     const grain = pat ? ctx.createPattern(pat, "repeat") : null;
     for (const p of vis) {
@@ -927,10 +962,16 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   const nameA = 1 - smooth(fit * 2.2, fit * 3.6, s);
   if (nameA > 0.02) {
     const bandPx = (BAND1 - BAND0) * s;
-    for (const fo of scene.layout.folders) {
+    const fos = scene.layout.folders;
+    const TAU = 2 * Math.PI;
+    fos.forEach((fo, i) => {
       const n = bandName(fo.name.trim() || w.top);
       const lit = st.hoverFolder === fo.name;
-      const span = (fo.a1 - fo.a0) * BANDM * s;
+      // A name may use the band up to halfway to each neighbour's centre (not only its own slice), so a small folder's
+      // name still fits; neighbours' names never meet. Capped so one folder alone does not letter half the ring.
+      const prev = fos.length > 1 ? (((fo.am - fos[(i + fos.length - 1) % fos.length]!.am) % TAU) + TAU) % TAU || TAU : TAU;
+      const next = fos.length > 1 ? (((fos[(i + 1) % fos.length]!.am - fo.am) % TAU) + TAU) % TAU || TAU : TAU;
+      const span = Math.min(prev, next, 1.2) * BANDM * s;
       let fs = Math.min(clamp((n.thai ? 15 : 13) * Math.sqrt(s / fit), n.thai ? 13 : 11, n.thai ? 26 : 22), bandPx * 0.5);
       if (!n.w100) {
         ctx.font = font(600, 100);
@@ -957,7 +998,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         ctx.font = font(500, Math.max(10, Math.round(fs * 0.62)));
         arcText(ctx, w.pages(scene.counts.get(fo.name) ?? 0), cx, cy, BANDM * s + (bottom ? -fs * 0.55 : fs * 0.6), fo.am, 0.4, null);
       }
-    }
+    });
     ctx.globalAlpha = 1;
   }
 

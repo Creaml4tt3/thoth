@@ -140,17 +140,22 @@ export function skyFilter({ date, tag, folder }: SkyFilter, now: number): (p: Pi
   };
 }
 
-/** Pages whose title (or path) holds `query`, case-insensitive: title starts first, then most linked, then most recent. */
+/**
+ * Pages whose title (or path) holds `query`, case-insensitive: the exact path first (with or without ".md"), then the
+ * exact title, a title that starts with it, a title that holds it, a path that holds it; most recent first within each,
+ * then most linked. So a full path always finds its page, however many newer copies share its title.
+ */
 export function skySearch<T extends { path: string; title: string; degree: number; days: number }>(items: readonly T[], query: string, limit = 7): T[] {
   const q = query.trim().toLocaleLowerCase();
   if (!q) return [];
   const hits: { item: T; rank: number }[] = [];
   for (const item of items) {
     const title = item.title.toLocaleLowerCase();
-    const rank = title.startsWith(q) ? 0 : title.includes(q) ? 1 : item.path.toLocaleLowerCase().includes(q) ? 2 : -1;
+    const path = item.path.toLocaleLowerCase();
+    const rank = path === q || path === `${q}.md` ? 0 : title === q ? 1 : title.startsWith(q) ? 2 : title.includes(q) ? 3 : path.includes(q) ? 4 : -1;
     if (rank >= 0) hits.push({ item, rank });
   }
-  hits.sort((a, b) => a.rank - b.rank || b.item.degree - a.item.degree || a.item.days - b.item.days || a.item.title.localeCompare(b.item.title) || (a.item.path < b.item.path ? -1 : 1));
+  hits.sort((a, b) => a.rank - b.rank || a.item.days - b.item.days || b.item.degree - a.item.degree || a.item.title.localeCompare(b.item.title) || (a.item.path < b.item.path ? -1 : 1));
   return hits.slice(0, limit).map((h) => h.item);
 }
 

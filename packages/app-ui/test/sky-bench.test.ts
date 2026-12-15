@@ -4,7 +4,7 @@
 // buttons; tests/e2e/sky-bench.e2e.ts measures real frames in Chromium.
 import { describe, expect, it } from "vitest";
 import { en } from "../src/strings/en.ts";
-import { fitScale, paintSky, rankStars, readSkyTheme, skyScene, starsInView, type SkyCamera, type SkyFrame, type SkyWords } from "../src/board/sky-draw.ts";
+import { fitScale, paintSky, pickAt, rankStars, readSkyTheme, skyScene, starsInView, type SkyCamera, type SkyFrame, type SkyWords } from "../src/board/sky-draw.ts";
 import { levelOf, levelScale, skyLayout, type SkyLevel, type SkyPageInput } from "../src/board/sky-model.ts";
 
 const NOW = new Date(2026, 11, 15, 12).getTime();
@@ -125,10 +125,43 @@ describe("the Sky at 10,000 pages", () => {
       pickMs = Math.max(pickMs, times[2]!);
     }
     out.push(`DOM layer pick ${pickMs.toFixed(1)} ms (ranking once per scene ${rankMs.toFixed(1)} ms)`);
+    // Pointer hit testing (every pointermove and click): 200 points at each level, the slowest level's median.
+    let hitMs = 0;
+    for (const level of ["sky", "stars", "scrolls"] as const) {
+      const cam = { x: spots[1]!.x, y: spots[1]!.y, s: levelScale(level, f.fit) };
+      const points = Array.from({ length: 200 }, () => [r() * f.w, r() * f.h] as const);
+      for (const [x, y] of points.slice(0, 20)) pickAt(scene, cam, f, x, y, busiest.path); // warm
+      const times = points.map(([x, y]) => {
+        const a = performance.now();
+        pickAt(scene, cam, f, x, y, busiest.path);
+        return performance.now() - a;
+      }).sort((a, b) => a - b);
+      hitMs = Math.max(hitMs, times[100]!);
+    }
+    out.push(`pointer hit test ${hitMs.toFixed(2)} ms`);
+    // Measured about 0.5 ms on a busy machine; a pointermove must stay well inside a frame.
+    expect(hitMs).toBeLessThan(4);
     expect(pickMs).toBeLessThan(10);
     expect(rankMs).toBeLessThan(100);
     console.log(`[sky-bench] 10k pages: layout ${Math.round(layoutMs)} ms, scene ${Math.round(sceneMs)} ms; frame at 1440x900 (median of 5, slowest place): ${out.join(", ")}`);
     expect(layoutMs).toBeLessThan(1500);
     expect(sceneMs).toBeLessThan(300);
+  });
+
+  it("builds the scene for 10,000 pages in 10,000 folders within budget (no per-folder pass over every star)", () => {
+    const r = mulberry32(7);
+    const pages: SkyPageInput[] = Array.from({ length: 10_000 }, (_, i) => ({ path: `Folder ${i}/Page ${i}.md`, title: `Page ${i}`, tags: [], excerpt: "", modifiedMs: NOW - r() * 365 * DAY }));
+    const links = pages.map((p, i) => ({ from: p.path, to: pages[(i * 7919) % pages.length]!.path }));
+    const withColor = pages.map((p) => ({ path: p.path, excerpt: p.excerpt, tags: p.tags, color: null }));
+    const layout = skyLayout(pages, links, NOW);
+    expect(layout.folders).toHaveLength(10_000);
+    skyScene(layout, withColor.slice(0, 500), links.slice(0, 500), null, new Map()); // warm
+    const t0 = performance.now();
+    const scene = skyScene(layout, withColor, links, null, new Map());
+    const sceneMs = performance.now() - t0;
+    console.log(`[sky-bench] 10k pages in 10k folders: scene ${Math.round(sceneMs)} ms`);
+    expect(scene.stars).toHaveLength(10_000);
+    // A pass over every star per folder took about 490 ms; one grouping pass measured 74 ms on a busy shared machine.
+    expect(sceneMs).toBeLessThan(150);
   });
 });
