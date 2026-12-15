@@ -1385,7 +1385,9 @@ export const en = {
       cardHint: "Click or press Enter to open.",
       folderHint: "Click to fly there.",
       mostLinked: "Most linked",
-      /** Shown when the pages in view are more than get a button. */
+      /** The line under the sky: how to read it. */
+      legend: "Today is at the Moon. The further out a star, the longer since you touched it.",
+      /** For screen readers, when the pages in view are more than get a button. */
       capped: (buttons: number, inView: number) => `${inView.toLocaleString()} pages and memories in view, ${buttons.toLocaleString()} have buttons, the most linked first. Search or the List view reaches every page.`,
       opening: (title: string) => `Opening ${title}`,
       /** Escape, or a flight elsewhere, after "Opening …": the page does not open. */

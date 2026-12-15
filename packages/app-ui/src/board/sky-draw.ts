@@ -80,7 +80,8 @@ export function readSkyTheme(el: Element | null): SkyTheme {
     star[c] = v(`--thoth-text-${c}`) || (night ? NIGHT_TEXT : DAY_TEXT)[c]!;
     soft[c] = v(`--thoth-note-${c}`) || (night ? NIGHT_TEXT[c]! : DAY_SOFT[c]!);
   }
-  star.cream = rgba(ink, 1);
+  // Pages in no coloured folder: ink at night; by day a warm brown ink, since near-black squares are harsh on papyrus.
+  star.cream = night ? rgba(ink, 1) : "#5B4A3C";
   soft.cream = night ? rgba(ink, 1) : v("--thoth-note-cream") || "#FFF4D6";
   const font = v("--thoth-font-sans") || '"Inter Variable", Inter, "Noto Sans Thai", system-ui, sans-serif';
   const paper = night ? "#F1E9DB" : v("--thoth-bg") || "#FEFAF3";
@@ -524,8 +525,31 @@ const deepSky = (night: boolean) =>
     fade.addColorStop(1, "rgba(0,0,0,0)");
     g.fillStyle = fade;
     g.fillRect(0, 0, DEEP_PX, DEEP_PX);
+    // The band's faint gradients sit in a few alpha steps: jitter each by one so the steps do not show as rings.
+    const img = typeof g.getImageData === "function" ? g.getImageData(0, 0, DEEP_PX, DEEP_PX) : null;
+    if (img) {
+      const d = img.data;
+      for (let i = 3; i < d.length; i += 4) if (d[i]! > 0 && d[i]! < 40) d[i] = Math.max(0, d[i]! + Math.round((r() - 0.5) * 2.2));
+      g.putImageData(img, 0, 0);
+    }
     return c;
   });
+/**
+ * A tile of faint grey noise laid over the sky's background gradient: dark gradients across a wide screen step one
+ * 8-bit level at a time, and the steps show as rings; under a level of noise they do not.
+ */
+const dither = () =>
+  once("dither", () => {
+    const o = offscreen(128, 128);
+    if (!o || typeof o[1].createImageData !== "function") return null;
+    const [c, g] = o;
+    const img = g.createImageData(128, 128);
+    const r = seeded(21);
+    for (let i = 0; i < img.data.length; i += 4) (img.data[i] = img.data[i + 1] = img.data[i + 2] = 128), (img.data[i + 3] = Math.round(r() * 4));
+    g.putImageData(img, 0, 0);
+    return c;
+  });
+const ditherFills = new WeakMap<CanvasRenderingContext2D, CanvasPattern | null>();
 
 /** One constellation glow: a soft round wash whose edge falls off smoothly (no ring where a two-stop gradient bends). */
 function cloud(g: CanvasRenderingContext2D, x: number, y: number, r: number, col: RGB, a: number, night: boolean) {
@@ -728,6 +752,12 @@ export interface SkyPaintState {
   time?: number;
   /** Motion is allowed: meteors, breathing, running light, the ripple. False under reduced motion or the app's setting. */
   moving?: boolean;
+  /**
+   * The sky's own loop runs (on screen, window shown and focused, motion on). False on a frame drawn for the camera
+   * alone (a glide, a flight after a blur): `time` is then frozen, nothing grows in over time and no meteor starts.
+   * Defaults to `moving`.
+   */
+  ambient?: boolean;
   /** The pointer over the sky, in CSS pixels; null when it is elsewhere. The time ring under it brightens. */
   pointer?: { x: number; y: number } | null;
   /** What moves across frames (SkyView keeps one per view); without it nothing moves on its own. */
@@ -744,6 +774,14 @@ export interface SkyMotion {
   ripple: { path: string; at: number } | null;
 }
 export const skyMotion = (): SkyMotion => ({ meteor: null, nextMeteor: 3500, flares: new Map(), focus: null, focusAt: -1e9, ripple: null });
+/** How long a flare lasts, and how many may be alight at once (the oldest go first). */
+export const FLARE_MS = 900;
+export const MAX_FLARES = 32;
+/** A meteor's flight, and the breathing rings drawn in one frame at most. */
+const METEOR_MS = 1500;
+const MAX_BREATHS = 400;
+/** Stars this far behind the intro's wavefront (world units) are drawn one by one, lit by its crest; the rest are batched. */
+const CREST_BAND = 520;
 
 function fourPoint(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number) {
   ctx.beginPath();
@@ -758,8 +796,13 @@ function fourPoint(ctx: CanvasRenderingContext2D, x: number, y: number, r: numbe
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-/** A link's curve bends a little toward the Moon. */
-const ctrl = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: ((a.x + b.x) / 2) * 0.8, y: ((a.y + b.y) / 2) * 0.8 });
+/** A link's curve bends a little toward the Moon: by at most a tenth of its length, so a long link never loops wide. */
+const ctrl = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+  const [mx, my] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+  const d = Math.hypot(mx, my);
+  const k = d > 0 ? Math.min(0.15 * d, 0.1 * Math.hypot(a.x - b.x, a.y - b.y)) / d : 0;
+  return { x: mx * (1 - k), y: my * (1 - k) };
+};
 const bez = (a: { x: number; y: number }, c: { x: number; y: number }, b: { x: number; y: number }, u: number) => ({
   x: (1 - u) * (1 - u) * a.x + 2 * (1 - u) * u * c.x + u * u * b.x,
   y: (1 - u) * (1 - u) * a.y + 2 * (1 - u) * u * c.y + u * u * b.y,
@@ -785,6 +828,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   const { BAND0, BAND1, R, R0 } = SKY;
   const t = st.time ?? 0;
   const motion = st.moving && st.motion ? st.motion : null;
+  const ambient = st.ambient ?? !!st.moving;
   // The intro: the Moon rises, then light runs outward from today to the oldest pages, tracing each constellation's
   // lines, and the band is drawn round with each name written in as it is reached.
   const g = st.intro;
@@ -792,13 +836,20 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   const moonIn = easeOut(ph(0, 0.25));
   const wave = R0 * 0.6 + (BAND1 - R0 * 0.6) * easeInOut(ph(0.12, 0.72));
   const waveOn = g < 0.8;
-  const pr = st.pointer ? Math.hypot(st.pointer.x - cx, st.pointer.y - cy) / s : -1;
+  // The ring under the pointer: the same test SkyView asks a frame by, so a ring is never left lit without a frame.
+  const litRing = st.pointer ? ringAt(scene.layout, cam, f, st.pointer.x, st.pointer.y) : -1;
 
   const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.9 + R * s);
   bg.addColorStop(0, th.bg0);
   bg.addColorStop(1, th.bg1);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
+  const noise = dither();
+  if (noise) {
+    if (!ditherFills.has(ctx)) ditherFills.set(ctx, ctx.createPattern(noise, "repeat"));
+    const fill = ditherFills.get(ctx);
+    if (fill) (ctx.fillStyle = fill), ctx.fillRect(0, 0, W, H);
+  }
 
   // The far sky turns slowly and moves less than the near one; it fades out once it would be stretched past its grain.
   const deep = deepSky(th.night);
@@ -862,9 +913,9 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       ctx.stroke();
     }
     ctx.strokeStyle = th.rim;
-    for (const ring of rings) {
+    for (const [i, ring] of rings.entries()) {
       if (ring.key === "today") continue;
-      const k = Math.max(nearRing(pr, ring.radius), passing(ring.radius)) * 0.8;
+      const k = Math.max(i === litRing ? 1 : 0, passing(ring.radius)) * 0.8;
       if (k < 0.02) continue;
       ctx.globalAlpha = Math.min(1, ringsA * k);
       ctx.beginPath();
@@ -879,24 +930,28 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   // constellation, and a small star in the middle of each gap between them.
   const folders = scene.layout.folders;
   {
-    const sweep = easeInOut(ph(0.62, 0.9));
+    // The last few percent of the ease would leave a thin gap at the top for a while: close it there.
+    const eased = easeInOut(ph(0.62, 0.9));
+    const sweep = eased > 0.97 ? 1 : eased;
     const [r0, r1] = [BAND0 * s, BAND1 * s];
     const top = -Math.PI / 2;
     const end = top + 2 * Math.PI * sweep;
+    // Closed, the band is whole circles: an arc that ends where it started leaves a seam at the join.
+    const arc = (rr: number) => (sweep >= 1 ? ctx.arc(cx, cy, rr, 0, 2 * Math.PI) : ctx.arc(cx, cy, rr, top, end));
     if (sweep > 0) {
       ctx.fillStyle = th.band;
       ctx.beginPath();
-      ctx.arc(cx, cy, r1, top, end);
-      ctx.arc(cx, cy, r0, end, top, true);
+      if (sweep >= 1) (ctx.arc(cx, cy, r1, 0, 2 * Math.PI), ctx.moveTo(cx + r0, cy), ctx.arc(cx, cy, r0, 2 * Math.PI, 0, true));
+      else (ctx.arc(cx, cy, r1, top, end), ctx.arc(cx, cy, r0, end, top, true));
       ctx.fill();
       ctx.strokeStyle = th.rim;
       ctx.globalAlpha = 0.7;
       ctx.lineWidth = 1.2;
-      for (const rr of [r0, r1]) (ctx.beginPath(), ctx.arc(cx, cy, rr, top, end), ctx.stroke());
+      for (const rr of [r0, r1]) (ctx.beginPath(), arc(rr), ctx.stroke());
       const gap = 7 * Math.sqrt(s / fit);
       ctx.lineWidth = 0.6;
       ctx.globalAlpha = 0.45;
-      for (const rr of [r0 - gap, r1 + gap]) (ctx.beginPath(), ctx.arc(cx, cy, Math.max(1, rr), top, end), ctx.stroke());
+      for (const rr of [r0 - gap, r1 + gap]) (ctx.beginPath(), arc(Math.max(1, rr)), ctx.stroke());
       ctx.globalAlpha = 1;
       ctx.fillStyle = th.rim;
       const TAU = 2 * Math.PI;
@@ -941,7 +996,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   }
   // The current page's links in Moon orange: drawn out from it when it becomes current, then a light runs along each.
   const linked = current ? (scene.neighbours.get(current.path) ?? []) : [];
-  if (st.motion && st.motion.focus !== (current?.path ?? null)) (st.motion.focus = current?.path ?? null), (st.motion.focusAt = t);
+  // Without the sky's own clock the links are drawn out at once: a frozen clock would leave them undrawn.
+  if (st.motion && st.motion.focus !== (current?.path ?? null)) (st.motion.focus = current?.path ?? null), (st.motion.focusAt = ambient ? t : t - 1e4);
   if (current && linked.length) {
     const grow = motion ? easeOut(clamp((t - motion.focusAt) / 500, 0, 1)) : 1;
     ctx.save();
@@ -979,11 +1035,29 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     }
   }
 
-  // Now and then a light travels a real link between two constellations, and the page it reaches flares.
+  // Now and then a light travels a real link between two constellations, and the page it reaches flares. A meteor whose
+  // link left the scene (deleted, filtered out) is dropped with no flare; flares go out by time, wherever their page is.
   const cardsA = scrollsAlpha(s);
+  if (motion) {
+    const m = motion.meteor;
+    if (m) {
+      const [a, b] = [scene.byPath.get(m.a.path), scene.byPath.get(m.b.path)];
+      if (!a || !b || !(scene.neighbours.get(a.path)?.includes(b) ?? false)) motion.meteor = null;
+      else if (t - m.t0 >= METEOR_MS) {
+        motion.meteor = null;
+        motion.flares.delete(b.path);
+        motion.flares.set(b.path, t);
+      } else Object.assign(m, { a, b });
+    }
+    for (const [p, at] of motion.flares) if (t - at >= FLARE_MS || !scene.byPath.has(p)) motion.flares.delete(p);
+    for (const p of motion.flares.keys()) {
+      if (motion.flares.size <= MAX_FLARES) break;
+      motion.flares.delete(p);
+    }
+  }
   if (motion && g >= 1 && cardsA < 0.5 && scene.cross.length) {
     const on = (n: SkyStar) => X(n.x) > 0 && X(n.x) < W && Y(n.y) > 0 && Y(n.y) < H;
-    if (!motion.meteor && t > motion.nextMeteor) {
+    if (ambient && !motion.meteor && t > motion.nextMeteor) {
       for (let k = 0; k < 30; k++) {
         const [a, b] = scene.cross[Math.floor(Math.random() * scene.cross.length)]!;
         if (on(a) && on(b) && Math.hypot(X(a.x) - X(b.x), Y(a.y) - Y(b.y)) > 120) {
@@ -995,30 +1069,30 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     }
     const m = motion.meteor;
     if (m) {
-      const u = (t - m.t0) / 1500;
+      const u = clamp((t - m.t0) / METEOR_MS, 0, 1);
       const c = ctrl(m.a, m.b);
-      if (u >= 1 || !scene.byPath.has(m.b.path)) (motion.flares.set(m.b.path, t), (motion.meteor = null));
-      else {
-        const e = easeInOut(u);
-        ctx.lineCap = "round";
-        ctx.strokeStyle = th.night ? "#FFC9B0" : th.accent;
-        for (let k = 0; k < 16; k++) {
-          const p0 = bez(m.a, c, m.b, Math.max(0, e - (k + 1) * 0.02));
-          const p1 = bez(m.a, c, m.b, Math.max(0, e - k * 0.02));
-          ctx.globalAlpha = (1 - k / 16) * 0.9;
-          ctx.lineWidth = 2.6 * (1 - k / 16) + 0.4;
-          ctx.beginPath();
-          ctx.moveTo(X(p0.x), Y(p0.y));
-          ctx.lineTo(X(p1.x), Y(p1.y));
-          ctx.stroke();
-        }
-        const p = bez(m.a, c, m.b, e);
-        ctx.globalAlpha = 1;
-        const head = th.night ? glow("#FFC49A") : null;
-        if (head) (ctx.globalCompositeOperation = "lighter"), ctx.drawImage(head, X(p.x) - 14, Y(p.y) - 14, 28, 28), (ctx.globalCompositeOperation = "source-over");
-        else (ctx.fillStyle = th.accent), ctx.beginPath(), ctx.arc(X(p.x), Y(p.y), 2.5, 0, 7), ctx.fill();
-        ctx.lineCap = "butt";
+      const e = easeInOut(u);
+      ctx.lineCap = "round";
+      ctx.strokeStyle = th.night ? "#FFC9B0" : th.accent;
+      // At night a tapered trail and a glowing head; by day a 1 px line fading out over about 40 px (a glow or a
+      // wedge reads as a pin on paper).
+      const n = th.night ? 16 : 12;
+      const du = th.night ? 0.02 : 40 / Math.max(40, Math.hypot(X(m.a.x) - X(m.b.x), Y(m.a.y) - Y(m.b.y))) / n;
+      for (let k = 0; k < n; k++) {
+        const p0 = bez(m.a, c, m.b, Math.max(0, e - (k + 1) * du));
+        const p1 = bez(m.a, c, m.b, Math.max(0, e - k * du));
+        ctx.globalAlpha = (1 - k / n) * 0.9;
+        ctx.lineWidth = th.night ? 2.6 * (1 - k / n) + 0.4 : 1;
+        ctx.beginPath();
+        ctx.moveTo(X(p0.x), Y(p0.y));
+        ctx.lineTo(X(p1.x), Y(p1.y));
+        ctx.stroke();
       }
+      const p = bez(m.a, c, m.b, e);
+      ctx.globalAlpha = 1;
+      const head = th.night ? glow("#FFC49A") : null;
+      if (head) (ctx.globalCompositeOperation = "lighter"), ctx.drawImage(head, X(p.x) - 14, Y(p.y) - 14, 28, 28), (ctx.globalCompositeOperation = "source-over");
+      ctx.lineCap = "butt";
     }
   }
 
@@ -1046,12 +1120,9 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   const phase = moonPhase(st.now);
   if (mr > 0.5) {
     const moon = parseColor(th.accent) ?? [232, 89, 12];
+    // Strong out to about 1.6 Moon radii, then a long soft tail (stops at 0.7, 1.3, 1.6, 2.4, 3.2 and 4 radii).
     const halo = ctx.createRadialGradient(cx, cy, mr * 0.7, cx, cy, mr * 4);
-    halo.addColorStop(0, rgba(moon, th.night ? 0.42 : 0.2));
-    halo.addColorStop(0.18, rgba(moon, th.night ? 0.22 : 0.1));
-    halo.addColorStop(0.4, rgba(moon, th.night ? 0.1 : 0.05));
-    halo.addColorStop(0.7, rgba(moon, th.night ? 0.03 : 0.015));
-    halo.addColorStop(1, rgba(moon, 0));
+    for (const [at, a] of [[0, 0.46], [0.18, 0.34], [0.27, 0.24], [0.52, 0.09], [0.76, 0.03], [1, 0]] as const) halo.addColorStop(at, rgba(moon, th.night ? a : a * 0.45));
     ctx.fillStyle = halo;
     ctx.beginPath();
     ctx.arc(cx, cy, mr * 4, 0, 7);
@@ -1082,25 +1153,65 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     }
   }
 
+  // Today and the phase round the Moon, measured before the stars so a breathing ring keeps out of their arcs.
+  const cap = (() => {
+    const ma = mr > 0.5 ? moonIn * (1 - smooth(0.35, 0.6, s)) : 0;
+    if (ma <= 0.01) return null;
+    const fs = Math.round(clamp(14 * Math.sqrt(s / fit), 12, 20));
+    const thai = THAI.test(w.today);
+    const today = thai ? w.today : w.today.toLocaleUpperCase();
+    const todayTrack = thai ? 0.2 : fs * 0.14;
+    const [todayFs, phaseFs] = [Math.round(fs * 0.78), Math.round(fs * 0.8)];
+    ctx.font = font(700, todayFs);
+    const todayLen = arcLength(ctx, today, todayTrack);
+    const todayR = Math.max(mr + fs * 0.9, todayLen / 1.2);
+    const phaseText = `${w.phases[phase.index]} · ${Math.round(phase.lit * 100)}%`;
+    ctx.font = font(500, phaseFs);
+    const phaseLen = arcLength(ctx, phaseText, 0.8);
+    // At the bottom the letters stand toward the Moon: the baseline sits a line plus a gap outside its edge.
+    const phaseR = Math.max(mr + fs * 1.6, phaseLen / 2.2 + fs * 0.6);
+    // Where the lettering is: the angle each side of its middle, and the radii it spans (with a few px to spare).
+    const zones = [
+      { mid: -Math.PI / 2, half: todayLen / 2 / todayR, r0: todayR - 3, r1: todayR + todayFs + 3 },
+      { mid: Math.PI / 2, half: phaseLen / 2 / phaseR, r0: phaseR - phaseFs - 3, r1: phaseR + 4 },
+    ];
+    return { ma, fs, today, todayTrack, todayFs, todayR, phaseText, phaseFs, phaseR, zones };
+  })();
+  /** How far a ring round (x, y) may grow before it meets the lettering round the Moon (Infinity when it cannot). */
+  const roomFromCaption = (x: number, y: number, grow: number): number => {
+    if (!cap) return Infinity;
+    const d = Math.hypot(x - cx, y - cy);
+    const ang = Math.atan2(y - cy, x - cx);
+    let room = Infinity;
+    for (const z of cap.zones) {
+      const off = Math.abs(((ang - z.mid + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+      if (off > z.half + grow / Math.max(d, 1)) continue;
+      room = Math.min(room, d > z.r1 ? d - z.r1 : d < z.r0 ? z.r0 - d : 0);
+    }
+    return room;
+  };
+
   // Stars, then scrolls up close. A star shows once the intro's light has reached it, brightest as the light passes;
   // pages edited today breathe, and a page a meteor reached flares.
   const labelA = smooth(0.3, 0.45, s) * (1 - cardsA);
   const hubA = smooth(fit * 1.5, fit * 2.4, s) * (1 - cardsA);
   const near = new Set(linked.map((n) => n.path));
   const dim = (p: SkyStar) => st.hover !== null && current !== undefined && p !== current && !near.has(p.path);
-  const labels: { p: SkyStar; x: number; y: number; r: number; a: number; big: boolean }[] = [];
+  const labels: { p: SkyStar; x: number; y: number; r: number; a: number; big: boolean; i: number }[] = [];
+  // The stars drawn (x, y, r), only while names may show: a name never sits on a star.
+  const drawn: number[] | null = labelA > 0.02 || hubA > 0.02 ? [] : null;
   if (cardsA < 0.98) {
     if (th.night) ctx.globalCompositeOperation = "lighter";
     // shortcut: tiny stars are plain squares batched by colour with no glow, so 10,000 pages stay smooth; a WebGL layer would keep the glow.
     const batch = new Map<string, number[]>();
-    const breathe: { x: number; y: number; r: number; a: number; color: string; k: number }[] = [];
+    let breaths = 0;
     for (const p of scene.stars) {
       const [x, y] = [X(p.x), Y(p.y)];
       if (x < -40 || x > W + 40 || y < -40 || y > H + 40 || p.rad > wave) continue;
-      const crest = waveOn ? Math.exp(-(((wave - p.rad) / 260) ** 2)) : 0;
+      // Only stars the light has just reached are lit by its crest; those well behind it are batched again.
+      const crest = waveOn && wave - p.rad < CREST_BAND ? Math.exp(-(((wave - p.rad) / 260) ** 2)) : 0;
       const at = motion?.flares.get(p.path);
-      const flare = at === undefined ? 0 : Math.max(0, 1 - (t - at) / 900);
-      if (at !== undefined && flare <= 0) motion!.flares.delete(p.path);
+      const flare = at === undefined ? 0 : Math.max(0, 1 - (t - at) / FLARE_MS);
       const r = starRadius(p.degree, s) * (1 + 0.8 * crest + 0.9 * flare);
       const a = (1 - cardsA) * (dim(p) ? 0.2 : 1);
       const tone = th.star[scene.color.get(p.path) ?? "cream"]!;
@@ -1117,9 +1228,25 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         fourPoint(ctx, x, y, r * (p === current ? 1.5 : 1), (Math.PI / 4) * (hash01(p.path) < 0.5 ? 0 : 1));
         ctx.fill();
       }
-      if (motion && p.days < 1 && a > 0.3) breathe.push({ x, y, r: Math.max(r, 2.5), a, color: tone, k: (t / 2600 + hash01(p.path, 0x27d4eb2f)) % 1 });
+      if (motion && p.days < 1 && a > 0.3 && breaths < MAX_BREATHS && x > -20 && x < W + 20 && y > -20 && y < H + 20) {
+        const k = (t / 2600 + hash01(p.path, 0x27d4eb2f)) % 1;
+        const r0 = Math.max(r, 2.5);
+        const rr = Math.min(r0 * (1 + k * 3), roomFromCaption(x, y, r0 * 4));
+        if (rr > r0) {
+          breaths++;
+          ctx.lineWidth = 1;
+          ctx.globalAlpha = a * (1 - k) * 0.55;
+          ctx.strokeStyle = tone;
+          ctx.beginPath();
+          ctx.arc(x, y, rr, 0, 7);
+          ctx.stroke();
+        }
+      }
       const la = p.degree >= 10 ? Math.max(hubA, labelA) : labelA;
-      if (la > 0.02 && !dim(p)) labels.push({ p, x, y, r, a: la, big: p.degree >= 10 });
+      if (drawn) {
+        if (la > 0.02 && !dim(p)) labels.push({ p, x, y, r, a: la, big: p.degree >= 10, i: drawn.length });
+        drawn.push(x, y, r);
+      }
     }
     for (const [key, q] of batch) {
       const [col, al] = key.split("|");
@@ -1128,14 +1255,6 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       ctx.beginPath();
       for (let i = 0; i < q.length; i += 3) ctx.rect(q[i]!, q[i + 1]!, q[i + 2]!, q[i + 2]!);
       ctx.fill();
-    }
-    ctx.lineWidth = 1;
-    for (const b of breathe.slice(0, 400)) {
-      ctx.globalAlpha = b.a * (1 - b.k) * 0.55;
-      ctx.strokeStyle = b.color;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, b.r * (1 + b.k * 3), 0, 7);
-      ctx.stroke();
     }
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
@@ -1162,12 +1281,12 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   if (ringsA > 0.01) {
     const fs = Math.round(clamp(11 * Math.sqrt(s / fit), 11, 14));
     ctx.font = font(500, fs);
-    for (const ring of rings) {
+    for (const [i, ring] of rings.entries()) {
       if (ring.key === "today") continue;
       const rr = ring.radius * s;
       const fits = smooth(0.9, 0.6, widthOf(ctx, w.rings[ring.key]) / (0.16 * rr));
       // On or off near the pointer: a half-faded name is unreadable.
-      const close = nearRing(pr, ring.radius) > 0.5 ? 1 : 0;
+      const close = i === litRing ? 1 : 0;
       const a = Math.min(1, Math.max(fits, passing(ring.radius), close));
       if (a < 0.02) continue;
       ctx.globalAlpha = ringsA * a;
@@ -1177,50 +1296,71 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     }
     ctx.globalAlpha = 1;
   }
-  if (mr > 0.5) {
-    const ma = moonIn * (1 - smooth(0.35, 0.6, s));
-    if (ma > 0.01) {
-      const fs = Math.round(clamp(14 * Math.sqrt(s / fit), 12, 20));
-      ctx.globalAlpha = ma;
-      // Both hug the Moon like the lettering on a dial, bending at most ~125° round it so they never wrap its sides.
-      const today = THAI.test(w.today) ? w.today : w.today.toLocaleUpperCase();
-      const todayTrack = THAI.test(w.today) ? 0.2 : fs * 0.14;
-      ctx.font = font(700, Math.round(fs * 0.78));
-      ctx.fillStyle = th.accent;
-      arcText(ctx, today, cx, cy, Math.max(mr + fs * 0.9, arcLength(ctx, today, todayTrack) / 1.2), -Math.PI / 2, todayTrack, th.halo);
-      const phaseText = `${w.phases[phase.index]} · ${Math.round(phase.lit * 100)}%`;
-      ctx.font = font(500, Math.round(fs * 0.8));
-      ctx.fillStyle = th.ink;
-      // At the bottom the letters stand toward the Moon: the baseline sits a line plus a gap outside its edge.
-      arcText(ctx, phaseText, cx, cy, Math.max(mr + fs * 1.6, arcLength(ctx, phaseText, 0.8) / 2.2 + fs * 0.6), Math.PI / 2, 0.8, th.halo);
-      ctx.globalAlpha = 1;
-    }
+  if (cap) {
+    ctx.globalAlpha = cap.ma;
+    // Both hug the Moon like the lettering on a dial, bending at most ~125° round it so they never wrap its sides.
+    ctx.font = font(700, cap.todayFs);
+    ctx.fillStyle = th.accent;
+    arcText(ctx, cap.today, cx, cy, cap.todayR, -Math.PI / 2, cap.todayTrack, th.halo);
+    ctx.font = font(500, cap.phaseFs);
+    ctx.fillStyle = th.ink;
+    arcText(ctx, cap.phaseText, cx, cy, cap.phaseR, Math.PI / 2, 0.8, th.halo);
+    ctx.globalAlpha = 1;
   }
 
-  // Page names at the Stars level, the current page's first, then the most linked; none on top of another.
-  if (labels.length) {
+  // Page names at the Stars level, the current page's first, then the most linked. A name goes right of its star, else
+  // left of it, and only where it is wholly on screen, clear of other names and of every other star (4 px round it).
+  if (labels.length && drawn) {
     labels.sort((a, b) => Number(b.p === current) - Number(a.p === current) || b.p.degree - a.p.degree);
+    const CELL = 64;
+    const grid = new Map<number, number[]>();
+    const cellKey = (gx: number, gy: number) => (gx + 1024) * 4096 + (gy + 1024);
+    for (let i = 0; i < drawn.length; i += 3) {
+      const k = cellKey(Math.floor(drawn[i]! / CELL), Math.floor(drawn[i + 1]! / CELL));
+      (grid.get(k) ?? grid.set(k, []).get(k)!).push(i);
+    }
+    const onStar = (b: number[], self: number) => {
+      for (let gx = Math.floor((b[0]! - 40) / CELL); gx <= Math.floor((b[2]! + 40) / CELL); gx++)
+        for (let gy = Math.floor((b[1]! - 40) / CELL); gy <= Math.floor((b[3]! + 40) / CELL); gy++)
+          for (const i of grid.get(cellKey(gx, gy)) ?? []) {
+            if (i === self) continue;
+            const [x, y, r] = [drawn[i]!, drawn[i + 1]!, drawn[i + 2]! + 4];
+            if (x + r > b[0]! && x - r < b[2]! && y + r > b[1]! && y - r < b[3]!) return true;
+          }
+      return false;
+    };
     const placed: number[][] = [];
     for (const it of labels) {
       const big = it.big ? 13 : 12;
       ctx.font = font(it.big ? 600 : 500, big);
       const tw = widthOf(ctx, it.p.title);
-      const [x, y] = [it.x + it.r + 6, it.y + 4];
-      const r = [x - 8, y - big - 5, x + tw + 8, y + 8];
-      if (placed.some((q) => r[0]! < q[2]! && r[2]! > q[0]! && r[1]! < q[3]! && r[3]! > q[1]!)) continue;
-      placed.push(r);
+      const y = it.y + 4;
+      let at: { x: number; pad: number[] } | null = null;
+      for (const x of [it.x + it.r + 6, it.x - it.r - 6 - tw]) {
+        const text = [x, y - big * 0.8, x + tw, y + 3];
+        if (text[0]! < 0 || text[2]! > W || text[1]! < 0 || text[3]! > H) continue;
+        const pad = [x - 8, y - big - 5, x + tw + 8, y + 8];
+        if (placed.some((q) => pad[0]! < q[2]! && pad[2]! > q[0]! && pad[1]! < q[3]! && pad[3]! > q[1]!)) continue;
+        if (onStar(text, it.i)) continue;
+        at = { x, pad };
+        break;
+      }
+      if (!at) continue;
+      placed.push(at.pad);
       ctx.globalAlpha = it.a;
       ctx.lineWidth = 3.5;
       ctx.lineJoin = "round";
       ctx.strokeStyle = th.halo;
-      ctx.strokeText(it.p.title, x, y);
+      ctx.strokeText(it.p.title, at.x, y);
       ctx.fillStyle = th.ink;
-      ctx.fillText(it.p.title, x, y);
+      ctx.fillText(it.p.title, at.x, y);
     }
     ctx.globalAlpha = 1;
   }
 
   // A ripple where a page was clicked.
+  // Without the sky's own clock it would hang at its start: it is dropped instead.
+  if (motion?.ripple && !ambient) motion.ripple = null;
   const rp = motion?.ripple;
   if (rp) {
     const k = (t - rp.at) / 900;

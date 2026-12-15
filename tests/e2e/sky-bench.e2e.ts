@@ -107,6 +107,8 @@ test("10,000 pages: the first Sky frame, frames while moving, about 30 a second 
     const idleGaps = idle.slice(1).map((t, i) => t - idle[i]!);
     console.log(`[sky-bench] frames drawn in 2 s with no input: ${idle.length} (interval p50 ${pct(idleGaps, 50).toFixed(1)} ms)`);
     expect(idle.length).toBeLessThanOrEqual(2 * 31 + 3);
+    // The loop was running (else "none with reduced motion" below proves nothing): then reduced motion stops it.
+    expect(idle.length).toBeGreaterThan(20);
     // Reduced motion: no frame at all while nothing changes.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.waitForTimeout(300);

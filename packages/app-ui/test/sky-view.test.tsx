@@ -8,9 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryLayerProps } from "../src/board/BoardView.tsx";
 import type { MemoryCard, MentionString } from "../src/board/memory-model.ts";
 import type { GraphLink } from "../src/board/model.ts";
-import { fitScale, toScreen } from "../src/board/sky-draw.ts";
-import { skyLayout } from "../src/board/sky-model.ts";
-import { frameDue, IDLE_FRAME_MS, skyAnimates, SkyView, STILL_MS, type SkyPage } from "../src/board/SkyView.tsx";
+import { fitScale, MOON_R, toScreen } from "../src/board/sky-draw.ts";
+import { SKY, skyLayout } from "../src/board/sky-model.ts";
+import { cardPlace, frameDue, frameWithMoon, HOVER_GRACE_MS, IDLE_FRAME_MS, skyAnimates, SkyView, STILL_MS, type SkyPage } from "../src/board/SkyView.tsx";
 
 const NOW = new Date(2026, 11, 15, 12).getTime();
 const DAY = 86_400_000;
@@ -375,7 +375,9 @@ describe("SkyView", () => {
     const { region } = setup({ memories });
     expect(stars(region).length).toBe(400);
     expect(stars(region).filter((b) => b.dataset.kind === "star")).toHaveLength(4); // pages first
-    expect(screen.getByText(/414 pages and memories in view, 400 have buttons/)).toBeTruthy();
+    // For screen readers; the eyes get the short line under the sky.
+    expect(screen.getByText(/414 pages and memories in view, 400 have buttons/).classList.contains("sr-only")).toBe(true);
+    expect(screen.getByText(/Today is at the Moon/).classList.contains("sr-only")).toBe(false);
     const last = stars(region).find((b) => b.dataset.kind === "memory")!;
     act(() => last.focus());
     expect(stars(region).some((b) => b.dataset.path === last.dataset.path)).toBe(true);
@@ -502,6 +504,68 @@ describe("SkyView", () => {
     expect(card()).toBeNull();
     fireEvent.pointerMove(region, { clientX: p.x + 1, clientY: p.y });
     expect(card()).toBeNull();
+  });
+
+  it("the pointer preview can be reached: it stays put a moment after the star, while the pointer is on it, then goes (WCAG 1.4.13)", async () => {
+    const { region } = setup();
+    const card = () => region.querySelector<HTMLElement>(".board-sky-card");
+    const fit = fitScale(1200, 800);
+    const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Old/Archive.md")!;
+    const p = toScreen({ x: 0, y: 0, s: fit }, { w: 1200, h: 800, fit }, at.x, at.y);
+    fireEvent.pointerMove(region, { clientX: p.x, clientY: p.y });
+    const placed = card()!.style.cssText;
+    expect(card()!.querySelector("h3")!.textContent).toBe("Archive");
+    // Off the star, toward the card: it stays where it was, and stays while the pointer is on it.
+    fireEvent.pointerMove(region, { clientX: p.x + 40, clientY: p.y + 40 });
+    expect(card()?.style.cssText).toBe(placed);
+    fireEvent.pointerEnter(card()!);
+    await frames(HOVER_GRACE_MS + 200);
+    expect(card()?.style.cssText).toBe(placed);
+    // Off the card (and on no star): it goes after the grace.
+    fireEvent.pointerLeave(card()!);
+    expect(card()).not.toBeNull();
+    await frames(HOVER_GRACE_MS + 200);
+    expect(card()).toBeNull();
+    // Leaving the star for empty sky without reaching the card: gone after the grace too.
+    fireEvent.pointerMove(region, { clientX: p.x, clientY: p.y });
+    expect(card()).not.toBeNull();
+    fireEvent.pointerMove(region, { clientX: 2, clientY: 2 });
+    await frames(HOVER_GRACE_MS + 200);
+    expect(card()).toBeNull();
+  });
+
+  it("a constellation's preview goes outside the band, clear of the names; a star's beside the pointer", () => {
+    const view = { w: 1440, h: 860 };
+    const fit = fitScale(view.w, view.h);
+    const band = { x: 720, y: 430, r0: SKY.BAND0 * fit, r1: SKY.BAND1 * fit };
+    const card = { w: 240, h: 170 };
+    for (const am of [-0.4, 0.5, 2.6, -2.2]) {
+      const pointer = { x: band.x + Math.cos(am) * (band.r0 + band.r1) / 2, y: band.y + Math.sin(am) * (band.r0 + band.r1) / 2 };
+      const { left, top } = cardPlace(pointer, view, card, band, am);
+      // Wholly outside the band, or (a name at the top, with no room above it) wholly inside it.
+      const near = Math.hypot(Math.max(left, Math.min(band.x, left + card.w)) - band.x, Math.max(top, Math.min(band.y, top + card.h)) - band.y);
+      const far = Math.max(...[left, left + card.w].flatMap((x) => [top, top + card.h].map((y) => Math.hypot(x - band.x, y - band.y))));
+      expect(near >= band.r1 + 15 || far <= band.r0 - 8).toBe(true);
+      expect(left).toBeGreaterThanOrEqual(12);
+      expect(left + card.w).toBeLessThanOrEqual(view.w - 12);
+    }
+    expect(cardPlace({ x: 100, y: 100 }, view, card, null)).toEqual({ left: 118, top: 118 });
+  });
+
+  it("the Stars level frames this week's pages with the Moon, its lit edge well inside the view", () => {
+    const view = { w: 1440, h: 860 };
+    const s = 0.45;
+    for (const hub of [{ x: -900, y: -1000 }, { x: 1300, y: 300 }, { x: 0, y: 1400 }])
+      for (const waxing of [true, false]) {
+        const c = frameWithMoon(hub, s, view, waxing);
+        const edge = toScreen({ ...c, s }, { ...view, fit: 0.05 }, waxing ? MOON_R : -MOON_R, 0);
+        expect(edge.x).toBeGreaterThanOrEqual(120 - 0.01);
+        expect(edge.x).toBeLessThanOrEqual(view.w - 120 + 0.01);
+        expect(edge.y).toBeGreaterThanOrEqual(120 - 0.01);
+        expect(edge.y).toBeLessThanOrEqual(view.h - 120 + 0.01);
+        const h = toScreen({ ...c, s }, { ...view, fit: 0.05 }, hub.x, hub.y);
+        expect(h.x > 0 && h.x < view.w && h.y > 0 && h.y < view.h).toBe(true);
+      }
   });
 
   it("Escape closes the preview while its star keeps focus; the next focus move shows it again", () => {
@@ -643,6 +707,109 @@ describe("SkyView", () => {
       const settled = asked(raf);
       await frames(300);
       expect(asked(raf)).toBe(settled);
+    });
+
+    /** The listeners on each media query, so a test can change one (reduced motion turned on, say). */
+    const mediaListeners = () => {
+      const live = new Map<string, Set<() => void>>();
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        get matches() {
+          return reduced && query.includes("reduce");
+        },
+        media: query,
+        addEventListener: (_: string, f: () => void) => void (live.get(query) ?? live.set(query, new Set()).get(query)!).add(f),
+        removeEventListener: (_: string, f: () => void) => void live.get(query)?.delete(f),
+      }));
+      return (match: string) => [...live].filter(([q]) => q.includes(match)).forEach(([, fs]) => fs.forEach((f) => act(() => f())));
+    };
+
+    it("stops when the sky scrolls out of view and starts again when it comes back (IntersectionObserver)", async () => {
+      reduced = false;
+      windowFocused = true;
+      // A stand-in observer: it reports only on the elements it was asked to observe, as a real one does.
+      const watched: { cb: (entries: { isIntersecting: boolean }[]) => void; els: Element[] }[] = [];
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          w: (typeof watched)[number];
+          constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
+            this.w = { cb, els: [] };
+            watched.push(this.w);
+          }
+          observe(el: Element) {
+            this.w.els.push(el);
+          }
+          disconnect() {
+            this.w.els = [];
+          }
+        },
+      );
+      const raf = vi.spyOn(window, "requestAnimationFrame");
+      const { region } = setup();
+      const scroll = (on: boolean) => act(() => watched.filter((w) => w.els.includes(region)).forEach((w) => w.cb([{ isIntersecting: on }])));
+      fireEvent.keyDown(region, { key: "-" }); // ends the intro: only the sky's own motion asks for frames
+      await frames(800);
+      expect(await keepsGoing(raf)).toBe(true);
+      scroll(false);
+      await frames(60);
+      const out = asked(raf);
+      await frames(200);
+      expect(asked(raf)).toBe(out);
+      scroll(true);
+      expect(await keepsGoing(raf)).toBe(true);
+    });
+
+    it("stops a running loop when reduced motion is turned on", async () => {
+      reduced = false;
+      windowFocused = true;
+      const fire = mediaListeners();
+      const raf = vi.spyOn(window, "requestAnimationFrame");
+      const { region } = setup();
+      fireEvent.keyDown(region, { key: "-" });
+      await frames(800);
+      expect(await keepsGoing(raf)).toBe(true);
+      reduced = true;
+      fire("reduce");
+      await frames(60);
+      const settled = asked(raf);
+      await frames(300);
+      expect(asked(raf)).toBe(settled);
+    });
+
+    it("stops while the document is hidden, focused or not", async () => {
+      reduced = false;
+      windowFocused = true;
+      const raf = vi.spyOn(window, "requestAnimationFrame");
+      const { region } = setup();
+      fireEvent.keyDown(region, { key: "-" });
+      await frames(800);
+      expect(await keepsGoing(raf)).toBe(true);
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      fireEvent(document, new Event("visibilitychange"));
+      await frames(60);
+      const hidden = asked(raf);
+      await frames(200);
+      expect(asked(raf)).toBe(hidden);
+    });
+
+    it("reduced motion turned on during the intro puts the camera where the intro ends", async () => {
+      reduced = false;
+      const fire = mediaListeners();
+      const { region } = setup();
+      await frames(120); // the intro is under way: zoomed out
+      const fit = fitScale(1200, 800);
+      const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Old/Archive.md")!;
+      const want = toScreen({ x: 0, y: 0, s: fit }, { w: 1200, h: 800, fit }, at.x, at.y);
+      const centre = () => {
+        const b = region.querySelector<HTMLElement>('[data-path="Old/Archive.md"]')!;
+        return { x: parseFloat(b.style.left) + parseFloat(b.style.width) / 2, y: parseFloat(b.style.top) + parseFloat(b.style.height) / 2 };
+      };
+      expect(Math.abs(centre().x - want.x)).toBeGreaterThan(5);
+      reduced = true;
+      fire("reduce");
+      await frames(60);
+      expect(centre().x).toBeCloseTo(want.x, 0);
+      expect(centre().y).toBeCloseTo(want.y, 0);
     });
 
     it("stops when the view unmounts", async () => {

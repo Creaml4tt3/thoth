@@ -1247,6 +1247,7 @@ export const th: Strings = {
       cardHint: "คลิกหรือกด Enter เพื่อเปิด", // REVIEW
       folderHint: "คลิกเพื่อบินไปที่นั่น", // REVIEW
       mostLinked: "ลิงก์มากที่สุด", // REVIEW
+      legend: "วันนี้อยู่ที่ดวงจันทร์ ดาวยิ่งอยู่ไกล ก็ยิ่งนานแล้วที่คุณไม่ได้แตะหน้านั้น", // REVIEW
       capped: (buttons, inView) => `มี ${count(inView)} หน้าและความจำในมุมมองนี้ มีปุ่ม ${count(buttons)} รายการ เริ่มจากที่ลิงก์มากที่สุด ค้นหาหรือมุมมองรายการเข้าถึงได้ทุกหน้า`, // REVIEW
       opening: (title) => `กำลังเปิด ${title}`, // REVIEW
       stopped: (title) => `หยุดแล้ว ไม่ได้เปิด ${title}`, // REVIEW

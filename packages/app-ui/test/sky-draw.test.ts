@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ellipsize, hubGroups, paintSky, pickAt, readSkyTheme, ringAt, scrollBox, scrollOrder, skyMotion, skyScene, type SkyFrame, type SkyWords } from "../src/board/sky-draw.ts";
+import { ellipsize, FLARE_MS, hubGroups, MAX_FLARES, paintSky, pickAt, readSkyTheme, ringAt, scrollBox, scrollOrder, skyMotion, skyScene, type SkyFrame, type SkyWords } from "../src/board/sky-draw.ts";
 import { skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 
 const star = (path: string, x: number, y: number, degree = 0): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 0, days: 1, degree, band: 1 });
@@ -162,6 +162,51 @@ describe("the sky's own motion", () => {
     expect(names(1)).toContain("Z");
   });
 
+  it("drops a meteor whose link left the scene, with no flare, and takes the link's stars from the scene as it is", () => {
+    const motion = skyMotion();
+    paint(motion.nextMeteor + 1, motion);
+    const m = motion.meteor!;
+    expect(m).not.toBeNull();
+    // The link is deleted (both pages stay): the meteor goes and its page does not flare.
+    const kept = links.filter((l) => !((l.from === m.a.path && l.to === m.b.path) || (l.to === m.a.path && l.from === m.b.path)));
+    const without = skyScene(layout, [], kept, null, new Map());
+    paintSky(recorder().ctx, without, cam, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: m.t0 + 200, moving: true, motion }, words);
+    expect(motion.meteor).toBeNull();
+    paintSky(recorder().ctx, without, cam, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: m.t0 + 1600, moving: true, motion }, words);
+    expect(motion.flares.size).toBe(0);
+  });
+
+  it("puts flares out by time even where no star is drawn, and keeps at most MAX_FLARES", () => {
+    const motion = skyMotion();
+    for (let i = 0; i < 100; i++) motion.flares.set(i % 2 ? "Q/1.md" : `Gone/${i}.md`, 1000);
+    motion.flares.set("Q/2.md", 1000);
+    motion.flares.set("Z/4.md", 1000);
+    // Far from every star: none is drawn, so only the sweep can put them out.
+    const away = { x: 1e6, y: 1e6, s: 0.08 };
+    const at = (time: number) => paintSky(recorder().ctx, scene, away, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time, moving: true, motion }, words);
+    at(1100);
+    expect([...motion.flares.keys()].sort()).toEqual(["Q/1.md", "Q/2.md", "Z/4.md"]); // pages gone have no flare
+    at(1000 + FLARE_MS);
+    expect(motion.flares.size).toBe(0);
+    for (let i = 0; i < 100; i++) motion.flares.set(`Q/${i}.md`, 2000);
+    const many = skyScene({ ...layout, stars: Array.from({ length: 100 }, (_, i) => ({ ...layout.stars[0]!, path: `Q/${i}.md` })) }, [], [], null, new Map());
+    paintSky(recorder().ctx, many, away, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 2001, moving: true, motion }, words);
+    expect(motion.flares.size).toBe(MAX_FLARES);
+    expect(motion.flares.has("Q/99.md")).toBe(true); // the newest stay
+  });
+
+  it("freezes on a frame drawn for the camera alone: no meteor starts and the current page's links are drawn out at once", () => {
+    const motion = skyMotion();
+    const { ctx } = recorder();
+    paintSky(ctx, scene, cam, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: motion.nextMeteor + 1, moving: true, ambient: false, motion }, words);
+    expect(motion.meteor).toBeNull();
+    paintSky(ctx, scene, cam, f, readSkyTheme(null), { hover: null, current: "Q/1.md", hoverFolder: null, intro: 1, now: 0, time: 5000, moving: true, ambient: false, motion }, words);
+    expect(5000 - motion.focusAt).toBeGreaterThanOrEqual(500);
+    motion.ripple = { path: "Q/1.md", at: 5000 };
+    paintSky(ctx, scene, cam, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 5000, moving: true, ambient: false, motion }, words);
+    expect(motion.ripple).toBeNull();
+  });
+
   it("finds the time ring under the pointer, and none far from every ring", () => {
     const whole = { x: 0, y: 0, s: f.fit };
     const week = layout.rings.findIndex((r) => r.key === "week");
@@ -224,5 +269,101 @@ describe("ellipsize without Intl.Segmenter", () => {
       if (out) expect(prefixes).toContain(out);
     }
     expect(draw.ellipsize(ctx, "เกรงใจ", 25)).toBe("…");
+  });
+});
+
+/** A 2D context that draws nothing and records what a frame asks for: fills, ring strokes, and text with its place. */
+function counter() {
+  const out = { fills: 0, dottedRim: [] as string[], texts: [] as { text: string; x: number; y: number; font: string }[] };
+  let dash: number[] = [];
+  const noop = () => undefined;
+  const t: Record<string | symbol, unknown> = {};
+  const ctx = new Proxy(t, {
+    get(_, k) {
+      if (k in t) return t[k];
+      if (k === "fill") return () => void out.fills++;
+      if (k === "setLineDash") return (d: number[]) => void (dash = d);
+      if (k === "stroke") return () => void (dash.join() === "1,5" && out.dottedRim.push(String(t.strokeStyle)));
+      if (k === "fillText") return (text: string, x: number, y: number) => void out.texts.push({ text, x, y, font: String(t.font) });
+      if (k === "measureText") return (text: string) => ({ width: 7 * text.length });
+      if (k === "createRadialGradient" || k === "createLinearGradient") return () => ({ addColorStop: noop });
+      if (k === "createPattern") return () => null;
+      return noop;
+    },
+    set(_, k, v) {
+      t[k] = v;
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  return { ctx, out };
+}
+
+describe("paint costs and placement", () => {
+  const DAY = 86_400_000;
+  const words2: SkyWords = { rings: { today: "Today", week: "Week", month: "Month", quarter: "Quarter", year: "Year", older: "Older" }, today: "Today", phases: Array(8).fill("Moon"), pages: (n) => `${n} pages`, top: "Top", links: (n) => `${n} links` };
+  const th = readSkyTheme(null);
+
+  it("during the intro, only stars near the wavefront are drawn one by one; those behind it are batched again", () => {
+    const now = 2000 * DAY;
+    const pages = Array.from({ length: 3000 }, (_, i) => ({ path: `F${i % 6}/${i}.md`, title: `${i}`, tags: [], excerpt: "", modifiedMs: now - (i % 1500) * DAY }));
+    const layout = skyLayout(pages, [], now);
+    const scene = skyScene(layout, [], [], null, new Map());
+    const f: SkyFrame = { w: 1200, h: 800, fit: 0.05 };
+    const { ctx, out } = counter();
+    // The light is past most of the sky (but not the band yet): almost every star is behind it.
+    paintSky(ctx, scene, { x: 0, y: 0, s: f.fit }, f, th, { hover: null, current: null, hoverFolder: null, intro: 0.6, now, time: 0 }, words2);
+    const reached = layout.stars.filter((s) => s.rad <= 900 * 0.6 + (6820 - 900 * 0.6) * 0.86).length;
+    expect(reached).toBeGreaterThan(2000);
+    expect(out.fills).toBeLessThan(reached / 3);
+  });
+
+  it("lights a time ring only where the pointer is on it by the same test that asks for a frame (none just beside it)", () => {
+    const now = 400 * DAY;
+    const pages = Array.from({ length: 40 }, (_, i) => ({ path: `F/${i}.md`, title: `${i}`, tags: [], excerpt: "", modifiedMs: now - i * 10 * DAY }));
+    const layout = skyLayout(pages, [], now);
+    const scene = skyScene(layout, [], [], null, new Map());
+    const f: SkyFrame = { w: 1200, h: 800, fit: 0.05 };
+    const cam = { x: 0, y: 0, s: f.fit };
+    const week = layout.rings.find((r) => r.key === "week")!;
+    const lit = (dr: number) => {
+      const { ctx, out } = counter();
+      const pointer = { x: f.w / 2 + (week.radius + dr) * cam.s, y: f.h / 2 };
+      paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now, time: 0, pointer }, words2);
+      return { brighter: out.dottedRim.filter((c) => c === th.rim).length, asks: ringAt(layout, cam, f, pointer.x, pointer.y) };
+    };
+    expect(lit(0)).toEqual({ brighter: 1, asks: layout.rings.indexOf(week) });
+    // About 330 units off the ring: its light would fall to a fifth, but no frame is asked there, so it is not lit at all.
+    expect(lit(330)).toEqual({ brighter: 0, asks: -1 });
+  });
+
+  it("never letters a page's name over another star or off the screen; it moves to the star's left or is left out", () => {
+    const st = (path: string, x: number, y: number): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 2000, days: 3, degree: 12, band: 1 });
+    const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+    const s = 0.5;
+    const cam = { x: 0, y: 0, s };
+    // "Blocked" has a star where its name would go on the right; "Edge" sits at the right edge; "Free" has room.
+    const blocked = st("Blocked", -400, -200);
+    const blocker = st("x", -400 + 60 / s, -200);
+    const edge = st("Edge name", (790 - 400) / s, 200);
+    const free = st("Free", 0, 300);
+    const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [blocked, blocker, edge, free] };
+    const scene = skyScene(layout, [], [], null, new Map());
+    const { ctx, out } = counter();
+    paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0 }, words2);
+    const at = (t: string) => out.texts.find((x) => x.text === t);
+    const X = (x: number) => (x - cam.x) * s + f.w / 2;
+    expect(at("Free")!.x).toBeGreaterThan(X(free.x));
+    expect(at("Blocked")!.x).toBeLessThan(X(blocked.x)); // moved to the left of its star
+    const e = at("Edge name");
+    expect(!e || e.x + 7 * "Edge name".length <= f.w).toBe(true);
+    for (const t of out.texts.filter((x) => layout.stars.some((p) => p.title === x.text))) {
+      const w = 7 * t.text.length;
+      for (const p of layout.stars) {
+        if (p.title === t.text) continue;
+        const [px, py] = [X(p.x), (p.y - cam.y) * s + f.h / 2];
+        const r = Math.max(2.2, (13 + 6 * Math.sqrt(p.degree)) * s) + 4;
+        expect(px + r > t.x && px - r < t.x + w && py + r > t.y - 13 && py - r < t.y + 3).toBe(false);
+      }
+    }
   });
 });

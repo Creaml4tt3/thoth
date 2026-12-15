@@ -27,7 +27,7 @@ import { KIND_COLOR, track, type BoardActions, type MemoryLayerProps } from "./B
 import type { MemoryCard } from "./memory-model.ts";
 import { folderColor, type GraphLink } from "./model.ts";
 import { editedAgo, levelOf, levelScale, nearestInDirection, radiusOf, skyLayout, skySearch, SKY, type SkyDirection, type SkyLevel, type SkyStar } from "./sky-model.ts";
-import { fitScale, markPlace, paintSky, pickAt, rankStars, readSkyTheme, ringAt, scrollBox, scrollsAlpha, skyMotion, skyScene, starRadius, starsInView, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
+import { fitScale, markPlace, MOON_R, moonPhase, paintSky, pickAt, rankStars, readSkyTheme, ringAt, scrollBox, scrollsAlpha, skyMotion, skyScene, starRadius, starsInView, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
 
 export interface SkyPage { path: string; title: string; tags: readonly string[]; excerpt: string; modifiedMs: number }
 
@@ -45,6 +45,10 @@ export const frameDue = (time: number, lastPaint: number, busyAt: number): boole
 const FOCUS_MARGIN = 16;
 const HIT = 24;
 const ANNOUNCE_MS = 100;
+/** The pointer preview stays this long after the pointer leaves its star (or the card), so it can be reached (WCAG 1.4.13). */
+export const HOVER_GRACE_MS = 200;
+/** The preview card's largest size, for placing it before it is measured. */
+const CARD_BOX = { w: 320, h: 260 };
 /** jsdom and a region not laid out yet measure 0×0. */
 const FALLBACK = { w: 1200, h: 800 };
 const LEVELS: SkyLevel[] = ["sky", "stars", "scrolls"];
@@ -63,6 +67,65 @@ const stopFlight = (fly: { current: Fly | null }) => {
 };
 const raf = (f: (now: number) => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(f) : (setTimeout(() => f(performance.now()), 16) as unknown as number));
 const unraf = (id: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(id) : clearTimeout(id));
+
+/**
+ * Where the pointer preview goes (left, top): beside the pointer, or for a constellation outside the band by its name,
+ * 16 px past the rim. Never over the band where the names are lettered when a place clear of it fits on screen; else
+ * the first place that fits.
+ */
+export function cardPlace(pointer: { x: number; y: number }, view: { w: number; h: number }, card: { w: number; h: number }, band: { x: number; y: number; r0: number; r1: number } | null, folderAngle?: number): { left: number; top: number } {
+  const { w, h } = card;
+  const m = 12;
+  const clear = (x: number, y: number) => {
+    if (!band) return true;
+    const near = Math.hypot(clamp(band.x, x, x + w) - band.x, clamp(band.y, y, y + h) - band.y);
+    const far = Math.max(...[x, x + w].flatMap((cx) => [y, y + h].map((cy) => Math.hypot(cx - band.x, cy - band.y))));
+    return far < band.r0 - 8 || near > band.r1 + 16 - 0.5;
+  };
+  const fits = (x: number, y: number) => x >= m && y >= m && x + w <= view.w - m && y + h <= view.h - m;
+  const spots: [number, number][] = [];
+  const folder = band && folderAngle !== undefined;
+  if (folder) {
+    // Past the rim by the name; failing that (no room on screen), just inside the band, facing in.
+    const [ux, uy] = [Math.cos(folderAngle), Math.sin(folderAngle)];
+    const at = (r: number, out: number): [number, number] => {
+      const [ax, ay] = [band.x + ux * r, band.y + uy * r];
+      return [Math.abs(ux) < 0.3 ? ax - w / 2 : ux * out > 0 ? ax : ax - w, Math.abs(uy) < 0.3 ? ay - h / 2 : uy * out > 0 ? ay : ay - h];
+    };
+    spots.push(at(band.r1 + 16, 1), at(band.r0 - 8, -1));
+  }
+  const { x: px, y: py } = pointer;
+  spots.push([px + 18, py + 18], [px - w - 18, py + 18], [px + 18, py - h - 18], [px - w - 18, py - h - 18]);
+  const best = spots.find(([x, y]) => fits(x, y) && clear(x, y)) ?? spots.slice(folder ? 2 : 0).find(([x, y]) => fits(x, y));
+  if (best) return { left: best[0], top: best[1] };
+  const x = px + 18 + w > view.w - m ? px - w - 18 : px + 18;
+  return { left: Math.max(m, x), top: Math.min(py + 18, Math.max(m, view.h - h - m)) };
+}
+
+/** The Moon's lit edge stays this far inside the view when a level frames it with this week's pages. */
+const MOON_EDGE = 120;
+/**
+ * Where the camera centres to show `hub` with the Moon beside it, as the prototype frames the Stars: between them,
+ * nearer the hub, then moved so the Moon's lit edge is at least MOON_EDGE px inside the view, the hub shows, and Today if it fits.
+ */
+export function frameWithMoon(hub: { x: number; y: number }, s: number, view: { w: number; h: number }, waxing: boolean): { x: number; y: number } {
+  // Each wish is "this point at least `px` inside the view"; the later ones give way when they cannot all hold.
+  const axis = (half: number, start: number, wishes: [number, number][]) => {
+    let [lo, hi] = [-Infinity, Infinity];
+    for (const [p, px] of wishes) {
+      const r = Math.max(0, half - px / s);
+      const [a, b] = [Math.max(lo, p - r), Math.min(hi, p + r)];
+      if (a <= b) [lo, hi] = [a, b];
+    }
+    return clamp(start, lo, hi);
+  };
+  // The lit edge (east while waxing) first, then the hub, then Today above the Moon.
+  const edge = waxing ? MOON_R : -MOON_R;
+  const today = -(MOON_R + 44 / s);
+  const x = axis(view.w / 2 / s, hub.x * 0.6 + edge * 0.4, [[edge, MOON_EDGE], [hub.x, 60], [0, 60]]);
+  const y = axis(view.h / 2 / s, hub.y * 0.6, [[0, MOON_EDGE], [hub.y, 60], [today, 24]]);
+  return { x, y };
+}
 
 /** The start of today, local time; it changes just after each midnight, so "Today" and "Edited today" follow the clock. */
 export function useToday(): number {
@@ -185,6 +248,8 @@ export function SkyView({
   /** The glide after a drag is let go, in world units per ms. */
   const glide = useRef<{ vx: number; vy: number } | null>(null);
   const motion = useRef(skyMotion());
+  /** The sky's own clock (ms): it runs only while its loop may (skyAnimates), so a frame drawn for the camera alone moves nothing else. */
+  const clock = useRef(0);
   const pointerAt = useRef<{ x: number; y: number } | null>(null);
   const onScreen = useRef(true);
   const focused = useRef(typeof document !== "undefined" && typeof document.hasFocus === "function" ? document.hasFocus() : true);
@@ -205,7 +270,15 @@ export function SkyView({
   const [focusPath, setFocusPath] = useState<string | null>(null);
   /** Escape closed the preview; the next focus move, hover or selection shows it again. Focus stays where it was. */
   const [dismissed, setDismissed] = useState(false);
-  const cardRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const setCard = useRef((el: HTMLElement | null) => void (cardRef.current = el)).current;
+  /** The card's size as last laid out (its largest until then), so it is placed clear of the band. */
+  const [cardSize, setCardSize] = useState(CARD_BOX);
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!el || !el.offsetWidth || !el.offsetHeight) return;
+    setCardSize((c) => (c.w === el.offsetWidth && c.h === el.offsetHeight ? c : { w: el.offsetWidth, h: el.offsetHeight }));
+  });
   /** Focus left the button and the card both: hover may lead the card again. */
   const onFocusOut = (e: { relatedTarget: EventTarget | null }) => {
     const to = e.relatedTarget instanceof Node ? e.relatedTarget : null;
@@ -236,6 +309,7 @@ export function SkyView({
     const sFit = L.frame.fit;
     const dt = Math.min(50, last.current ? time - last.current : 16);
     last.current = time;
+    if (anim) clock.current += dt;
     let more = false;
     if (intro.current.p < 1) {
       if (intro.current.t0 < 0) intro.current.t0 = time;
@@ -280,8 +354,7 @@ export function SkyView({
     const g = ctx.current;
     if (g && canvas.current) {
       g.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-      const moving = !reduced.current;
-      paintSky(g, L.scene, c, L.frame, L.theme, { hover: L.hover, current: L.current, hoverFolder: L.hoverFolder, intro: intro.current.p, now: L.now, time: moving ? time : 0, moving, pointer: pointerAt.current, motion: motion.current }, L.words);
+      paintSky(g, L.scene, c, L.frame, L.theme, { hover: L.hover, current: L.current, hoverFolder: L.hoverFolder, intro: intro.current.p, now: L.now, time: clock.current, moving: !reduced.current, ambient: anim, pointer: pointerAt.current, motion: motion.current }, L.words);
     }
     setView((v) => (v.x === c.x && v.y === c.y && v.s === c.s ? v : { ...c }));
     L.onDraw?.();
@@ -341,6 +414,8 @@ export function SkyView({
       reduced.current = motionOff();
       if (!reduced.current) return void (animates() && schedule());
       glide.current = null;
+      // Mid-intro: the camera goes to where the intro ends, as when reduced motion is on from the start.
+      if (intro.current.p < 1) Object.assign(cam.current, { x: 0, y: 0, s: live.current.frame.fit });
       intro.current.p = 1;
       const f = fly.current;
       if (f) (Object.assign(cam.current, f.to), (fly.current = null), f.done?.());
@@ -467,7 +542,7 @@ export function SkyView({
   /** Flies to a page or memory, then opens it; reduced motion opens it at once. */
   const go = (path: string) => {
     const at = placeOf(path);
-    motion.current.ripple = { path, at: performance.now() };
+    motion.current.ripple = { path, at: clock.current };
     setSelected(path);
     setDismissed(false);
     announce(ts.opening(titleOf(path)));
@@ -486,6 +561,7 @@ export function SkyView({
       if (pending.current) unraf(pending.current);
       pending.current = 0;
       clearTimeout(statusTimer.current);
+      clearTimeout(grace.current);
     };
   }, []);
   const local = (e: { clientX: number; clientY: number }) => {
@@ -515,6 +591,7 @@ export function SkyView({
         const now = performance.now();
         const dtm = now - vel.t;
         if (dtm > 0) Object.assign(vel, { x: lerp(vel.x, (cam.current.x - vel.cx) / dtm, 0.5), y: lerp(vel.y, (cam.current.y - vel.cy) / dtm, 0.5), t: now, cx: cam.current.x, cy: cam.current.y });
+        keepHover();
         setHover(null);
         requestDraw();
       },
@@ -545,24 +622,57 @@ export function SkyView({
   };
   const latest = useRef({ clickAt });
   latest.current.clickAt = clickAt;
+  // The preview is hoverable (WCAG 1.4.13): leaving a star or memory, the pointer has a moment to reach the card, which
+  // then stays put while the pointer is on it; once on neither, what is under the pointer then (empty sky, or the
+  // constellation around the star) takes over.
+  const grace = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const overCard = useRef(false);
+  /** What hovering shows once the grace runs out. */
+  const after = useRef<{ hit: SkyHit | null; at: { x: number; y: number } | null }>({ hit: null, at: null });
+  const keepHover = () => {
+    clearTimeout(grace.current);
+    grace.current = undefined;
+  };
+  const showHover = (hit: SkyHit | null, at: { x: number; y: number } | null) => {
+    keepHover();
+    if (hit && hitKey(hit) !== hitKey(hoverNow.current)) setDismissed(false);
+    setHover((h) => (hitKey(h) === hitKey(hit) ? h : hit));
+    setPointer(hit ? at : null);
+  };
+  const leaveSoon = (hit: SkyHit | null = null, at: { x: number; y: number } | null = null) => {
+    after.current = { hit, at };
+    if (grace.current !== undefined || torn.current) return;
+    grace.current = setTimeout(() => {
+      grace.current = undefined;
+      if (!overCard.current) showHover(after.current.hit, after.current.at);
+    }, HOVER_GRACE_MS);
+  };
+  const hoverNow = useRef<SkyHit | null>(null);
+  hoverNow.current = hover;
+  /** The ring last asked a frame for under the pointer: a frame is asked whenever it changes, to none as well. */
+  const ringUnder = useRef(-1);
+  const pointRing = (p: { x: number; y: number } | null) => {
+    pointerAt.current = p;
+    const ring = p ? ringAt(layout, cam.current, frame, p.x, p.y) : -1;
+    if (ring !== ringUnder.current) (ringUnder.current = ring), requestDraw();
+  };
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (dragging.current) return;
+    if (e.target instanceof Node && cardRef.current?.contains(e.target)) return;
     const p = local(e);
     // The ring under the pointer brightens: a frame only when that ring changes (the loop draws the rest).
-    const before = pointerAt.current ? ringAt(layout, cam.current, frame, pointerAt.current.x, pointerAt.current.y) : -1;
-    pointerAt.current = p;
-    if (ringAt(layout, cam.current, frame, p.x, p.y) !== before) requestDraw();
+    pointRing(p);
     const hit = pickAt(scene, cam.current, frame, p.x, p.y, current);
-    if (hit && hitKey(hit) !== hitKey(hover)) setDismissed(false);
-    setHover((h) => (hitKey(h) === hitKey(hit) ? h : hit));
-    setPointer(hit ? p : null);
+    // From a star or memory to anything else (empty sky, its constellation): the card waits a moment where it is.
+    const fromItem = hover !== null && hover.kind !== "folder";
+    if (fromItem && (!hit || hit.kind === "folder")) return leaveSoon(hit, p);
+    showHover(hit, p);
   };
   const onPointerLeave = () => {
     if (dragging.current) return;
-    if (pointerAt.current && ringAt(layout, cam.current, frame, pointerAt.current.x, pointerAt.current.y) >= 0) requestDraw();
-    pointerAt.current = null;
-    setHover(null);
-    setPointer(null);
+    pointRing(null);
+    requestDraw();
+    leaveSoon();
   };
   // The wheel needs a non-passive listener so it zooms the sky, not the window.
   useEffect(() => {
@@ -638,6 +748,13 @@ export function SkyView({
     out.sort((a, b) => a.y - b.y || a.x - b.x);
     return { items: out, inView };
   }, [ranked, marks, view, size.w, size.h, fit, selected, hoverPath, focusPath, cardsOn, cardOf, info, now, ts]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The line under the sky goes where fewest stars or scrolls are under it: the middle unless a side is clearer.
+  const hintAt = useMemo(() => {
+    const [w, y0] = [Math.min(420, size.w / 3), size.h - 56];
+    const slots = { center: (size.w - w) / 2, start: 24, end: size.w - 24 - w } as const;
+    const under = (x0: number) => items.filter((it) => it.box.y1 > y0 && it.box.x1 > x0 && it.box.x0 < x0 + w).length;
+    return (["center", "start", "end"] as const).reduce((best, k) => (under(slots[k]) < under(slots[best]) ? k : best), "center" as "center" | "start" | "end");
+  }, [items, size.w, size.h]);
   const tabStop = items.find((i) => i.path === selected)?.path ?? items[0]?.path;
   const layer = useRef<HTMLDivElement>(null);
   const focusItem = (path: string) => {
@@ -736,13 +853,19 @@ export function SkyView({
   const cardMemory = cardPath ? cardOf.get(cardPath) : undefined;
   // Beside the pointer while hovering, else at the top right of the sky.
   const placeCard = (): CSSProperties => {
-    if (following && pointer) {
-      const [w, h] = [320, 240];
-      const x = pointer.x + 18 + w > size.w - 12 ? pointer.x - w - 18 : pointer.x + 18;
-      const y = Math.min(pointer.y + 18, Math.max(12, size.h - h - 12));
-      return { left: Math.max(12, x), top: y };
-    }
-    return { right: 16, top: 16 };
+    if (!following || !pointer) return { right: 16, top: 16 };
+    const centre = toScreen(view, frame, 0, 0);
+    const band = view.s < fit * 3.6 ? { x: centre.x, y: centre.y, r0: SKY.BAND0 * view.s, r1: SKY.BAND1 * view.s } : null;
+    return cardPlace(pointer, size, cardSize, band, shownFolder?.am);
+  };
+  /** The pointer reached the card: it stays; it goes once the pointer has left it (and is on no star) for a moment. */
+  const hoverable = {
+    ref: setCard,
+    "data-hover": following || undefined,
+    onPointerEnter: () => ((overCard.current = true), keepHover()),
+    onPointerLeave: () => ((overCard.current = false), leaveSoon()),
+    onPointerMove: (e: ReactPointerEvent) => e.stopPropagation(),
+    onPointerDown: (e: ReactPointerEvent) => e.stopPropagation(),
   };
   let card: ReactNode = null;
   if (cardStar) {
@@ -750,7 +873,7 @@ export function SkyView({
     const linked = scene.neighbours.get(cardStar.path) ?? [];
     card = (
       // The focused star's button already says all of this: the card is for the eyes.
-      <aside className="board-sky-card" aria-hidden="true" style={placeCard()}>
+      <aside className="board-sky-card" aria-hidden="true" style={placeCard()} {...hoverable}>
         <p className="board-sky-where"><span className="board-sky-dot" style={dot(cardStar.path)} />{folderName(cardStar)}</p>
         <h3>{cardStar.title}</h3>
         {p?.excerpt && <p className="board-sky-excerpt">{p.excerpt}</p>}
@@ -770,13 +893,12 @@ export function SkyView({
     const mentions = memories.dotted.filter((d) => d.from === cardMemory.path);
     card = (
       <div
-        ref={cardRef}
+        {...hoverable}
         className="board-sky-card"
         role="group"
         data-fixed={!following || undefined}
         aria-label={cardLabel(cardMemory)}
         style={placeCard()}
-        onPointerDown={(e) => e.stopPropagation()}
         onBlur={onFocusOut}
         // Escape in the card goes back to its mark (the sky's Escape would close the card under the focus).
         onKeyDown={(e) => {
@@ -812,7 +934,7 @@ export function SkyView({
   } else if (shownFolder) {
     const top = scene.stars.filter((s) => s.folder === shownFolder.name).sort((a, b) => b.degree - a.degree).slice(0, 3);
     card = (
-      <aside className="board-sky-card" aria-hidden="true" style={placeCard()}>
+      <aside className="board-sky-card" aria-hidden="true" style={placeCard()} {...hoverable}>
         <p className="board-sky-where"><span className="board-sky-dot" style={{ background: `var(--thoth-text-${scene.folderColor.get(shownFolder.name) ?? "gray"}, var(--thoth-ink-secondary))` }} />{ts.pages(scene.counts.get(shownFolder.name) ?? 0)}</p>
         <h3>{shownFolder.name || ts.top}</h3>
         {top.length > 0 && (
@@ -878,12 +1000,19 @@ export function SkyView({
               onClick={() => {
                 if (l === "sky") return fitAll();
                 const c = cam.current;
+                const to = levelScale(l, fit);
+                const nearest = (at: { x: number; y: number }) => scene.stars.reduce<SkyStar | undefined>((a, s) => (!a || Math.hypot(s.x - at.x, s.y - at.y) < Math.hypot(a.x - at.x, a.y - at.y) ? s : a), undefined);
+                const chosen = selected ? scene.byPath.get(selected) : undefined;
                 // From the middle, the levels head for this week's pages in the biggest constellation, not into the Moon
                 // (nor into the empty gap at the top, where the ring names go).
                 const big = layout.folders.reduce<(typeof layout.folders)[number] | undefined>((a, f) => (!a || (scene.counts.get(f.name) ?? 0) > (scene.counts.get(a.name) ?? 0) ? f : a), undefined);
-                const at = Math.hypot(c.x, c.y) > SKY.R0 + 400 || !big ? c : { x: Math.cos(big.am) * radiusOf(4), y: Math.sin(big.am) * radiusOf(4) };
-                const target = (selected ? scene.byPath.get(selected) : undefined) ?? scene.stars.reduce<SkyStar | undefined>((a, s) => (!a || Math.hypot(s.x - at.x, s.y - at.y) < Math.hypot(a.x - at.x, a.y - at.y) ? s : a), undefined);
-                flyTo(target?.x ?? c.x, target?.y ?? c.y, levelScale(l, fit));
+                if (chosen || Math.hypot(c.x, c.y) > SKY.R0 + 400 || !big) {
+                  const target = chosen ?? nearest(c);
+                  return flyTo(target?.x ?? c.x, target?.y ?? c.y, to);
+                }
+                const hub = nearest({ x: Math.cos(big.am) * radiusOf(4), y: Math.sin(big.am) * radiusOf(4) });
+                const at = frameWithMoon(hub ?? { x: 0, y: 0 }, to, size, moonPhase(now).waxing);
+                flyTo(at.x, at.y, to);
               }}
             >
               {ts.level[l]}
@@ -932,9 +1061,11 @@ export function SkyView({
           {card}
         </div>
         {empty && <p className="board-empty">{empty}</p>}
-        <div className="board-hint">
+        {/* A short line for the eyes; how many of the stars in view have buttons is for screen readers. */}
+        <div className="board-hint" data-place={hintAt}>
           <span className="board-status" role="status">{status}</span>
-          {!status && inView > SKY_BUTTONS && <span>{ts.capped(SKY_BUTTONS, inView)}</span>}
+          {!status && <span className="board-sky-legend">{ts.legend}</span>}
+          {inView > SKY_BUTTONS && <span className="sr-only">{ts.capped(SKY_BUTTONS, inView)}</span>}
         </div>
       </div>
     </div>
