@@ -44,19 +44,25 @@ or the List view.
 - **Hover and focus show a card:** folder, title, first line, tags, links, "Edited 3 days ago", and the most linked
   pages it links with. Click, or Enter on a focused star, flies to the page and opens it. Cmd/Ctrl+Enter or
   Cmd/Ctrl+click opens it in a new tab, as on the desk.
-- **Filters** (date: any, today, this week, this month, this year, older; tag; folder) dim what does not match and
-  take it out of the DOM layer and the search. The folder filter keeps the Overview's meaning: the folder and every
-  page below it, at any depth.
+- **Filters** (date: any, today, this week, this month, this year, older; tag; folder) hide what does not match: it
+  is not drawn, has no button and is not found by the search. The layout is made from every page, so a filter never
+  moves a star. The folder filter keeps the Overview's meaning: the folder and every page below it, at any depth. The
+  same filters apply to the Notes and List views.
 - **Search** is a combobox over titles (and paths), case-insensitive, Thai included: titles that start with the query
   first, then the most linked, then the most recent, seven at most. Arrow keys move through the results, Enter flies
   to the page and opens it, Escape clears. `/` focuses it from the Sky.
 
 ## 3. Views: Sky, Notes and List
 
-The Overview gets a three-way switch in its bar: **Sky** (the default), **Notes** (the existing desk BoardView, as it
-is today) and **List** (BoardView's List view: every page and its links as a plain list, memories grouped by kind).
-The choice is remembered per Space for the session, in a module-level map keyed by the Space's root, like the
-Memories toggle. User boards (`.canvas` files) have no switch and are unchanged.
+The Overview gets a three-way switch at the end of its bar (a `role="group"` of three toggle buttons with
+`aria-pressed`): **Sky** (the default), **Notes** (the existing desk BoardView, as it is today) and **List**
+(BoardView's List view: every page and its links as a plain list, memories grouped by kind). On the Overview the
+switch stands where BoardView's own "List view" toggle is on a board (BoardView takes a controlled `list` and a
+`listToggle`). The choice is remembered per Space for the session, in a module-level map keyed by the Space's root,
+like the Memories toggle. User boards (`.canvas` files) have no switch and are unchanged.
+
+The desk is laid out (`layoutOverviewAsync`) only once Notes or List shows, or when the Sky has memories to show:
+`placeNear` gives each memory its session place from the desk's positions, and the Notes view uses the same places.
 
 ## 4. Component split
 
@@ -64,9 +70,11 @@ Memories toggle. User boards (`.canvas` files) have no switch and are unchanged.
   stars (path, title, folder, x, y, angle, radius, days, degree, band), folder slices and rings. Helpers:
   `daysSince`, `editedAgo` (bucket keys; the words live in the strings), `skyFilter`, `skySearch`, `levelOf`,
   `levelScale`, `nearestInDirection` (roving arrow keys in screen space), `topFolder`.
-- `packages/app-ui/src/board/sky-draw.ts`: canvas painting only (background, rings, folder band and names, link
-  lines, stars batched by colour, labels, scrolls, the Moon). Takes the layout, a camera and a theme read from CSS
-  tokens; returns hit boxes for the pointer.
+- `packages/app-ui/src/board/sky-draw.ts`: canvas painting only (background and dust, folder glows, rings, folder band
+  and names, constellation lines, the current page's links, stars batched by colour, labels, scrolls, memory marks,
+  the Moon in tonight's phase). `skyScene` builds what a frame needs once per data or filter change; `paintSky` draws
+  a frame from it, a camera and a theme read from the CSS tokens (`readSkyTheme`, read again when `data-theme` or the
+  system scheme changes). Hit testing (`pickAt`, `starRadius`, `scrollBox`) is pure, so it needs no 2D context.
 - `packages/app-ui/src/board/SkyView.tsx`: the React component. One `<canvas>` (`aria-hidden`) under a DOM layer of
   real controls: the search combobox, filters, level buttons, Fit, the view switch, the preview card, and a button
   for each page in view.
@@ -85,10 +93,20 @@ change, and positions are never written.
 
 - The Sky region is `role="application"` with instructions (`aria-describedby`), as BoardView's is: arrow keys move
   between stars, Enter opens, `/` searches, + and - zoom, 0 fits.
-- **A real DOM layer.** The canvas is decoration (`aria-hidden`). Over it, each page in view is a real button placed
-  on its star, with a roving tabindex (one Tab stop; arrow keys go to the nearest star in that direction). Its
-  accessible name holds what its star or scroll shows: title, first line, tags, link count, then when it was edited
-  (WCAG 2.5.3). The layer holds the pages in view only, capped, so the DOM stays small at 10,000 pages.
+- **A real DOM layer.** The canvas is decoration (`aria-hidden`). Over it, each page and memory in view is a real
+  button placed on its star (at least 24 px, a visible focus ring), with a roving tabindex (one Tab stop; arrow keys go
+  to the nearest star in that direction, Home and End to the first and last in reading order). Its accessible name
+  holds what its star or scroll shows: title, first line, tags, link count, then when it was edited, for example
+  "Plan, See Notes., #work, 2 links, edited 3 days ago" (WCAG 2.5.3). The layer holds the pages in view only, at most
+  400 (the selected and hovered first, then the most linked, then the most recent); past that a note says how many
+  are in view and that search and the List view reach every page. Focus on a star pans just enough to show it with a
+  margin (WCAG 2.4.11) and shows its card.
+- **The pointer** is the stage's: the buttons take no pointer events (a click is never counted twice), and the stage
+  hit-tests the last layout (circles at Sky and Stars, boxes at Scrolls, the band for a constellation). A screen
+  reader's press or Space on a button does what Enter does.
+- **The preview card** (hover, else the selected star) shows the folder, title, first line, tags, links, "Edited …",
+  the three most linked pages it links with and "and N more". It is `aria-hidden`: the focused button's name already
+  says the same. A constellation's card shows its name, page count and most linked pages.
 - **Direct open without navigating:** the search combobox (with a listbox of results) opens any page with Enter, and
   the List view lists every page. Neither needs a pan or zoom.
 - Every control is a real `button`, `select` or combobox with a visible label or an accessible name. Announcements go
@@ -101,11 +119,15 @@ change, and positions are never written.
 
 ## 7. Memory layer in the Sky
 
-The Memories toggle stays, on by default per Space for the session. A memory is a small mark near the pages it links
-or mentions (the existing `placeNear` places, mapped onto the sky), with dotted lines for mentions. A memory just
-saved by an agent is fresh (Moon ring for a few seconds); a forgotten one fades out. Its preview card shows the
-memory and a Link button for each mention, through the same `linkMention` path as today. Agent badges, topic areas and
-"Turn into a page" stay in Notes and List, where there is room for them.
+The Memories toggle stays, on by default per Space for the session, and the tag and folder filters apply to the
+memories as before. A memory is a small diamond in its kind's colour (BoardView's `KIND_COLOR`), placed from the Sky's
+own layout beside the page it links or mentions most (on a side hashed from the memory's path), or on a ring just
+outside the Moon when it is about no page. Lines go to the pages it links, dotted to the ones it only mentions. A
+memory just saved by an agent is fresh (a Moon ring, no motion); a forgotten one is drawn faded until it is gone.
+Each mark is a button in the DOM layer named by the card label (`tm.cardLabel`); Enter opens the memory. While it is
+selected, its card (a `role="group"`, not hidden) holds one real "Link <page>" button per mention, through the same
+`linkMention` path as today, so mentions are linked from the keyboard. Known difference: agent badges, the agent
+filter, topic areas and "Turn into a page" stay in Notes and List, where there is room for them.
 
 ## 8. Performance
 
@@ -126,7 +148,11 @@ memory and a Link button for each mention, through the same `linkMention` path a
 - Removing the desk Overview (Notes): a later decision after people have used the Sky.
 - A WebGL layer (glow on every star at 10,000).
 - Stepping through a page's links with `[` and `]`.
-- Meteors and ambient motion beyond the fly and a short intro.
+- Ambient motion: meteors along links, breathing of today's stars, the far sky's slow turn, the intro's light running
+  outward, links drawing out and light running along them, drag inertia, the ring under the pointer brightening. Each
+  needs frames while the sky is otherwise still, against redraw on demand; the Sky has a 1.4 s intro (the Moon rises,
+  the camera eases in) and flights only.
+- The prototype's painted Milky Way band (it needs the canvas `filter` blur, which older WKWebView lacks).
 - The Sky for user boards, and in shared workspaces or the web app (no link index there, ADR-0056 rule 8).
 
 ## 10. Open questions

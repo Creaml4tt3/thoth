@@ -85,7 +85,7 @@ const RINGS: [SkyRingKey, number][] = [["today", 0], ["week", 7], ["month", 30],
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** FNV-1a over UTF-16 units with murmur3's finaliser (FNV alone puts short names like "A" and "B" side by side), in [0, 1). */
-function hash01(s: string, seed = 0x811c9dc5): number {
+export function hash01(s: string, seed = 0x811c9dc5): number {
   let h = seed >>> 0;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);

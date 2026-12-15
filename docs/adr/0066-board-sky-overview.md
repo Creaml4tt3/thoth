@@ -33,13 +33,16 @@ ADR-0056's own alternatives noted that a canvas is not accessible without a para
 4. **A real DOM layer is required.** Every control is a real button, select or combobox. Each page in view is a real,
    focusable button on its star (roving tabindex, arrow keys to the nearest star in that direction), whose accessible
    name includes what the star or scroll shows: title, first line, tags, link count, edited time (WCAG 2.5.3). The
-   region is `role="application"` with instructions.
+   region is `role="application"` with instructions. The layer holds at most 400 buttons (most linked first) and says
+   so when there are more in view; the pointer is the stage's, which hit-tests the layout without a 2D context.
 5. **Direct open.** A search combobox opens any page with Enter, and the List view lists every page and its links,
    so no page needs a pan or zoom to reach.
 6. **Redraw on demand.** No animation frame loop while idle: a frame is drawn on input, data, theme or size changes,
    and while a flight or the intro runs. Reduced motion (the OS setting or the app's) turns flights into jumps.
 7. **Notes and List stay.** The Overview's bar switches between Sky (default), Notes (ADR-0056's desk, unchanged) and
-   List, remembered per Space for the session. The Memory layer and its Memories toggle keep working in all three.
+   List, remembered per Space for the session. The Memory layer and its Memories toggle keep working in all three: in
+   the Sky a memory is a focusable mark beside its page, whose card links its mentions; agent badges, topic areas and
+   "Turn into a page" stay in Notes and List.
 8. **Look:** Papyrus Black (ADR-0053): warm ink-black night, papyrus paper by day, cream ink, folder colours from
    ADR-0037, Moon orange only for what is current. Inter and Noto Sans Thai only, no serif, no italics.
 

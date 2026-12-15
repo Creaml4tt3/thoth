@@ -1351,6 +1351,47 @@ export const en = {
     addNoteList: "Pages not on this board",
     deleteBoard: (trash: string) => `This board moves to the ${trash}. The pages on it stay. You can put it back from there.`,
     alsoOnBoard: "Also on this board",
+    /** The Overview's Sky (ADR-0066): every page a star, nearer the Moon the more recently it was edited. */
+    sky: {
+      /** The Overview's view switch. */
+      views: "Overview view",
+      sky: "Sky",
+      notes: "Notes",
+      list: "List",
+      instructions:
+        "Each page is a star. Pages edited recently sit near the Moon, and each folder is a constellation. Tab to the stars, use the arrow keys to move between them, Enter to open, Cmd or Ctrl+Enter for a new tab. Press / to search. Plus and minus zoom, 0 shows everything. The List view lists every page.",
+      search: "Find a page",
+      searchPlaceholder: "Find a page (/)",
+      results: "Pages found",
+      noMatch: "No page matches.",
+      levels: "Zoom level",
+      level: { sky: "Sky", stars: "Stars", scrolls: "Scrolls" },
+      fitAll: "Show everything",
+      /** The time rings' names, lettered along each ring. */
+      rings: { today: "Today", week: "A week ago", month: "A month ago", quarter: "Three months ago", year: "A year ago", older: "Older" },
+      phases: ["New Moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full Moon", "Waning gibbous", "Last quarter", "Waning crescent"],
+      pages: (n: number) => plural(n, "page"),
+      links: (n: number) => plural(n, "link"),
+      /** The constellation of the pages at the top of the Space (in no folder). */
+      top: "Top level",
+      ago: (unit: "today" | "yesterday" | "days" | "months" | "years", n: number) =>
+        unit === "today" ? "today" : unit === "yesterday" ? "yesterday" : `${plural(n, unit === "days" ? "day" : unit === "months" ? "month" : "year")} ago`,
+      edited: (ago: string) => `Edited ${ago}`,
+      /** A star's name: what its star or scroll shows (title, first line, tags, links, WCAG 2.5.3), then when it was edited. */
+      starLabel: (title: string, excerpt: string, tags: readonly string[], links: number, ago: string) =>
+        [title, ...(excerpt ? [excerpt] : []), ...(tags.length ? [tags.map((t) => `#${t}`).join(" ")] : []), plural(links, "link"), `edited ${ago}`].join(", "),
+      linkedWith: "Linked with",
+      andMore: (n: number) => `and ${n.toLocaleString()} more`,
+      cardHint: "Click or press Enter to open.",
+      folderHint: "Click to fly there.",
+      mostLinked: "Most linked",
+      /** Shown when the pages in view are more than get a button. */
+      capped: (buttons: number, inView: number) => `${inView.toLocaleString()} pages in view, the ${buttons.toLocaleString()} most linked have buttons. Search or the List view reaches every page.`,
+      opening: (title: string) => `Opening ${title}`,
+      filterDate: "Edited",
+      date: { any: "Any time", today: "Edited today", week: "This week", month: "This month", year: "This year", older: "Older than a year" },
+      emptyFiltered: "No page matches the filters.",
+    },
     /** The Memory layer of the Overview (spec 2026-11-25 §3). */
     memory: {
       kind: { profile: "Profile", preference: "Preference", work: "Work", people: "People", reference: "Reference", note: "Note" },

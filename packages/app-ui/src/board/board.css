@@ -185,3 +185,47 @@
   .board-memory[data-fresh="fly"] { animation: none; }
   .board-memory[data-fading] { transition: none; }
 }
+
+/* Thoth's Sky (ADR-0066): the Overview's default view. The canvas draws; the buttons over it are for the keyboard and
+   screen readers (the stage takes every pointer press, so a click is never counted twice). */
+.board-sky-stage {
+  position: relative; flex: 1; min-height: 0; margin: 0 var(--thoth-space-2) var(--thoth-space-2); overflow: clip; touch-action: none; cursor: grab;
+  border-radius: var(--thoth-radius-lg); box-shadow: inset 0 0 0 1px var(--thoth-border); background: var(--thoth-bg);
+}
+.board-sky-stage[data-pointing] { cursor: pointer; }
+.board-sky-stage:active { cursor: grabbing; }
+.board-sky-stage:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
+.board-sky-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.board-sky-layer { position: absolute; inset: 0; pointer-events: none; }
+.board-sky-star { position: absolute; box-sizing: border-box; min-width: 24px; min-height: 24px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: none; }
+.board-sky-star:focus-visible { outline: 2px solid var(--thoth-moon); outline-offset: 2px; }
+/* The preview card: papyrus paper by day, the ink panel by night, Inter only. */
+.board-sky-card {
+  position: absolute; z-index: 1; box-sizing: border-box; width: max-content; max-width: 320px; padding: 12px 14px; pointer-events: none;
+  border-radius: var(--thoth-radius-md); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); color: var(--thoth-ink-primary); font: 400 13px / 1.45 var(--thoth-font-sans);
+}
+.board-sky-card[data-fixed] { pointer-events: auto; }
+.board-sky-card h3 { margin: 0 0 4px; font: 600 14px / 1.35 var(--thoth-font-sans); overflow-wrap: anywhere; }
+.board-sky-card p { margin: 0; }
+.board-sky-where { display: flex; align-items: center; gap: 7px; margin-bottom: 6px !important; font-size: 12px; color: var(--thoth-ink-secondary); }
+.board-sky-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.board-sky-excerpt { color: var(--thoth-ink-secondary); margin-bottom: 8px !important; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.board-sky-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px !important; }
+.board-sky-tags span { padding: 1px 9px; border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-active); font-size: 12px; }
+.board-sky-meta { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--thoth-ink-secondary); }
+.board-sky-with { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--thoth-border); font-size: 12px; color: var(--thoth-ink-secondary); }
+.board-sky-linked { color: var(--thoth-ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-sky-hint { margin-top: 10px !important; font-size: 12px; color: var(--thoth-moon-ink); }
+.board-sky-mentions { margin: 8px 0 0; padding: 0; list-style: none; }
+/* Search: a combobox in the bar with its results under it. */
+.board-sky-search { position: relative; }
+.board-sky-q { width: 14rem; min-height: var(--thoth-control); border-radius: var(--thoth-radius-pill); padding: 0 var(--thoth-space-3); font: var(--thoth-text-chrome); }
+.board-sky-results { position: absolute; z-index: 2; left: 0; top: calc(100% + 4px); min-width: 100%; width: max-content; max-width: 22rem; margin: 0; padding: 4px; list-style: none; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); font: var(--thoth-text-chrome); color: var(--thoth-ink-primary); }
+.board-sky-results[hidden] { display: none; }
+.board-sky-results li { display: flex; align-items: center; gap: 8px; min-height: var(--thoth-row); padding: 2px 8px; border-radius: var(--thoth-radius-sm); cursor: pointer; }
+.board-sky-results li[aria-selected="true"] { background: var(--thoth-bg-active); }
+.board-sky-results small { margin-inline-start: auto; padding-inline-start: 12px; color: var(--thoth-ink-secondary); }
+.board-sky-option { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-sky-none { position: absolute; left: 0; top: calc(100% + 4px); z-index: 2; margin: 0; padding: 6px 12px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); font: var(--thoth-text-small); color: var(--thoth-ink-secondary); white-space: nowrap; }
+.board-sky-levels, .board-views { display: inline-flex; gap: 2px; }
+.board-sky .board-hint > span:not(.board-status) { white-space: normal; }

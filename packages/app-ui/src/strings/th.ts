@@ -1220,6 +1220,40 @@ export const th: Strings = {
     addNoteList: "หน้าที่ยังไม่อยู่บนบอร์ดนี้", // REVIEW
     deleteBoard: (trash) => `บอร์ดนี้จะย้ายไปที่${trash} หน้าบนบอร์ดยังอยู่ครบ คุณนำบอร์ดกลับมาจากที่นั่นได้`, // REVIEW
     alsoOnBoard: "สิ่งอื่นบนบอร์ดนี้", // REVIEW
+    sky: {
+      views: "มุมมองภาพรวม", // REVIEW
+      sky: "ท้องฟ้า", // REVIEW
+      notes: "โน้ต", // REVIEW
+      list: "รายการ", // REVIEW
+      instructions:
+        "แต่ละหน้าคือดาวหนึ่งดวง หน้าที่แก้ไขล่าสุดอยู่ใกล้ดวงจันทร์ และแต่ละโฟลเดอร์คือกลุ่มดาว กด Tab เพื่อไปที่ดาว ใช้ปุ่มลูกศรเลื่อนไปยังดาวดวงอื่น Enter เพื่อเปิด Cmd หรือ Ctrl+Enter เพื่อเปิดในแท็บใหม่ กด / เพื่อค้นหา บวกและลบใช้ซูม 0 แสดงทั้งหมด มุมมองรายการแสดงทุกหน้า", // REVIEW
+      search: "ค้นหาหน้า", // REVIEW
+      searchPlaceholder: "ค้นหาหน้า (/)", // REVIEW
+      results: "หน้าที่พบ", // REVIEW
+      noMatch: "ไม่มีหน้าที่ตรงกัน", // REVIEW
+      levels: "ระดับการซูม", // REVIEW
+      level: { sky: "ท้องฟ้า", stars: "ดวงดาว", scrolls: "ม้วนกระดาษ" }, // REVIEW
+      fitAll: "แสดงทั้งหมด", // REVIEW
+      rings: { today: "วันนี้", week: "สัปดาห์ก่อน", month: "เดือนก่อน", quarter: "สามเดือนก่อน", year: "ปีก่อน", older: "เก่ากว่านั้น" }, // REVIEW
+      phases: ["จันทร์ดับ", "ข้างขึ้นเสี้ยว", "ข้างขึ้นครึ่งดวง", "ข้างขึ้นค่อนดวง", "จันทร์เต็มดวง", "ข้างแรมค่อนดวง", "ข้างแรมครึ่งดวง", "ข้างแรมเสี้ยว"], // REVIEW
+      pages: (n) => `${count(n)} หน้า`, // REVIEW
+      links: (n) => `ลิงก์ ${count(n)} รายการ`, // REVIEW
+      top: "ระดับบนสุด", // REVIEW
+      ago: (unit, n) => (unit === "today" ? "วันนี้" : unit === "yesterday" ? "เมื่อวาน" : `${count(n)} ${unit === "days" ? "วัน" : unit === "months" ? "เดือน" : "ปี"}ก่อน`), // REVIEW
+      edited: (ago) => `แก้ไข ${ago}`, // REVIEW
+      starLabel: (title, excerpt, tags, links, ago) =>
+        [title, ...(excerpt ? [excerpt] : []), ...(tags.length ? [tags.map((t) => `#${t}`).join(" ")] : []), `ลิงก์ ${count(links)} รายการ`, `แก้ไข ${ago}`].join(", "), // REVIEW
+      linkedWith: "ลิงก์กับ", // REVIEW
+      andMore: (n) => `และอีก ${count(n)} หน้า`, // REVIEW
+      cardHint: "คลิกหรือกด Enter เพื่อเปิด", // REVIEW
+      folderHint: "คลิกเพื่อบินไปที่นั่น", // REVIEW
+      mostLinked: "ลิงก์มากที่สุด", // REVIEW
+      capped: (buttons, inView) => `มี ${count(inView)} หน้าในมุมมองนี้ ${count(buttons)} หน้าที่ลิงก์มากที่สุดมีปุ่ม ค้นหาหรือมุมมองรายการเข้าถึงได้ทุกหน้า`, // REVIEW
+      opening: (title) => `กำลังเปิด ${title}`, // REVIEW
+      filterDate: "แก้ไขเมื่อ", // REVIEW
+      date: { any: "ทุกช่วงเวลา", today: "แก้ไขวันนี้", week: "สัปดาห์นี้", month: "เดือนนี้", year: "ปีนี้", older: "เก่ากว่าหนึ่งปี" }, // REVIEW
+      emptyFiltered: "ไม่มีหน้าที่ตรงกับตัวกรอง", // REVIEW
+    },
     memory: {
       kind: { profile: "โปรไฟล์", preference: "ความชอบ", work: "งาน", people: "คน", reference: "อ้างอิง", note: "โน้ต" }, // REVIEW
       cardLabel: (kind, title, agent, days, stale, past) =>

@@ -1,0 +1,686 @@
+/**
+ * Thoth's Sky (ADR-0066): the Board Overview's default view. Every page is a star around the Moon, nearer the more
+ * recently it was edited; each top-level folder is a constellation (sky-model.ts lays it out, sky-draw.ts paints it).
+ *
+ * - One `<canvas aria-hidden>` draws; over it, inside a `role="application"` region with instructions, every page and
+ *   memory in view is a real button on its star (capped, most linked first), one Tab stop with arrow keys between them.
+ *   Its name says what the star or scroll shows (title, first line, tags, links) and when it was edited (WCAG 2.5.3).
+ *   The search combobox and the List view reach every page without panning or zooming.
+ * - Drag pans, the wheel zooms (a trackpad's two-finger scroll pans, pinch or Ctrl/Cmd zooms), + / - / 0 on the sky.
+ *   A click or Enter flies to the page, then opens it; Cmd/Ctrl opens it in a new tab at once. Reduced motion (or the
+ *   app's setting): no intro and no flight, the page opens at once.
+ * - Frames are drawn on demand: on input, a data or theme change, a resize, and while a flight or the intro runs. No
+ *   animation frame is asked for while the sky is still.
+ * - The Memory layer: each memory is a small mark beside the page it links or mentions most (a ring outside the Moon
+ *   when none), with lines to its pages (dotted for a mention). Focused, its card offers Link for each mention.
+ */
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useStrings } from "../strings/index.ts";
+import { clickOpens } from "../tabs/open-keys.ts";
+import { motionOff } from "../ui/presence.ts";
+import { KIND_COLOR, track, type BoardActions, type MemoryLayerProps } from "./BoardView.tsx";
+import type { MemoryCard } from "./memory-model.ts";
+import { folderColor, type GraphLink } from "./model.ts";
+import { editedAgo, levelOf, levelScale, nearestInDirection, radiusOf, skyLayout, skySearch, SKY, type SkyDirection, type SkyLevel, type SkyStar } from "./sky-model.ts";
+import { fitScale, markPlace, paintSky, pickAt, readSkyTheme, scrollBox, scrollsAlpha, skyScene, starRadius, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
+
+export interface SkyPage { path: string; title: string; tags: readonly string[]; excerpt: string; modifiedMs: number }
+
+/** Buttons in the DOM layer at most: the DOM stays small at 10,000 pages; search and List reach the rest. */
+export const SKY_BUTTONS = 400;
+const MAX_ZOOM = 3;
+const INTRO_MS = 1400;
+const FOCUS_MARGIN = 16;
+const HIT = 24;
+const ANNOUNCE_MS = 100;
+/** jsdom and a region not laid out yet measure 0×0. */
+const FALLBACK = { w: 1200, h: 800 };
+const LEVELS: SkyLevel[] = ["sky", "stars", "scrolls"];
+const ARROWS: Record<string, SkyDirection> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+const easeOut = (t: number) => 1 - (1 - t) ** 3;
+const hitKey = (h: SkyHit | null) => (h ? `${h.kind}:${h.kind === "folder" ? h.name : h.path}` : "");
+const raf = (f: (now: number) => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(f) : (setTimeout(() => f(performance.now()), 16) as unknown as number));
+const unraf = (id: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(id) : clearTimeout(id));
+
+type Fly = { from: SkyCamera; to: SkyCamera; t0: number; dur: number; dip: number; done?: (() => void) | undefined };
+/** A page or memory in the DOM layer, at its place on screen. */
+type Item = { kind: "star" | "memory"; path: string; x: number; y: number; box: { x0: number; y0: number; x1: number; y1: number }; label: string };
+
+export function SkyView({
+  label,
+  pages,
+  links,
+  colors,
+  shown = null,
+  actions,
+  memories,
+  bar,
+  viewSwitch,
+  empty,
+  now: nowProp,
+  onDraw,
+}: {
+  label: string;
+  /** Every page (the sky's layout never moves for a filter). */
+  pages: readonly SkyPage[];
+  links: readonly GraphLink[];
+  colors: Readonly<Record<string, string>>;
+  /** The pages that pass the Overview's filters; null for all. The others are not drawn and have no button. */
+  shown?: ReadonlySet<string> | null;
+  actions: Pick<BoardActions, "open">;
+  memories?: MemoryLayerProps | undefined;
+  /** The caller's part of the top bar (switcher, filters, Memories). */
+  bar?: ReactNode;
+  /** The Sky / Notes / List switch, at the end of the bar. */
+  viewSwitch?: ReactNode;
+  empty?: string | undefined;
+  /** The time the sky is drawn for (tests). */
+  now?: number;
+  /** Called after each frame is drawn (tests count them). */
+  onDraw?: () => void;
+}) {
+  const strings = useStrings();
+  const t = strings.board;
+  const ts = t.sky;
+  const tm = t.memory;
+  const help = useId();
+  const listId = useId();
+
+  // ---------------------------------------------------------------- data
+  const now = useMemo(() => nowProp ?? Date.now(), [pages, links, nowProp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const layout = useMemo(() => skyLayout(pages, links, now), [pages, links, now]);
+  const all = useMemo(() => new Map(layout.stars.map((s) => [s.path, s])), [layout]);
+  const info = useMemo(() => new Map(pages.map((p) => [p.path, p])), [pages]);
+  const cards = memories?.cards;
+  const cardOf = useMemo(() => new Map((cards ?? []).map((c) => [c.path, c])), [cards]);
+  const marks = useMemo((): SkyMark[] => {
+    if (!memories) return [];
+    const visible = (p: string) => all.has(p) && (!shown || shown.has(p));
+    return memories.cards.map((c) => {
+      const linked = memories.links.flatMap((l) => (l.from === c.path ? [l.to] : l.to === c.path ? [l.from] : [])).filter(visible);
+      const dotted = memories.dotted.filter((d) => d.from === c.path && visible(d.to)).map((d) => d.to);
+      const near = [...linked, ...dotted].map((p) => all.get(p)!).sort((a, b) => b.degree - a.degree || (a.path < b.path ? -1 : 1))[0];
+      const at = markPlace(c.path, near);
+      return { path: c.path, ...at, color: KIND_COLOR[c.kind], fresh: !!memories.fresh?.has(c.path), fading: !!memories.fading?.has(c.path), links: linked.map((p) => all.get(p)!), dotted: dotted.map((p) => all.get(p)!) };
+    });
+  }, [memories, all, shown]);
+  const scene = useMemo(() => {
+    const folderColors = new Map(layout.folders.map((f) => [f.name, f.name ? folderColor(`${f.name}/x`, colors) : null]));
+    const withColor = pages.map((p) => ({ path: p.path, excerpt: p.excerpt, tags: p.tags, color: folderColor(p.path, colors) }));
+    return skyScene(layout, withColor, links, shown ? (p) => shown.has(p) : null, folderColors, marks);
+  }, [layout, pages, links, colors, shown, marks]);
+  const words = useMemo((): SkyWords => ({ rings: ts.rings, today: ts.rings.today, phases: ts.phases, pages: ts.pages, top: ts.top, links: ts.links }), [ts]);
+
+  // ---------------------------------------------------------------- the camera and frames
+  const root = useRef<HTMLDivElement>(null);
+  const region = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const [size, setSize] = useState(FALLBACK);
+  const fit = fitScale(size.w, size.h);
+  const frame: SkyFrame = { w: size.w, h: size.h, fit };
+  const reduced = useRef(motionOff());
+  const cam = useRef<SkyCamera>({ x: 0, y: 0, s: reduced.current ? fit : fit * 0.55 });
+  const [view, setView] = useState<SkyCamera>(() => ({ ...cam.current }));
+  const fly = useRef<Fly | null>(null);
+  const zoom = useRef<{ s: number; sx: number; sy: number } | null>(null);
+  const intro = useRef({ t0: -1, p: reduced.current ? 1 : 0 });
+  /** The camera shows the whole sky and should keep doing so when the stage is resized. */
+  const fitted = useRef(true);
+  const dragging = useRef(false);
+  const last = useRef(0);
+  const pending = useRef(0);
+  const [theme, setTheme] = useState(() => readSkyTheme(null));
+
+  const [hover, setHover] = useState<SkyHit | null>(null);
+  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
+  /** The page or memory last focused, clicked or found: its card shows while nothing is hovered. */
+  const [selected, setSelected] = useState<string | null>(null);
+  const [status, setStatus] = useState("");
+  const statusTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const hoverPath = hover && hover.kind !== "folder" ? hover.path : null;
+  const current = hoverPath ?? selected;
+  const live = useRef({ scene, frame, theme, words, hover: hoverPath, current, hoverFolder: hover?.kind === "folder" ? hover.name : null, onDraw, now });
+  live.current = { scene, frame, theme, words, hover: hoverPath, current, hoverFolder: hover?.kind === "folder" ? hover.name : null, onDraw, now };
+
+  const ctx = useRef<CanvasRenderingContext2D | null | undefined>(undefined);
+  const step = (time: number) => {
+    pending.current = 0;
+    const L = live.current;
+    const c = cam.current;
+    const sFit = L.frame.fit;
+    const dt = Math.min(50, last.current ? time - last.current : 16);
+    last.current = time;
+    let more = false;
+    if (intro.current.p < 1) {
+      if (intro.current.t0 < 0) intro.current.t0 = time;
+      intro.current.p = clamp((time - intro.current.t0) / INTRO_MS, 0, 1);
+      if (!fly.current && !zoom.current && !dragging.current) c.s = Math.exp(lerp(Math.log(sFit * 0.55), Math.log(sFit), easeOut(intro.current.p)));
+      more = intro.current.p < 1;
+    }
+    const f = fly.current;
+    if (f) {
+      const k = clamp((time - f.t0) / f.dur, 0, 1);
+      const e = easeInOut(k);
+      c.x = lerp(f.from.x, f.to.x, e);
+      c.y = lerp(f.from.y, f.to.y, e);
+      c.s = Math.exp(lerp(Math.log(f.from.s), Math.log(f.to.s), e) - f.dip * Math.sin(Math.PI * e));
+      if (k >= 1) {
+        fly.current = null;
+        f.done?.();
+      } else more = true;
+    } else if (zoom.current) {
+      const z = zoom.current;
+      const before = toWorld(c, L.frame, z.sx, z.sy);
+      const [ls, lt] = [Math.log(c.s), Math.log(z.s)];
+      const nl = reduced.current ? lt : lerp(ls, lt, 1 - Math.exp(-dt / 85));
+      c.s = Math.exp(nl);
+      const after = toWorld(c, L.frame, z.sx, z.sy);
+      c.x += before.x - after.x;
+      c.y += before.y - after.y;
+      if (Math.abs(nl - lt) < 0.002) zoom.current = null;
+      else more = true;
+    }
+    if (ctx.current === undefined) ctx.current = canvas.current?.getContext("2d") ?? null;
+    const g = ctx.current;
+    if (g && canvas.current) {
+      const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      paintSky(g, L.scene, c, L.frame, L.theme, { hover: L.hover, current: L.current, hoverFolder: L.hoverFolder, intro: intro.current.p, now: L.now }, L.words);
+    }
+    setView((v) => (v.x === c.x && v.y === c.y && v.s === c.s ? v : { ...c }));
+    L.onDraw?.();
+    if (more) requestDraw();
+  };
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  /** At most one frame is pending; none is asked for while nothing moves. */
+  const requestDraw = () => {
+    if (!pending.current) pending.current = raf((time) => stepRef.current(time));
+  };
+  useEffect(() => () => void (pending.current && unraf(pending.current)), []);
+
+  // Measure the stage, and size the canvas to it.
+  useLayoutEffect(() => {
+    const el = region.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      const next = r.width && r.height ? { w: r.width, h: r.height } : FALLBACK;
+      setSize((s) => (s.w === next.w && s.h === next.h ? s : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const c = canvas.current;
+    const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+    if (c) (c.width = Math.round(size.w * dpr)), (c.height = Math.round(size.h * dpr));
+    if (fitted.current && !fly.current) cam.current.s = intro.current.p < 1 ? cam.current.s : fit;
+  }, [size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The theme's tokens, read again when the app's theme or the system's changes.
+  useLayoutEffect(() => {
+    const read = () => setTheme(readSkyTheme(root.current));
+    read();
+    const mo = typeof MutationObserver === "function" ? new MutationObserver(read) : null;
+    mo?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+    const dark = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
+    dark?.addEventListener?.("change", read);
+    const motion = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const onMotion = () => {
+      reduced.current = motionOff();
+      if (!reduced.current) return;
+      intro.current.p = 1;
+      const f = fly.current;
+      if (f) (Object.assign(cam.current, f.to), (fly.current = null), f.done?.());
+      requestDraw();
+    };
+    motion?.addEventListener?.("change", onMotion);
+    return () => {
+      mo?.disconnect();
+      dark?.removeEventListener?.("change", read);
+      motion?.removeEventListener?.("change", onMotion);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Anything drawn changed: one frame.
+  useEffect(requestDraw, [scene, size.w, size.h, theme, hoverPath, current, hover]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => clearTimeout(statusTimer.current), []);
+
+  const sMin = fit * 0.5;
+  const userMoved = () => {
+    fitted.current = false;
+    intro.current.p = 1;
+  };
+  const flyTo = (x: number, y: number, s: number, done?: () => void) => {
+    userMoved();
+    zoom.current = null;
+    const c = cam.current;
+    const to = clamp(s, sMin, MAX_ZOOM);
+    if (reduced.current || motionOff()) {
+      Object.assign(c, { x, y, s: to });
+      fly.current = null;
+      requestDraw();
+      done?.();
+      return;
+    }
+    const dist = Math.hypot(x - c.x, y - c.y);
+    const dip = Math.max(0, Math.log((dist * Math.max(c.s, to)) / size.w)) * 0.5;
+    fly.current = { from: { ...c }, to: { x, y, s: to }, t0: performance.now(), dur: clamp(700 + dist * c.s * 0.4, 800, 1600), dip, done };
+    requestDraw();
+  };
+  const fitAll = () => {
+    flyTo(0, 0, fit);
+    fitted.current = true;
+  };
+  const zoomBy = (factor: number) => {
+    userMoved();
+    fly.current = null;
+    zoom.current = { s: clamp((zoom.current?.s ?? cam.current.s) * factor, sMin, MAX_ZOOM), sx: size.w / 2, sy: size.h / 2 };
+    requestDraw();
+  };
+  const announce = (text: string) => {
+    clearTimeout(statusTimer.current);
+    setStatus("");
+    statusTimer.current = setTimeout(() => setStatus(text), ANNOUNCE_MS);
+  };
+  const placeOf = (path: string): { x: number; y: number } | undefined => scene.byPath.get(path) ?? marks.find((m) => m.path === path);
+  const titleOf = (path: string) => all.get(path)?.title ?? cardOf.get(path)?.title ?? path;
+  /** Flies to a page or memory, then opens it; reduced motion opens it at once. */
+  const go = (path: string) => {
+    const at = placeOf(path);
+    setSelected(path);
+    announce(ts.opening(titleOf(path)));
+    if (!at) return actions.open(path);
+    flyTo(at.x, at.y, Math.max(cam.current.s, 1.3), () => actions.open(path));
+  };
+
+  // ---------------------------------------------------------------- pointer
+  const endPress = useRef<() => void>(undefined);
+  useEffect(() => () => endPress.current?.(), []);
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = region.current?.getBoundingClientRect();
+    return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
+  };
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    fly.current = null;
+    zoom.current = null;
+    const start = { ...cam.current };
+    const at = local(e);
+    const mods = { metaKey: e.metaKey, ctrlKey: e.ctrlKey };
+    dragging.current = true;
+    endPress.current = track(
+      e,
+      (dx, dy) => {
+        userMoved();
+        Object.assign(cam.current, { x: start.x - dx / start.s, y: start.y - dy / start.s });
+        setHover(null);
+        requestDraw();
+      },
+      (moved, released) => {
+        dragging.current = false;
+        if (!moved && released) clickAt(at.x, at.y, mods);
+        else if (!released) (Object.assign(cam.current, start), requestDraw()); // Esc or leaving puts the sky back
+      },
+    );
+  };
+  const clickAt = (x: number, y: number, mods: { metaKey: boolean; ctrlKey: boolean }) => {
+    const hit = pickAt(scene, cam.current, frame, x, y);
+    if (!hit) return setSelected(null);
+    if (hit.kind === "folder") {
+      const f = layout.folders.find((o) => o.name === hit.name)!;
+      const r = (SKY.R0 + SKY.ARCH) / 2;
+      return flyTo(Math.cos(f.am) * r, Math.sin(f.am) * r, clamp(Math.min(size.w, size.h) / (2.3 * ((SKY.ARCH - SKY.R0) / 2)), fit * 1.8, 0.5));
+    }
+    const newTab = clickOpens(mods);
+    if (newTab) return actions.open(hit.path, newTab);
+    go(hit.path);
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragging.current) return;
+    const p = local(e);
+    const hit = pickAt(scene, cam.current, frame, p.x, p.y);
+    setHover((h) => (hitKey(h) === hitKey(hit) ? h : hit));
+    setPointer(hit ? p : null);
+  };
+  const onPointerLeave = () => {
+    if (dragging.current) return;
+    setHover(null);
+    setPointer(null);
+  };
+  // The wheel needs a non-passive listener so it zooms the sky, not the window.
+  useEffect(() => {
+    const el = region.current;
+    if (!el) return;
+    let trackpadUntil = 0;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      userMoved();
+      fly.current = null;
+      const time = performance.now();
+      // A trackpad sends small, fractional or sideways steps; a mouse wheel sends whole steps of 40 px or more.
+      if (e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 40)) trackpadUntil = time + 400;
+      const c = cam.current;
+      if (e.ctrlKey || e.metaKey || e.deltaMode !== 0 || time > trackpadUntil) {
+        const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+        const r = el.getBoundingClientRect();
+        const f = fitScale(r.width || FALLBACK.w, r.height || FALLBACK.h);
+        zoom.current = { s: clamp((zoom.current?.s ?? c.s) * Math.exp(-dy * (e.ctrlKey ? 0.012 : 0.0022)), f * 0.5, MAX_ZOOM), sx: e.clientX - r.left, sy: e.clientY - r.top };
+      } else (c.x += e.deltaX / c.s), (c.y += e.deltaY / c.s);
+      requestDraw();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------------------------------------------------------------- the DOM layer
+  const ago = (ms: number) => {
+    const a = editedAgo(ms, now);
+    return ts.ago(a.unit, a.n);
+  };
+  const starName = (s: SkyStar) => {
+    const p = info.get(s.path);
+    return ts.starLabel(s.title, p?.excerpt ?? "", p?.tags ?? [], s.degree, ago(p?.modifiedMs ?? now));
+  };
+  const cardLabel = (c: MemoryCard) => tm.cardLabel(tm.kind[c.kind], c.title, c.agent, c.ageDays, c.stale, c.past);
+  const cardsOn = scrollsAlpha(view.s) > 0.5;
+  const { items, inView } = useMemo(() => {
+    const f = { w: size.w, h: size.h, fit };
+    const boxOf = (degree: number, x: number, y: number) => {
+      if (cardsOn) return scrollBox(degree, x, y, view.s);
+      const r = Math.max(HIT / 2, starRadius(degree, view.s));
+      return { x0: x - r, y0: y - r, x1: x + r, y1: y + r };
+    };
+    const seen: (SkyStar & { sx: number; sy: number })[] = [];
+    for (const s of scene.stars) {
+      const p = toScreen(view, f, s.x, s.y);
+      const keep = s.path === selected || s.path === hoverPath;
+      if (keep || (p.x >= 0 && p.x <= f.w && p.y >= 0 && p.y <= f.h)) seen.push({ ...s, sx: p.x, sy: p.y });
+    }
+    const inView = seen.length;
+    // Over the cap: the selected and hovered first, then the most linked, then the most recent.
+    const kept = seen.length > SKY_BUTTONS ? [...seen].sort((a, b) => Number(b.path === selected || b.path === hoverPath) - Number(a.path === selected || a.path === hoverPath) || b.degree - a.degree || a.days - b.days).slice(0, SKY_BUTTONS) : seen;
+    const out: Item[] = kept.map((s) => ({ kind: "star", path: s.path, x: s.sx, y: s.sy, box: boxOf(s.degree, s.sx, s.sy), label: starName(s) }));
+    for (const m of marks) {
+      const p = toScreen(view, f, m.x, m.y);
+      const c = cardOf.get(m.path);
+      if (!c || (m.path !== selected && (p.x < 0 || p.x > f.w || p.y < 0 || p.y > f.h))) continue;
+      out.push({ kind: "memory", path: m.path, x: p.x, y: p.y, box: { x0: p.x - HIT / 2, y0: p.y - HIT / 2, x1: p.x + HIT / 2, y1: p.y + HIT / 2 }, label: cardLabel(c) });
+    }
+    // Reading order: top to bottom, then left to right.
+    out.sort((a, b) => a.y - b.y || a.x - b.x);
+    return { items: out, inView };
+  }, [scene, marks, view, size.w, size.h, fit, selected, hoverPath, cardsOn, cardOf, info, now, ts]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tabStop = items.find((i) => i.path === selected)?.path ?? items[0]?.path;
+  const layer = useRef<HTMLDivElement>(null);
+  const focusItem = (path: string) => {
+    for (const el of layer.current?.querySelectorAll<HTMLElement>("[data-path]") ?? []) if (el.dataset.path === path) return void el.focus();
+  };
+  /** Keyboard focus on a star pans just enough to show it, with a margin (WCAG 2.4.11). */
+  const onItemFocus = (it: Item) => {
+    setSelected(it.path);
+    const shift = (a: number, b: number, room: number) => (a < FOCUS_MARGIN ? a - FOCUS_MARGIN : b > room - FOCUS_MARGIN ? Math.min(b - room + FOCUS_MARGIN, a - FOCUS_MARGIN) : 0);
+    const dx = shift(it.box.x0, it.box.x1, size.w);
+    const dy = shift(it.box.y0, it.box.y1, size.h);
+    if (!dx && !dy) return;
+    userMoved();
+    cam.current.x += dx / cam.current.s;
+    cam.current.y += dy / cam.current.s;
+    requestDraw();
+  };
+  const onItemKeyDown = (e: KeyboardEvent<HTMLButtonElement>, it: Item) => {
+    if (e.key === "Enter" && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      if (e.metaKey || e.ctrlKey) return actions.open(it.path, { newTab: true });
+      return go(it.path);
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const dir = ARROWS[e.key];
+    const next = dir ? nearestInDirection(it, items.filter((o) => o !== it), dir) : e.key === "Home" ? items[0] : e.key === "End" ? items.at(-1) : undefined;
+    if (!dir && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (next) focusItem(next.path);
+  };
+
+  // ---------------------------------------------------------------- keys on the sky
+  const onRegionKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "+" || e.key === "=") zoomBy(1.5);
+    else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.5);
+    else if (e.key === "0") fitAll();
+    else if (e.key === "Escape" && (selected !== null || hover !== null)) (setSelected(null), setHover(null));
+    else return;
+    e.preventDefault();
+  };
+  const onRootKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+    e.preventDefault();
+    search.current?.focus();
+  };
+
+  // ---------------------------------------------------------------- search
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const found = useMemo(() => skySearch(scene.stars, query), [scene, query]);
+  const open = found.length > 0;
+  const choose = (s: SkyStar) => {
+    setQuery("");
+    setActive(0);
+    go(s.path);
+  };
+  const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" && open) setActive((a) => Math.min(found.length - 1, a + 1));
+    else if (e.key === "ArrowUp" && open) setActive((a) => Math.max(0, a - 1));
+    else if (e.key === "Enter" && open) {
+      const s = found[Math.min(active, found.length - 1)]!;
+      if (e.metaKey || e.ctrlKey) (setQuery(""), actions.open(s.path, { newTab: true }));
+      else choose(s);
+    } else if (e.key === "Escape" && query) setQuery("");
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const dot = (path: string): CSSProperties => ({ background: `var(--thoth-text-${folderColor(path, colors) ?? "gray"}, var(--thoth-ink-secondary))` });
+  const folderName = (s: SkyStar) => s.folder || ts.top;
+
+  // ---------------------------------------------------------------- the preview card
+  const level = levelOf(view.s, fit);
+  const shownFolder = hover?.kind === "folder" ? layout.folders.find((f) => f.name === hover.name) : undefined;
+  const cardPath = hoverPath ?? (hover ? null : selected);
+  const cardStar = cardPath ? scene.byPath.get(cardPath) : undefined;
+  const cardMemory = cardPath ? cardOf.get(cardPath) : undefined;
+  // Beside the pointer while hovering, else at the top right of the sky.
+  const placeCard = (): CSSProperties => {
+    if (hover && pointer) {
+      const [w, h] = [320, 240];
+      const x = pointer.x + 18 + w > size.w - 12 ? pointer.x - w - 18 : pointer.x + 18;
+      const y = Math.min(pointer.y + 18, Math.max(12, size.h - h - 12));
+      return { left: Math.max(12, x), top: y };
+    }
+    return { right: 16, top: 16 };
+  };
+  let card: ReactNode = null;
+  if (cardStar) {
+    const p = info.get(cardStar.path);
+    const linked = scene.neighbours.get(cardStar.path) ?? [];
+    card = (
+      // The focused star's button already says all of this: the card is for the eyes.
+      <aside className="board-sky-card" aria-hidden="true" style={placeCard()}>
+        <p className="board-sky-where"><span className="board-sky-dot" style={dot(cardStar.path)} />{folderName(cardStar)}</p>
+        <h3>{cardStar.title}</h3>
+        {p?.excerpt && <p className="board-sky-excerpt">{p.excerpt}</p>}
+        {(p?.tags.length ?? 0) > 0 && <p className="board-sky-tags">{p!.tags.map((tag) => <span key={tag}>#{tag}</span>)}</p>}
+        <p className="board-sky-meta"><span>{ts.links(cardStar.degree)}</span><span>{ts.edited(ago(p?.modifiedMs ?? now))}</span></p>
+        {linked.length > 0 && (
+          <div className="board-sky-with">
+            <p>{ts.linkedWith}</p>
+            {linked.slice(0, 3).map((n) => <p key={n.path} className="board-sky-linked">{n.title}</p>)}
+            {linked.length > 3 && <p>{ts.andMore(linked.length - 3)}</p>}
+          </div>
+        )}
+        <p className="board-sky-hint">{ts.cardHint}</p>
+      </aside>
+    );
+  } else if (cardMemory && memories) {
+    const mentions = memories.dotted.filter((d) => d.from === cardMemory.path);
+    const following = hover !== null;
+    card = (
+      <div className="board-sky-card" role="group" data-fixed={!following || undefined} aria-label={cardLabel(cardMemory)} style={placeCard()} onPointerDown={(e) => e.stopPropagation()}>
+        <p className="board-sky-where"><span className="board-sky-dot" style={{ background: `var(--thoth-text-${KIND_COLOR[cardMemory.kind]})` }} />{tm.kind[cardMemory.kind]}</p>
+        <h3>{cardMemory.title}</h3>
+        <p className="board-sky-meta"><span>{cardLabel(cardMemory).split(", ").slice(1).join(", ")}</span></p>
+        {mentions.length > 0 && (
+          <ul className="board-sky-mentions" aria-label={tm.mentionsOf(cardMemory.title)}>
+            {mentions.map((d) => (
+              <li key={d.to}>
+                <button type="button" className="board-tool" tabIndex={following ? -1 : undefined} onClick={() => memories.onLink(d)}>
+                  {tm.linkMention(all.get(d.to)?.title ?? d.name)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  } else if (shownFolder) {
+    const top = scene.stars.filter((s) => s.folder === shownFolder.name).sort((a, b) => b.degree - a.degree).slice(0, 3);
+    card = (
+      <aside className="board-sky-card" aria-hidden="true" style={placeCard()}>
+        <p className="board-sky-where"><span className="board-sky-dot" style={{ background: `var(--thoth-text-${scene.folderColor.get(shownFolder.name) ?? "gray"}, var(--thoth-ink-secondary))` }} />{ts.pages(scene.counts.get(shownFolder.name) ?? 0)}</p>
+        <h3>{shownFolder.name || ts.top}</h3>
+        {top.length > 0 && (
+          <div className="board-sky-with">
+            <p>{ts.mostLinked}</p>
+            {top.map((n) => <p key={n.path} className="board-sky-linked">{n.title}</p>)}
+          </div>
+        )}
+        <p className="board-sky-hint">{ts.folderHint}</p>
+      </aside>
+    );
+  }
+
+  const pointing = hover !== null;
+  return (
+    <div ref={root} className="board board-sky" onKeyDown={onRootKeyDown}>
+      <div className="board-bar">
+        {bar}
+        <div className="board-sky-search">
+          <input
+            ref={search}
+            className="input board-sky-q"
+            role="combobox"
+            aria-label={ts.search}
+            aria-expanded={open}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={open ? `${listId}-${Math.min(active, found.length - 1)}` : undefined}
+            placeholder={ts.searchPlaceholder}
+            value={query}
+            onChange={(e) => (setQuery(e.target.value), setActive(0))}
+            onKeyDown={onSearchKeyDown}
+          />
+          <ul id={listId} role="listbox" aria-label={ts.results} className="board-sky-results" hidden={!open}>
+            {found.map((s, i) => (
+              <li
+                key={s.path}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === Math.min(active, found.length - 1)}
+                onPointerDown={(e) => {
+                  e.preventDefault(); // the field keeps focus until the page opens
+                  if (clickOpens(e)) return void (setQuery(""), actions.open(s.path, { newTab: true }));
+                  choose(s);
+                }}
+              >
+                <span className="board-sky-dot" style={dot(s.path)} />
+                <span className="board-sky-option">{s.title}</span>
+                <small>{folderName(s)}</small>
+              </li>
+            ))}
+          </ul>
+          {query.trim() !== "" && !open && <p className="board-sky-none">{ts.noMatch}</p>}
+        </div>
+        <div className="board-sky-levels" role="group" aria-label={ts.levels}>
+          {LEVELS.map((l) => (
+            <button
+              key={l}
+              type="button"
+              className="btn btn-sm board-chip"
+              aria-pressed={level === l}
+              onClick={() => {
+                if (l === "sky") return fitAll();
+                const c = cam.current;
+                // From the middle, the levels head for this week's pages, not into the Moon.
+                const at = Math.hypot(c.x, c.y) > SKY.R0 + 400 ? c : { x: 0, y: -radiusOf(4) };
+                const target = (selected ? scene.byPath.get(selected) : undefined) ?? scene.stars.reduce<SkyStar | undefined>((a, s) => (!a || Math.hypot(s.x - at.x, s.y - at.y) < Math.hypot(a.x - at.x, a.y - at.y) ? s : a), undefined);
+                flyTo(target?.x ?? c.x, target?.y ?? c.y, levelScale(l, fit));
+              }}
+            >
+              {ts.level[l]}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="btn btn-sm board-chip" onClick={fitAll}>
+          {ts.fitAll}
+        </button>
+        <span className="board-grow" />
+        {viewSwitch}
+      </div>
+      <div className="board-stage">
+        <div
+          ref={region}
+          className="board-sky-stage"
+          role="application"
+          aria-label={label}
+          aria-describedby={help}
+          tabIndex={items.length ? -1 : 0}
+          data-pointing={pointing || undefined}
+          onKeyDown={onRegionKeyDown}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerLeave={onPointerLeave}
+        >
+          <p id={help} className="sr-only">{ts.instructions}</p>
+          <canvas ref={canvas} className="board-sky-canvas" aria-hidden="true" />
+          <div ref={layer} className="board-sky-layer">
+            {items.map((it) => (
+              <button
+                key={it.path}
+                type="button"
+                className="board-sky-star"
+                data-path={it.path}
+                data-kind={it.kind}
+                data-current={it.path === current || undefined}
+                tabIndex={it.path === tabStop ? 0 : -1}
+                aria-label={it.label}
+                style={{ left: it.box.x0, top: it.box.y0, width: it.box.x1 - it.box.x0, height: it.box.y1 - it.box.y0 }}
+                onFocus={() => onItemFocus(it)}
+                onKeyDown={(e) => onItemKeyDown(e, it)}
+                // A pointer never lands here (the stage takes it); this is a screen reader's or Space's press.
+                onClick={(e) => (clickOpens(e) ? actions.open(it.path, { newTab: true }) : go(it.path))}
+              />
+            ))}
+          </div>
+          {card}
+        </div>
+        {empty && <p className="board-empty">{empty}</p>}
+        <div className="board-hint">
+          <span className="board-status" role="status">{status}</span>
+          {!status && inView > SKY_BUTTONS && <span>{ts.capped(SKY_BUTTONS, inView)}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}

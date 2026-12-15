@@ -62,7 +62,7 @@ export interface MemoryLayerProps {
 const tilt = (path: string) => `${((Array.from(path).reduce((a, c) => a + c.codePointAt(0)!, 0) % 7) - 3) * 0.2}deg`;
 
 /** Paper by kind, from the notes' own colours. */
-const KIND_COLOR = { profile: "purple", preference: "blue", work: "orange", people: "green", reference: "gray", note: "yellow" } as const;
+export const KIND_COLOR = { profile: "purple", preference: "blue", work: "orange", people: "green", reference: "gray", note: "yellow" } as const;
 
 export interface BoardActions {
   open(path: string, options?: OpenOptions): void;
@@ -162,7 +162,7 @@ export function cancelPresses() {
  * Follows one press until it ends. `released` is true only for a real pointerup: pointercancel, a lost capture, Esc,
  * the window hidden or left, and the returned cancel (the board going away mid-drag) end it with `released` false.
  */
-function track(start: ReactPointerEvent, onMove: (dx: number, dy: number) => void, onUp: (moved: boolean, released: boolean) => void): () => void {
+export function track(start: ReactPointerEvent, onMove: (dx: number, dy: number) => void, onUp: (moved: boolean, released: boolean) => void): () => void {
   const el = start.currentTarget as Element;
   el.setPointerCapture?.(start.pointerId);
   let moved = false;
@@ -216,6 +216,8 @@ export function BoardView({
   bar,
   empty,
   keep,
+  list: controlledList,
+  listToggle: switchView,
 }: {
   label: string;
   notes: BoardNote[];
@@ -229,6 +231,9 @@ export function BoardView({
   empty?: string | undefined;
   /** Read on mount and kept up to date: the caller holds it per board, so a remount shows the board as it was. */
   keep?: BoardKeep | undefined;
+  /** Set by a caller that switches the List view itself (the Overview's Sky / Notes / List): it then shows `listToggle` instead of the toggle. */
+  list?: boolean | undefined;
+  listToggle?: ReactNode;
 }) {
   const t = useStrings().board;
   const tm = t.memory;
@@ -256,7 +261,8 @@ export function BoardView({
   const [size, setSize] = useState(FALLBACK);
   const [view, setView] = useState<View>(() => keep?.view ?? { x: 0, y: 0, z: 1 });
   const [selected, setSelected] = useState<string | null>(() => keep?.selected ?? null);
-  const [list, setList] = useState(() => keep?.list ?? false);
+  const [ownList, setList] = useState(() => keep?.list ?? false);
+  const list = controlledList ?? ownList;
   /** The open note menu, and the element it opened from; `more`: opened from the note's "…" button, which gets focus back. */
   const [menu, setMenu] = useState<{ path: string; at: Point; from: HTMLElement; more?: boolean } | null>(null);
   /** A press on a "…" whose menu was open: that press closed it, so its click must not open it again. */
@@ -288,7 +294,7 @@ export function BoardView({
     if (!keep) return;
     if (fitted.current) keep.view = view;
     keep.selected = selected;
-    keep.list = list;
+    keep.list = ownList;
   });
 
   const at = (n: BoardNote): Point => {
@@ -672,9 +678,13 @@ export function BoardView({
       {bar}
       {!list && agentButtons}
       <span className="board-grow" />
-      <button ref={listToggle} type="button" className="btn btn-sm board-chip" aria-pressed={list} onClick={() => setList(!list)}>
-        {t.listView}
-      </button>
+      {controlledList === undefined ? (
+        <button ref={listToggle} type="button" className="btn btn-sm board-chip" aria-pressed={list} onClick={() => setList(!list)}>
+          {t.listView}
+        </button>
+      ) : (
+        switchView
+      )}
     </div>
   );
   // Bottom left of the canvas (above the List): what just happened, else how to use the board.

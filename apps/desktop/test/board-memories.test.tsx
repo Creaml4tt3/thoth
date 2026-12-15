@@ -2,7 +2,7 @@
 // The Overview's Memory layer in the Board tab (spec 2026-11-25 §3): the memory folder's pages are memory cards behind a
 // Memories toggle (on by default, kept per Space), filters apply to them, and a new memory never lays the pages out again.
 import "../../../tests/helpers/jsdom-shims.ts";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -49,7 +49,8 @@ afterEach(async () => {
 let apps: FakeConnectedApps | undefined;
 const trashed: string[] = [];
 
-function setup(options: { live?: boolean } = {}) {
+/** The desk's memory cards are the Notes view's: these tests start there (the Sky's are in sky-view and board-tab tests). */
+function setup(options: { live?: boolean; sky?: boolean } = {}) {
   apps = options.live ? new FakeConnectedApps() : undefined;
   trashed.length = 0;
   const refresh = vi.fn(async (changed?: readonly string[]) => void (await vault.reconcile(changed ? { changed } : {})));
@@ -65,6 +66,7 @@ function setup(options: { live?: boolean } = {}) {
     ({ platform: apps ? { connectedApps: apps } : {}, vault, connection: { root, trash }, revision, changedPaths, refresh, flushAll: async () => true, registerFlush: () => () => undefined, openPage: vi.fn(), openFolder: vi.fn(), tabs }) as unknown as Session;
   const ui = (revision: number, mounted = true, changed?: readonly string[]) => <SessionContext value={session(revision, changed)}>{mounted && <BoardTab tabId="t1" />}</SessionContext>;
   const view = render(ui(1));
+  if (!options.sky) fireEvent.click(screen.getByRole("button", { name: "Notes" }));
   return {
     tabs,
     rerender: (revision: number, changed?: readonly string[]) => view.rerender(ui(revision, true, changed)),
@@ -96,6 +98,22 @@ describe("The Overview's memories", () => {
     remount();
     await waitFor(() => expect(screen.getByRole("button", { name: "Memories" }).getAttribute("aria-pressed")).toBe("false"));
     expect(card("Blockers first")).toBeNull();
+  });
+
+  it("in the Sky memories are marks named by their card, not stars; the Memories toggle hides them there too", async () => {
+    const { user, unmount, remount } = setup({ sky: true });
+    await waitFor(() => expect(card("Blockers first")).toBeTruthy());
+    expect(card("Blockers first")!.classList.contains("board-sky-star")).toBe(true);
+    expect(screen.queryByRole("button", { name: /^Blockers first,/ })).toBeNull(); // not a page star
+    expect(screen.getByRole("button", { name: /^Roadmap,/ })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Memories" }));
+    await waitFor(() => expect(card("Blockers first")).toBeNull());
+    unmount();
+    remount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Memories" }).getAttribute("aria-pressed")).toBe("false"));
+    expect(card("Blockers first")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Memories" }));
+    await waitFor(() => expect(card("Blockers first")).toBeTruthy());
   });
 
   it("a replaced or an ended memory fades like a stale one, with the word in its name", async () => {
@@ -266,7 +284,7 @@ describe("The Overview's memories", () => {
       const before = await readFile(join(root, "Memory/plain.md"), "utf8");
       const view = setup();
       await waitFor(() => expect(card("Plain one")).toBeTruthy());
-      await view.user.click(screen.getByRole("button", { name: "List view" }));
+      await view.user.click(screen.getByRole("button", { name: "List" }));
       await view.user.click(await screen.findByRole("button", { name: "Link Roadmap" }));
       await waitFor(async () => expect(await readFile(join(root, "Memory/plain.md"), "utf8")).toContain("[[Roadmap]]"));
       const after = await readFile(join(root, "Memory/plain.md"), "utf8");
@@ -279,7 +297,7 @@ describe("The Overview's memories", () => {
       await vault.reconcile();
       const view = setup();
       await waitFor(() => expect(card("Plain one")).toBeTruthy());
-      await view.user.click(screen.getByRole("button", { name: "List view" }));
+      await view.user.click(screen.getByRole("button", { name: "List" }));
       const link = await screen.findByRole("button", { name: "Link Roadmap" });
       await put("Memory/plain.md", memory("note", "Plain one", "Rewritten without the word."));
       await view.user.click(link);

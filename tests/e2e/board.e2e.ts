@@ -87,10 +87,31 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.up();
 }
 
+test("the Overview opens in the Sky (ADR-0066): stars are real buttons, the canvas draws, search and Enter open a page, axe light and dark", async ({ page }) => {
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Board", exact: true }).click();
+  const sky = page.getByRole("application", { name: "Overview" });
+  await expect(sky.getByRole("button", { name: "Plan, See [[Notes]]., #work, 2 links, edited today" })).toBeAttached();
+  for (const title of ["Notes", "Ideas", "Trip"]) await expect(sky.getByRole("button", { name: new RegExp(`^${title},`) })).toBeAttached();
+  await expect(page.getByRole("group", { name: "Overview view" }).getByRole("button", { name: "Sky" })).toHaveAttribute("aria-pressed", "true");
+  // The Moon in the middle is painted (the canvas is not blank there).
+  await expect.poll(() => sky.locator("canvas").evaluate((c: HTMLCanvasElement) => c.getContext("2d")!.getImageData(c.width / 2, c.height / 2, 1, 1).data[3])).toBeGreaterThan(0);
+  if (process.env["THOTH_SHOTS"]) await page.screenshot({ path: join(process.env["THOTH_SHOTS"], "board-sky.jpg"), type: "jpeg" });
+  expect(await axe(page, ".board-tab")).toEqual([]);
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "night"));
+  if (process.env["THOTH_SHOTS"]) await page.screenshot({ path: join(process.env["THOTH_SHOTS"], "board-sky-night.jpg"), type: "jpeg" });
+  expect(await axe(page, ".board-tab")).toEqual([]);
+  const search = page.getByRole("combobox", { name: "Find a page" });
+  await search.fill("tri");
+  await expect(page.getByRole("listbox", { name: "Pages found" }).getByRole("option")).toHaveCount(1);
+  await search.press("Enter");
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Trip");
+});
+
 test("the Board shows the Overview, builds a board, draws string into a link, and keeps a board's places after a reload", async ({ page }) => {
   // The sidebar's Board entry opens the Overview: every page is a note, every link a string.
   await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Board", exact: true }).click();
   await expect(page.getByRole("tab", { selected: true })).toHaveText("Overview");
+  await page.getByRole("group", { name: "Overview view" }).getByRole("button", { name: "Notes" }).click(); // the desk (the Sky is the default)
   const overview = page.getByRole("application", { name: "Overview" });
   for (const title of ["Plan", "Notes", "Ideas", "Trip"]) await expect(overview.getByRole("button", { name: new RegExp(`^${title},`) })).toBeVisible();
   await expect(overview.getByRole("button", { name: "Plan, See [[Notes]]., #work, 2 links" })).toBeVisible();
@@ -174,6 +195,7 @@ test("the Board shows the Overview, builds a board, draws string into a link, an
 
 test("the Overview's tag filter takes typing: a search narrows the list, no match changes nothing (0.12.4)", async ({ page }) => {
   await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Board", exact: true }).click();
+  await page.getByRole("group", { name: "Overview view" }).getByRole("button", { name: "Notes" }).click(); // the desk (the Sky is the default)
   const overview = page.getByRole("application", { name: "Overview" });
   await expect(overview.getByRole("button", { name: /^Plan,/ })).toBeVisible();
   const tag = page.getByRole("combobox", { name: "Tag" }).first();

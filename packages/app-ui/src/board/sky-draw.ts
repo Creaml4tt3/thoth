@@ -1,0 +1,946 @@
+/**
+ * Thoth's Sky (ADR-0066), painted: canvas drawing only, from the layout (sky-model.ts), a camera and a theme read from
+ * the app's tokens. SkyView owns the camera, the input and the real DOM controls; this file never touches the DOM
+ * beyond the offscreen canvases it paints once (grain, dust, the Moon's face).
+ *
+ * The look follows the approved prototype: warm ink-black sky at night, papyrus paper by day (never blue), the Moon in
+ * tonight's phase, dotted time rings named along the free arc at the top, a band at the rim with each constellation's
+ * name, four-point stars in the folder colours (ADR-0037), and Moon orange only for what is current.
+ * `pickAt`, `starRadius` and `scrollBox` are pure, so hit testing works without a 2D context (jsdom).
+ */
+import { SKY, hash01, type SkyFolder, type SkyLayout, type SkyLinkInput, type SkyRingKey, type SkyStar } from "./sky-model.ts";
+
+export interface SkyCamera { x: number; y: number; s: number }
+/** The viewport in CSS pixels and the scale that shows the whole sky. */
+export interface SkyFrame { w: number; h: number; fit: number }
+
+const COLORS = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "red"] as const;
+
+export interface SkyTheme {
+  night: boolean;
+  font: string;
+  bg0: string;
+  bg1: string;
+  ink: string;
+  muted: string;
+  rim: string;
+  rimSoft: string;
+  line: string;
+  band: string;
+  halo: string;
+  count: string;
+  accent: string;
+  accentSoft: string;
+  moonDark: string;
+  /** Star and name tones per folder colour (--thoth-text-<colour>); `cream` is ink. */
+  star: Record<string, string>;
+  /** Soft washes per folder colour (--thoth-note-<colour>), for the day's glows. */
+  soft: Record<string, string>;
+  paper: string;
+  paperInk: string;
+  paperMuted: string;
+  chip: string;
+  chipInk: string;
+  edge: string;
+  shadow: string;
+  rods: [string, string];
+}
+
+// Papyrus Black (ADR-0053) as the prototype had it, for a token that is missing.
+const NIGHT_TEXT: Record<string, string> = { gray: "#CAC6BE", brown: "#F2BB99", orange: "#FEB59A", yellow: "#EAC170", green: "#B5D088", blue: "#A2CAFA", purple: "#E3B8E8", red: "#FEB4A4" };
+const DAY_TEXT: Record<string, string> = { gray: "#615E57", brown: "#835333", orange: "#A53C03", yellow: "#7A5905", green: "#4F661F", blue: "#3D608B", purple: "#77517B", red: "#9A4433" };
+const DAY_SOFT: Record<string, string> = { gray: "#ECEAE5", brown: "#F1E3D6", orange: "#FDDFCB", yellow: "#FCEFB4", green: "#E2EDCB", blue: "#DCE8F5", purple: "#EEDFF0", red: "#F9DCD6" };
+
+type RGB = [number, number, number];
+/** "#rgb", "#rrggbb", "rgb(r g b)" or "r g b" (the --thoth-ink triplet); null for anything else. */
+export function parseColor(value: string): RGB | null {
+  const v = value.trim();
+  let m = /^#([0-9a-f]{3})$/i.exec(v);
+  if (m) return [...m[1]!].map((c) => parseInt(c + c, 16)) as RGB;
+  m = /^#([0-9a-f]{6})/i.exec(v);
+  if (m) return [0, 2, 4].map((i) => parseInt(m![1]!.slice(i, i + 2), 16)) as RGB;
+  const nums = /^(?:rgba?\()?\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(v);
+  return nums ? [Number(nums[1]), Number(nums[2]), Number(nums[3])] : null;
+}
+const rgba = (c: RGB, a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(a[i]! + (b[i]! - a[i]!) * t)) as RGB;
+const luminance = ([r, g, b]: RGB) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+
+/** The theme from the tokens on `el` (read once per theme change); the prototype's values where a token is missing. */
+export function readSkyTheme(el: Element | null): SkyTheme {
+  const css = el && typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+  const v = (name: string) => css?.getPropertyValue(name).trim() ?? "";
+  const bg = parseColor(v("--thoth-bg"));
+  const night = bg ? luminance(bg) < 0.35 : typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+  const ink = parseColor(v("--thoth-ink")) ?? (night ? [232, 226, 216] : [31, 27, 20]);
+  const moon = parseColor(v("--thoth-moon")) ?? [232, 89, 12];
+  const star: Record<string, string> = {};
+  const soft: Record<string, string> = {};
+  for (const c of COLORS) {
+    star[c] = v(`--thoth-text-${c}`) || (night ? NIGHT_TEXT : DAY_TEXT)[c]!;
+    soft[c] = v(`--thoth-note-${c}`) || (night ? NIGHT_TEXT[c]! : DAY_SOFT[c]!);
+  }
+  star.cream = rgba(ink, 1);
+  soft.cream = night ? rgba(ink, 1) : v("--thoth-note-cream") || "#FFF4D6";
+  const font = v("--thoth-font-sans") || '"Inter Variable", Inter, "Noto Sans Thai", system-ui, sans-serif';
+  const paper = night ? "#F1E9DB" : v("--thoth-bg") || "#FEFAF3";
+  return {
+    night,
+    font,
+    bg0: night ? v("--thoth-bg-sidebar") || "#1A1715" : v("--thoth-bg") || "#FEFAF3",
+    bg1: night ? v("--thoth-bg") || "#0B0A09" : "#F1E6D2",
+    ink: rgba(ink, 1),
+    muted: rgba(ink, night ? 0.66 : 0.64),
+    rim: rgba(ink, night ? 0.55 : 0.5),
+    rimSoft: rgba(ink, 0.14),
+    line: rgba(ink, 0.16),
+    band: rgba(ink, night ? 0.035 : 0.03),
+    halo: night ? "rgba(14,12,11,.82)" : "rgba(254,250,243,.9)",
+    count: rgba(ink, night ? 0.72 : 0.8),
+    accent: rgba(night ? mix(moon, [255, 255, 255], 0.25) : mix(moon, [0, 0, 0], 0.22), 1),
+    accentSoft: rgba(moon, night ? 0.16 : 0.12),
+    moonDark: night ? "#211A16" : "#EADCC8",
+    star,
+    soft,
+    paper,
+    paperInk: "#1F1B14",
+    paperMuted: "#4A443B",
+    chip: "#E6DFD3",
+    chipInk: "#3D3830",
+    edge: "rgba(31,27,20,.18)",
+    shadow: night ? "rgba(0,0,0,.55)" : "rgba(31,27,20,.22)",
+    rods: night ? ["#2E2924", "#8A7F70"] : ["#615E57", "#C9BFAF"],
+  };
+}
+
+/** Words the canvas letters: from the strings, so Thai reads Thai. */
+export interface SkyWords {
+  rings: Record<SkyRingKey, string>;
+  today: string;
+  /** New Moon, Waxing crescent, … in that order (8). */
+  phases: readonly string[];
+  pages(n: number): string;
+  /** The constellation of pages at the top of the Space. */
+  top: string;
+  links(n: number): string;
+}
+
+/** A memory as the Sky draws it: a small mark beside the page it links or mentions most. */
+export interface SkyMark {
+  path: string;
+  x: number;
+  y: number;
+  /** A folder colour name (BoardView's KIND_COLOR). */
+  color: string;
+  fresh: boolean;
+  fading: boolean;
+  links: { x: number; y: number }[];
+  dotted: { x: number; y: number }[];
+}
+
+/** What a frame draws, built once per change of data or filters (never per frame). */
+export interface SkyScene {
+  layout: SkyLayout;
+  /** The stars that pass the filters, in layout order. */
+  stars: SkyStar[];
+  byPath: ReadonlyMap<string, SkyStar>;
+  /** The folder colour name of each page, null for none (cream). */
+  color: ReadonlyMap<string, string | null>;
+  /** A constellation's colour: its own folder's. */
+  folderColor: ReadonlyMap<string, string | null>;
+  info: ReadonlyMap<string, { excerpt: string; tags: readonly string[] }>;
+  /** Links within a folder, between shown stars: the constellation lines. */
+  lines: [SkyStar, SkyStar][];
+  /** Shown stars linked with each shown star, most linked first. */
+  neighbours: ReadonlyMap<string, SkyStar[]>;
+  /** Shown pages per folder. */
+  counts: ReadonlyMap<string, number>;
+  clouds: { folder: string; x: number; y: number; r: number; w: number }[];
+  marks: SkyMark[];
+}
+
+export function skyScene(
+  layout: SkyLayout,
+  pages: readonly { path: string; excerpt: string; tags: readonly string[]; color: string | null }[],
+  links: readonly SkyLinkInput[],
+  shown: ((path: string) => boolean) | null,
+  folderColor: ReadonlyMap<string, string | null>,
+  marks: SkyMark[] = [],
+): SkyScene {
+  const stars = shown ? layout.stars.filter((s) => shown(s.path)) : layout.stars;
+  const byPath = new Map(stars.map((s) => [s.path, s]));
+  const color = new Map(pages.map((p) => [p.path, p.color]));
+  const info = new Map(pages.map((p) => [p.path, { excerpt: p.excerpt, tags: p.tags }]));
+  const seen = new Set<string>();
+  const lines: [SkyStar, SkyStar][] = [];
+  const near = new Map<string, Set<SkyStar>>();
+  for (const { from, to } of links) {
+    const a = byPath.get(from);
+    const b = byPath.get(to);
+    if (!a || !b || a === b) continue;
+    (near.get(a.path) ?? near.set(a.path, new Set()).get(a.path)!).add(b);
+    (near.get(b.path) ?? near.set(b.path, new Set()).get(b.path)!).add(a);
+    const key = from < to ? `${from}\n${to}` : `${to}\n${from}`;
+    if (a.folder === b.folder && !seen.has(key)) (seen.add(key), lines.push([a, b]));
+  }
+  const neighbours = new Map([...near].map(([p, set]) => [p, [...set].sort((a, b) => b.degree - a.degree || (a.path < b.path ? -1 : 1))]));
+  const counts = new Map<string, number>();
+  for (const s of stars) counts.set(s.folder, (counts.get(s.folder) ?? 0) + 1);
+  // Each constellation's glow sits where its most recent pages gather.
+  const clouds: SkyScene["clouds"] = [];
+  for (const f of layout.folders) {
+    const recent = stars.filter((s) => s.folder === f.name).sort((a, b) => a.days - b.days).slice(0, 30);
+    if (recent.length < 3) continue;
+    const x = recent.reduce((t, s) => t + s.x, 0) / recent.length;
+    const y = recent.reduce((t, s) => t + s.y, 0) / recent.length;
+    const r = Math.max(500, Math.sqrt(recent.reduce((t, s) => t + (s.x - x) ** 2 + (s.y - y) ** 2, 0) / recent.length) * 1.9);
+    clouds.push({ folder: f.name, x, y, r, w: Math.min(1, recent.length / 25) });
+  }
+  return { layout, stars, byPath, color, folderColor, info, lines, neighbours, counts, clouds, marks };
+}
+
+// ---------------------------------------------------------------- geometry (pure)
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const smooth = (a: number, b: number, x: number) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+/** The Moon's radius in world units. */
+export const MOON_R = 640;
+const BANDM = (SKY.BAND0 + SKY.BAND1) / 2;
+/** A scroll is this big against the world at scale 1. */
+const CARD = 0.62;
+const CARD_W = 168;
+const CARD_H = 116;
+
+/** The scale that shows the whole sky in this viewport. */
+export function fitScale(w: number, h: number): number {
+  const span = 2 * SKY.R;
+  return Math.min(Math.max(w * 0.6, w - 60) / span, Math.max(h * 0.5, h - 150) / span);
+}
+/** How far the Scrolls show (0 to 1): above it a page is a scroll, not a star. */
+export const scrollsAlpha = (s: number) => smooth(0.85, 1.05, s);
+/** A star's radius on screen. */
+export const starRadius = (degree: number, s: number) => Math.max(2.2, (13 + 6 * Math.sqrt(degree)) * s);
+const cardScale = (degree: number) => 1 + Math.min(0.4, degree / 40);
+/** A scroll's box on screen, rods included, centred on (sx, sy). */
+export function scrollBox(degree: number, sx: number, sy: number, s: number): { x0: number; y0: number; x1: number; y1: number } {
+  const k = s * CARD;
+  const sz = cardScale(degree);
+  const [w, h] = [CARD_W * sz * k, CARD_H * sz * k];
+  return { x0: sx - w / 2 - 6 * k, y0: sy - h / 2 - 9.4 * k, x1: sx + w / 2 + 6 * k, y1: sy + h / 2 + 9.4 * k };
+}
+export const toScreen = (cam: SkyCamera, f: SkyFrame, x: number, y: number) => ({ x: (x - cam.x) * cam.s + f.w / 2, y: (y - cam.y) * cam.s + f.h / 2 });
+export const toWorld = (cam: SkyCamera, f: SkyFrame, sx: number, sy: number) => ({ x: (sx - f.w / 2) / cam.s + cam.x, y: (sy - f.h / 2) / cam.s + cam.y });
+
+export type SkyHit = { kind: "star"; path: string } | { kind: "memory"; path: string } | { kind: "folder"; name: string };
+
+/** What is under the screen point: a scroll, else the nearest star or memory mark within reach, else a constellation. */
+export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number, py: number): SkyHit | null {
+  const s = cam.s;
+  const X = (x: number) => (x - cam.x) * s + f.w / 2;
+  const Y = (y: number) => (y - cam.y) * s + f.h / 2;
+  for (const m of scene.marks) if (Math.hypot(X(m.x) - px, Y(m.y) - py) < Math.max(10, 40 * s)) return { kind: "memory", path: m.path };
+  if (scrollsAlpha(s) > 0.5) {
+    // The one drawn last (the lowest) is on top.
+    let top: SkyStar | null = null;
+    for (const st of scene.stars) {
+      const b = scrollBox(st.degree, X(st.x), Y(st.y), s);
+      if (px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1 && (!top || st.y >= top.y)) top = st;
+    }
+    if (top) return { kind: "star", path: top.path };
+  } else {
+    let best: SkyStar | null = null;
+    let bd = Infinity;
+    for (const st of scene.stars) {
+      const d = Math.hypot(X(st.x) - px, Y(st.y) - py);
+      if (d < Math.max(9, starRadius(st.degree, s) + 5) && d < bd) (bd = d), (best = st);
+    }
+    if (best) return { kind: "star", path: best.path };
+  }
+  if (s < f.fit * 2.6) {
+    const dx = px - X(0);
+    const dy = py - Y(0);
+    const r = Math.hypot(dx, dy) / s;
+    if (r > SKY.R0 - 100 && r < SKY.BAND1 + 200) {
+      const a = Math.atan2(dy, dx);
+      for (const fo of scene.layout.folders) if (inSlice(a, fo)) return { kind: "folder", name: fo.name };
+    }
+  }
+  return null;
+}
+const inSlice = (a: number, f: SkyFolder) => {
+  let x = a;
+  while (x < f.a0) x += 2 * Math.PI;
+  while (x > f.a0 + 2 * Math.PI) x -= 2 * Math.PI;
+  return x <= f.a1;
+};
+
+/** Where a memory mark goes: beside the page it is about (a hashed side), or just outside the Moon when it has none. */
+export function markPlace(path: string, near: SkyStar | undefined): { x: number; y: number } {
+  const a = hash01(path) * 2 * Math.PI;
+  if (!near) {
+    const r = MOON_R + 90 + hash01(path, 0x9e3779b9) * 120;
+    return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+  }
+  return { x: near.x + Math.cos(a) * 110, y: near.y + Math.sin(a) * 110 };
+}
+
+// ---------------------------------------------------------------- tonight's Moon
+
+const MONTH = 29.530588853;
+/**
+ * The Moon's phase at `now`: days since a known new Moon (2000-01-06 18:14 UTC) over the mean synodic month.
+ * shortcut: mean synodic month, good to about a day; use an ephemeris if it must be exact.
+ */
+export function moonPhase(now: number): { lit: number; waxing: boolean; index: number } {
+  const age = ((((now - Date.UTC(2000, 0, 6, 18, 14)) / 864e5) % MONTH) + MONTH) % MONTH;
+  return { lit: (1 - Math.cos((2 * Math.PI * age) / MONTH)) / 2, waxing: age < MONTH / 2, index: Math.round((age / MONTH) * 8) % 8 };
+}
+
+// ---------------------------------------------------------------- painted once
+
+function offscreen(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d");
+  return g ? [c, g] : null;
+}
+function seeded(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const painted = new Map<string, HTMLCanvasElement | null>();
+const once = (key: string, paint: () => HTMLCanvasElement | null) => (painted.has(key) ? painted.get(key)! : (painted.set(key, paint()), painted.get(key)!));
+
+/** Papyrus: woven strips, laid one way then across. */
+const papyrus = () =>
+  once("papyrus", () => {
+    const o = offscreen(160, 160);
+    if (!o) return null;
+    const [c, g] = o;
+    const r = seeded(3);
+    for (let i = 0; i < 160; i += 2) (g.fillStyle = `rgba(120,90,40,${0.04 + r() * 0.08})`), g.fillRect(0, i, 160, 1 + r() * 1.5);
+    for (let i = 0; i < 160; i += 3) (g.fillStyle = `rgba(120,90,40,${0.02 + r() * 0.05})`), g.fillRect(i, 0, 1 + r(), 160);
+    return c;
+  });
+/** The Moon's face. */
+const moonFace = () =>
+  once("moon", () => {
+    const o = offscreen(256, 256);
+    if (!o) return null;
+    const [c, g] = o;
+    const r = seeded(5);
+    const base = g.createRadialGradient(100, 90, 10, 128, 128, 128);
+    base.addColorStop(0, "#FFD3B0");
+    base.addColorStop(0.6, "#F7893F");
+    base.addColorStop(1, "#D9500A");
+    g.fillStyle = base;
+    g.beginPath();
+    g.arc(128, 128, 128, 0, 7);
+    g.fill();
+    g.save();
+    g.clip();
+    for (let k = 0; k < 14; k++) {
+      const [x, y, rr] = [40 + r() * 176, 40 + r() * 176, 14 + r() * 34];
+      const m = g.createRadialGradient(x, y, 0, x, y, rr);
+      m.addColorStop(0, "rgba(140,45,5,.22)");
+      m.addColorStop(1, "rgba(140,45,5,0)");
+      g.fillStyle = m;
+      g.fillRect(x - rr, y - rr, 2 * rr, 2 * rr);
+    }
+    for (let k = 0; k < 26; k++) {
+      const [x, y, rr] = [r() * 256, r() * 256, 2 + r() * 7];
+      g.strokeStyle = "rgba(255,225,200,.22)";
+      g.beginPath();
+      g.arc(x, y, rr, 0, 7);
+      g.stroke();
+    }
+    g.restore();
+    return c;
+  });
+/** The fine dust: one tile of tiny stars, repeated at screen scale. */
+const dust = (night: boolean) =>
+  once(`dust-${night}`, () => {
+    const o = offscreen(512, 512);
+    if (!o) return null;
+    const [c, g] = o;
+    const r = seeded(13);
+    for (let i = 0; i < 260; i++) {
+      const a = 0.08 + r() * r() * 0.6;
+      g.fillStyle = night ? `rgba(240,234,224,${a})` : `rgba(31,27,20,${a * 0.35})`;
+      const z = r() < 0.05 ? 1.6 : 0.7 + r() * 0.5;
+      g.fillRect(r() * 512, r() * 512, z, z);
+    }
+    return c;
+  });
+/** A soft glow per colour. */
+const glow = (color: string) =>
+  once(`glow-${color}`, () => {
+    const o = offscreen(64, 64);
+    const rgb = parseColor(color);
+    if (!o || !rgb) return null;
+    const [c, g] = o;
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, "rgba(255,255,255,1)");
+    grd.addColorStop(0.18, color);
+    grd.addColorStop(0.45, rgba(rgb, 0.35));
+    grd.addColorStop(1, rgba(rgb, 0));
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 64, 64);
+    return c;
+  });
+
+// ---------------------------------------------------------------- text
+
+const THAI = /[\u0E00-\u0E7F]/;
+const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+const thaiWords = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("th", { granularity: "word" }) : null;
+const words = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "word" }) : null;
+const splitGraphemes = (s: string) => (graphemes ? [...graphemes.segment(s)].map((x) => x.segment) : [...s]);
+const widths = new Map<string, number>();
+if (typeof document !== "undefined") document.fonts?.addEventListener?.("loadingdone", () => (widths.clear(), names.clear(), wraps.clear()));
+const widthOf = (ctx: CanvasRenderingContext2D, text: string) => {
+  const key = `${ctx.font}|${text}`;
+  let w = widths.get(key);
+  if (w === undefined) widths.set(key, (w = ctx.measureText(text).width));
+  return w;
+};
+
+/** Text set along a circle, upright and left to right on both the top and the bottom of the sky. */
+function arcText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, r: number, mid: number, track: number, halo: string | null) {
+  const glyphs = splitGraphemes(text).map((ch) => ({ ch, w: widthOf(ctx, ch) + track }));
+  const L = glyphs.reduce((t, g) => t + g.w, 0) - track;
+  const dir = Math.sin(mid) > 0.15 ? -1 : 1;
+  let acc = 0;
+  ctx.textAlign = "center";
+  for (const g of glyphs) {
+    const a = mid + (dir * (acc + (g.w - track) / 2 - L / 2)) / r;
+    acc += g.w;
+    ctx.save();
+    ctx.translate(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    ctx.rotate(a + (dir * Math.PI) / 2);
+    if (halo) (ctx.lineWidth = 4), (ctx.strokeStyle = halo), (ctx.lineJoin = "round"), ctx.strokeText(g.ch, 0, 0);
+    ctx.fillText(g.ch, 0, 0);
+    ctx.restore();
+  }
+  ctx.textAlign = "left";
+  return L;
+}
+
+/** A folder's name as the band letters it: uppercase and tracked in Latin; Thai as written, cut only at a word's end. */
+interface BandName { thai: boolean; track: number; glyphs: string[]; cuts: Set<number>; w100: number[] | null; ell100: number }
+const names = new Map<string, BandName>();
+function bandName(text: string): BandName {
+  let n = names.get(text);
+  if (n) return n;
+  const thai = THAI.test(text);
+  const label = thai ? text : text.toLocaleUpperCase();
+  const glyphs = splitGraphemes(label);
+  const ends = new Set<number>();
+  if (thai && thaiWords) {
+    let at = 0;
+    for (const w of thaiWords.segment(label)) ends.add((at += splitGraphemes(w.segment).length));
+  }
+  const cuts = new Set<number>();
+  // A cut never ends on a Thai vowel written before its consonant (U+0E40 to U+0E44).
+  for (let k = 1; k <= glyphs.length; k++) if ((!thai || !thaiWords || ends.has(k)) && !/[\u0E40-\u0E44]$/.test(glyphs.slice(0, k).join("").trimEnd())) cuts.add(k);
+  n = { thai, track: thai ? 0.02 : 0.16, glyphs, cuts, w100: null, ell100: 0 };
+  names.set(text, n);
+  return n;
+}
+
+/** Lines of `text` that fit `maxW`, wrapped at words (Thai too), the last one cut with an ellipsis. */
+const wraps = new Map<string, string[]>();
+function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLines: number): string[] {
+  const key = `${ctx.font}|${maxW}|${maxLines}|${text}`;
+  const hit = wraps.get(key);
+  if (hit) return hit;
+  const parts = words ? [...words.segment(text)].map((s) => s.segment) : text.split(/(?<=\s)/);
+  const lines: string[] = [];
+  let cur = "";
+  let over = false;
+  for (const part of parts) {
+    const t = cur + part;
+    if (!cur || /^[\s,.;:!?…)]/.test(part) || ctx.measureText(t).width <= maxW) {
+      cur = t;
+      continue;
+    }
+    lines.push(cur.trimEnd());
+    cur = part.trimStart();
+    if (lines.length === maxLines) {
+      over = true;
+      break;
+    }
+  }
+  if (!over && cur) lines.push(cur);
+  if (over || lines.length > maxLines) {
+    lines.length = maxLines;
+    let l = lines[maxLines - 1]!;
+    while (l.length > 1 && ctx.measureText(`${l}…`).width > maxW) l = l.slice(0, -1);
+    lines[maxLines - 1] = `${l.trimEnd()}…`;
+  }
+  wraps.set(key, lines);
+  return lines;
+}
+
+// ---------------------------------------------------------------- the frame
+
+export interface SkyPaintState {
+  /** The page or memory under the pointer. */
+  hover: string | null;
+  /** The page shown as current: hovered, else focused or selected. Its links are drawn in Moon orange. */
+  current: string | null;
+  hoverFolder: string | null;
+  /** The intro, 0 to 1 (1 with reduced motion). */
+  intro: number;
+  now: number;
+}
+
+function fourPoint(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = rot + (i * Math.PI) / 4;
+    const rr = i % 2 ? r * 0.3 : r;
+    ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+}
+
+/** Paints one frame of the sky. */
+export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: SkyCamera, f: SkyFrame, th: SkyTheme, st: SkyPaintState, w: SkyWords): void {
+  const { w: W, h: H, fit } = f;
+  const s = cam.s;
+  const X = (x: number) => (x - cam.x) * s + W / 2;
+  const Y = (y: number) => (y - cam.y) * s + H / 2;
+  const cx = X(0);
+  const cy = Y(0);
+  const font = (weight: number, px: number) => `${weight} ${px}px ${th.font}`;
+  const moonIn = smooth(0, 0.4, st.intro);
+  const { BAND0, BAND1, R } = SKY;
+
+  const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.9 + R * s);
+  bg.addColorStop(0, th.bg0);
+  bg.addColorStop(1, th.bg1);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  const tile = dust(th.night);
+  if (tile) {
+    const ox = ((((-cam.x * s * 0.25) % 512) + 512) % 512) - 512;
+    const oy = ((((-cam.y * s * 0.25) % 512) + 512) % 512) - 512;
+    ctx.globalAlpha = 0.6 + 0.4 * smooth(fit, fit * 4, s);
+    for (let x = ox; x < W; x += 512) for (let y = oy; y < H; y += 512) ctx.drawImage(tile, Math.round(x), Math.round(y));
+    ctx.globalAlpha = 1;
+  }
+
+  // Constellation glows.
+  ctx.globalCompositeOperation = th.night ? "lighter" : "source-over";
+  for (const c of scene.clouds) {
+    const [x, y, r] = [X(c.x), Y(c.y), c.r * s];
+    if (x < -r || x > W + r || y < -r || y > H + r) continue;
+    const col = parseColor(th.night ? th.star[scene.folderColor.get(c.folder) ?? "cream"]! : th.soft[scene.folderColor.get(c.folder) ?? "cream"]!) ?? [128, 128, 128];
+    const lit = st.hoverFolder === c.folder ? 1.8 : 1;
+    const m = ctx.createRadialGradient(x, y, 0, x, y, r);
+    m.addColorStop(0, rgba(col, (th.night ? 0.085 : 0.9) * c.w * lit));
+    m.addColorStop(0.5, rgba(col, (th.night ? 0.03 : 0.4) * c.w * lit));
+    m.addColorStop(1, rgba(col, 0));
+    ctx.fillStyle = m;
+    ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  ctx.globalCompositeOperation = "source-over";
+
+  // Time rings, dotted.
+  const rings = scene.layout.rings;
+  const ringsA = 1 - smooth(0.6, 1, s);
+  if (ringsA > 0.01) {
+    ctx.strokeStyle = th.rimSoft;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([1, 5]);
+    ctx.globalAlpha = ringsA;
+    for (const ring of rings) {
+      if (ring.key === "today" || ring.key === "older") continue;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ring.radius * s, 0, 7);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+
+  // The band at the rim: one segment per constellation, a small star in each gap.
+  {
+    const [r0, r1] = [BAND0 * s, BAND1 * s];
+    ctx.fillStyle = th.band;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r1, 0, 2 * Math.PI);
+    ctx.arc(cx, cy, r0, 2 * Math.PI, 0, true);
+    ctx.fill();
+    ctx.strokeStyle = th.rim;
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = 1.2;
+    for (const rr of [r0, r1]) (ctx.beginPath(), ctx.arc(cx, cy, rr, 0, 7), ctx.stroke());
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = th.rim;
+    for (const fo of scene.layout.folders) {
+      const a = fo.a0 - 0.025;
+      fourPoint(ctx, cx + Math.cos(a) * BANDM * s, cy + Math.sin(a) * BANDM * s, (r1 - r0) * 0.16, 0);
+      ctx.fill();
+    }
+    const lit = st.hoverFolder !== null && scene.layout.folders.find((fo) => fo.name === st.hoverFolder);
+    if (lit) {
+      ctx.fillStyle = th.accentSoft;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r1, lit.a0, lit.a1);
+      ctx.arc(cx, cy, r0, lit.a1, lit.a0, true);
+      ctx.fill();
+    }
+  }
+
+  // Constellation lines: links within a folder.
+  const current = st.current ? scene.byPath.get(st.current) : undefined;
+  const constA = 1 - smooth(0.5, 0.9, s) * 0.6;
+  if (scene.lines.length) {
+    ctx.strokeStyle = th.line;
+    ctx.globalAlpha = constA * (current ? 0.35 : 1);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const [a, b] of scene.lines) (ctx.moveTo(X(a.x), Y(a.y)), ctx.lineTo(X(b.x), Y(b.y)));
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  // The current page's links, curved a little toward the Moon, in Moon orange.
+  const linked = current ? (scene.neighbours.get(current.path) ?? []) : [];
+  if (current && linked.length) {
+    ctx.save();
+    ctx.strokeStyle = th.accent;
+    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.85;
+    ctx.lineCap = "round";
+    if (th.night) (ctx.shadowColor = th.accent), (ctx.shadowBlur = 8);
+    ctx.beginPath();
+    for (const n of linked) {
+      ctx.moveTo(X(current.x), Y(current.y));
+      ctx.quadraticCurveTo(X(((current.x + n.x) / 2) * 0.8), Y(((current.y + n.y) / 2) * 0.8), X(n.x), Y(n.y));
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Memory marks: lines to their pages (dotted for a mention), then the marks over the stars below.
+  if (scene.marks.length) {
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = th.muted;
+    for (const m of scene.marks) {
+      ctx.globalAlpha = m.fading ? 0.15 : 0.45;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      for (const p of m.links) (ctx.moveTo(X(m.x), Y(m.y)), ctx.lineTo(X(p.x), Y(p.y)));
+      ctx.stroke();
+      ctx.setLineDash([2, 4]);
+      ctx.beginPath();
+      for (const p of m.dotted) (ctx.moveTo(X(m.x), Y(m.y)), ctx.lineTo(X(p.x), Y(p.y)));
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+
+  // The Moon, in tonight's real phase, its unlit side faint.
+  const mr = MOON_R * s * moonIn;
+  const phase = moonPhase(st.now);
+  if (mr > 0.5) {
+    const moon = parseColor(th.accent) ?? [232, 89, 12];
+    const halo = ctx.createRadialGradient(cx, cy, mr * 0.7, cx, cy, mr * 4);
+    halo.addColorStop(0, rgba(moon, th.night ? 0.42 : 0.2));
+    halo.addColorStop(0.4, rgba(moon, th.night ? 0.1 : 0.05));
+    halo.addColorStop(1, rgba(moon, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, mr * 4, 0, 7);
+    ctx.fill();
+    ctx.fillStyle = th.moonDark;
+    ctx.beginPath();
+    ctx.arc(cx, cy, mr, 0, 7);
+    ctx.fill();
+    const face = moonFace();
+    if (face) {
+      ctx.save();
+      ctx.clip();
+      ctx.globalAlpha = 0.14;
+      ctx.drawImage(face, cx - mr, cy - mr, 2 * mr, 2 * mr);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (!phase.waxing) ctx.scale(-1, 1);
+      const rx = mr * Math.abs(1 - 2 * phase.lit);
+      ctx.beginPath();
+      ctx.arc(0, 0, mr, -Math.PI / 2, Math.PI / 2);
+      if (phase.lit < 0.5) ctx.ellipse(0, 0, rx, mr, 0, Math.PI / 2, -Math.PI / 2, true);
+      else ctx.ellipse(0, 0, rx, mr, 0, Math.PI / 2, (3 * Math.PI) / 2);
+      ctx.clip();
+      ctx.drawImage(face, -mr, -mr, 2 * mr, 2 * mr);
+      ctx.restore();
+    }
+  }
+
+  // Stars, then scrolls up close.
+  const cardsA = scrollsAlpha(s);
+  const labelA = smooth(0.3, 0.45, s) * (1 - cardsA);
+  const hubA = smooth(fit * 1.5, fit * 2.4, s) * (1 - cardsA);
+  const near = new Set(linked.map((n) => n.path));
+  const dim = (p: SkyStar) => st.hover !== null && current !== undefined && p !== current && !near.has(p.path);
+  const labels: { p: SkyStar; x: number; y: number; r: number; a: number; big: boolean }[] = [];
+  if (cardsA < 0.98) {
+    if (th.night) ctx.globalCompositeOperation = "lighter";
+    // shortcut: tiny stars are plain squares batched by colour with no glow, so 10,000 pages stay smooth; a WebGL layer would keep the glow.
+    const batch = new Map<string, number[]>();
+    for (const p of scene.stars) {
+      const [x, y] = [X(p.x), Y(p.y)];
+      if (x < -40 || x > W + 40 || y < -40 || y > H + 40) continue;
+      const r = starRadius(p.degree, s);
+      const a = (1 - cardsA) * (dim(p) ? 0.2 : 1) * moonIn;
+      const color = p === current ? th.accent : th.star[scene.color.get(p.path) ?? "cream"]!;
+      const tiny = r < 4 && p !== current && p.degree < 10;
+      if (tiny) {
+        const key = `${color}|${a.toFixed(2)}`;
+        (batch.get(key) ?? batch.set(key, []).get(key)!).push(x - r * 0.55, y - r * 0.55, r * 1.1);
+      } else {
+        const g = th.night ? glow(th.star[scene.color.get(p.path) ?? "cream"]!) : null;
+        if (g) (ctx.globalAlpha = Math.min(1, a * 0.6)), ctx.drawImage(g, x - r * 2.4, y - r * 2.4, r * 4.8, r * 4.8);
+        ctx.globalAlpha = a;
+        ctx.fillStyle = color;
+        fourPoint(ctx, x, y, r * (p === current ? 1.5 : 1), (Math.PI / 4) * (hash01(p.path) < 0.5 ? 0 : 1));
+        ctx.fill();
+      }
+      const la = p.degree >= 10 ? Math.max(hubA, labelA) : labelA;
+      if (la > 0.02 && !dim(p)) labels.push({ p, x, y, r, a: la, big: p.degree >= 10 });
+    }
+    for (const [key, q] of batch) {
+      const [col, al] = key.split("|");
+      ctx.globalAlpha = Number(al);
+      ctx.fillStyle = col!;
+      ctx.beginPath();
+      for (let i = 0; i < q.length; i += 3) ctx.rect(q[i]!, q[i + 1]!, q[i + 2]!, q[i + 2]!);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+  }
+
+  // Ring names along each ring in the free arc at the top, then Today and the phase around the Moon.
+  if (ringsA > 0.01) {
+    const fs = Math.round(clamp(11 * Math.sqrt(s / fit), 11, 14));
+    ctx.font = font(500, fs);
+    ctx.fillStyle = th.muted;
+    for (const ring of rings) {
+      if (ring.key === "today") continue;
+      const rr = ring.radius * s;
+      const fits = smooth(0.9, 0.6, widthOf(ctx, w.rings[ring.key]) / (0.16 * rr));
+      if (fits < 0.02) continue;
+      ctx.globalAlpha = ringsA * fits;
+      arcText(ctx, w.rings[ring.key], cx, cy, rr + (ring.key === "older" ? 0 : -5), -Math.PI / 2, 0.2, th.halo);
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (mr > 0.5) {
+    const ma = moonIn * (1 - smooth(0.35, 0.6, s));
+    if (ma > 0.01) {
+      const fs = Math.round(clamp(14 * Math.sqrt(s / fit), 12, 20));
+      ctx.globalAlpha = ma;
+      ctx.font = font(700, Math.round(fs * 0.78));
+      ctx.fillStyle = th.accent;
+      arcText(ctx, THAI.test(w.today) ? w.today : w.today.toLocaleUpperCase(), cx, cy, mr + fs * 0.9, -Math.PI / 2, THAI.test(w.today) ? 0.2 : fs * 0.14, th.halo);
+      ctx.font = font(500, Math.round(fs * 0.8));
+      ctx.fillStyle = th.ink;
+      arcText(ctx, `${w.phases[phase.index]} · ${Math.round(phase.lit * 100)}%`, cx, cy, mr + fs * 1.6, Math.PI / 2, 0.8, th.halo);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // Page names at the Stars level, the current page's first, then the most linked; none on top of another.
+  if (labels.length) {
+    labels.sort((a, b) => Number(b.p === current) - Number(a.p === current) || b.p.degree - a.p.degree);
+    const placed: number[][] = [];
+    for (const it of labels) {
+      const big = it.big ? 13 : 12;
+      ctx.font = font(it.big ? 600 : 500, big);
+      const tw = widthOf(ctx, it.p.title);
+      const [x, y] = [it.x + it.r + 6, it.y + 4];
+      const r = [x - 8, y - big - 5, x + tw + 8, y + 8];
+      if (placed.some((q) => r[0]! < q[2]! && r[2]! > q[0]! && r[1]! < q[3]! && r[3]! > q[1]!)) continue;
+      placed.push(r);
+      ctx.globalAlpha = it.a;
+      ctx.lineWidth = 3.5;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = th.halo;
+      ctx.strokeText(it.p.title, x, y);
+      ctx.fillStyle = th.ink;
+      ctx.fillText(it.p.title, x, y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Scrolls: paper between two rods, with the title, first line, two tags and the link count.
+  if (cardsA > 0.02) {
+    const k = s * CARD;
+    const vis = scene.stars.filter((p) => {
+      const [x, y] = [X(p.x), Y(p.y)];
+      return x > -200 && x < W + 200 && y > -150 && y < H + 150;
+    });
+    vis.sort((a, b) => a.y - b.y);
+    if (current && vis.includes(current)) (vis.splice(vis.indexOf(current), 1), vis.push(current));
+    const pat = papyrus();
+    const grain = pat ? ctx.createPattern(pat, "repeat") : null;
+    for (const p of vis) {
+      const sz = cardScale(p.degree);
+      const [cw, ch] = [CARD_W * sz, CARD_H * sz];
+      const quiet = dim(p);
+      ctx.save();
+      ctx.globalAlpha = cardsA * (quiet ? 0.35 : 1);
+      ctx.translate(X(p.x) - (cw * k) / 2, Y(p.y) - (ch * k) / 2);
+      ctx.scale(k, k);
+      ctx.shadowColor = th.shadow;
+      ctx.shadowBlur = 18 * k;
+      ctx.shadowOffsetY = 6 * k;
+      ctx.beginPath();
+      ctx.roundRect(0, 0, cw, ch, 2);
+      ctx.fillStyle = th.paper;
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.save();
+      ctx.clip();
+      if (grain) (ctx.globalAlpha *= 0.55), (ctx.fillStyle = grain), ctx.fillRect(0, 0, cw, ch), (ctx.globalAlpha /= 0.55);
+      ctx.beginPath();
+      ctx.roundRect(0, 0, cw, ch, 2);
+      ctx.lineWidth = p === current ? 2.5 / Math.max(k, 0.3) : 1;
+      ctx.strokeStyle = p === current ? th.accent : th.edge;
+      ctx.stroke();
+      ctx.scale(sz, sz);
+      // A dimmed scroll shows blank paper: faded text cannot be read anyway.
+      if (!quiet) {
+        const info = scene.info.get(p.path);
+        ctx.font = font(600, 14);
+        ctx.fillStyle = th.paperInk;
+        let iy = 27;
+        for (const l of wrap(ctx, p.title, CARD_W - 26, 2)) (ctx.fillText(l, 13, iy), (iy += 18));
+        iy += 2;
+        ctx.font = font(400, 12);
+        ctx.fillStyle = th.paperMuted;
+        for (const l of wrap(ctx, info?.excerpt ?? "", CARD_W - 26, sz > 1.2 ? 3 : 2)) (ctx.fillText(l, 13, iy), (iy += 16));
+        ctx.font = font(500, 11);
+        const count = w.links(p.degree);
+        const room = CARD_W - 18 - widthOf(ctx, count) - 8;
+        let tx = 13;
+        const ty = CARD_H - 12;
+        for (const tag of (info?.tags ?? []).slice(0, 2)) {
+          const tw = widthOf(ctx, `#${tag}`);
+          if (tx + tw + 12 > room) break;
+          ctx.fillStyle = th.chip;
+          ctx.beginPath();
+          ctx.roundRect(tx, ty - 11, tw + 12, 16, 8);
+          ctx.fill();
+          ctx.fillStyle = th.chipInk;
+          ctx.fillText(`#${tag}`, tx + 6, ty + 1);
+          tx += tw + 18;
+        }
+        ctx.fillStyle = th.paperMuted;
+        ctx.textAlign = "right";
+        ctx.fillText(count, CARD_W - 13, ty + 1);
+        ctx.textAlign = "left";
+      }
+      ctx.restore();
+      for (const rx of [0, cw]) {
+        const g = ctx.createLinearGradient(rx - 6, 0, rx + 6, 0);
+        g.addColorStop(0, th.rods[0]);
+        g.addColorStop(0.45, th.rods[1]);
+        g.addColorStop(1, th.rods[0]);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.roundRect(rx - 6, -7, 12, ch + 14, 6);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Memory marks: a small diamond in the kind's colour; a fresh one gets a Moon ring, a fading one fades.
+  for (const m of scene.marks) {
+    const [x, y] = [X(m.x), Y(m.y)];
+    if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
+    const r = Math.max(5, 40 * s);
+    ctx.globalAlpha = m.fading ? 0.3 : 1;
+    ctx.fillStyle = th.star[m.color] ?? th.ink;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r * 0.7, y);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r * 0.7, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.lineWidth = m.path === st.current || m.path === st.hover ? 2 : 1;
+    ctx.strokeStyle = m.path === st.current || m.path === st.hover ? th.accent : th.halo;
+    ctx.stroke();
+    if (m.fresh) {
+      ctx.strokeStyle = th.accent;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 5, 0, 7);
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // Constellation names, lettered along the band, with their page counts.
+  const nameA = 1 - smooth(fit * 2.2, fit * 3.6, s);
+  if (nameA > 0.02) {
+    const bandPx = (BAND1 - BAND0) * s;
+    for (const fo of scene.layout.folders) {
+      const n = bandName(fo.name.trim() || w.top);
+      const lit = st.hoverFolder === fo.name;
+      const span = (fo.a1 - fo.a0) * BANDM * s;
+      let fs = Math.min(clamp((n.thai ? 15 : 13) * Math.sqrt(s / fit), n.thai ? 13 : 11, n.thai ? 26 : 22), bandPx * 0.5);
+      if (!n.w100) {
+        ctx.font = font(600, 100);
+        n.w100 = n.glyphs.map((ch) => ctx.measureText(ch).width);
+        n.ell100 = ctx.measureText("…").width;
+      }
+      const gw = n.w100;
+      const wAt = (k: number, z: number) => gw.slice(0, k).reduce((t, x) => t + (x * z) / 100 + z * n.track, 0);
+      if (wAt(gw.length, fs) > span * 0.9) fs = Math.max(9, (fs * span * 0.9) / wAt(gw.length, fs));
+      let label = n.glyphs.join("");
+      if (wAt(gw.length, fs) > span * 0.9) {
+        let k = gw.length;
+        const ell = (n.ell100 * fs) / 100 + fs * n.track;
+        while (k > 0 && (wAt(k, fs) + ell > span * 0.9 || !n.cuts.has(k))) k--;
+        label = k ? `${n.glyphs.slice(0, k).join("").trimEnd()}…` : "";
+      }
+      const bottom = Math.sin(fo.am) > 0.15;
+      ctx.globalAlpha = nameA * moonIn;
+      ctx.fillStyle = lit ? th.accent : th.ink;
+      ctx.font = font(600, Math.round(fs));
+      if (label) arcText(ctx, label, cx, cy, BANDM * s + (bottom ? fs * 0.33 : -fs * 0.33), fo.am, fs * n.track, th.night ? th.halo : null);
+      if (bandPx > 46) {
+        ctx.fillStyle = th.count;
+        ctx.font = font(500, Math.max(10, Math.round(fs * 0.62)));
+        arcText(ctx, w.pages(scene.counts.get(fo.name) ?? 0), cx, cy, BANDM * s + (bottom ? -fs * 0.55 : fs * 0.6), fo.am, 0.4, null);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // A soft vignette.
+  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.78);
+  vg.addColorStop(0, "rgba(0,0,0,0)");
+  vg.addColorStop(1, th.night ? "rgba(4,3,3,.5)" : "rgba(120,90,50,.1)");
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+}
