@@ -40,7 +40,7 @@ import { Notice } from "@thoth/app-ui/ui/Notice.tsx";
 import type { ServerDirectory, WorkspacePageRef } from "@thoth/app-ui/workspace/directory.ts";
 import { describeLimits } from "@thoth/app-ui/workspace/limits.ts";
 import { WorkspacePage } from "@thoth/app-ui/workspace/WorkspacePage.tsx";
-import { WorkspaceSection } from "@thoth/app-ui/workspace/WorkspaceTree.tsx";
+import { requestRevealWorkspacePage, WorkspaceSection } from "@thoth/app-ui/workspace/WorkspaceTree.tsx";
 import { ThemeStoreContext, ThemeSwitch } from "./ThemeSwitch.tsx";
 import { TreeList } from "@thoth/app-ui/order/TreeList.tsx";
 import { LanguageSwitch } from "./LanguageSwitch.tsx";
@@ -152,7 +152,8 @@ export function WorkspaceApp({ env, directory, capabilities, account, signOut, s
       toggle: (ref) => {
         if (ref.kind !== "workspace" || !favorites.can(ref)) return;
         const title = remoteTitle(directory.getState(), ref) || t.tabs.untitled;
-        setFavoriteSaid(favorites.toggle(ref) ? t.favorites.added(title) : t.favorites.removed(title));
+        const now = favorites.toggle(ref, ref.folder ? "folders" : "pages");
+        setFavoriteSaid(now === "full" ? t.favorites.full(200) : now ? t.favorites.added(title) : t.favorites.removed(title));
       },
     }),
     [favorites, directory, t],
@@ -189,7 +190,8 @@ export function WorkspaceApp({ env, directory, capabilities, account, signOut, s
   });
   const homeFavorites: HomeRow[] = favorites.items.flatMap((item) => {
     const ref = workspaceRefOf(item.key);
-    if (!ref) return [];
+    // Home lists pages; a starred folder is for the sidebar.
+    if (!ref || item.folder) return [];
     const { folder } = workspaceRow(state, ref, homeWords);
     return [{ id: item.key, title: item.title, space: item.hint ?? "", ...(folder ? { folder } : {}), ...(item.unavailable ? { unavailable: true } : {}), open: (o: { newTab: boolean }) => openPage(ref, o.newTab ? { newTab: true } : undefined) }];
   });
@@ -489,7 +491,12 @@ export function WorkspaceApp({ env, directory, capabilities, account, signOut, s
                   items={favorites.items}
                   onOpen={(key, options) => {
                     const ref = workspaceRefOf(key);
-                    if (ref) openPage(ref, options.newTab ? { newTab: true } : undefined);
+                    const item = favorites.items.find((i) => i.key === key);
+                    // A starred folder is shown in the tree, never opened as a page.
+                    if (ref && item?.folder) {
+                      if (item.missing) setFavoriteSaid(t.favorites.missingFolder);
+                      else requestRevealWorkspacePage(ref);
+                    } else if (ref) openPage(ref, options.newTab ? { newTab: true } : undefined);
                   }}
                   onMove={(key, to) => {
                     const ref = workspaceRefOf(key);
@@ -497,7 +504,7 @@ export function WorkspaceApp({ env, directory, capabilities, account, signOut, s
                   }}
                   onRemove={(key) => {
                     const ref = workspaceRefOf(key);
-                    if (ref) favoritesApi.toggle({ kind: "workspace", ...ref });
+                    if (ref) favoritesApi.toggle({ kind: "workspace", ...ref, ...(favorites.items.find((i) => i.key === key)?.folder ? { folder: true as const } : {}) });
                   }}
                   scroller={() => shell.current?.querySelector<HTMLElement>(".tree-wrap") ?? null}
                 />

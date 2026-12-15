@@ -44,10 +44,13 @@ import { announceWorkspaces, clearWorkspaceAdmin, usePendingWorkspaceAdmin } fro
  * "Show this page or folder in the sidebar" (a `[[thoth:page/<id>]]` folder link, ADR-0049): the section of that
  * workspace expands it and the folders above it, then moves focus to its row.
  */
-const revealListeners = new Set<(ref: WorkspacePageRef) => void>();
+const revealListeners = new Set<(ref: WorkspacePageRef) => boolean>();
+/** A request no mounted tree took (its space was just switched): the tree of that workspace takes it when it mounts. */
+let pendingReveal: WorkspacePageRef | null = null;
 export function requestRevealWorkspacePage(ref: WorkspacePageRef): void {
   requestShowSidebar();
-  for (const listener of [...revealListeners]) listener(ref);
+  pendingReveal = ref;
+  for (const listener of [...revealListeners]) if (listener(ref)) pendingReveal = null;
 }
 
 /** The drop target for "no parent": the workspace row itself. */
@@ -338,15 +341,27 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
     setOpen((prev) => (up.every((id) => prev.has(id)) ? prev : new Set([...prev, ...up])));
   }, [here, tree]);
 
+  const [revealing, setRevealing] = useState<string | null>(null);
+  useEffect(() => {
+    if (revealing === null || !tree) return;
+    if (tree.nodes.some((n) => n.id === revealing)) {
+      const up = workspaceAncestors(tree.nodes, revealing);
+      setOpen((prev) => new Set([...prev, ...up, revealing]));
+      // The row exists once the tree has rendered with it open.
+      setTimeout(() => focusTreeItemSoon(revealing), 30);
+      setRevealing(null);
+    } else if (!tree.loading) setRevealing(null);
+  }, [revealing, tree]);
+
   useEffect(() => {
     const listener = (ref: WorkspacePageRef) => {
-      if (ref.server !== server || ref.workspace !== workspace.id) return;
+      if (ref.server !== server || ref.workspace !== workspace.id) return false;
       directory.expand(server, workspace.id);
-      const up = workspaceAncestors(directory.getState().trees[key]?.nodes ?? [], ref.page);
-      setOpen((prev) => new Set([...prev, ...up, ref.page]));
-      // The row exists once the tree has rendered with it open.
-      setTimeout(() => focusTreeItemSoon(ref.page), 30);
+      // Done once the tree has the row (it may still be loading: the space was just switched).
+      setRevealing(ref.page);
+      return true;
     };
+    if (pendingReveal && listener(pendingReveal)) pendingReveal = null;
     revealListeners.add(listener);
     return () => void revealListeners.delete(listener);
   }, [directory, server, workspace.id, key]);
@@ -682,12 +697,9 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
   const menuItems = (id: string): MenuItem[] => {
     const at = siblingsOf(id);
     const i = at ? at.list.findIndex((n) => n.id === id) : -1;
-    const ref = { kind: "workspace" as const, server, workspace: workspace.id, page: id };
-    // Folders hold pages; only a page is starred (ADR-0027).
-    const star: MenuItem[] =
-      favorites && favorites.can(ref) && tree?.kinds[id]?.folder !== true
-        ? [{ id: "favorite", label: favorites.has(ref) ? tf.remove : tf.add, onSelect: () => favorites.toggle(ref) }]
-        : [];
+    // A page or, since 2026-12-15, a folder is starred (ADR-0027).
+    const ref = { kind: "workspace" as const, server, workspace: workspace.id, page: id, ...(tree?.kinds[id]?.folder === true ? { folder: true as const } : {}) };
+    const star: MenuItem[] = favorites && favorites.can(ref) ? [{ id: "favorite", label: favorites.has(ref) ? tf.remove : tf.add, onSelect: () => favorites.toggle(ref) }] : [];
     // Like the page header's Copy here / Move here: the dialog explains an export restriction or a missing capability.
     const drag = onToPrivate ? carry(id) : null;
     const toPrivate: MenuItem[] =

@@ -18,8 +18,8 @@ use zip::{CompressionMethod, ZipArchive};
 pub const MANIFEST: &str = ".thoth/backup.json";
 /// The most a manifest may be.
 const MANIFEST_MAX: u32 = 64 * 1024;
-/// The `.thoth/` records a backup keeps: the tree's order and the stars (ADR-0016, ADR-0027).
-pub const RECORDS: [&str; 2] = [".thoth/order.json", ".thoth/favorites.json"];
+/// The `.thoth/` records a backup keeps: the tree's order and the starred pages and folders (ADR-0016, ADR-0027).
+pub const RECORDS: [&str; 3] = [".thoth/order.json", ".thoth/favorites.json", ".thoth/folder-favorites.json"];
 /// Files already compressed: stored as they are.
 const STORED: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "pdf", "zip", "gz", "tgz", "7z", "rar", "xz", "bz2", "zst", "mp3", "m4a", "aac", "ogg", "opus",
@@ -506,25 +506,26 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_zip_has_every_walked_file_and_the_two_records_and_backup_json() {
+    fn the_zip_has_every_walked_file_and_the_three_records_and_backup_json() {
         let f = fixture(&[
             ("a.md", b"# A"),
             ("d/b.md", b"# B"),
             (".thoth/order.json", b"{}"),
             (".thoth/favorites.json", b"{}"),
+            (".thoth/folder-favorites.json", b"{}"),
             (".thoth/config.json", b"{\"vaultId\":\"x\"}"),
         ]);
         let written = run(&f, now()).unwrap();
-        assert_eq!((written.files, written.bytes), (4, 10));
+        assert_eq!((written.files, written.bytes), (5, 12));
         let zip = f.dest.join(&written.file);
         let listed: Vec<String> = entries(&zip).into_iter().map(|(n, _)| n).collect();
-        assert_eq!(listed, [".thoth/backup.json", ".thoth/favorites.json", ".thoth/order.json", "a.md", "d/b.md"]);
+        assert_eq!(listed, [".thoth/backup.json", ".thoth/favorites.json", ".thoth/folder-favorites.json", ".thoth/order.json", "a.md", "d/b.md"]);
         let mut archive = ZipArchive::new(File::open(&zip).unwrap()).unwrap();
         assert_eq!(archive.by_index(0).unwrap().name().unwrap(), MANIFEST);
         let manifest = read_manifest(&zip).unwrap();
         assert_eq!((manifest["format"].clone(), manifest["space"].clone(), manifest["key"].clone()), (json!(1), json!("Notes"), json!(KEY)));
         let counts: Value = serde_json::from_slice(archive.comment()).unwrap();
-        assert_eq!((counts["files"].clone(), counts["bytes"].clone()), (json!(4), json!(10)));
+        assert_eq!((counts["files"].clone(), counts["bytes"].clone()), (json!(5), json!(12)));
         assert_eq!(names(&f.dest), [written.file]);
     }
 

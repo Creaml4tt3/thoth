@@ -5,7 +5,7 @@ import { loadSidebarLayout, saveSectionCollapsed } from "../../app/sidebar-store
 import { PRIVATE_SECTION } from "./sections.ts";
 import { basename, dirname, extname, stripExtension } from "@thoth/domain";
 import { roleCan } from "@thoth/workspace-protocol";
-import type { OrderRecord } from "@thoth/local-store";
+import { forgetFolderFavorites, type OrderRecord } from "@thoth/local-store";
 import { ContextMenu, type MenuItem } from "@thoth/app-ui/order/ContextMenu.tsx";
 import { useTreeDnd, type DropZone } from "@thoth/app-ui/order/dnd.ts";
 import type { SpaceDrag } from "@thoth/app-ui/order/space-drag.ts";
@@ -413,12 +413,12 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
   const menuItems = (node: TreeNode): MenuItem[] => {
     const list = childrenAt(tree, dirname(node.path));
     const i = list.findIndex((n) => n.path === node.path);
-    const ref = { kind: "private" as const, path: node.path };
+    const ref = { kind: "private" as const, path: node.path, ...(node.kind === "folder" ? { folder: true as const } : {}) };
     // A board (ADR-0056) opens, is renamed, moved, shown or deleted like any file; nothing that reads a page.
     const page = node.kind === "page" && !node.board;
     return [
       ...(node.kind === "page" ? [{ id: "open-tab", label: tt.openNewTab, hint: newTabKeys, onSelect: () => openNode(node.path, { newTab: true }) }] : []),
-      ...(page && favorites ? [{ id: "favorite", label: favorites.has(ref) ? tf.remove : tf.add, onSelect: () => favorites.toggle(ref) }] : []),
+      ...((page || node.kind === "folder") && favorites ? [{ id: "favorite", label: favorites.has(ref) ? tf.remove : tf.add, onSelect: () => favorites.toggle(ref) }] : []),
       ...(page ? [{ id: "board-from-page", label: tb.fromPage, onSelect: () => void boardFromPage(node.path) }] : []),
       { id: "rename", label: tt.rename, hint: "F2", onSelect: () => setRenaming(node.path) },
       // Opens the page, whose frame then shows its History (ADR-0059).
@@ -478,6 +478,8 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
         const on = tab.target.kind === "page" || tab.target.kind === "board" ? tab.target.path : undefined;
         if (on !== undefined && (on === path || on.startsWith(`${path}/`))) tabs.close(tab.id);
       }
+      // A folder in the Trash takes its star with it, and those of the folders inside it.
+      await forgetFolderFavorites(vault, [path]).catch(() => undefined);
       // A folder in the Trash takes its colors with it; the next folder of that name starts plain.
       if (Object.keys(colors).some((k) => k === path || k.startsWith(`${path}/`))) await colorFolder(vault, path, null).then(onOrder, () => undefined);
       if (targetFolder === path || targetFolder.startsWith(`${path}/`)) setTarget?.(dirname(path));

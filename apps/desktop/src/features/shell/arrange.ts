@@ -4,7 +4,7 @@
  * follows links (`Vault.move`); the record then drops the item from its old folder and lists it in the new one.
  */
 import { basename } from "@thoth/domain";
-import { colorInOrder, readOrder, renameInOrder, writeOrder, type MoveReport, type OrderRecord, type Vault } from "@thoth/local-store";
+import { colorInOrder, readOrder, renameFolderFavorites, renameInOrder, writeOrder, type MoveReport, type OrderRecord, type Vault } from "@thoth/local-store";
 
 /** `siblings` (a folder's display order without `name`) with `name` inserted at `index`, which is clamped. */
 export function placeName(siblings: readonly string[], name: string, index: number): string[] {
@@ -39,6 +39,8 @@ export async function moveIntoFolder(vault: Vault, from: string, folder: string,
   const name = basename(from);
   const to = join(folder, name);
   const report = await vault.move(from, to);
+  // A starred folder follows; a failure leaves the star on the old path (shown as not found), never the move undone.
+  await renameFolderFavorites(vault, report.moved).catch(() => undefined);
   const moved = renameInOrder(await readOrder(vault), report.moved);
   const order: OrderRecord = { ...moved, folders: { ...moved.folders, [folder]: placeName(siblings, name, index) } };
   await writeOrder(vault, order);

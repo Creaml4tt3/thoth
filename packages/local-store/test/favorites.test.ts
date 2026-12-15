@@ -3,7 +3,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isStableId } from "@thoth/domain";
-import { FAVORITES_PATH, favoritePage, readFavorites, recordPath, updateFavorites, type Vault } from "../src/index.ts";
+import {
+  FAVORITES_PATH,
+  FavoritesFullError,
+  favoritePage,
+  FOLDER_FAVORITES_PATH,
+  forgetFolderFavorites,
+  MAX_FAVORITES,
+  MAX_FOLDER_FAVORITES,
+  movedFolders,
+  readFavorites,
+  readFolderFavorites,
+  recordPath,
+  renameFolderFavorites,
+  updateFavorites,
+  updateFolderFavorites,
+  type Vault,
+} from "../src/index.ts";
 import { openNodeVault } from "../src/node/index.ts";
 
 let root: string;
@@ -116,5 +132,76 @@ describe("Private Space favorites (.thoth/favorites.json, ADR-0027)", () => {
       }),
     ).rejects.toThrow(/changed/);
     expect(n).toBe(4);
+  });
+});
+
+describe("Private Space folder favorites (.thoth/folder-favorites.json, ADR-0027 amendment)", () => {
+  const star = (path: string) => (folders: readonly string[]) => [...folders, path];
+
+  it("is its own record, by vault path in the order given; a bad entry drops only itself", async () => {
+    expect(recordPath(FOLDER_FAVORITES_PATH)).toBe(".thoth/folder-favorites.json");
+    expect((await readFolderFavorites(vault)).folders).toEqual([]);
+    await updateFolderFavorites(vault, star("Notes"));
+    await updateFolderFavorites(vault, star("Notes/Deep"));
+    expect(JSON.parse(await readFile(join(root, FOLDER_FAVORITES_PATH), "utf8"))).toEqual({ version: 1, folders: ["Notes", "Notes/Deep"] });
+    await put(FOLDER_FAVORITES_PATH, JSON.stringify({ version: 1, folders: ["Notes", "../out", ".thoth/x", 7, "", "Notes", "a//b", "Work"] }));
+    expect((await readFolderFavorites(vault)).folders).toEqual(["Notes", "Work"]);
+  });
+
+  it("survives an older Thoth that rewrites favorites.json from version and pages", async () => {
+    await updateFolderFavorites(vault, star("Notes"));
+    const a = await idOf("Notes/A.md");
+    // What an older writer does: rebuild the page record from scratch.
+    await put(FAVORITES_PATH, JSON.stringify({ version: 1, pages: [a] }));
+    expect((await readFolderFavorites(vault)).folders).toEqual(["Notes"]);
+  });
+
+  it("refuses the 201st folder without writing, and the 201st page the same way", async () => {
+    const many = Array.from({ length: MAX_FOLDER_FAVORITES }, (_, i) => `F${i}`);
+    await updateFolderFavorites(vault, () => many);
+    const before = await readFile(join(root, FOLDER_FAVORITES_PATH), "utf8");
+    await expect(updateFolderFavorites(vault, star("One more"))).rejects.toBeInstanceOf(FavoritesFullError);
+    expect(await readFile(join(root, FOLDER_FAVORITES_PATH), "utf8")).toBe(before);
+    // Removing still works at the cap.
+    expect(await updateFolderFavorites(vault, (f) => f.slice(1))).toHaveLength(MAX_FOLDER_FAVORITES - 1);
+
+    const ids = Array.from({ length: MAX_FAVORITES }, (_, i) => `01936f6e-0000-7000-8000-${String(i).padStart(12, "0")}`);
+    await updateFavorites(vault, () => ids);
+    await expect(updateFavorites(vault, (p) => [...p, "01936f6e-0000-7000-8000-999999999999"])).rejects.toBeInstanceOf(FavoritesFullError);
+  });
+
+  it("follows renames and moves made in the app, folders inside included, case-only too", async () => {
+    await updateFolderFavorites(vault, () => ["Notes", "Notes/Deep", "Notesy", "Work"]);
+    await renameFolderFavorites(vault, [{ from: "Notes", to: "Archive/Notes" }]);
+    expect((await readFolderFavorites(vault)).folders).toEqual(["Archive/Notes", "Archive/Notes/Deep", "Notesy", "Work"]);
+    await renameFolderFavorites(vault, [{ from: "Work", to: "work" }]);
+    expect((await readFolderFavorites(vault)).folders).toEqual(["Archive/Notes", "Archive/Notes/Deep", "Notesy", "work"]);
+    expect(movedFolders(["A/B"], [{ from: "A/B/C", to: "X" }])).toEqual(["A/B"]);
+  });
+
+  it("forgets a deleted folder and those inside it, nothing else", async () => {
+    await updateFolderFavorites(vault, () => ["Notes", "Notes/Deep", "Notesy"]);
+    await forgetFolderFavorites(vault, ["Notes"]);
+    expect((await readFolderFavorites(vault)).folders).toEqual(["Notesy"]);
+  });
+
+  it("keeps another window's star made between the read and the write", async () => {
+    await updateFolderFavorites(vault, star("Notes"));
+    await updateFolderFavorites(vault, star("Work"));
+    const other = { readRecordText: vault.readRecordText.bind(vault), writeRecordIfUnchanged: vault.writeRecordIfUnchanged.bind(vault) };
+    let once = true;
+    const racing = {
+      ...other,
+      readRecordText: async (p: string) => {
+        const read = await other.readRecordText(p);
+        if (once) {
+          once = false;
+          await updateFolderFavorites(vault, star("Elsewhere"));
+        }
+        return read;
+      },
+    };
+    await renameFolderFavorites(racing, [{ from: "Notes", to: "Old notes" }]);
+    expect((await readFolderFavorites(vault)).folders).toEqual(["Old notes", "Work", "Elsewhere"]);
   });
 });

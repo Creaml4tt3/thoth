@@ -422,10 +422,10 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   );
 
   const openFolder = useCallback(
-    (folder: string, { openFirstPage = true, keepCurrent = false }: { openFirstPage?: boolean; keepCurrent?: boolean } = {}) => {
+    (folder: string, { openFirstPage = true, keepCurrent = false, focus = false }: { openFirstPage?: boolean; keepCurrent?: boolean; focus?: boolean } = {}) => {
       // The folder is shown in the sidebar, so a hidden sidebar comes back first.
       requestShowSidebar();
-      if (!openFirstPage) return setReveal((r) => ({ path: folder, nonce: (r?.nonce ?? 0) + 1 }));
+      if (!openFirstPage) return setReveal((r) => ({ path: folder, nonce: (r?.nonce ?? 0) + 1, ...(focus ? { focus } : {}) }));
       void flushAll().then(async (ok) => {
         if (!ok) return;
         setReveal((r) => ({ path: folder, nonce: (r?.nonce ?? 0) + 1 }));

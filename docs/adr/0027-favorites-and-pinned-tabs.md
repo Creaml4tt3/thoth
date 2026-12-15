@@ -79,6 +79,35 @@ data in `localStorage` (ADR-0015 rule 1); several windows may share one Private 
     1, lists stored before read as unpinned, and a hand-edited list with pinned tabs out of place is put in order. A tab
     moved to a new window (drag or menu) is pinned there. A pinned background tab whose page is gone is still pruned.
 
+### Amendment (2026-12-15): favorite folders
+
+Users asked to pin folders, as in Finder's or File Explorer's Quick Access. Design and review:
+`docs/superpowers/specs/2026-12-15-favorite-folders-design.md`. Rule numbers below are this ADR's.
+
+- **Rule 1:** a folder's row menu (Private Space and workspace trees) offers "Add to Favorites" / "Remove from
+  Favorites" too. The header star, the palette, the shortcut and the tab menu stay about the open page.
+- **Rules 3 and 4:** in each space's group, starred folders come first (with the tree's folder icon in the folder's
+  colour), then starred pages. A folder moves only among its group's folders, a page among its pages. A click, Enter or
+  Space on a folder shows it in the sidebar: the window switches to its space if needed, the section and the folder
+  with its parents unfold, and its row takes focus. No page opens; a folder has no new-tab gesture. Its row's menu is
+  Show in sidebar, Move up, Move down, Remove from Favorites. Home and New Tab list favorite pages only.
+- **Rule 5:** Private Space folders are kept in `.thoth/folder-favorites.json`, `{"version":1,"folders":["<vault
+  path>", …]}`, a file of its own so an older Thoth that rewrites `favorites.json` cannot erase them. They're kept by
+  path, because a folder has no file for a stable id (ADR-0003). The file uses the same compare-and-swap retry, is a
+  durable record (`recordPath`), and is kept by backups and restores. A rename or move made in the app rewrites the
+  path and the paths under it on the latest record. If that write fails, the move still stands and the star stays on
+  the old path. Deleting a folder in Thoth removes its star and the stars of folders inside it.
+- **Rule 6:** a workspace list may carry `"folders":[…]` (folder page ids) next to `"pages"`, so a folder's kind is
+  stored. A list with only folders is kept.
+- **Rule 7:** a starred folder is never dropped by itself. One that isn't there (renamed or deleted outside Thoth,
+  still syncing, moved by a transfer, in a workspace's Trash) stays, muted, as "Not found" / "Folder not found". Opening
+  it says so, and it can be removed. It comes back when that path, or that workspace id, exists again. A Private Space
+  folder that returns at another path needs a new star, and a new folder at the old path inherits it.
+- **Caps:** 200 starred pages and 200 starred folders per Private Space, and the same per workspace. A star past the
+  cap writes nothing, and Thoth says "Favorites can hold 200 of these". The list and the announcement follow what was
+  written.
+- **Rule 8:** the web client stars and reveals workspace folders through the same tree, list and store.
+
 ## Consequences
 
 - Positive: favorites survive renames, moves, restarts and other windows' changes; workspace favorites never reach a

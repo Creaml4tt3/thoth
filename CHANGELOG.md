@@ -14,6 +14,8 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 - Self-hosting with PGlite: `compose.pglite.yaml` runs the server in one container with one volume and no database password, and `node src/cli.ts backup` and `restore` save and bring back the whole database as one file. The guide covers choosing PGlite or PostgreSQL, the admin page (`ADMIN_PAGE=on`) and its first admin, `PUBLIC_URL` behind a proxy, and upgrading several servers.
 
+- Favorite folders: "Add to Favorites" in a folder's menu pins it to the Favorites section, like Quick Access in Finder or File Explorer. Folders come first, and clicking one shows it in the sidebar, unfolded. A starred folder follows a rename or move made in Thoth. One renamed or deleted elsewhere stays as "Not found" until it is back or you remove it. This works in your Private Space and in shared workspaces, on the desktop and on the web.
+
 ### Changed
 
 - Self-hosted servers no longer limit how often one IP address opens invite pages or joins (they were 60 and 20 per window); like the other limits, none applies until you set one. To keep the old limits, set `INVITE_OPENS_PER_IP=60` and `INVITE_ACCEPTS_PER_IP=20`. The trial keeps its limits.

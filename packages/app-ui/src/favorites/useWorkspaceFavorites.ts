@@ -8,6 +8,8 @@
  *   loaded tree, or the workspace is not in the list, so losing access drops it too). While its tree is loading or
  *   could not load it stays, marked unavailable.
  * - Workspaces with favorites load their trees (as background tabs do), so titles are known.
+ * - Starred folders (2026-12-15) are their own list and come first. One that is gone is never dropped by itself (Trash
+ *   and restore keep its id): it stays, muted, as "Folder not found" until it is back or removed.
  */
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { useStrings } from "../strings/index.ts";
@@ -15,7 +17,7 @@ import { remoteGone, remoteTitle } from "../tabs/remote.ts";
 import { workspaceKey, type DirectoryState, type ServerDirectory, type WorkspacePageRef } from "../workspace/directory.ts";
 import type { FavoriteItem } from "./FavoritesList.tsx";
 import { moveInGroup } from "./list.ts";
-import type { WorkspaceFavorites, WorkspaceScope } from "./workspace-favorites.ts";
+import type { FavoriteKind, WorkspaceFavorites, WorkspaceScope } from "./workspace-favorites.ts";
 
 export const workspaceFavoriteKey = (ref: WorkspacePageRef) => `w:${ref.server}\n${ref.workspace}\n${ref.page}`;
 
@@ -47,8 +49,8 @@ export interface WorkspaceFavoritesView {
   items: FavoriteItem[];
   has(ref: WorkspacePageRef): boolean;
   can(ref: WorkspacePageRef): boolean;
-  /** Stars or unstars; returns true when it is a favorite now. */
-  toggle(ref: WorkspacePageRef): boolean;
+  /** Stars or unstars a page or a folder; true when it is a favorite now, "full" when the list is at its cap. */
+  toggle(ref: WorkspacePageRef, kind?: FavoriteKind): boolean | "full";
   /** Moves the favorite `ref` to index `to` among those of its workspace. */
   move(ref: WorkspacePageRef, to: number): void;
 }
@@ -82,6 +84,7 @@ export function useWorkspaceFavorites(directory: ServerDirectory, store: Workspa
 
   useEffect(() => {
     for (const { server, list } of lists) {
+      // Only pages: a folder that is gone stays until it is back or removed.
       const keep = list.pages.filter((page) => !remoteGone(state, { server, workspace: list.workspace, page }));
       if (keep.length !== list.pages.length) store.set(list, keep);
     }
@@ -93,7 +96,20 @@ export function useWorkspaceFavorites(directory: ServerDirectory, store: Workspa
         const entry = state.servers.find((s) => s.info.id === server);
         const workspace = entry?.workspaces?.find((w) => w.id === list.workspace);
         const tree = state.trees[workspaceKey(server, list.workspace)];
-        return list.pages.flatMap((page): FavoriteItem[] => {
+        const folders = (list.folders ?? []).map((page): FavoriteItem => {
+          const ref = { server, workspace: list.workspace, page };
+          const gone = remoteGone(state, ref);
+          const title = gone ? null : remoteTitle(state, ref);
+          return {
+            key: workspaceFavoriteKey(ref),
+            group: workspaceKey(server, list.workspace),
+            title: gone ? t.favorites.missingFolder : title === null ? t.favorites.unavailable : title || t.tabs.untitled,
+            hint: workspace?.name ?? entry?.info.label ?? "",
+            folder: { color: tree?.kinds[page]?.color ?? null },
+            ...(gone ? { missing: true } : title === null || !tree || tree.error ? { unavailable: true } : {}),
+          };
+        });
+        return [...folders, ...list.pages.flatMap((page): FavoriteItem[] => {
           const ref = { server, workspace: list.workspace, page };
           if (remoteGone(state, ref)) return [];
           const title = remoteTitle(state, ref);
@@ -108,7 +124,7 @@ export function useWorkspaceFavorites(directory: ServerDirectory, store: Workspa
               ...(isCurrent ? { current: true } : {}),
             },
           ];
-        });
+        })];
       }),
     [lists, state, current, t],
   );
@@ -117,18 +133,20 @@ export function useWorkspaceFavorites(directory: ServerDirectory, store: Workspa
     (ref: WorkspacePageRef) => {
       void version;
       const scope = scopeOf(state, ref.server, ref.workspace, accountOf);
-      return scope !== null && store.get(scope).includes(ref.page);
+      return scope !== null && (store.get(scope).includes(ref.page) || store.get(scope, "folders").includes(ref.page));
     },
     [state, store, version, accountOf],
   );
   const can = useCallback((ref: WorkspacePageRef) => scopeOf(state, ref.server, ref.workspace, accountOf) !== null, [state, accountOf]);
   const toggle = useCallback(
-    (ref: WorkspacePageRef) => {
+    (ref: WorkspacePageRef, kind: FavoriteKind = "pages"): boolean | "full" => {
       const scope = scopeOf(state, ref.server, ref.workspace, accountOf);
       if (!scope) return false;
-      const list = store.get(scope);
+      // Unstarring takes it out of whichever list holds it.
+      const holder: FavoriteKind = store.get(scope, "folders").includes(ref.page) ? "folders" : store.get(scope).includes(ref.page) ? "pages" : kind;
+      const list = store.get(scope, holder);
       const on = list.includes(ref.page);
-      store.set(scope, on ? list.filter((p) => p !== ref.page) : [...list, ref.page]);
+      if (!store.set(scope, on ? list.filter((p) => p !== ref.page) : [...list, ref.page], holder)) return "full";
       return !on;
     },
     [state, store, accountOf],
@@ -136,7 +154,9 @@ export function useWorkspaceFavorites(directory: ServerDirectory, store: Workspa
   const move = useCallback(
     (ref: WorkspacePageRef, to: number) => {
       const scope = scopeOf(state, ref.server, ref.workspace, accountOf);
-      if (scope) store.set(scope, moveInGroup(store.get(scope), ref.page, to));
+      if (!scope) return;
+      const kind: FavoriteKind = store.get(scope, "folders").includes(ref.page) ? "folders" : "pages";
+      store.set(scope, moveInGroup(store.get(scope, kind), ref.page, to), kind);
     },
     [state, store, accountOf],
   );

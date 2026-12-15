@@ -9,12 +9,15 @@
  *   preview that stops at the edge of its space (`order/list-drag.ts`). Every move is announced.
  * - A favorite that cannot be checked right now (its server signed out, its workspace not loaded) stays, muted, with
  *   "Not available right now" as its hint; opening it shows why.
+ * - Starred folders (2026-12-15) come first in their space and move only among its folders, as pages move among its
+ *   pages. A click, Enter or Space shows the folder in the sidebar; a folder has no new-tab gesture. A folder that is
+ *   not there stays, muted, with "Not found", until it is back or removed.
  */
 import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { HintContext } from "../keyboard/hints.ts";
 import { currentPlatform, formatChordShort } from "../keyboard/shortcuts.ts";
 import { ContextMenu, type MenuItem } from "../order/ContextMenu.tsx";
-import { PageIcon } from "../order/icons.tsx";
+import { FolderIcon, PageIcon } from "../order/icons.tsx";
 import { useListDrag } from "../order/list-drag.ts";
 import { useStrings } from "../strings/index.ts";
 import { clickOpens, isMiddleClick, isOpenInNewTabKey } from "../tabs/open-keys.ts";
@@ -35,6 +38,10 @@ export interface FavoriteItem {
   current?: boolean;
   /** A longer name for the tooltip (the file's path). */
   detail?: string;
+  /** A starred folder (shown in the sidebar when opened), with its label colour. */
+  folder?: { color?: string | null };
+  /** A starred folder that is not there now (renamed or deleted elsewhere, still syncing). */
+  missing?: boolean;
 }
 
 interface Props {
@@ -48,6 +55,7 @@ interface Props {
 }
 
 const KEYS = "Alt+Shift+ArrowUp Alt+Shift+ArrowDown Control+Enter Meta+Enter Shift+F10";
+const FOLDER_KEYS = "Alt+Shift+ArrowUp Alt+Shift+ArrowDown Shift+F10";
 
 export function FavoritesList({ items, onOpen, onMove, onRemove, scroller }: Props) {
   const t = useStrings().favorites;
@@ -62,14 +70,16 @@ export function FavoritesList({ items, onOpen, onMove, onRemove, scroller }: Pro
   const groups = new Set(items.map((i) => i.group));
   const showHints = groups.size > 1;
 
-  /** The first and last index of `key`'s group in the whole list. */
+  /** The first and last index of the favorites `key` moves among: its group's folders, or its group's pages. */
   const bounds = (key: string): readonly [number, number] => {
-    const group = items.find((i) => i.key === key)?.group;
-    const first = items.findIndex((i) => i.group === group);
+    const item = items.find((i) => i.key === key);
+    const same = (i: FavoriteItem | undefined) => i !== undefined && i.group === item?.group && !i.folder === !item.folder;
+    const first = items.findIndex(same);
     let last = first;
-    while (items[last + 1]?.group === group) last++;
+    while (same(items[last + 1])) last++;
     return [first, last];
   };
+  const isFolder = (key: string) => items.find((i) => i.key === key)?.folder !== undefined;
   const titleOf = (key: string) => items.find((i) => i.key === key)?.title ?? "";
 
   /** Moves `key` to index `to` of the whole list (kept within its group); says where it went. */
@@ -113,10 +123,21 @@ export function FavoritesList({ items, onOpen, onMove, onRemove, scroller }: Pro
     const at = order.indexOf(key);
     const [first, last] = bounds(key);
     return [
-      { id: "open-tab", label: t.openNewTab, hint: newTabKeys, onSelect: () => onOpen(key, { newTab: true }) },
+      isFolder(key)
+        ? { id: "show", label: t.showInSidebar, onSelect: () => onOpen(key, { newTab: false }) }
+        : { id: "open-tab", label: t.openNewTab, hint: newTabKeys, onSelect: () => onOpen(key, { newTab: true }) },
       { id: "up", label: t.moveUp, hint: "⌥⇧↑", disabled: at <= first, onSelect: () => (move(key, at - 1), focusSoon(key)) },
       { id: "down", label: t.moveDown, hint: "⌥⇧↓", disabled: at >= last, onSelect: () => (move(key, at + 1), focusSoon(key)) },
-      { id: "remove", label: t.remove, onSelect: () => onRemove(key) },
+      {
+        id: "remove",
+        label: t.remove,
+        onSelect: () => {
+          // Focus goes on to the next favorite (the previous one at the end), not to the page.
+          const next = order[at + 1] ?? order[at - 1];
+          onRemove(key);
+          if (next) setTimeout(() => button(next)?.focus(), 30);
+        },
+      },
     ];
   };
 
@@ -137,7 +158,7 @@ export function FavoritesList({ items, onOpen, onMove, onRemove, scroller }: Pro
     }
     if (isOpenInNewTabKey(event)) {
       event.preventDefault();
-      onOpen(key, { newTab: true });
+      onOpen(key, { newTab: !isFolder(key) });
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -169,13 +190,14 @@ export function FavoritesList({ items, onOpen, onMove, onRemove, scroller }: Pro
                 className={item.current ? "tree-item fav-item raised-chip" : "tree-item fav-item"}
                 data-unavailable={item.unavailable || undefined}
                 aria-current={item.current ? "page" : undefined}
-                aria-keyshortcuts={KEYS}
-                {...(item.unavailable ? { "aria-description": t.unavailable } : {})}
+                aria-keyshortcuts={item.folder ? FOLDER_KEYS : KEYS}
+                {...(item.folder ? { "aria-label": t.folderName(item.title) } : {})}
+                {...(item.missing ? { "data-unavailable": true, "aria-description": t.missing } : item.unavailable ? { "aria-description": t.unavailable } : {})}
                 {...(item.detail ? { title: item.detail } : {})}
                 {...tipIfClipped(item.title)}
                 onClick={(event: MouseEvent) => {
                   if (swallowClick.current) return;
-                  onOpen(item.key, { newTab: clickOpens(event)?.newTab === true });
+                  onOpen(item.key, { newTab: !item.folder && clickOpens(event)?.newTab === true });
                 }}
                 onMouseDown={(event) => {
                   if (event.button === 1) event.preventDefault();
@@ -183,7 +205,7 @@ export function FavoritesList({ items, onOpen, onMove, onRemove, scroller }: Pro
                 onAuxClick={(event) => {
                   if (!isMiddleClick(event)) return;
                   event.preventDefault();
-                  onOpen(item.key, { newTab: true });
+                  onOpen(item.key, { newTab: !item.folder });
                 }}
                 onKeyDown={(event) => onKeyDown(event, item.key)}
                 onContextMenu={(event) => {
@@ -191,9 +213,9 @@ export function FavoritesList({ items, onOpen, onMove, onRemove, scroller }: Pro
                   setMenu({ key: item.key, at: { x: event.clientX, y: event.clientY } });
                 }}
               >
-                <PageIcon />
+                {item.folder ? <FolderIcon open={false} color={item.folder.color} /> : <PageIcon />}
                 <span className="tree-label">{item.title}</span>
-                {(showHints || item.unavailable) && <span className="fav-hint">{item.unavailable ? t.unavailable : item.hint}</span>}
+                {(showHints || item.unavailable || item.missing) && <span className="fav-hint">{item.missing ? t.missing : item.unavailable ? t.unavailable : item.hint}</span>}
               </button>
             </li>
           );

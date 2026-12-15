@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { loadSidebarLayout, saveSectionCollapsed } from "../../app/sidebar-store.ts";
 import type { PageSummary } from "@thoth/domain";
 import { emptyOrder, readOrder, type OrderRecord } from "@thoth/local-store";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
@@ -217,10 +218,23 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
       return next.size === prev.size ? prev : next;
     });
   }, [current]);
+  // A request made before this sidebar was drawn is not one to take focus for again.
+  const seenReveal = useRef(reveal?.nonce);
   useEffect(() => {
     if (!reveal) return;
     setOpen((prev) => new Set([...prev, ...ancestorFolders(`${reveal.path}/x`)]));
-  }, [reveal]);
+    if (!reveal.focus || reveal.nonce === seenReveal.current) return;
+    seenReveal.current = reveal.nonce;
+    // A favorite folder: its section unfolds, and its row is scrolled to and focused once drawn.
+    const { collapsed } = loadSidebarLayout(connection.root);
+    if (collapsed.includes(PRIVATE_SECTION)) saveSectionCollapsed(connection.root, collapsed.filter((c) => c !== PRIVATE_SECTION));
+    const timer = setTimeout(() => {
+      const row = [...document.querySelectorAll<HTMLElement>(".private-tree [data-tree-id]")].find((e) => e.dataset["treeId"] === reveal.path);
+      row?.scrollIntoView?.({ block: "nearest" });
+      row?.focus();
+    }, 30);
+    return () => clearTimeout(timer);
+  }, [reveal, connection.root]);
   // Pages that disappear (moved, deleted) leave the selection.
   useEffect(() => {
     setPicked((prev) => {

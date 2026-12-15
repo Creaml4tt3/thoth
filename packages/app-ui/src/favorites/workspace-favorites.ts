@@ -23,7 +23,12 @@ export interface WorkspaceScope {
 
 export interface WorkspaceFavoritesList extends WorkspaceScope {
   pages: string[];
+  /** Starred folders (2026-12-15): folder page ids, kept apart so a folder briefly gone is never taken for a gone page. */
+  folders?: string[];
 }
+
+/** Which of a workspace's lists: its starred pages or its starred folders. */
+export type FavoriteKind = "pages" | "folders";
 
 type StorageLike = Pick<Storage, "getItem" | "setItem"> & Partial<Pick<Storage, "removeItem">>;
 
@@ -44,16 +49,19 @@ export function parseWorkspaceFavorites(raw: string | null | undefined): Workspa
     if (typeof entry !== "object" || entry === null) continue;
     const e = entry as Record<string, unknown>;
     if (!text(e["server"], 2048) || !text(e["account"]) || !text(e["workspace"]) || !Array.isArray(e["pages"])) continue;
-    const pages = [...new Set((e["pages"] as unknown[]).filter((p): p is string => text(p)))].slice(0, MAX_PAGES);
+    const ids = (raw: unknown) => (Array.isArray(raw) ? [...new Set(raw.filter((p): p is string => text(p)))].slice(0, MAX_PAGES) : []);
+    const pages = ids(e["pages"]);
+    const folders = ids(e["folders"]);
     const scope = { server: e["server"], account: e["account"], workspace: e["workspace"] };
-    if (pages.length > 0 && !out.some((l) => same(l, scope))) out.push({ ...scope, pages });
+    if ((pages.length > 0 || folders.length > 0) && !out.some((l) => same(l, scope))) out.push({ ...scope, pages, ...(folders.length > 0 ? { folders } : {}) });
   }
   return out;
 }
 
 export interface WorkspaceFavorites {
-  get(scope: WorkspaceScope): string[];
-  set(scope: WorkspaceScope, pages: readonly string[]): void;
+  get(scope: WorkspaceScope, kind?: FavoriteKind): string[];
+  /** Writes one of the scope's lists; returns false (writing nothing) when it would grow past the cap. */
+  set(scope: WorkspaceScope, ids: readonly string[], kind?: FavoriteKind): boolean;
   /** Every list of `account` on `server`, in the order their workspaces got their first favorite. */
   lists(server: string, account: string): WorkspaceFavoritesList[];
   subscribe(listener: () => void): () => void;
@@ -90,15 +98,20 @@ export function createWorkspaceFavorites(storage: () => StorageLike | null): Wor
     for (const listener of [...listeners]) listener();
   };
   return {
-    get: (scope) => read().find((l) => same(l, scope))?.pages ?? [],
-    set: (scope, pages) => {
+    get: (scope, kind = "pages") => read().find((l) => same(l, scope))?.[kind] ?? [],
+    set: (scope, ids, kind = "pages") => {
       const lists = read();
       const at = lists.findIndex((l) => same(l, scope));
-      const next = [...new Set(pages)].slice(0, MAX_PAGES);
-      const entry = { server: scope.server, account: scope.account, workspace: scope.workspace, pages: next };
-      if (at >= 0) lists.splice(at, 1, ...(next.length > 0 ? [entry] : []));
-      else if (next.length > 0) lists.push(entry);
+      const was: Pick<WorkspaceFavoritesList, "pages" | "folders"> = at >= 0 ? lists[at]! : { pages: [] };
+      const next = [...new Set(ids)];
+      if (next.length > MAX_PAGES && next.length > (was[kind]?.length ?? 0)) return false;
+      const both = { pages: was.pages, folders: was.folders ?? [], [kind]: next.slice(0, MAX_PAGES) };
+      const entry = { server: scope.server, account: scope.account, workspace: scope.workspace, pages: both.pages, ...(both.folders.length > 0 ? { folders: both.folders } : {}) };
+      const keep = entry.pages.length > 0 || both.folders.length > 0;
+      if (at >= 0) lists.splice(at, 1, ...(keep ? [entry] : []));
+      else if (keep) lists.push(entry);
       write(lists.slice(0, MAX_LISTS));
+      return true;
     },
     version: () => version,
     lists: (server, account) => read().filter((l) => l.server === server && l.account === account),

@@ -75,4 +75,31 @@ describe("workspace favorites (per person, in this app only, ADR-0027)", () => {
     store.set(scope, ["p1"]);
     expect(store.get(scope)).toEqual(["p1"]);
   });
+
+  it("keeps starred folders as their own list next to the pages (2026-12-15), and a folder-only list is kept", () => {
+    const storage = memory();
+    const store = createWorkspaceFavorites(() => storage);
+    expect(store.set(scope, ["f1"], "folders")).toBe(true);
+    expect(store.get(scope)).toEqual([]);
+    expect(store.get(scope, "folders")).toEqual(["f1"]);
+    expect(JSON.parse(storage.data.get(WORKSPACE_FAVORITES_KEY)!)).toEqual({ v: 1, lists: [{ ...scope, pages: [], folders: ["f1"] }] });
+    store.set(scope, ["p1"]);
+    expect(store.get(scope, "folders")).toEqual(["f1"]); // a page write leaves the folders alone
+    store.set(scope, [], "folders");
+    expect(JSON.parse(storage.data.get(WORKSPACE_FAVORITES_KEY)!)).toEqual({ v: 1, lists: [{ ...scope, pages: ["p1"] }] });
+    store.set(scope, []);
+    expect(storage.data.has(WORKSPACE_FAVORITES_KEY)).toBe(false);
+  });
+
+  it("refuses the 201st folder or page, writing nothing, and still lets one be removed at the cap", () => {
+    const storage = memory();
+    const store = createWorkspaceFavorites(() => storage);
+    const many = Array.from({ length: 200 }, (_, i) => `id${i}`);
+    expect(store.set(scope, many, "folders")).toBe(true);
+    expect(store.set(scope, [...many, "one more"], "folders")).toBe(false);
+    expect(store.get(scope, "folders")).toHaveLength(200);
+    expect(store.set(scope, many.slice(1), "folders")).toBe(true);
+    expect(store.set(scope, many)).toBe(true);
+    expect(store.set(scope, [...many, "one more"])).toBe(false);
+  });
 });

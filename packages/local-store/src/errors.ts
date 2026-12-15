@@ -12,6 +12,16 @@ export class ConflictError extends Error {
   }
 }
 
+/** A favorites list would grow past its cap: nothing was written. */
+export class FavoritesFullError extends Error {
+  readonly max: number;
+  constructor(max: number) {
+    super(`Favorites can hold ${max} of these`);
+    this.name = "FavoritesFullError";
+    this.max = max;
+  }
+}
+
 export class NotFoundError extends Error {
   constructor(what: string) {
     super(`${what} not found`);
