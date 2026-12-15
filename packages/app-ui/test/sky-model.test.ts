@@ -104,6 +104,23 @@ describe("skyLayout", () => {
     expect(of(after)).toEqual(of(before));
   });
 
+  it("a page that takes its folder over a 10 % weight step resizes every slice a little; order, homes and rings hold", () => {
+    // 54 to 55 pages crosses a step (1.1^42 ≈ 54.8): A's slice widens, so the others narrow and their stars shift.
+    const base = [...space(["A"], 54), ...space(["B", "C", "D"], 50, 200, 9)];
+    const before = skyLayout(base, [], NOW);
+    const after = skyLayout([...base, page("A/new.md", 2)], [], NOW);
+    expect(after.folders.map((f) => f.name)).toEqual(before.folders.map((f) => f.name));
+    const at = new Map(after.stars.map((s) => [s.path, s]));
+    const others = before.stars.filter((s) => s.folder !== "A");
+    const moved = others.map((s) => Math.abs(turn(Math.atan2(at.get(s.path)!.y, at.get(s.path)!.x) - Math.atan2(s.y, s.x))));
+    const middles = before.folders.filter((f) => f.name !== "A").map((f) => Math.abs(turn(folderOf(after, f.name).am - f.am)));
+    console.log(`[sky-bench] a step crossing moved other folders' stars by at most ${Math.max(...moved).toFixed(3)} rad, their middles by ${Math.max(...middles).toFixed(3)} rad`);
+    expect(Math.max(...moved)).toBeGreaterThan(0); // the case ADR-0066 rule 2 calls rare
+    expect(Math.max(...moved)).toBeLessThan(0.1);
+    expect(Math.max(...middles)).toBeLessThan(0.05);
+    for (const s of others) expect(at.get(s.path)!.band).toBe(s.band);
+  });
+
   it("counts distinct links as degree", () => {
     const pages = [page("a.md", 1), page("b.md", 1), page("c.md", 1)];
     const l = skyLayout(pages, [{ from: "a.md", to: "b.md" }, { from: "b.md", to: "a.md" }, { from: "a.md", to: "c.md" }, { from: "a.md", to: "gone.md" }, { from: "c.md", to: "c.md" }], NOW);

@@ -90,6 +90,35 @@ describe("SkyView", () => {
     await waitFor(() => expect(open).toHaveBeenCalledWith("Work/Plan.md"), { timeout: 4000 });
   });
 
+  it("a drag, the wheel or a zoom key during the flight stops it and still opens the page it announced", () => {
+    reduced = false;
+    const { open, region } = setup();
+    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.pointerDown(region, { button: 0, clientX: 600, clientY: 400 });
+    expect(open).toHaveBeenCalledWith("Work/Plan.md");
+    fireEvent.pointerUp(window, { button: 0, clientX: 620, clientY: 400 });
+    fireEvent.keyDown(star("Notes")!, { key: "Enter" });
+    fireEvent.wheel(region, { deltaY: 120 });
+    expect(open).toHaveBeenLastCalledWith("Work/Notes.md");
+    fireEvent.keyDown(star("Ideas")!, { key: "Enter" });
+    fireEvent.keyDown(region, { key: "+" });
+    expect(open).toHaveBeenLastCalledWith("Ideas.md");
+  });
+
+  it("the edited times and Today follow the clock past midnight, with no change to the data", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 15, 23, 59));
+      render(<SkyView label="Overview" pages={pages} links={links} colors={{}} actions={{ open: vi.fn() }} />);
+      expect(star("Ideas")!.getAttribute("aria-label")).toMatch(/edited today$/);
+      await act(() => vi.advanceTimersByTimeAsync(2 * 60_000));
+      expect(star("Ideas")!.getAttribute("aria-label")).toMatch(/edited yesterday$/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("search finds any page, even one out of view: ArrowDown and Enter open the chosen one, Esc clears", async () => {
     const { open, region } = setup();
     for (let i = 0; i < 10; i++) fireEvent.keyDown(region, { key: "+" });
@@ -129,13 +158,13 @@ describe("SkyView", () => {
     setup();
     const group = screen.getByRole("group", { name: "Zoom level" });
     const pressed = () => within(group).getAllByRole("button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
-    expect(pressed()).toEqual(["Sky"]);
+    expect(pressed()).toEqual(["Whole sky"]);
     fireEvent.click(within(group).getByRole("button", { name: "Scrolls" }));
     await waitFor(() => expect(pressed()).toEqual(["Scrolls"]));
     fireEvent.click(within(group).getByRole("button", { name: "Stars" }));
     await waitFor(() => expect(pressed()).toEqual(["Stars"]));
     fireEvent.click(screen.getByRole("button", { name: "Show everything" }));
-    await waitFor(() => expect(pressed()).toEqual(["Sky"]));
+    await waitFor(() => expect(pressed()).toEqual(["Whole sky"]));
   });
 
   it("a click on a star opens its page; Cmd/Ctrl+click opens it in a new tab", () => {
@@ -171,6 +200,27 @@ describe("SkyView", () => {
     expect(onLink).toHaveBeenCalledWith(dotted);
     fireEvent.keyDown(mark, { key: "Enter" });
     expect(open).toHaveBeenCalledWith("Memory/a.md");
+  });
+
+  it("Escape in a memory's card, or a link made from it, puts focus back on the memory's mark", () => {
+    const card: MemoryCard = { path: "Memory/a.md", title: "Plan first", kind: "preference", agent: "Claude Code", stated: true, stale: false, ageDays: 2, area: null, x: 0, y: 0 };
+    const dotted: MentionString = { from: "Memory/a.md", to: "Work/Notes.md", name: "Notes", mention: { start: 0, text: "Notes", occurrence: 0 } };
+    const memories: MemoryLayerProps = { cards: [card], links: [], dotted: [dotted], badges: [], areas: [], agent: null, onAgent: vi.fn(), onLink: vi.fn(), onTurnIntoPage: vi.fn() };
+    const ui = (m: MemoryLayerProps) => <SkyView label="Overview" pages={pages} links={links} colors={{}} actions={{ open: vi.fn() }} now={NOW} memories={m} />;
+    const { rerender } = render(ui(memories));
+    const mark = () => screen.getByRole("button", { name: /^Preference memory: Plan first,/ });
+    const link = () => within(screen.getByRole("group", { name: /Plan first/ })).getByRole("button", { name: "Link Notes" });
+    act(() => mark().focus());
+    act(() => link().focus());
+    fireEvent.keyDown(link(), { key: "Escape" });
+    expect(document.activeElement).toBe(mark());
+    expect(screen.getByRole("group", { name: /Plan first/ })).toBeTruthy(); // the card stays while its mark has focus
+    act(() => link().focus());
+    fireEvent.click(link());
+    rerender(ui({ ...memories, dotted: [dotted] })); // a refresh before the mentions are matched again: focus stays
+    expect(document.activeElement).toBe(link());
+    rerender(ui({ ...memories, dotted: [] })); // linked: the mention and its button are gone
+    expect(document.activeElement).toBe(mark());
   });
 
   it("draws on demand: once the intro has run, no frame is asked for while nothing changes", async () => {

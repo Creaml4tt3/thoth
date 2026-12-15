@@ -1232,7 +1232,7 @@ export const th: Strings = {
       results: "หน้าที่พบ", // REVIEW
       noMatch: "ไม่มีหน้าที่ตรงกัน", // REVIEW
       levels: "ระดับการซูม", // REVIEW
-      level: { sky: "ท้องฟ้า", stars: "ดวงดาว", scrolls: "ม้วนกระดาษ" }, // REVIEW
+      level: { sky: "ทั้งท้องฟ้า", stars: "ดวงดาว", scrolls: "ม้วนกระดาษ" }, // REVIEW
       fitAll: "แสดงทั้งหมด", // REVIEW
       rings: { today: "วันนี้", week: "สัปดาห์ก่อน", month: "เดือนก่อน", quarter: "สามเดือนก่อน", year: "ปีก่อน", older: "เก่ากว่านั้น" }, // REVIEW
       phases: ["จันทร์ดับ", "ข้างขึ้นเสี้ยว", "ข้างขึ้นครึ่งดวง", "ข้างขึ้นค่อนดวง", "จันทร์เต็มดวง", "ข้างแรมค่อนดวง", "ข้างแรมครึ่งดวง", "ข้างแรมเสี้ยว"], // REVIEW

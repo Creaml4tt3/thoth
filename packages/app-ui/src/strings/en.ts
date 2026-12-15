@@ -1365,7 +1365,8 @@ export const en = {
       results: "Pages found",
       noMatch: "No page matches.",
       levels: "Zoom level",
-      level: { sky: "Sky", stars: "Stars", scrolls: "Scrolls" },
+      /** Not "Sky": the view switch beside it has a "Sky" button. */
+      level: { sky: "Whole sky", stars: "Stars", scrolls: "Scrolls" },
       fitAll: "Show everything",
       /** The time rings' names, lettered along each ring. */
       rings: { today: "Today", week: "A week ago", month: "A month ago", quarter: "Three months ago", year: "A year ago", older: "Older" },

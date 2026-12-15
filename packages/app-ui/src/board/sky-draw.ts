@@ -235,6 +235,28 @@ export function scrollBox(degree: number, sx: number, sy: number, s: number): { 
 export const toScreen = (cam: SkyCamera, f: SkyFrame, x: number, y: number) => ({ x: (x - cam.x) * cam.s + f.w / 2, y: (y - cam.y) * cam.s + f.h / 2 });
 export const toWorld = (cam: SkyCamera, f: SkyFrame, sx: number, sy: number) => ({ x: (sx - f.w / 2) / cam.s + cam.x, y: (sy - f.h / 2) / cam.s + cam.y });
 
+/** Most linked first, then most recent: the DOM layer's order of preference, sorted once per scene. */
+export const rankStars = <S extends SkyStar>(stars: readonly S[]): S[] => [...stars].sort((a, b) => b.degree - a.degree || a.days - b.days);
+
+/**
+ * The stars that get a button in the DOM layer: the first `cap` of `ranked` on screen, with `keep` (the selected and
+ * hovered) first wherever they are, at their screen places; and how many are on screen. One walk, no sort, per frame.
+ */
+export function starsInView<S extends SkyStar>(ranked: readonly S[], cam: SkyCamera, f: SkyFrame, keep: ReadonlySet<string>, cap: number): { kept: { star: S; x: number; y: number }[]; inView: number } {
+  const must: { star: S; x: number; y: number }[] = [];
+  const rest: { star: S; x: number; y: number }[] = [];
+  let inView = 0;
+  for (const s of ranked) {
+    const x = (s.x - cam.x) * cam.s + f.w / 2;
+    const y = (s.y - cam.y) * cam.s + f.h / 2;
+    const on = x >= 0 && x <= f.w && y >= 0 && y <= f.h;
+    if (on) inView++;
+    if (keep.has(s.path)) must.push({ star: s, x, y });
+    else if (on && rest.length < cap) rest.push({ star: s, x, y });
+  }
+  return { kept: [...must, ...rest.slice(0, Math.max(0, cap - must.length))], inView };
+}
+
 export type SkyHit = { kind: "star"; path: string } | { kind: "memory"; path: string } | { kind: "folder"; name: string };
 
 /** What is under the screen point: a scroll, else the nearest star or memory mark within reach, else a constellation. */

@@ -7,12 +7,14 @@
  *   Its name says what the star or scroll shows (title, first line, tags, links) and when it was edited (WCAG 2.5.3).
  *   The search combobox and the List view reach every page without panning or zooming.
  * - Drag pans, the wheel zooms (a trackpad's two-finger scroll pans, pinch or Ctrl/Cmd zooms), + / - / 0 on the sky.
- *   A click or Enter flies to the page, then opens it; Cmd/Ctrl opens it in a new tab at once. Reduced motion (or the
- *   app's setting): no intro and no flight, the page opens at once.
+ *   A click or Enter flies to the page, then opens it; Cmd/Ctrl opens it in a new tab at once. A drag, the wheel or a
+ *   zoom key during the flight stops it there and still opens the page. Reduced motion (or the app's setting): no
+ *   intro and no flight, the page opens at once.
  * - Frames are drawn on demand: on input, a data or theme change, a resize, and while a flight or the intro runs. No
  *   animation frame is asked for while the sky is still.
  * - The Memory layer: each memory is a small mark beside the page it links or mentions most (a ring outside the Moon
- *   when none), with lines to its pages (dotted for a mention). Focused, its card offers Link for each mention.
+ *   when none), with lines to its pages (dotted for a mention). Focused, its card offers Link for each mention;
+ *   Escape in the card, or a link made, puts focus back on the mark.
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useStrings } from "../strings/index.ts";
@@ -22,7 +24,7 @@ import { KIND_COLOR, track, type BoardActions, type MemoryLayerProps } from "./B
 import type { MemoryCard } from "./memory-model.ts";
 import { folderColor, type GraphLink } from "./model.ts";
 import { editedAgo, levelOf, levelScale, nearestInDirection, radiusOf, skyLayout, skySearch, SKY, type SkyDirection, type SkyLevel, type SkyStar } from "./sky-model.ts";
-import { fitScale, markPlace, paintSky, pickAt, readSkyTheme, scrollBox, scrollsAlpha, skyScene, starRadius, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
+import { fitScale, markPlace, paintSky, pickAt, rankStars, readSkyTheme, scrollBox, scrollsAlpha, skyScene, starRadius, starsInView, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
 
 export interface SkyPage { path: string; title: string; tags: readonly string[]; excerpt: string; modifiedMs: number }
 
@@ -43,8 +45,27 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const hitKey = (h: SkyHit | null) => (h ? `${h.kind}:${h.kind === "folder" ? h.name : h.path}` : "");
+/** A gesture stops a flight where it is, but the page it was flying to still opens: the status already said so. */
+const stopFlight = (fly: { current: Fly | null }) => {
+  const f = fly.current;
+  fly.current = null;
+  f?.done?.();
+};
 const raf = (f: (now: number) => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(f) : (setTimeout(() => f(performance.now()), 16) as unknown as number));
 const unraf = (id: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(id) : clearTimeout(id));
+
+/** The start of today, local time; it changes just after each midnight, so "Today" and "Edited today" follow the clock. */
+export function useToday(): number {
+  const [day, setDay] = useState(() => new Date().setHours(0, 0, 0, 0));
+  useEffect(() => {
+    const next = new Date(day);
+    next.setDate(next.getDate() + 1);
+    // A second past midnight: a timer that fires a little early still lands on the new day.
+    const id = setTimeout(() => setDay(new Date().setHours(0, 0, 0, 0)), Math.max(1000, next.getTime() - Date.now() + 1000));
+    return () => clearTimeout(id);
+  }, [day]);
+  return day;
+}
 
 type Fly = { from: SkyCamera; to: SkyCamera; t0: number; dur: number; dip: number; done?: (() => void) | undefined };
 /** A page or memory in the DOM layer, at its place on screen. */
@@ -91,7 +112,8 @@ export function SkyView({
   const listId = useId();
 
   // ---------------------------------------------------------------- data
-  const now = useMemo(() => nowProp ?? Date.now(), [pages, links, nowProp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const today = useToday();
+  const now = useMemo(() => nowProp ?? Date.now(), [pages, links, nowProp, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const layout = useMemo(() => skyLayout(pages, links, now), [pages, links, now]);
   const all = useMemo(() => new Map(layout.stars.map((s) => [s.path, s])), [layout]);
   const info = useMemo(() => new Map(pages.map((p) => [p.path, p])), [pages]);
@@ -113,6 +135,7 @@ export function SkyView({
     const withColor = pages.map((p) => ({ path: p.path, excerpt: p.excerpt, tags: p.tags, color: folderColor(p.path, colors) }));
     return skyScene(layout, withColor, links, shown ? (p) => shown.has(p) : null, folderColors, marks);
   }, [layout, pages, links, colors, shown, marks]);
+  const ranked = useMemo(() => rankStars(scene.stars), [scene]);
   const words = useMemo((): SkyWords => ({ rings: ts.rings, today: ts.rings.today, phases: ts.phases, pages: ts.pages, top: ts.top, links: ts.links }), [ts]);
 
   // ---------------------------------------------------------------- the camera and frames
@@ -284,7 +307,7 @@ export function SkyView({
   };
   const zoomBy = (factor: number) => {
     userMoved();
-    fly.current = null;
+    stopFlight(fly);
     zoom.current = { s: clamp((zoom.current?.s ?? cam.current.s) * factor, sMin, MAX_ZOOM), sx: size.w / 2, sy: size.h / 2 };
     requestDraw();
   };
@@ -313,7 +336,7 @@ export function SkyView({
   };
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    fly.current = null;
+    stopFlight(fly);
     zoom.current = null;
     const start = { ...cam.current };
     const at = local(e);
@@ -366,7 +389,7 @@ export function SkyView({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       userMoved();
-      fly.current = null;
+      stopFlight(fly);
       const time = performance.now();
       // A trackpad sends small, fractional or sideways steps; a mouse wheel sends whole steps of 40 px or more.
       if (e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 40)) trackpadUntil = time + 400;
@@ -409,16 +432,9 @@ export function SkyView({
       const r = Math.max(HIT / 2, starRadius(degree, view.s));
       return { x0: x - r, y0: y - r, x1: x + r, y1: y + r };
     };
-    const seen: (SkyStar & { sx: number; sy: number })[] = [];
-    for (const s of scene.stars) {
-      const p = toScreen(view, f, s.x, s.y);
-      const keep = s.path === selected || s.path === hoverPath;
-      if (keep || (p.x >= 0 && p.x <= f.w && p.y >= 0 && p.y <= f.h)) seen.push({ ...s, sx: p.x, sy: p.y });
-    }
-    const inView = seen.length;
-    // Over the cap: the selected and hovered first, then the most linked, then the most recent.
-    const kept = seen.length > SKY_BUTTONS ? [...seen].sort((a, b) => Number(b.path === selected || b.path === hoverPath) - Number(a.path === selected || a.path === hoverPath) || b.degree - a.degree || a.days - b.days).slice(0, SKY_BUTTONS) : seen;
-    const out: Item[] = kept.map((s) => ({ kind: "star", path: s.path, x: s.sx, y: s.sy, box: boxOf(s.degree, s.sx, s.sy), label: starName(s) }));
+    const keep = new Set([selected, hoverPath].filter((p) => p !== null));
+    const { kept, inView } = starsInView(ranked, view, f, keep, SKY_BUTTONS);
+    const out: Item[] = kept.map(({ star: s, x, y }) => ({ kind: "star", path: s.path, x, y, box: boxOf(s.degree, x, y), label: starName(s) }));
     for (const m of marks) {
       const p = toScreen(view, f, m.x, m.y);
       const c = cardOf.get(m.path);
@@ -428,12 +444,21 @@ export function SkyView({
     // Reading order: top to bottom, then left to right.
     out.sort((a, b) => a.y - b.y || a.x - b.x);
     return { items: out, inView };
-  }, [scene, marks, view, size.w, size.h, fit, selected, hoverPath, cardsOn, cardOf, info, now, ts]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ranked, marks, view, size.w, size.h, fit, selected, hoverPath, cardsOn, cardOf, info, now, ts]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabStop = items.find((i) => i.path === selected)?.path ?? items[0]?.path;
   const layer = useRef<HTMLDivElement>(null);
   const focusItem = (path: string) => {
     for (const el of layer.current?.querySelectorAll<HTMLElement>("[data-path]") ?? []) if (el.dataset.path === path) return void el.focus();
   };
+  /** The memory whose card's Link was pressed: a link made removes that button, and focus goes back to the mark. */
+  const linkedFrom = useRef<string | null>(null);
+  const dottedNow = memories?.dotted;
+  useLayoutEffect(() => {
+    const from = linkedFrom.current;
+    if (!from || (document.activeElement && document.activeElement !== document.body)) return;
+    linkedFrom.current = null;
+    focusItem(from);
+  }, [dottedNow]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Keyboard focus on a star pans just enough to show it, with a margin (WCAG 2.4.11). */
   const onItemFocus = (it: Item) => {
     setSelected(it.path);
@@ -545,7 +570,21 @@ export function SkyView({
     const mentions = memories.dotted.filter((d) => d.from === cardMemory.path);
     const following = hover !== null;
     card = (
-      <div className="board-sky-card" role="group" data-fixed={!following || undefined} aria-label={cardLabel(cardMemory)} style={placeCard()} onPointerDown={(e) => e.stopPropagation()}>
+      <div
+        className="board-sky-card"
+        role="group"
+        data-fixed={!following || undefined}
+        aria-label={cardLabel(cardMemory)}
+        style={placeCard()}
+        onPointerDown={(e) => e.stopPropagation()}
+        // Escape in the card goes back to its mark (the sky's Escape would close the card under the focus).
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          e.stopPropagation();
+          focusItem(cardMemory.path);
+        }}
+      >
         <p className="board-sky-where"><span className="board-sky-dot" style={{ background: `var(--thoth-text-${KIND_COLOR[cardMemory.kind]})` }} />{tm.kind[cardMemory.kind]}</p>
         <h3>{cardMemory.title}</h3>
         <p className="board-sky-meta"><span>{cardLabel(cardMemory).split(", ").slice(1).join(", ")}</span></p>
@@ -553,7 +592,14 @@ export function SkyView({
           <ul className="board-sky-mentions" aria-label={tm.mentionsOf(cardMemory.title)}>
             {mentions.map((d) => (
               <li key={d.to}>
-                <button type="button" className="board-tool" tabIndex={following ? -1 : undefined} onClick={() => memories.onLink(d)}>
+                <button
+                  type="button"
+                  className="board-tool"
+                  tabIndex={following ? -1 : undefined}
+                  onClick={() => ((linkedFrom.current = cardMemory.path), memories.onLink(d))}
+                  // Focus taken elsewhere on purpose: a later change to the mentions must not pull it back.
+                  onBlur={(e) => void (e.relatedTarget && (linkedFrom.current = null))}
+                >
                   {tm.linkMention(all.get(d.to)?.title ?? d.name)}
                 </button>
               </li>

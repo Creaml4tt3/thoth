@@ -22,12 +22,15 @@ ADR-0056's own alternatives noted that a canvas is not accessible without a para
 1. **The Overview is the Sky.** Each page is a star. Its distance from the centre is the time since its file was last
    modified (the index's `pages.mtime_ms`, now on `Vault.graph()` pages as `modifiedMs`), on a log scale out to a
    year, then one outer "Older" band in age order. Named time rings (A week ago, A month ago, Three months ago, A year
-   ago, Older) are never crossed when crowded stars are spread. Three zoom levels: Sky, Stars, Scrolls.
+   ago, Older) are never crossed when crowded stars are spread. Three zoom levels: Whole sky, Stars, Scrolls (not
+   "Sky", which names the view beside them).
 2. **Stable folder places.** Each top-level folder is a slice of the ring whose home angle is a hash of its name.
    Slices are as wide as their page counts (at least 2.5 % of the pages, in 10 % steps), centred as near their homes
    as they can be without overlapping, in the order of their homes, and take 82 % of the ring so a new folder fits.
    A page's angle in its slice is a hash of its path, and stars are spread within their own folder only. Adding a
-   folder never changes the others' order; adding a page never moves another folder's stars.
+   folder never changes the others' order. Adding a page rarely moves another folder's stars: only when it takes its
+   folder's weight (or the 2.5 % floor) over a 10 % step, and then every slice resizes a little (in the tests, at most
+   0.043 rad for a star, 0.03 rad for a folder's middle, never across a ring). Order and home angles always hold.
 3. **One `<canvas>` draws the Sky** (amends ADR-0056 rule 6 for the Overview). The canvas is `aria-hidden` and is
    decoration only.
 4. **A real DOM layer is required.** Every control is a real button, select or combobox. Each page in view is a real,
@@ -38,11 +41,14 @@ ADR-0056's own alternatives noted that a canvas is not accessible without a para
 5. **Direct open.** A search combobox opens any page with Enter, and the List view lists every page and its links,
    so no page needs a pan or zoom to reach.
 6. **Redraw on demand.** No animation frame loop while idle: a frame is drawn on input, data, theme or size changes,
-   and while a flight or the intro runs. Reduced motion (the OS setting or the app's) turns flights into jumps.
+   and while a flight or the intro runs. Reduced motion (the OS setting or the app's) turns flights into jumps. A
+   gesture during a flight stops it where it is, and the page it was flying to still opens. The clock is read again
+   at each local midnight, so "Today" and the "Edited today" filter follow the day.
 7. **Notes and List stay.** The Overview's bar switches between Sky (default), Notes (ADR-0056's desk, unchanged) and
    List, remembered per Space for the session. The Memory layer and its Memories toggle keep working in all three: in
    the Sky a memory is a focusable mark beside its page, whose card links its mentions; agent badges, topic areas and
-   "Turn into a page" stay in Notes and List.
+   "Turn into a page" stay in Notes and List. The Sky places memory marks from its own layout, so the desk is laid
+   out only once Notes or List shows. Switching views puts focus back on the switch's pressed button.
 8. **Look:** Papyrus Black (ADR-0053): warm ink-black night, papyrus paper by day, cream ink, folder colours from
    ADR-0037, Moon orange only for what is current. Inter and Noto Sans Thai only, no serif, no italics.
 

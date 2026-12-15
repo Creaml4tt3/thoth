@@ -4,8 +4,8 @@
  *
  * - The Overview has three views (ADR-0066), chosen per Space for the session: Sky (the default, SkyView: each page a
  *   star around the Moon, nearer the more recently edited), Notes (the desk BoardView) and List (BoardView's List
- *   view). The filters apply to all three. The desk is laid out only once Notes or List shows, or when the Sky's
- *   memories need places (`placeNear` places them from the desk's positions, kept for the session).
+ *   view). The filters apply to all three. The desk is laid out only once Notes or List shows: the Sky places its
+ *   memories from its own layout. Each view has its own bar, so the switch's button gets focus again after a switch.
  * - Data: `vault.graph()` and the folder colours, read again whenever the index revision changes; a board's file too,
  *   while no save is pending (another app may have changed it). A board that is gone or cannot be read says so and is
  *   never written.
@@ -36,7 +36,7 @@ import { linkMention } from "@thoth/app-ui/connections/mentions.ts";
 import { requestCaretUnder } from "@thoth/app-ui/editor/caret-request.ts";
 import { linkText } from "../editor/PrivateConnections.tsx";
 import { BoardView, cancelPresses, NotePicker, NOTE_H, NOTE_W, type BoardActions } from "@thoth/app-ui/board/BoardView.tsx";
-import { SkyView } from "@thoth/app-ui/board/SkyView.tsx";
+import { SkyView, useToday } from "@thoth/app-ui/board/SkyView.tsx";
 import { skyFilter, type SkyDate } from "@thoth/app-ui/board/sky-model.ts";
 import { applyChanges, CanvasError, newNodeId, pinnedPaths, type BoardChange, type CanvasFile, type CanvasNode } from "@thoth/app-ui/board/canvas.ts";
 import { createHistory, type HistoryEntry } from "@thoth/app-ui/board/history.ts";
@@ -203,10 +203,19 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     setShowMemories(!showMemories);
   };
   const [view, setView] = useState<OverviewView>(() => overviewView.get(connection.root) ?? "sky");
+  const tabRoot = useRef<HTMLDivElement>(null);
+  /** The switch was pressed: its bar is the view's, so the new view's pressed button takes the focus back. */
+  const viewChosen = useRef(false);
   const chooseView = (v: OverviewView) => {
     overviewView.set(connection.root, v);
+    viewChosen.current = v !== view;
     setView(v);
   };
+  useEffect(() => {
+    if (!viewChosen.current) return;
+    viewChosen.current = false;
+    tabRoot.current?.querySelector<HTMLElement>('.board-views [aria-pressed="true"]')?.focus();
+  }, [view]);
   const [agent, setAgent] = useState<string | null>(null);
 
   // ---------------------------------------------------------------- live: memories agents save while it is open
@@ -473,7 +482,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   const pagesKey = useMemo(() => (pages ? pages.map((p) => p.path).join("\n") : null), [pages]);
   useEffect(() => {
     if (path !== undefined || !graph || !pages || pagesKey === null) return;
-    if (view === "sky" && !(showMemories && memories.length > 0)) return; // the Sky needs desk places only for its memories
+    if (view === "sky") return; // the Sky draws from its own layout, memories too
     const cached = overviewCache.get(connection.root);
     if (cached?.key === pagesKey) return setPositions(cached.positions);
     let current = true;
@@ -487,11 +496,12 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     return () => {
       current = false;
     };
-  }, [path, pagesKey, connection.root, view === "sky" && !(showMemories && memories.length > 0)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [path, pagesKey, connection.root, view === "sky"]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [tag, setTag] = useState("");
   const [date, setDate] = useState<SkyDate>("any");
-  const dateOk = useMemo(() => skyFilter({ date, tag: "", folder: "" }, Date.now()), [date]);
+  const today = useToday();
+  const dateOk = useMemo(() => skyFilter({ date, tag: "", folder: "" }, Date.now()), [date, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const [folder, setFolder] = useState("");
   const tags = useMemo(() => [...new Set(graph?.pages.flatMap((p) => p.tags) ?? [])].sort((a, b) => a.localeCompare(b)), [graph]);
   // Every folder that holds a page, at any depth (choosing one shows the pages below it too).
@@ -547,8 +557,10 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   }, [runner, graph, pages, inputs]);
 
   const layer = useMemo(() => {
-    if (path !== undefined || !graph || !positions || !inputs.length) return null;
+    if (path !== undefined || !graph || !inputs.length) return null;
     const all = memoryLayer(graph, inputs, mentions);
+    // The Sky places the marks itself; the desk's places wait for its layout (Notes or List).
+    if (!positions) return view === "sky" ? all : null;
     // Each memory gets a place once: near the pages it links or mentions, else by a memory of its topic area.
     let places = memoryPlaces.get(connection.root);
     if (!places) memoryPlaces.set(connection.root, (places = new Map()));
@@ -567,7 +579,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
       }
     }
     return { ...all, cards: all.cards.map((c) => ({ ...c, ...places.get(c.path)! })) };
-  }, [path, graph, positions, inputs, mentions, connection.root]);
+  }, [path, graph, positions, inputs, mentions, connection.root, view === "sky"]); // eslint-disable-line react-hooks/exhaustive-deps
   // Tag and folder filters apply to memories too; the agent filter dims the rest (BoardView).
   const memoryProps = useMemo(() => {
     if (!layer || !showMemories) return undefined;
@@ -746,7 +758,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   );
 
   return (
-    <div className="board-tab">
+    <div ref={tabRoot} className="board-tab">
       {loaded.kind === "gone" && path !== undefined ? (
         <>
           <div className="board-bar">{bar}</div>

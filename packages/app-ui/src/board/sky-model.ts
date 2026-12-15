@@ -186,7 +186,10 @@ export function nearestInDirection<T extends { x: number; y: number }>(from: { x
 const TOP_GAP = 0.16;
 /** Share of the ring the slices take: the slack lets a new folder fit while the others stay near their homes. */
 const FILL = 0.82;
-/** Folder weights go up in 10 % steps, so one more page almost never resizes the slices (or moves another folder). */
+/**
+ * Folder weights go up in 10 % steps, so most added pages resize no slice and move no other folder's stars. A page that
+ * takes a folder (or the 2.5 % floor) over a step resizes every slice a little, which shifts every star's angle.
+ */
 const step = (w: number) => 1.1 ** Math.ceil(Math.log(Math.max(1, w)) / Math.log(1.1) - 1e-9);
 
 /**

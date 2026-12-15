@@ -146,6 +146,19 @@ describe("BoardTab", () => {
     expect(pressed()).toEqual(["Sky"]);
   });
 
+  it("switching views keeps keyboard focus on the switch, and only the view switch has a button named Sky", async () => {
+    setup();
+    await waitFor(() => expect(note(/^Deep, 0 links, edited today$/)).toBeTruthy());
+    expect(screen.getAllByRole("button", { name: "Sky" })).toHaveLength(1);
+    const button = (name: string) => within(screen.getByRole("group", { name: "Overview view" })).getByRole("button", { name });
+    for (const name of ["Notes", "List", "Sky"]) {
+      act(() => button(name === "Notes" ? "Sky" : name === "List" ? "Notes" : "List").focus());
+      fireEvent.click(button(name));
+      await waitFor(() => expect(document.activeElement).toBe(button(name)));
+      expect(button(name).getAttribute("aria-pressed")).toBe("true");
+    }
+  });
+
   it("the List view lists every page and its links, as the Overview's List view did", async () => {
     setup();
     fireEvent.click(await screen.findByRole("button", { name: "List" }));

@@ -1,9 +1,10 @@
-// Thoth's Sky at 10,000 pages (ADR-0066, release gate 5): the layout, the scene and one frame at each zoom level stay
-// within a budget. The 2D context is a recording stub (every call a no-op, text 7 px a character), so this measures the
-// JS work of a frame only, not the browser's paint; tests/e2e/sky-bench.e2e.ts measures real frames in Chromium.
+// Thoth's Sky at 10,000 pages (ADR-0066, release gate 5): the layout, the scene, one frame at each zoom level and the
+// DOM layer's pick of buttons stay within a budget. The 2D context is a recording stub (every call a no-op, text 7 px a
+// character), so this measures the JS work of a frame only, not the browser's paint or React's reconciling of the
+// buttons; tests/e2e/sky-bench.e2e.ts measures real frames in Chromium.
 import { describe, expect, it } from "vitest";
 import { en } from "../src/strings/en.ts";
-import { fitScale, paintSky, readSkyTheme, skyScene, type SkyCamera, type SkyFrame, type SkyWords } from "../src/board/sky-draw.ts";
+import { fitScale, paintSky, rankStars, readSkyTheme, skyScene, starsInView, type SkyCamera, type SkyFrame, type SkyWords } from "../src/board/sky-draw.ts";
 import { levelOf, levelScale, skyLayout, type SkyLevel, type SkyPageInput } from "../src/board/sky-model.ts";
 
 const NOW = new Date(2026, 11, 15, 12).getTime();
@@ -105,6 +106,27 @@ describe("the Sky at 10,000 pages", () => {
       out.push(`${level} ${worst.toFixed(1)} ms (${Math.round(calls)} calls)`);
       expect(worst).toBeLessThan(BUDGET[level]);
     }
+    // The DOM layer's pick per frame (SkyView's buttons): one walk over the ranked stars at each level.
+    t0 = performance.now();
+    const ranked = rankStars(scene.stars);
+    const rankMs = performance.now() - t0;
+    const keep = new Set([busiest.path]);
+    let pickMs = 0;
+    for (const level of ["sky", "stars", "scrolls"] as const) {
+      const cam = { x: spots[1]!.x, y: spots[1]!.y, s: levelScale(level, f.fit) };
+      starsInView(ranked, cam, f, keep, 400); // warm
+      const times = Array.from({ length: 5 }, () => {
+        const a = performance.now();
+        const { kept } = starsInView(ranked, cam, f, keep, 400);
+        expect(kept.length).toBeLessThanOrEqual(400);
+        expect(kept[0]!.star.path).toBe(busiest.path);
+        return performance.now() - a;
+      }).sort((a, b) => a - b);
+      pickMs = Math.max(pickMs, times[2]!);
+    }
+    out.push(`DOM layer pick ${pickMs.toFixed(1)} ms (ranking once per scene ${rankMs.toFixed(1)} ms)`);
+    expect(pickMs).toBeLessThan(10);
+    expect(rankMs).toBeLessThan(100);
     console.log(`[sky-bench] 10k pages: layout ${Math.round(layoutMs)} ms, scene ${Math.round(sceneMs)} ms; frame at 1440x900 (median of 5, slowest place): ${out.join(", ")}`);
     expect(layoutMs).toBeLessThan(1500);
     expect(sceneMs).toBeLessThan(300);

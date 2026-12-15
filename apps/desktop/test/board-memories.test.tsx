@@ -104,6 +104,7 @@ describe("The Overview's memories", () => {
     const { user, unmount, remount } = setup({ sky: true });
     await waitFor(() => expect(card("Blockers first")).toBeTruthy());
     expect(card("Blockers first")!.classList.contains("board-sky-star")).toBe(true);
+    expect(layout.layoutOverviewAsync).not.toHaveBeenCalled(); // the Sky places its marks without the desk's layout
     expect(screen.queryByRole("button", { name: /^Blockers first,/ })).toBeNull(); // not a page star
     expect(screen.getByRole("button", { name: /^Roadmap,/ })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Memories" }));

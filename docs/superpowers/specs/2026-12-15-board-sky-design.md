@@ -27,6 +27,8 @@ or the List view.
   log scale out to a year; anything older sits in one outer "Older" band, still in age order (it saturates at five
   years). Time rings are drawn and named: Today (at the Moon), A week ago, A month ago, Three months ago, A year ago,
   Older. Spreading crowded stars never moves one across a ring, so a star inside "A week ago" really is that recent.
+  The time is read when the data changes and again at each local midnight (`useToday`), so an Overview left open
+  overnight moves yesterday's pages out of Today, and the "Edited today" filter follows.
 - **Folders are constellations.** Each top-level folder owns a slice of the ring, named along an outer band. Pages at
   the top of the Space form their own constellation. Folder colours are the ADR-0037 colours (`readOrder` colours);
   a folder without one is cream ink.
@@ -36,9 +38,11 @@ or the List view.
   slices take 82 % of the ring; the slack lets a new folder fit while the others stay near home. The top of the ring
   stays free for the ring names. A page's angle in its slice is a hash of its path, and stars are spread within their
   own folder only. Measured in the tests: adding a small folder moves another folder's middle by at most 0.19 rad
-  (0.54 rad for one as big as the others), the order of folders never changes, and a new page never moves another
-  folder's stars. The prototype ordered folders biggest-first, so any change could reshuffle the whole ring.
-- **Three zoom levels.** Sky (the whole ring, folder names, rings), Stars (page names, the focused page's links, ring
+  (0.54 rad for one as big as the others), and the order of folders never changes. A new page rarely moves another
+  folder's stars: only a page that takes its folder (or the 2.5 % floor) over a 10 % weight step does, and then every
+  slice resizes a little (at most 0.043 rad for a star and 0.03 rad for a folder's middle in the test, never across a
+  ring). The prototype ordered folders biggest-first, so any change could reshuffle the whole ring.
+- **Three zoom levels.** Whole sky (the whole ring, folder names, rings; not "Sky", which names the view), Stars (page names, the focused page's links, ring
   names), Scrolls (each page a small paper scroll with title, first line, up to two tags and its link count). Level
   buttons fly to each; the level is derived from the camera scale (`levelOf`).
 - **Hover and focus show a card:** folder, title, first line, tags, links, "Edited 3 days ago", and the most linked
@@ -61,8 +65,10 @@ switch stands where BoardView's own "List view" toggle is on a board (BoardView 
 `listToggle`). The choice is remembered per Space for the session, in a module-level map keyed by the Space's root,
 like the Memories toggle. User boards (`.canvas` files) have no switch and are unchanged.
 
-The desk is laid out (`layoutOverviewAsync`) only once Notes or List shows, or when the Sky has memories to show:
-`placeNear` gives each memory its session place from the desk's positions, and the Notes view uses the same places.
+The desk is laid out (`layoutOverviewAsync`) only once Notes or List shows. The Sky places memory marks from its own
+layout (`markPlace`), so a Space with memories opens the Sky without laying out the desk; `placeNear` gives each
+memory its session place from the desk's positions once Notes or List shows. Each view renders its own bar, so after
+a switch the new view's pressed switch button takes the focus back (it would otherwise fall to the document).
 
 ## 4. Component split
 
@@ -100,7 +106,8 @@ change, and positions are never written.
   "Plan, See Notes., #work, 2 links, edited 3 days ago" (WCAG 2.5.3). The layer holds the pages in view only, at most
   400 (the selected and hovered first, then the most linked, then the most recent); past that a note says how many
   are in view and that search and the List view reach every page. Focus on a star pans just enough to show it with a
-  margin (WCAG 2.4.11) and shows its card.
+  margin (WCAG 2.4.11) and shows its card. The ranking is sorted once per data or filter change; a frame walks the
+  stars once to pick the buttons, with no sort over all of them.
 - **The pointer** is the stage's: the buttons take no pointer events (a click is never counted twice), and the stage
   hit-tests the last layout (circles at Sky and Stars, boxes at Scrolls, the band for a constellation). A screen
   reader's press or Space on a button does what Enter does.
@@ -112,7 +119,8 @@ change, and positions are never written.
 - Every control is a real `button`, `select` or combobox with a visible label or an accessible name. Announcements go
   to a `role="status"` region (a flight to a page, a filter's count).
 - `prefers-reduced-motion` and the app's motion setting (`motionOff()`): flights become jumps, no intro, no breathing
-  stars or travelling light.
+  stars or travelling light. A drag, the wheel or a zoom key during a flight stops it where it is, and the page it
+  was flying to still opens, as "Opening …" said.
 - Light and dark: the night sky is the Papyrus Black ink (ADR-0053), the day sky is papyrus paper, not blue. Colours
   come from the theme tokens in `packages/ui/src/tokens.css`; Moon orange marks only what is current (the focused
   star, its links, Today). Type is Inter and Noto Sans Thai, no serif, no italics; Thai is never uppercased.
@@ -126,7 +134,8 @@ outside the Moon when it is about no page. Lines go to the pages it links, dotte
 memory just saved by an agent is fresh (a Moon ring, no motion); a forgotten one is drawn faded until it is gone.
 Each mark is a button in the DOM layer named by the card label (`tm.cardLabel`); Enter opens the memory. While it is
 selected, its card (a `role="group"`, not hidden) holds one real "Link <page>" button per mention, through the same
-`linkMention` path as today, so mentions are linked from the keyboard. Known difference: agent badges, the agent
+`linkMention` path as today, so mentions are linked from the keyboard. Escape in the card, or a link made (its button
+goes), puts focus back on the memory's mark. Known difference: agent badges, the agent
 filter, topic areas and "Turn into a page" stay in Notes and List, where there is room for them.
 
 ## 8. Performance
