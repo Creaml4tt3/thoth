@@ -122,9 +122,10 @@ change, and positions are never written.
 - `prefers-reduced-motion` and the app's motion setting (`motionOff()`): flights become jumps, no intro, no breathing
   stars or travelling light. A drag, the wheel or a zoom key during a flight stops it where it is, and the page it
   was flying to still opens, as "Opening …" said. A press holds that open until it ends: a drag or a click on empty
-  sky runs it, a click on another star or memory opens that one instead. Escape (on the sky or in search), or a
-  flight elsewhere (a constellation, a zoom level, Show everything, 0), drops the open, and the status says
-  "Stopped, … not opened".
+  sky runs it, a click on another star or memory opens that one instead. Escape (on the sky or in search, also while
+  a press is down), a press cut short by a blur or by leaving the Board, a new-tab open from any input (Cmd/Ctrl
+  click or Cmd/Ctrl+Enter, on the sky, a star or search), or a flight elsewhere (a constellation, a zoom level, Show
+  everything, 0) drops the open, and the status says "Stopped, … not opened".
 - Light and dark: the night sky is the Papyrus Black ink (ADR-0053), the day sky is papyrus paper, not blue. Colours
   come from the theme tokens in `packages/ui/src/tokens.css`; Moon orange marks only what is current (the focused
   star, its links, Today). Type is Inter and Noto Sans Thai, no serif, no italics; Thai is never uppercased.

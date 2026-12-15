@@ -343,6 +343,11 @@ export function SkyView({
     dropOpen(f.opens);
     return true;
   };
+  /** Every new-tab open, from any input: the page the sky was flying to does not open too (the status says so). */
+  const openNewTab = (path: string, held: Fly | null = null) => {
+    if (!cancelOpen()) dropOpen(held?.opens);
+    actions.open(path, { newTab: true });
+  };
   /** Flies to a page or memory, then opens it; reduced motion opens it at once. */
   const go = (path: string) => {
     const at = placeOf(path);
@@ -380,7 +385,8 @@ export function SkyView({
       (moved, released) => {
         dragging.current = false;
         if (!moved && released) return clickAt(at.x, at.y, mods, held);
-        if (!released) (Object.assign(cam.current, start), requestDraw()); // Esc or leaving puts the sky back
+        // Esc, a blur or leaving the Board puts the sky back and cancels the open, like Escape anywhere else.
+        if (!released) return void (Object.assign(cam.current, start), requestDraw(), dropOpen(held?.opens));
         held?.done?.();
       },
     );
@@ -395,8 +401,7 @@ export function SkyView({
       const r = (SKY.R0 + SKY.ARCH) / 2;
       return flyTo(Math.cos(f.am) * r, Math.sin(f.am) * r, clamp(Math.min(size.w, size.h) / (2.3 * ((SKY.ARCH - SKY.R0) / 2)), fit * 1.8, 0.5));
     }
-    const newTab = clickOpens(mods);
-    if (newTab) return void (dropOpen(held?.opens), actions.open(hit.path, newTab));
+    if (clickOpens(mods)) return openNewTab(hit.path, held);
     go(hit.path);
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -504,7 +509,7 @@ export function SkyView({
   const onItemKeyDown = (e: KeyboardEvent<HTMLButtonElement>, it: Item) => {
     if (e.key === "Enter" && !e.altKey && !e.shiftKey) {
       e.preventDefault();
-      if (e.metaKey || e.ctrlKey) return actions.open(it.path, { newTab: true });
+      if (e.metaKey || e.ctrlKey) return openNewTab(it.path);
       return go(it.path);
     }
     if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -549,7 +554,7 @@ export function SkyView({
     else if (e.key === "ArrowUp" && open) setActive((a) => Math.max(0, a - 1));
     else if (e.key === "Enter" && open) {
       const s = found[Math.min(active, found.length - 1)]!;
-      if (e.metaKey || e.ctrlKey) (setQuery(""), actions.open(s.path, { newTab: true }));
+      if (e.metaKey || e.ctrlKey) (setQuery(""), openNewTab(s.path));
       else choose(s);
     } else if (e.key === "Escape" && query) setQuery("");
     else if (!(e.key === "Escape" && cancelOpen())) return; // Escape stops the flight search+Enter started
@@ -685,7 +690,7 @@ export function SkyView({
                 aria-selected={i === Math.min(active, found.length - 1)}
                 onPointerDown={(e) => {
                   e.preventDefault(); // the field keeps focus until the page opens
-                  if (clickOpens(e)) return void (setQuery(""), actions.open(s.path, { newTab: true }));
+                  if (clickOpens(e)) return void (setQuery(""), openNewTab(s.path));
                   choose(s);
                 }}
               >
@@ -754,7 +759,7 @@ export function SkyView({
                 onFocus={() => onItemFocus(it)}
                 onKeyDown={(e) => onItemKeyDown(e, it)}
                 // A pointer never lands here (the stage takes it); this is a screen reader's or Space's press.
-                onClick={(e) => (clickOpens(e) ? actions.open(it.path, { newTab: true }) : go(it.path))}
+                onClick={(e) => (clickOpens(e) ? openNewTab(it.path) : go(it.path))}
               />
             ))}
           </div>

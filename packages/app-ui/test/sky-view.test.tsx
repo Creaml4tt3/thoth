@@ -157,6 +157,40 @@ describe("SkyView", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it("Escape or a blur while the mouse is down during the flight puts the sky back and drops the open", async () => {
+    reduced = false;
+    const { open, region } = setup();
+    const status = () => screen.getByRole("status").textContent;
+    for (const end of [() => fireEvent.keyDown(window, { key: "Escape" }), () => fireEvent.blur(window)]) {
+      fireEvent.keyDown(star("Plan")!, { key: "Enter" });
+      await waitFor(() => expect(status()).toBe("Opening Plan"), { timeout: 4000 });
+      fireEvent.pointerDown(region, { button: 0, clientX: 600, clientY: 400 });
+      end();
+      await waitFor(() => expect(status()).toBe("Stopped, Plan not opened"), { timeout: 4000 });
+    }
+    await frames(1800); // longer than any flight
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("Cmd/Ctrl+Enter on a star or in search during the flight opens a new tab and drops the open, like a Cmd/Ctrl click", async () => {
+    reduced = false;
+    const { open } = setup();
+    const status = () => screen.getByRole("status").textContent;
+    const box = screen.getByRole("combobox", { name: "Find a page" });
+    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
+    await waitFor(() => expect(status()).toBe("Opening Plan"), { timeout: 4000 });
+    fireEvent.keyDown(star("Notes")!, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(status()).toBe("Stopped, Plan not opened"), { timeout: 4000 });
+    fireEvent.change(box, { target: { value: "ideas" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(status()).toBe("Opening Ideas"), { timeout: 4000 });
+    fireEvent.change(box, { target: { value: "arch" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(status()).toBe("Stopped, Ideas not opened"), { timeout: 4000 });
+    await frames(1800);
+    expect(open.mock.calls).toEqual([["Work/Notes.md", { newTab: true }], ["Old/Archive.md", { newTab: true }]]);
+  });
+
   it("the day is read again when the window comes back, since timers do not count time asleep", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
