@@ -24,6 +24,7 @@ import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { remoteTitle } from "@thoth/app-ui/tabs/remote.ts";
 import { requestRevealWorkspacePage } from "@thoth/app-ui/workspace/WorkspaceTree.tsx";
 import { useSession } from "../../app/context.ts";
+import { loadSidebarLayout, saveSectionCollapsed } from "../../app/sidebar-store.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 
 function storage(): Storage | null {
@@ -55,7 +56,7 @@ export interface FavoritesController {
 }
 
 export function useFavoritesController({ pages, current }: { pages: readonly PageSummary[] | null; current: FavoriteRef | null }): FavoritesController {
-  const { vault, revision, refresh, flushAll, openPage, openWorkspacePage, openFolder, servers, space, switchSpace } = useSession();
+  const { vault, revision, refresh, flushAll, openPage, openWorkspacePage, openFolder, servers, space, switchSpace, connection } = useSession();
   const t = useStrings().favorites;
   const untitled = useStrings().tabs.untitled;
   const local = useDesktopStrings().shell.local;
@@ -204,6 +205,9 @@ export function useFavoritesController({ pages, current }: { pages: readonly Pag
           void (space === null ? Promise.resolve(true) : switchSpace(null)).then((ok) => ok && openFolder(ref.path, { openFirstPage: false, focus: true }));
         } else {
           const target = { server: ref.server, workspace: ref.workspace };
+          // The server's section unfolds, so the row can be seen and focused.
+          const { collapsed } = loadSidebarLayout(connection.root);
+          if (collapsed.includes(`server:${ref.server}`)) saveSectionCollapsed(connection.root, collapsed.filter((c) => c !== `server:${ref.server}`));
           const here = space !== null && space.server === target.server && space.workspace === target.workspace;
           void (here ? Promise.resolve(true) : switchSpace(target)).then((ok) => ok && requestRevealWorkspacePage({ ...target, page: ref.page }));
         }
@@ -212,7 +216,7 @@ export function useFavoritesController({ pages, current }: { pages: readonly Pag
       if (ref?.kind === "private") openPage(ref.path, how);
       else if (ref) openWorkspacePage({ server: ref.server, workspace: ref.workspace, page: ref.page }, how);
     },
-    [refOf, openPage, openWorkspacePage, items, t, space, switchSpace, openFolder],
+    [refOf, openPage, openWorkspacePage, items, t, space, switchSpace, openFolder, connection.root],
   );
 
   const move = useCallback(

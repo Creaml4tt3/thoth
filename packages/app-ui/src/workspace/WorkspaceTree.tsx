@@ -357,6 +357,8 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
     const listener = (ref: WorkspacePageRef) => {
       if (ref.server !== server || ref.workspace !== workspace.id) return false;
       directory.expand(server, workspace.id);
+      // A tree that failed to load is tried again, since the person asked for it.
+      if (directory.getState().trees[key]?.error) void directory.loadTree(server, workspace.id);
       // Done once the tree has the row (it may still be loading: the space was just switched).
       setRevealing(ref.page);
       return true;

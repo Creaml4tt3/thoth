@@ -38,9 +38,10 @@ export interface MovedInto {
 export async function moveIntoFolder(vault: Vault, from: string, folder: string, siblings: readonly string[], index: number): Promise<MovedInto> {
   const name = basename(from);
   const to = join(folder, name);
+  const isFolder = (await vault.fs.stat(from))?.kind === "directory";
   const report = await vault.move(from, to);
   // A starred folder follows; a failure leaves the star on the old path (shown as not found), never the move undone.
-  await renameFolderFavorites(vault, report.moved).catch(() => undefined);
+  if (isFolder) await renameFolderFavorites(vault, report.moved).catch(() => undefined);
   const moved = renameInOrder(await readOrder(vault), report.moved);
   const order: OrderRecord = { ...moved, folders: { ...moved.folders, [folder]: placeName(siblings, name, index) } };
   await writeOrder(vault, order);

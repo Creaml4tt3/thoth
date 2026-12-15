@@ -16,11 +16,12 @@ export const FOLDER_FAVORITES_PATH = ".thoth/folder-favorites.json";
 export const MAX_FOLDER_FAVORITES = 200;
 const ATTEMPTS = 4;
 
-const RecordSchema = z.object({ version: z.literal(1), folders: z.array(z.unknown()) });
+/** Loose: fields a later version adds are kept on write. */
+const RecordSchema = z.looseObject({ version: z.literal(1), folders: z.array(z.unknown()) });
 
 /** The folder's vault path as stored, or null for anything that is not one (empty, unsafe, inside `.thoth`). */
 function folderPath(raw: unknown): string | null {
-  if (typeof raw !== "string" || raw.length > 1024) return null;
+  if (typeof raw !== "string") return null;
   try {
     const path = normalizeVaultPath(raw);
     return path === raw && !isReservedPath(path) ? path : null;
@@ -34,6 +35,8 @@ const clean = (list: readonly unknown[]): string[] => [...new Set(list.map(folde
 export interface FolderFavoritesRead {
   folders: string[];
   hash: string | null;
+  /** The record's other fields, written back as they were. */
+  rest?: Record<string, unknown>;
 }
 
 /** The starred folders, or none when the record is missing or broken; a bad entry drops only itself. Never throws. */
@@ -48,7 +51,9 @@ export async function readFolderFavorites(vault: Pick<Vault, "readRecordText">):
       return { folders: [], hash: record.hash };
     }
     const parsed = RecordSchema.safeParse(value);
-    return { folders: parsed.success ? clean(parsed.data.folders).slice(0, MAX_FOLDER_FAVORITES) : [], hash: record.hash };
+    if (!parsed.success) return { folders: [], hash: record.hash };
+    const { version: _v, folders, ...rest } = parsed.data;
+    return { folders: clean(folders).slice(0, MAX_FOLDER_FAVORITES), hash: record.hash, rest };
   } catch {
     return { folders: [], hash: null };
   }
@@ -72,7 +77,7 @@ export async function updateFolderFavorites(
     if (now.hash !== null && JSON.stringify(next) === JSON.stringify(now.folders)) return next;
     if (now.hash === null && next.length === 0) return next;
     try {
-      await vault.writeRecordIfUnchanged(FOLDER_FAVORITES_PATH, { version: 1, folders: next.slice(0, MAX_FOLDER_FAVORITES) }, now.hash);
+      await vault.writeRecordIfUnchanged(FOLDER_FAVORITES_PATH, { ...now.rest, version: 1, folders: next.slice(0, MAX_FOLDER_FAVORITES) }, now.hash);
       return next;
     } catch (error) {
       if (!(error instanceof ConflictError)) throw error;

@@ -135,7 +135,8 @@ export function FavoritesList({ items, onOpen, onMove, onRemove, scroller }: Pro
           // Focus goes on to the next favorite (the previous one at the end), not to the page.
           const next = order[at + 1] ?? order[at - 1];
           onRemove(key);
-          if (next) setTimeout(() => button(next)?.focus(), 30);
+          // With the last one gone the section goes too: focus moves to the sidebar's tree.
+          setTimeout(() => (next ? button(next) : document.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ?? document.querySelector<HTMLElement>('[role="treeitem"]'))?.focus(), 30);
         },
       },
     ];

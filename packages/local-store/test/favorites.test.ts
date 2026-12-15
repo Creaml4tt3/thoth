@@ -168,6 +168,21 @@ describe("Private Space folder favorites (.thoth/folder-favorites.json, ADR-0027
     const ids = Array.from({ length: MAX_FAVORITES }, (_, i) => `01936f6e-0000-7000-8000-${String(i).padStart(12, "0")}`);
     await updateFavorites(vault, () => ids);
     await expect(updateFavorites(vault, (p) => [...p, "01936f6e-0000-7000-8000-999999999999"])).rejects.toBeInstanceOf(FavoritesFullError);
+    // Starring a page refuses before the page is touched: no thoth_id is written into it.
+    const pageBefore = await readFile(join(root, "C.md"), "utf8");
+    const favoritesBefore = await readFile(join(root, FAVORITES_PATH), "utf8");
+    await expect(favoritePage(vault, "C.md")).rejects.toBeInstanceOf(FavoritesFullError);
+    expect(await readFile(join(root, "C.md"), "utf8")).toBe(pageBefore);
+    expect(await readFile(join(root, FAVORITES_PATH), "utf8")).toBe(favoritesBefore);
+  });
+
+  it("keeps fields it does not know on write, and long paths after a move", async () => {
+    await put(FOLDER_FAVORITES_PATH, JSON.stringify({ version: 1, folders: ["A", "B"], later: { x: 1 } }));
+    await updateFolderFavorites(vault, (f) => [...f].reverse());
+    expect(JSON.parse(await readFile(join(root, FOLDER_FAVORITES_PATH), "utf8"))).toEqual({ version: 1, folders: ["B", "A"], later: { x: 1 } });
+    const deep = Array.from({ length: 120 }, () => "folder-name").join("/");
+    await renameFolderFavorites(vault, [{ from: "A", to: `${deep}/A` }]);
+    expect((await readFolderFavorites(vault)).folders).toEqual(["B", `${deep}/A`]);
   });
 
   it("follows renames and moves made in the app, folders inside included, case-only too", async () => {

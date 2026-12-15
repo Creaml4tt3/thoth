@@ -469,6 +469,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
       setError(null);
       if (!(await flushAll())) return t.unsavedChanges;
       const name = label(path);
+      const folder = find(path)?.kind === "folder";
       try {
         await connection.trash!(path);
       } catch (failure) {
@@ -479,7 +480,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
         if (on !== undefined && (on === path || on.startsWith(`${path}/`))) tabs.close(tab.id);
       }
       // A folder in the Trash takes its star with it, and those of the folders inside it.
-      await forgetFolderFavorites(vault, [path]).catch(() => undefined);
+      if (folder) await forgetFolderFavorites(vault, [path]).catch(() => undefined);
       // A folder in the Trash takes its colors with it; the next folder of that name starts plain.
       if (Object.keys(colors).some((k) => k === path || k.startsWith(`${path}/`))) await colorFolder(vault, path, null).then(onOrder, () => undefined);
       if (targetFolder === path || targetFolder.startsWith(`${path}/`)) setTarget?.(dirname(path));

@@ -3,6 +3,7 @@
 // with no new-tab gesture, moves only among its space's folders, and focus goes on to the next row after a removal.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axeViolations } from "../../../tests/helpers/axe.ts";
 import { FavoritesList, type FavoriteItem } from "../src/favorites/FavoritesList.tsx";
@@ -66,8 +67,23 @@ describe("starred folders in the Favorites list", () => {
     expect(onMove).toHaveBeenCalledTimes(1); // the last folder stays above the pages
   });
 
-  it("a folder's menu shows it in the sidebar; Remove moves focus to the next favorite", async () => {
-    const { onOpen, onRemove, user } = show();
+  it("a folder's menu shows it in the sidebar; Remove moves focus to the next favorite, then to the tree", async () => {
+    const onOpen = vi.fn();
+    function Stateful() {
+      const [list, setList] = useState(items.slice(0, 2));
+      return (
+        <>
+          {list.length > 0 && <FavoritesList items={list} onOpen={onOpen} onMove={() => {}} onRemove={(key) => setList((l) => l.filter((i) => i.key !== key))} />}
+          <div role="tree" aria-label="Pages">
+            <div role="treeitem" tabIndex={0} aria-selected={false}>
+              Inbox
+            </div>
+          </div>
+        </>
+      );
+    }
+    render(<Stateful />);
+    const user = userEvent.setup();
     fireEvent.contextMenu(screen.getByRole("button", { name: "Projects, folder" }));
     const menu = await screen.findByRole("menu", { name: "Favorite: Projects" });
     expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Show in sidebar", "Move up⌥⇧↑", "Move down⌥⇧↓", "Remove from Favorites"]);
@@ -75,8 +91,10 @@ describe("starred folders in the Favorites list", () => {
     expect(onOpen).toHaveBeenLastCalledWith("f:Projects", { newTab: false });
     fireEvent.contextMenu(screen.getByRole("button", { name: "Projects, folder" }));
     await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Remove from Favorites" }));
-    expect(onRemove).toHaveBeenCalledWith("f:Projects");
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Old, folder" })));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Old, folder" }));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Remove from Favorites" }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("treeitem", { name: "Inbox" })));
   });
 
   it("speaks Thai", () => {

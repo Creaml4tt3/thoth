@@ -87,7 +87,7 @@ export async function renamePrivate(vault: Vault, from: string, name: string, op
   }
   // A starred folder follows (on the latest record); if that cannot be written, the star stays on the old path,
   // shown as not found, and the rename itself still stands.
-  await renameFolderFavorites(vault, report.moved).catch(() => undefined);
+  if (folder) await renameFolderFavorites(vault, report.moved).catch(() => undefined);
   const moved = renameInOrder(order, report.moved);
   const changed = JSON.stringify(moved) !== JSON.stringify(order);
   if (changed) await writeOrder(vault, moved); // no order file appears just for a rename

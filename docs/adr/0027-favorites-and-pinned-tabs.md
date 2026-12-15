@@ -96,9 +96,13 @@ Users asked to pin folders, as in Finder's or File Explorer's Quick Access. Desi
   path, because a folder has no file for a stable id (ADR-0003). The file uses the same compare-and-swap retry, is a
   durable record (`recordPath`), and is kept by backups and restores. A rename or move made in the app rewrites the
   path and the paths under it on the latest record. If that write fails, the move still stands and the star stays on
-  the old path. Deleting a folder in Thoth removes its star and the stars of folders inside it.
-- **Rule 6:** a workspace list may carry `"folders":[…]` (folder page ids) next to `"pages"`, so a folder's kind is
-  stored. A list with only folders is kept.
+  the old path. Deleting a folder in Thoth removes its star and the stars of folders inside it. Only a folder's rename,
+  move or delete touches the record, never a file's at a path a missing folder once had. Fields a later version adds
+  are kept on write.
+- **Rule 6:** a workspace's starred folders (folder page ids) are kept the same way under their own key,
+  `thoth.favorites.workspace-folders`, so the kind is stored and an older build, which rewrites the pages key, can't
+  erase them. A new workspace's first star past the 64-workspace cap, or one storage refuses, writes nothing and is
+  reported.
 - **Rule 7:** a starred folder is never dropped by itself. One that isn't there (renamed or deleted outside Thoth,
   still syncing, moved by a transfer, in a workspace's Trash) stays, muted, as "Not found" / "Folder not found". Opening
   it says so, and it can be removed. It comes back when that path, or that workspace id, exists again. A Private Space

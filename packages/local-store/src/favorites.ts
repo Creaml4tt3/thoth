@@ -96,6 +96,8 @@ export async function updateFavorites(
  * that id at the end of the favorites. Returns the id. Unsaved edits to the page must be written first.
  */
 export async function favoritePage(vault: Pick<Vault, "adoptPage" | "readRecordText" | "writeRecordIfUnchanged">, path: string): Promise<string> {
+  // A full list refuses before the page is touched (adopting writes its frontmatter).
+  if ((await readFavorites(vault)).pages.length >= MAX_FAVORITES) throw new FavoritesFullError(MAX_FAVORITES);
   const id = await vault.adoptPage(path);
   await updateFavorites(vault, (pages) => (pages.includes(id) ? pages : [...pages, id]));
   return id;

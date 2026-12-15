@@ -52,9 +52,10 @@ to the folder in the navigator.
    says so; it can be removed. It comes back when that exact path exists again. Thoth never drops one by itself, so
    a sync gap or another window's write can't lose it. A folder that returns at another path needs a new star. A
    new folder at the old path inherits it.
-6. **Workspace record:** each local list gets an optional `folders: string[]` next to `pages` (folder page ids), so
-   the kind is stored and a folder that is briefly gone (Trash and restore keep the id) isn't purged the way a gone
-   page is. It stays dimmed until it is back or removed. Lists with only folders are kept. 200 folders and 200
+6. **Workspace record:** starred folders (folder page ids) go under their own localStorage key,
+   `thoth.favorites.workspace-folders`, in the same shape (changed after Codex's code review: an older tab rewriting
+   the pages key would have erased a `folders` field). The kind is stored, and a folder that is briefly gone (Trash
+   and restore keep the id) isn't purged the way a gone page is. It stays dimmed until it is back or removed. Lists with only folders are kept. 200 folders and 200
    pages per workspace.
 7. **The cap is told, not hidden.** Adding a 201st folder (or page) writes nothing and says "Favorites can hold 200
    folders. Remove one to add another." The list and the announcement follow what was written, not what was asked.
