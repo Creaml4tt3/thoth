@@ -40,8 +40,15 @@ ADR-0056's own alternatives noted that a canvas is not accessible without a para
    so when there are more in view; the pointer is the stage's, which hit-tests the layout without a 2D context.
 5. **Direct open.** A search combobox opens any page with Enter, and the List view lists every page and its links,
    so no page needs a pan or zoom to reach.
-6. **Redraw on demand.** No animation frame loop while idle: a frame is drawn on input, data, theme or size changes,
-   and while a flight or the intro runs. Reduced motion (the OS setting or the app's) turns flights into jumps. A
+6. **Motion only while it is seen** (amended 2026-12-16; it was "redraw on demand"). The sky moves on its own, as
+   the approved prototype does (a meteor now and then along a real link between constellations, today's pages
+   breathing, the far sky turning slowly, light running along the current page's links), but only while the Sky is
+   on screen, the document is visible and the window is focused. Once nothing has moved for 3 s that loop paints at
+   about 30 fps. Reduced motion (the OS setting or the app's `motionOff()`) stops it entirely, keeps the stills, and
+   turns flights and the drag's glide into jumps. Outside the loop a frame is drawn on demand: on input, data, theme,
+   size or font changes, and while a flight, a glide or the intro runs. Frames stay cheap: the far sky, the dust and
+   the constellation glows are painted offscreen once per theme, size or scene, with gradients rather than
+   `ctx.filter` (older WKWebView has none). A
    drag, the wheel or + / - during a flight stops it where it is, and the page it was flying to still opens; a press
    holds that open until it ends, so a click on another star opens that one instead. Escape (also while a press is
    down), a press cut short by a blur or by leaving the Board, a new-tab open from any input (Cmd/Ctrl click or
@@ -66,6 +73,8 @@ ADR-0056's own alternatives noted that a canvas is not accessible without a para
 - Negative: modified time is the file's, so a tool that touches every file pulls every page to Today.
 - Negative: frame times in the Tauri webview (WKWebView) cannot be measured by the current harnesses; Chromium
   numbers stand in for them.
+- Negative: an open, focused Sky now spends frames while still (about 30 a second, each about 4 ms of main-thread
+  painting at 10,000 pages in Chromium with the GPU); a hidden, covered, unfocused or reduced-motion Sky spends none.
 - No new dependency.
 
 ## Alternatives considered

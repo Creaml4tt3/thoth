@@ -145,8 +145,20 @@ filter, topic areas and "Turn into a page" stay in Notes and List, where there i
 
 ## 8. Performance
 
-- **Redraw on demand.** No `requestAnimationFrame` loop while idle. A frame is requested on input (pointer, wheel,
-  keys), data or theme change, resize, and while an animation (a flight, the intro) runs; it stops when it ends.
+- **Motion only while it is seen** (ADR-0066 rule 6 as amended on 2026-12-16). An animation loop runs only while the
+  Sky is on screen (an IntersectionObserver on the stage), the document is visible and the window is focused, and
+  motion is allowed (`prefers-reduced-motion` or `motionOff()` stop it; the stills stay). For `STILL_MS` (3 s) after
+  the last movement (input, a flight, a zoom easing, the glide after a drag, the intro) every frame paints; after
+  that one frame in about 33 ms does (`frameDue`), on 60 and 120 Hz displays alike. Outside the loop frames are drawn
+  on demand as before: input, data, theme, size and font loads (`document.fonts` `loadingdone`), and while a flight,
+  a glide or the intro runs. The pointer asks for a frame only when the time ring under it changes.
+- **Cheap frames.** The far sky (the Milky Way band, its dark lanes and 4,200 fine stars, 1,400 px) and the dust tile
+  are painted once per theme; the constellation glows (one per group of stars round a most linked page, up to 14 a
+  constellation) are painted once per scene and theme into a 1,024 px world-space texture, and drawn live, culled to
+  the screen, only up close where a texel would show (more than 4 px). The band's blur is gradients, never
+  `ctx.filter`. Measured in the dev harness at about 9,750 pages, 1440 × 900 at DPR 2, Chromium headless with Metal:
+  main-thread paint p50 4.2 ms, p95 6.8 ms while dragging (3.9 and 4.7 before this change), frame intervals p50
+  16.7 ms dragging and 33.3 ms still.
 - **10,000 pages.** The layout is a pure function with a bounded spreading pass (a hash grid, at most 60 passes, within
   each folder). The test lays out 10,000 synthetic pages in 12 folders with about two links each and three years of
   times: 80 to 90 ms in vitest on the build machine run alone, 260 ms alongside other suites, against a 1,500 ms
@@ -162,11 +174,12 @@ filter, topic areas and "Turn into a page" stay in Notes and List, where there i
 - Removing the desk Overview (Notes): a later decision after people have used the Sky.
 - A WebGL layer (glow on every star at 10,000).
 - Stepping through a page's links with `[` and `]`.
-- Ambient motion: meteors along links, breathing of today's stars, the far sky's slow turn, the intro's light running
-  outward, links drawing out and light running along them, drag inertia, the ring under the pointer brightening. Each
-  needs frames while the sky is otherwise still, against redraw on demand; the Sky has a 1.4 s intro (the Moon rises,
-  the camera eases in) and flights only.
-- The prototype's painted Milky Way band (it needs the canvas `filter` blur, which older WKWebView lacks).
+- Ambient motion and the painted Milky Way are no longer deferred (2026-12-16): meteors, breathing, the far sky's
+  turn, the intro's light running outward with lines traced and names written in, links drawing out with light along
+  them, the ring under the pointer brightening, the click ripple, the divider stars and drag inertia all follow the
+  prototype. Still deferred: the light that runs along links at the Scrolls level in the day theme is a plain dot, not
+  a glow (the glow sprite reads as a smudge on paper); the meteor never runs at the Scrolls level (it would cross
+  text); and the intro plays on each mount of the Sky (no once-per-session memory yet), skipped by any input.
 - The Sky for user boards, and in shared workspaces or the web app (no link index there, ADR-0056 rule 8).
 
 ## 10. Open questions
