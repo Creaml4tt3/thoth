@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { boardExtras, boardNotes, folderColor, overviewNotes, suggestions } from "../src/board/model.ts";
 import { parseCanvas } from "../src/board/canvas.ts";
 
-const page = (path: string, tags: string[] = []) => ({ id: path, path, title: path.replace(/^.*\//, "").replace(/\.md$/, ""), tags, excerpt: `about ${path}` });
+const page = (path: string, tags: string[] = []) => ({ id: path, path, title: path.replace(/^.*\//, "").replace(/\.md$/, ""), tags, excerpt: `about ${path}`, modifiedMs: 0 });
 const canvas = (...files: string[]) =>
   parseCanvas(JSON.stringify({ nodes: files.map((f, i) => ({ id: `n${i}`, type: "file", file: f, x: i * 500, y: 10, width: 160, height: 120 })) }));
 

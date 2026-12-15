@@ -1,0 +1,70 @@
+# ADR-0066: The Board Overview becomes Thoth's Sky, drawn on a canvas with a real DOM layer
+
+- **Status:** Proposed. The owner approved the direction on 2026-12-15 (the Sky as the Overview, with stable folder
+  places, date, tag and folder filters, search that flies and opens with Enter, and a readable preview card from the
+  Stacks prototype); the rest are the design's calls (`docs/superpowers/specs/2026-12-15-board-sky-design.md`).
+- **Date:** 2026-12-15
+- **Deciders:** project owner (the Sky as the Overview, what it takes from Stacks, keeping the desk view for now); the
+  details are this ADR's.
+- **Amends:** ADR-0056 rules 2 (what the Overview shows) and 6 (no `<canvas>` drawing). User boards are unchanged.
+
+## Context
+
+ADR-0056 drew the Overview as sticky notes, real DOM buttons on a plane moved by CSS, laid out by links. It shows
+clusters, but not when a page was last touched or where a folder lives, and a link layout moves whenever links
+change. The owner chose the Sky prototype: every page a star whose distance from the Moon is the time since its last
+edit, each folder a constellation on the ring. At 10,000 pages that is 10,000 stars with glows, lettering set along
+arcs and a level where each page is a small scroll. DOM or SVG nodes for all of them cannot pan and zoom smoothly, and
+ADR-0056's own alternatives noted that a canvas is not accessible without a parallel DOM.
+
+## Decision
+
+1. **The Overview is the Sky.** Each page is a star. Its distance from the centre is the time since its file was last
+   modified (the index's `pages.mtime_ms`, now on `Vault.graph()` pages as `modifiedMs`), on a log scale out to a
+   year, then one outer "Older" band in age order. Named time rings (A week ago, A month ago, Three months ago, A year
+   ago, Older) are never crossed when crowded stars are spread. Three zoom levels: Sky, Stars, Scrolls.
+2. **Stable folder places.** Each top-level folder is a slice of the ring whose home angle is a hash of its name.
+   Slices are as wide as their page counts (at least 2.5 % of the pages, in 10 % steps), centred as near their homes
+   as they can be without overlapping, in the order of their homes, and take 82 % of the ring so a new folder fits.
+   A page's angle in its slice is a hash of its path, and stars are spread within their own folder only. Adding a
+   folder never changes the others' order; adding a page never moves another folder's stars.
+3. **One `<canvas>` draws the Sky** (amends ADR-0056 rule 6 for the Overview). The canvas is `aria-hidden` and is
+   decoration only.
+4. **A real DOM layer is required.** Every control is a real button, select or combobox. Each page in view is a real,
+   focusable button on its star (roving tabindex, arrow keys to the nearest star in that direction), whose accessible
+   name includes what the star or scroll shows: title, first line, tags, link count, edited time (WCAG 2.5.3). The
+   region is `role="application"` with instructions.
+5. **Direct open.** A search combobox opens any page with Enter, and the List view lists every page and its links,
+   so no page needs a pan or zoom to reach.
+6. **Redraw on demand.** No animation frame loop while idle: a frame is drawn on input, data, theme or size changes,
+   and while a flight or the intro runs. Reduced motion (the OS setting or the app's) turns flights into jumps.
+7. **Notes and List stay.** The Overview's bar switches between Sky (default), Notes (ADR-0056's desk, unchanged) and
+   List, remembered per Space for the session. The Memory layer and its Memories toggle keep working in all three.
+8. **Look:** Papyrus Black (ADR-0053): warm ink-black night, papyrus paper by day, cream ink, folder colours from
+   ADR-0037, Moon orange only for what is current. Inter and Noto Sans Thai only, no serif, no italics.
+
+## Consequences
+
+- Positive: recent work is where the eye lands first, and folders keep places people learn.
+- Positive: 10,000 pages lay out in under 300 ms (Node, in the tests; about 90 ms alone) and draw without a DOM node per page.
+- Negative: two renderers for the Board (the desk's DOM and the Sky's canvas), and the canvas's DOM layer must be kept
+  in step with what is drawn.
+- Negative: modified time is the file's, so a tool that touches every file pulls every page to Today.
+- Negative: frame times in the Tauri webview (WKWebView) cannot be measured by the current harnesses; Chromium
+  numbers stand in for them.
+- No new dependency.
+
+## Alternatives considered
+
+- **SVG or DOM stars:** accessible for free, but 10,000 nodes with glows and arc lettering do not pan smoothly; the
+  desk already shows the limit (squares below 40 % zoom).
+- **WebGL:** smooth glow on every star, but more code, harder text, and a context that can be lost; deferred.
+- **The Stacks shelves as the main view:** clear titles, but sampled shelves hide most pages at 10,000 and time reads
+  only left to right; its best parts (stable places, filters, search, the card) are taken into the Sky instead.
+- **Folders biggest-first round the ring** (the prototype): any new folder or page count change reshuffles the ring.
+
+## Open questions
+
+- Whether to remove the desk Overview once people have used the Sky.
+- A page's own date (`page_date`) or edit history instead of file time.
+- The Sky for user boards, shared workspaces and the web app.

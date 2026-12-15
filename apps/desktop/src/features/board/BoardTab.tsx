@@ -779,7 +779,7 @@ async function patchMemories(vault: Pick<import("@thoth/local-store").Vault, "pa
   for (const path of changed) {
     const page = await vault.pageByPath(path);
     // A memory is never drawn as a note, so it needs no excerpt.
-    if (page) pages.set(path, { id: page.id, path, title: page.title, tags: page.tags, excerpt: "" });
+    if (page) pages.set(path, { id: page.id, path, title: page.title, tags: page.tags, excerpt: "", modifiedMs: page.mtimeMs });
     else pages.delete(path);
   }
   const links = graph.links.filter((l) => !changed.has(l.from) && pages.has(l.to));

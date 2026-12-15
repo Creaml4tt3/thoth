@@ -5,7 +5,7 @@
 import { basename, dirname, isMarkdownPath, stripExtension } from "@thoth/domain";
 import { pinnedPaths, type CanvasFile } from "./canvas.ts";
 
-export interface GraphPage { id: string; path: string; title: string; tags: string[]; excerpt: string }
+export interface GraphPage { id: string; path: string; title: string; tags: string[]; excerpt: string; modifiedMs: number }
 export interface GraphLink { from: string; to: string }
 export interface Graph { pages: GraphPage[]; links: GraphLink[] }
 

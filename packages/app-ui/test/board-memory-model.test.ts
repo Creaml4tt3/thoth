@@ -4,7 +4,7 @@ import { findMentions, findMentionsCompiled, compileMentionPatterns } from "../s
 import { agentMarks, agentOf, areaOf, matchMentions, memoryLayer, mentionCandidates, mentionMatcher, type MemoryInput } from "../src/board/memory-model.ts";
 import type { Graph } from "../src/board/model.ts";
 
-const page = (path: string) => ({ id: path, path, title: path.replace(/^.*\//, "").replace(/\.md$/, ""), tags: [], excerpt: "" });
+const page = (path: string) => ({ id: path, path, title: path.replace(/^.*\//, "").replace(/\.md$/, ""), tags: [], excerpt: "", modifiedMs: 0 });
 const memory = (path: string, over: Partial<MemoryInput> = {}): MemoryInput => ({
   path,
   title: path.replace(/^.*\//, "").replace(/\.md$/, ""),
