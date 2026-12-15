@@ -151,10 +151,13 @@ export interface SkyScene {
   info: ReadonlyMap<string, { excerpt: string; tags: readonly string[] }>;
   /** Links within a folder, between shown stars: the constellation lines. */
   lines: [SkyStar, SkyStar][];
+  /** Links between folders, between shown stars: the paths a meteor runs along. */
+  cross: [SkyStar, SkyStar][];
   /** Shown stars linked with each shown star, most linked first. */
   neighbours: ReadonlyMap<string, SkyStar[]>;
   /** Shown pages per folder. */
   counts: ReadonlyMap<string, number>;
+  /** Soft glows, one where each group of a constellation's stars gathers round a most-linked page (`hubGroups`). */
   clouds: { folder: string; x: number; y: number; r: number; w: number }[];
   marks: SkyMark[];
 }
@@ -173,6 +176,7 @@ export function skyScene(
   const info = new Map(pages.map((p) => [p.path, { excerpt: p.excerpt, tags: p.tags }]));
   const seen = new Set<string>();
   const lines: [SkyStar, SkyStar][] = [];
+  const cross: [SkyStar, SkyStar][] = [];
   const near = new Map<string, Set<SkyStar>>();
   for (const { from, to } of links) {
     const a = byPath.get(from);
@@ -181,24 +185,56 @@ export function skyScene(
     (near.get(a.path) ?? near.set(a.path, new Set()).get(a.path)!).add(b);
     (near.get(b.path) ?? near.set(b.path, new Set()).get(b.path)!).add(a);
     const key = from < to ? `${from}\n${to}` : `${to}\n${from}`;
-    if (a.folder === b.folder && !seen.has(key)) (seen.add(key), lines.push([a, b]));
+    if (seen.has(key)) continue;
+    seen.add(key);
+    (a.folder === b.folder ? lines : cross).push([a, b]);
   }
   const neighbours = new Map([...near].map(([p, set]) => [p, [...set].sort((a, b) => b.degree - a.degree || (a.path < b.path ? -1 : 1))]));
   const counts = new Map<string, number>();
   for (const s of stars) counts.set(s.folder, (counts.get(s.folder) ?? 0) + 1);
-  // Each constellation's glow sits where its most recent pages gather (stars grouped by folder in one pass).
   const byFolder = new Map<string, SkyStar[]>();
   for (const s of stars) (byFolder.get(s.folder) ?? byFolder.set(s.folder, []).get(s.folder)!).push(s);
   const clouds: SkyScene["clouds"] = [];
-  for (const f of layout.folders) {
-    const recent = (byFolder.get(f.name) ?? []).sort((a, b) => a.days - b.days).slice(0, 30);
-    if (recent.length < 3) continue;
-    const x = recent.reduce((t, s) => t + s.x, 0) / recent.length;
-    const y = recent.reduce((t, s) => t + s.y, 0) / recent.length;
-    const r = Math.max(500, Math.sqrt(recent.reduce((t, s) => t + (s.x - x) ** 2 + (s.y - y) ** 2, 0) / recent.length) * 1.9);
-    clouds.push({ folder: f.name, x, y, r, w: Math.min(1, recent.length / 25) });
+  for (const f of layout.folders)
+    for (const group of hubGroups(f.name, byFolder.get(f.name) ?? [], near)) {
+      if (group.length < 3) continue;
+      const x = group.reduce((t, s) => t + s.x, 0) / group.length;
+      const y = group.reduce((t, s) => t + s.y, 0) / group.length;
+      const r = Math.max(500, Math.sqrt(group.reduce((t, s) => t + (s.x - x) ** 2 + (s.y - y) ** 2, 0) / group.length) * 1.9);
+      clouds.push({ folder: f.name, x, y, r, w: Math.min(1, group.length / 25) });
+    }
+  return { layout, stars, byPath, color, folderColor, info, lines, cross, neighbours, counts, clouds, marks };
+}
+
+/**
+ * A folder's stars grouped round its most linked ones (hubs), as the prototype groups them: a star joins the best hub
+ * among the stars it links to in its folder, so a group is linked through, directly or by way of another member. Stars
+ * with no such path come back as one group without a hub.
+ */
+export function hubGroups(folder: string, stars: readonly SkyStar[], near: ReadonlyMap<string, ReadonlySet<SkyStar>>): SkyStar[][] {
+  if (!stars.length) return [];
+  const k = Math.min(stars.length, clamp(Math.round(stars.length / 8), 3, 14));
+  const hubs = [...stars].sort((a, b) => b.degree - a.degree || (a.path < b.path ? -1 : 1)).slice(0, k);
+  const hubOf = new Map<SkyStar, SkyStar>(hubs.map((h) => [h, h]));
+  // One pass per link step out from the hubs; a hub's reach in one folder is short, so a cap costs nothing real.
+  for (let changed = true, pass = 0; changed && pass < 32; pass++) {
+    changed = false;
+    for (const s of stars) {
+      if (hubOf.has(s)) continue;
+      let best: SkyStar | undefined;
+      for (const m of near.get(s.path) ?? []) {
+        const h = m.folder === folder ? hubOf.get(m) : undefined;
+        if (h && (!best || h.degree > best.degree)) best = h;
+      }
+      if (best) (hubOf.set(s, best), (changed = true));
+    }
   }
-  return { layout, stars, byPath, color, folderColor, info, lines, neighbours, counts, clouds, marks };
+  const groups = new Map<SkyStar | null, SkyStar[]>();
+  for (const s of stars) {
+    const h = hubOf.get(s) ?? null;
+    (groups.get(h) ?? groups.set(h, []).get(h)!).push(s);
+  }
+  return [...groups.values()];
 }
 
 // ---------------------------------------------------------------- geometry (pure)
@@ -425,6 +461,109 @@ const dust = (night: boolean) =>
     }
     return c;
   });
+/**
+ * The far sky: a Milky Way band, a few dark lanes and fine stars, painted once per theme and drawn behind everything,
+ * turning slowly and moving less than the near sky. The band's softness comes from radial gradients, not `ctx.filter`
+ * (older WKWebView has none), so it looks the same in every webview.
+ */
+export const DEEP_PX = 1400;
+const deepSky = (night: boolean) =>
+  once(`deep-${night}`, () => {
+    const o = offscreen(DEEP_PX, DEEP_PX);
+    if (!o) return null;
+    const [c, g] = o;
+    const r = seeded(9);
+    const half = DEEP_PX / 2;
+    // A blurred ellipse: a radial gradient squashed to the ellipse, reaching `soft` px past its edge.
+    const blob = (x: number, y: number, rx: number, ry: number, rot: number, col: RGB, a: number, soft: number) => {
+      g.save();
+      g.translate(x, y);
+      g.rotate(rot);
+      g.scale(1, (ry + soft) / (rx + soft));
+      const R = rx + soft;
+      const k = rx / R;
+      const m = g.createRadialGradient(0, 0, 0, 0, 0, R);
+      // Close to a Gaussian blur of the ellipse: its middle a little under full, half at its edge, a long soft tail.
+      m.addColorStop(0, rgba(col, a * 0.62));
+      m.addColorStop(k * 0.5, rgba(col, a * 0.55));
+      m.addColorStop(k, rgba(col, a * 0.32));
+      m.addColorStop(Math.min(1, k + (1 - k) * 0.45), rgba(col, a * 0.1));
+      m.addColorStop(1, rgba(col, 0));
+      g.fillStyle = m;
+      g.fillRect(-R, -R, 2 * R, 2 * R);
+      g.restore();
+    };
+    g.translate(half, half);
+    g.rotate(-0.5);
+    const wave = (x: number) => Math.sin(x / 260) * 70;
+    for (let i = 0; i < 70; i++) {
+      const x = (r() - 0.5) * 1300;
+      const y = (r() + r() - 1) * 110 + wave(x);
+      const [rx, ry, rot] = [60 + r() * 140, 25 + r() * 50, (r() - 0.5) * 0.4];
+      // Neutral, never orange: Moon orange is kept for what is current.
+      const col: RGB = night ? (r() < 0.7 ? [232, 226, 216] : [201, 184, 160]) : r() < 0.5 ? [160, 140, 112] : [127, 118, 104];
+      blob(x, y, rx, ry, rot, col, night ? 0.055 : 0.025, 76);
+    }
+    if (night)
+      for (let i = 0; i < 26; i++) {
+        const x = (r() - 0.5) * 1200;
+        blob(x, (r() - 0.5) * 50 + wave(x), 30 + r() * 50, 8 + r() * 12, (r() - 0.5) * 0.5, [8, 7, 6], 0.4, 28);
+      }
+    for (let i = 0; i < 4200; i++) {
+      const inBand = r() < 0.75;
+      const x = (r() - 0.5) * 1500;
+      const y = inBand ? (r() + r() + r() + r() - 2) * 110 + wave(x) : (r() - 0.5) * 1500;
+      g.fillStyle = night ? `rgba(240,234,224,${0.08 + r() * 0.45})` : `rgba(31,27,20,${0.04 + r() * 0.14})`;
+      const z = r() < 0.03 ? 1.8 : 0.5 + r() * 0.7;
+      g.fillRect(x, y, z, z);
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = "destination-in";
+    const fade = g.createRadialGradient(half, half, 300, half, half, half);
+    fade.addColorStop(0, "rgba(0,0,0,1)");
+    fade.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = fade;
+    g.fillRect(0, 0, DEEP_PX, DEEP_PX);
+    return c;
+  });
+
+/** One constellation glow: a soft round wash whose edge falls off smoothly (no ring where a two-stop gradient bends). */
+function cloud(g: CanvasRenderingContext2D, x: number, y: number, r: number, col: RGB, a: number, night: boolean) {
+  const peak = (night ? 0.085 : 0.9) * a;
+  const m = g.createRadialGradient(x, y, 0, x, y, r);
+  m.addColorStop(0, rgba(col, peak));
+  m.addColorStop(0.22, rgba(col, peak * 0.72));
+  m.addColorStop(0.45, rgba(col, peak * 0.4));
+  m.addColorStop(0.7, rgba(col, peak * 0.14));
+  m.addColorStop(1, rgba(col, 0));
+  g.fillStyle = m;
+  g.fillRect(x - r, y - r, 2 * r, 2 * r);
+}
+const cloudColor = (scene: SkyScene, th: SkyTheme, folder: string): RGB => {
+  const name = scene.folderColor.get(folder) ?? "cream";
+  return parseColor(th.night ? th.star[name]! : th.soft[name]!) ?? [128, 128, 128];
+};
+/** World units per texel of the glows' texture. */
+export const NEBULA_PX = 1024;
+const NEBULA_UNIT = (2 * SKY.R) / NEBULA_PX;
+/** Every constellation glow of a scene, painted once per scene and theme into one world-space texture. */
+const nebulas = new WeakMap<SkyScene, { key: string; c: HTMLCanvasElement | null }>();
+function nebula(scene: SkyScene, th: SkyTheme): HTMLCanvasElement | null {
+  const key = `${th.night}|${th.bg1}|${th.star.gray}`;
+  const hit = nebulas.get(scene);
+  if (hit && hit.key === key) return hit.c;
+  const o = offscreen(NEBULA_PX, NEBULA_PX);
+  const c = o?.[0] ?? null;
+  if (o) {
+    const g = o[1];
+    g.globalCompositeOperation = th.night ? "lighter" : "source-over";
+    const k = 1 / NEBULA_UNIT;
+    for (const cl of scene.clouds) cloud(g, NEBULA_PX / 2 + cl.x * k, NEBULA_PX / 2 + cl.y * k, cl.r * k, cloudColor(scene, th, cl.folder), cl.w, th.night);
+  }
+  nebulas.set(scene, { key, c });
+  return c;
+}
+
 /** A soft glow per colour. */
 const glow = (color: string) =>
   once(`glow-${color}`, () => {
@@ -473,16 +612,20 @@ const widthOf = (ctx: CanvasRenderingContext2D, text: string) => {
 const arcLength = (ctx: CanvasRenderingContext2D, text: string, track: number) => splitGraphemes(text).reduce((t, ch) => t + widthOf(ctx, ch) + track, 0) - track;
 
 /** Text set along a circle, upright and left to right on both the top and the bottom of the sky. */
-function arcText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, r: number, mid: number, track: number, halo: string | null) {
+function arcText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, r: number, mid: number, track: number, halo: string | null, upto = 1) {
   const glyphs = splitGraphemes(text).map((ch) => ({ ch, w: widthOf(ctx, ch) + track }));
   const L = glyphs.reduce((t, g) => t + g.w, 0) - track;
   const dir = Math.sin(mid) > 0.15 ? -1 : 1;
+  // Written in left to right as `upto` runs from 0 to 1, each grapheme fading in as the pen reaches it.
+  const shown = glyphs.length * upto;
   let acc = 0;
   ctx.textAlign = "center";
-  for (const g of glyphs) {
+  for (const [i, g] of glyphs.entries()) {
+    if (i >= shown) break;
     const a = mid + (dir * (acc + (g.w - track) / 2 - L / 2)) / r;
     acc += g.w;
     ctx.save();
+    ctx.globalAlpha *= clamp(shown - i, 0, 1);
     ctx.translate(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
     ctx.rotate(a + (dir * Math.PI) / 2);
     if (halo) (ctx.lineWidth = 4), (ctx.strokeStyle = halo), (ctx.lineJoin = "round"), ctx.strokeText(g.ch, 0, 0);
@@ -581,7 +724,26 @@ export interface SkyPaintState {
   /** The intro, 0 to 1 (1 with reduced motion). */
   intro: number;
   now: number;
+  /** The frame's clock in ms (performance.now): what moves on its own reads it. 0 when nothing should move. */
+  time?: number;
+  /** Motion is allowed: meteors, breathing, running light, the ripple. False under reduced motion or the app's setting. */
+  moving?: boolean;
+  /** The pointer over the sky, in CSS pixels; null when it is elsewhere. The time ring under it brightens. */
+  pointer?: { x: number; y: number } | null;
+  /** What moves across frames (SkyView keeps one per view); without it nothing moves on its own. */
+  motion?: SkyMotion | null;
 }
+
+/** Motion that lasts across frames: a meteor on its way, pages it reached (flaring), the current page's links drawing out, the ripple of a click. */
+export interface SkyMotion {
+  meteor: { a: SkyStar; b: SkyStar; t0: number } | null;
+  nextMeteor: number;
+  flares: Map<string, number>;
+  focus: string | null;
+  focusAt: number;
+  ripple: { path: string; at: number } | null;
+}
+export const skyMotion = (): SkyMotion => ({ meteor: null, nextMeteor: 3500, flares: new Map(), focus: null, focusAt: -1e9, ripple: null });
 
 function fourPoint(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number) {
   ctx.beginPath();
@@ -593,6 +755,24 @@ function fourPoint(ctx: CanvasRenderingContext2D, x: number, y: number, r: numbe
   ctx.closePath();
 }
 
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const easeOut = (t: number) => 1 - (1 - t) ** 3;
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+/** A link's curve bends a little toward the Moon. */
+const ctrl = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: ((a.x + b.x) / 2) * 0.8, y: ((a.y + b.y) / 2) * 0.8 });
+const bez = (a: { x: number; y: number }, c: { x: number; y: number }, b: { x: number; y: number }, u: number) => ({
+  x: (1 - u) * (1 - u) * a.x + 2 * (1 - u) * u * c.x + u * u * b.x,
+  y: (1 - u) * (1 - u) * a.y + 2 * (1 - u) * u * c.y + u * u * b.y,
+});
+/** How close the pointer is to a ring, 0 to 1, in world units; the brightening falls off over about a ring's spacing. */
+const nearRing = (pr: number, rr: number) => (pr > 0 ? Math.exp(-(((pr - rr) / 260) ** 2)) : 0);
+/** The ring the pointer is on (an index into the layout's rings), or -1: SkyView asks for a frame only when it changes. */
+export function ringAt(layout: SkyLayout, cam: SkyCamera, f: SkyFrame, px: number, py: number): number {
+  if (1 - smooth(0.6, 1, cam.s) < 0.01) return -1;
+  const pr = Math.hypot(px - ((0 - cam.x) * cam.s + f.w / 2), py - ((0 - cam.y) * cam.s + f.h / 2)) / cam.s;
+  return layout.rings.findIndex((r) => r.key !== "today" && nearRing(pr, r.radius) > 0.5);
+}
+
 /** Paints one frame of the sky. */
 export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: SkyCamera, f: SkyFrame, th: SkyTheme, st: SkyPaintState, w: SkyWords): void {
   const { w: W, h: H, fit } = f;
@@ -602,49 +782,91 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   const cx = X(0);
   const cy = Y(0);
   const font = (weight: number, px: number) => `${weight} ${px}px ${th.font}`;
-  const moonIn = smooth(0, 0.4, st.intro);
-  const { BAND0, BAND1, R } = SKY;
+  const { BAND0, BAND1, R, R0 } = SKY;
+  const t = st.time ?? 0;
+  const motion = st.moving && st.motion ? st.motion : null;
+  // The intro: the Moon rises, then light runs outward from today to the oldest pages, tracing each constellation's
+  // lines, and the band is drawn round with each name written in as it is reached.
+  const g = st.intro;
+  const ph = (a: number, b: number) => clamp((g - a) / (b - a), 0, 1);
+  const moonIn = easeOut(ph(0, 0.25));
+  const wave = R0 * 0.6 + (BAND1 - R0 * 0.6) * easeInOut(ph(0.12, 0.72));
+  const waveOn = g < 0.8;
+  const pr = st.pointer ? Math.hypot(st.pointer.x - cx, st.pointer.y - cy) / s : -1;
 
   const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.9 + R * s);
   bg.addColorStop(0, th.bg0);
   bg.addColorStop(1, th.bg1);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
+
+  // The far sky turns slowly and moves less than the near one; it fades out once it would be stretched past its grain.
+  const deep = deepSky(th.night);
+  if (deep) {
+    const sd = Math.pow(s, 0.55) * Math.pow(fit, 0.45);
+    const sz = SKY.R * 2.2 * sd;
+    const fade = 1 - smooth(DEEP_PX * 0.9, DEEP_PX * 1.5, sz);
+    if (fade > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = (0.35 + 0.65 * moonIn) * fade;
+      ctx.translate(W / 2 - cam.x * 0.55 * sd, H / 2 - cam.y * 0.55 * sd);
+      ctx.rotate(t * 4e-6);
+      ctx.drawImage(deep, -sz / 2, -sz / 2, sz, sz);
+      ctx.restore();
+    }
+  }
   const tile = dust(th.night);
   if (tile) {
     const ox = ((((-cam.x * s * 0.25) % 512) + 512) % 512) - 512;
     const oy = ((((-cam.y * s * 0.25) % 512) + 512) % 512) - 512;
-    ctx.globalAlpha = 0.6 + 0.4 * smooth(fit, fit * 4, s);
+    ctx.globalAlpha = (0.6 + 0.4 * smooth(fit, fit * 4, s)) * moonIn;
     for (let x = ox; x < W; x += 512) for (let y = oy; y < H; y += 512) ctx.drawImage(tile, Math.round(x), Math.round(y));
     ctx.globalAlpha = 1;
   }
 
-  // Constellation glows.
-  ctx.globalCompositeOperation = th.night ? "lighter" : "source-over";
-  for (const c of scene.clouds) {
-    const [x, y, r] = [X(c.x), Y(c.y), c.r * s];
-    if (x < -r || x > W + r || y < -r || y > H + r) continue;
-    const col = parseColor(th.night ? th.star[scene.folderColor.get(c.folder) ?? "cream"]! : th.soft[scene.folderColor.get(c.folder) ?? "cream"]!) ?? [128, 128, 128];
-    const lit = st.hoverFolder === c.folder ? 1.8 : 1;
-    const m = ctx.createRadialGradient(x, y, 0, x, y, r);
-    m.addColorStop(0, rgba(col, (th.night ? 0.085 : 0.9) * c.w * lit));
-    m.addColorStop(0.5, rgba(col, (th.night ? 0.03 : 0.4) * c.w * lit));
-    m.addColorStop(1, rgba(col, 0));
-    ctx.fillStyle = m;
-    ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+  // Constellation glows: from one texture while it is fine enough, live (only those on screen) up close; the hovered
+  // constellation's glow brightens.
+  {
+    const na = ph(0.3, 0.9);
+    ctx.globalCompositeOperation = th.night ? "lighter" : "source-over";
+    const live = NEBULA_UNIT * s > 4;
+    const tex = live ? null : nebula(scene, th);
+    if (tex && na > 0.01) {
+      ctx.globalAlpha = na;
+      ctx.drawImage(tex, X(-R), Y(-R), 2 * R * s, 2 * R * s);
+      ctx.globalAlpha = 1;
+    }
+    for (const c of scene.clouds) {
+      const lit = st.hoverFolder === c.folder;
+      if (!live && !lit) continue;
+      const [x, y, r] = [X(c.x), Y(c.y), c.r * s];
+      if (x < -r || x > W + r || y < -r || y > H + r) continue;
+      cloud(ctx, x, y, r, cloudColor(scene, th, c.folder), c.w * na * (live ? (lit ? 1.8 : 1) : 0.8), th.night);
+    }
+    ctx.globalCompositeOperation = "source-over";
   }
-  ctx.globalCompositeOperation = "source-over";
 
-  // Time rings, dotted.
+  // Time rings, dotted; the one under the pointer, or the one the intro's light is passing, brightens.
   const rings = scene.layout.rings;
   const ringsA = 1 - smooth(0.6, 1, s);
+  const passing = (rr: number) => (g < 1 ? Math.exp(-(((wave - rr) / 500) ** 2)) * 1.4 : 0);
   if (ringsA > 0.01) {
-    ctx.strokeStyle = th.rimSoft;
     ctx.lineWidth = 1;
     ctx.setLineDash([1, 5]);
-    ctx.globalAlpha = ringsA;
+    ctx.strokeStyle = th.rimSoft;
+    ctx.globalAlpha = ringsA * (g < 1 ? ph(0.35, 0.8) : 1);
     for (const ring of rings) {
-      if (ring.key === "today" || ring.key === "older") continue;
+      if (ring.key === "today" || ring.key === "older" || ring.radius > wave) continue;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ring.radius * s, 0, 7);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = th.rim;
+    for (const ring of rings) {
+      if (ring.key === "today") continue;
+      const k = Math.max(nearRing(pr, ring.radius), passing(ring.radius)) * 0.8;
+      if (k < 0.02) continue;
+      ctx.globalAlpha = Math.min(1, ringsA * k);
       ctx.beginPath();
       ctx.arc(cx, cy, ring.radius * s, 0, 7);
       ctx.stroke();
@@ -653,50 +875,75 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     ctx.globalAlpha = 1;
   }
 
-  // The band at the rim: one segment per constellation, a small star in each gap.
+  // The band at the rim, drawn round during the intro: two engraved rules with a hairline outside each, one segment per
+  // constellation, and a small star in the middle of each gap between them.
+  const folders = scene.layout.folders;
   {
+    const sweep = easeInOut(ph(0.62, 0.9));
     const [r0, r1] = [BAND0 * s, BAND1 * s];
-    ctx.fillStyle = th.band;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r1, 0, 2 * Math.PI);
-    ctx.arc(cx, cy, r0, 2 * Math.PI, 0, true);
-    ctx.fill();
-    ctx.strokeStyle = th.rim;
-    ctx.globalAlpha = 0.7;
-    ctx.lineWidth = 1.2;
-    for (const rr of [r0, r1]) (ctx.beginPath(), ctx.arc(cx, cy, rr, 0, 7), ctx.stroke());
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = th.rim;
-    for (const fo of scene.layout.folders) {
-      const a = fo.a0 - 0.025;
-      fourPoint(ctx, cx + Math.cos(a) * BANDM * s, cy + Math.sin(a) * BANDM * s, (r1 - r0) * 0.16, 0);
-      ctx.fill();
-    }
-    const lit = st.hoverFolder !== null && scene.layout.folders.find((fo) => fo.name === st.hoverFolder);
-    if (lit) {
-      ctx.fillStyle = th.accentSoft;
+    const top = -Math.PI / 2;
+    const end = top + 2 * Math.PI * sweep;
+    if (sweep > 0) {
+      ctx.fillStyle = th.band;
       ctx.beginPath();
-      ctx.arc(cx, cy, r1, lit.a0, lit.a1);
-      ctx.arc(cx, cy, r0, lit.a1, lit.a0, true);
+      ctx.arc(cx, cy, r1, top, end);
+      ctx.arc(cx, cy, r0, end, top, true);
       ctx.fill();
+      ctx.strokeStyle = th.rim;
+      ctx.globalAlpha = 0.7;
+      ctx.lineWidth = 1.2;
+      for (const rr of [r0, r1]) (ctx.beginPath(), ctx.arc(cx, cy, rr, top, end), ctx.stroke());
+      const gap = 7 * Math.sqrt(s / fit);
+      ctx.lineWidth = 0.6;
+      ctx.globalAlpha = 0.45;
+      for (const rr of [r0 - gap, r1 + gap]) (ctx.beginPath(), ctx.arc(cx, cy, Math.max(1, rr), top, end), ctx.stroke());
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = th.rim;
+      const TAU = 2 * Math.PI;
+      const sorted = [...folders].sort((a, b) => a.a0 - b.a0);
+      for (const [i, fo] of sorted.entries()) {
+        if (sorted.length < 2) break;
+        const prev = sorted[(i + sorted.length - 1) % sorted.length]!;
+        const span = (((fo.a0 - prev.a1) % TAU) + TAU) % TAU;
+        const a = prev.a1 + span / 2;
+        if ((((a - top) % TAU) + TAU) % TAU > TAU * sweep + 0.01 && sweep < 1) continue;
+        fourPoint(ctx, cx + Math.cos(a) * BANDM * s, cy + Math.sin(a) * BANDM * s, (r1 - r0) * 0.16, 0);
+        ctx.fill();
+      }
+      const lit = st.hoverFolder !== null && folders.find((fo) => fo.name === st.hoverFolder);
+      if (lit) {
+        ctx.fillStyle = th.accentSoft;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r1, lit.a0, lit.a1);
+        ctx.arc(cx, cy, r0, lit.a1, lit.a0, true);
+        ctx.fill();
+      }
     }
   }
 
-  // Constellation lines: links within a folder.
+  // Constellation lines (links within a folder), traced outward from each page like a pen stroke during the intro.
   const current = st.current ? scene.byPath.get(st.current) : undefined;
-  const constA = 1 - smooth(0.5, 0.9, s) * 0.6;
-  if (scene.lines.length) {
+  const constA = (1 - smooth(0.5, 0.9, s) * 0.6) * ph(0.1, 0.3);
+  if (scene.lines.length && constA > 0.01) {
     ctx.strokeStyle = th.line;
     ctx.globalAlpha = constA * (current ? 0.35 : 1);
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (const [a, b] of scene.lines) (ctx.moveTo(X(a.x), Y(a.y)), ctx.lineTo(X(b.x), Y(b.y)));
+    if (wave >= BAND0) for (const [a, b] of scene.lines) (ctx.moveTo(X(a.x), Y(a.y)), ctx.lineTo(X(b.x), Y(b.y)));
+    else
+      for (const [a, b] of scene.lines) {
+        const [p, q] = a.rad < b.rad ? [a, b] : [b, a];
+        const u = clamp((wave - p.rad) / (q.rad - p.rad + 1), 0, 1);
+        if (u > 0) (ctx.moveTo(X(p.x), Y(p.y)), ctx.lineTo(X(lerp(p.x, q.x, u)), Y(lerp(p.y, q.y, u))));
+      }
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  // The current page's links, curved a little toward the Moon, in Moon orange.
+  // The current page's links in Moon orange: drawn out from it when it becomes current, then a light runs along each.
   const linked = current ? (scene.neighbours.get(current.path) ?? []) : [];
+  if (st.motion && st.motion.focus !== (current?.path ?? null)) (st.motion.focus = current?.path ?? null), (st.motion.focusAt = t);
   if (current && linked.length) {
+    const grow = motion ? easeOut(clamp((t - motion.focusAt) / 500, 0, 1)) : 1;
     ctx.save();
     ctx.strokeStyle = th.accent;
     ctx.lineWidth = 1.6;
@@ -705,11 +952,74 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     if (th.night) (ctx.shadowColor = th.accent), (ctx.shadowBlur = 8);
     ctx.beginPath();
     for (const n of linked) {
+      const c = ctrl(current, n);
       ctx.moveTo(X(current.x), Y(current.y));
-      ctx.quadraticCurveTo(X(((current.x + n.x) / 2) * 0.8), Y(((current.y + n.y) / 2) * 0.8), X(n.x), Y(n.y));
+      if (grow >= 1) ctx.quadraticCurveTo(X(c.x), Y(c.y), X(n.x), Y(n.y));
+      else
+        for (let k = 1; k <= 24; k++) {
+          const p = bez(current, c, n, (grow * k) / 24);
+          ctx.lineTo(X(p.x), Y(p.y));
+        }
     }
     ctx.stroke();
     ctx.restore();
+    if (motion && grow >= 1) {
+      const spark = th.night ? glow("#FFB596") : null;
+      ctx.globalCompositeOperation = th.night ? "lighter" : "source-over";
+      ctx.fillStyle = th.accent;
+      for (const [i, n] of linked.slice(0, 60).entries()) {
+        const u = ((t - motion.focusAt) / 1800 + i * 0.137) % 1;
+        const p = bez(current, ctrl(current, n), n, u);
+        ctx.globalAlpha = Math.sin(u * Math.PI);
+        if (spark) ctx.drawImage(spark, X(p.x) - 9, Y(p.y) - 9, 18, 18);
+        else (ctx.beginPath(), ctx.arc(X(p.x), Y(p.y), 2.2, 0, 7), ctx.fill());
+      }
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // Now and then a light travels a real link between two constellations, and the page it reaches flares.
+  const cardsA = scrollsAlpha(s);
+  if (motion && g >= 1 && cardsA < 0.5 && scene.cross.length) {
+    const on = (n: SkyStar) => X(n.x) > 0 && X(n.x) < W && Y(n.y) > 0 && Y(n.y) < H;
+    if (!motion.meteor && t > motion.nextMeteor) {
+      for (let k = 0; k < 30; k++) {
+        const [a, b] = scene.cross[Math.floor(Math.random() * scene.cross.length)]!;
+        if (on(a) && on(b) && Math.hypot(X(a.x) - X(b.x), Y(a.y) - Y(b.y)) > 120) {
+          motion.meteor = Math.random() < 0.5 ? { a, b, t0: t } : { a: b, b: a, t0: t };
+          break;
+        }
+      }
+      motion.nextMeteor = t + 2400 + Math.random() * 2600;
+    }
+    const m = motion.meteor;
+    if (m) {
+      const u = (t - m.t0) / 1500;
+      const c = ctrl(m.a, m.b);
+      if (u >= 1 || !scene.byPath.has(m.b.path)) (motion.flares.set(m.b.path, t), (motion.meteor = null));
+      else {
+        const e = easeInOut(u);
+        ctx.lineCap = "round";
+        ctx.strokeStyle = th.night ? "#FFC9B0" : th.accent;
+        for (let k = 0; k < 16; k++) {
+          const p0 = bez(m.a, c, m.b, Math.max(0, e - (k + 1) * 0.02));
+          const p1 = bez(m.a, c, m.b, Math.max(0, e - k * 0.02));
+          ctx.globalAlpha = (1 - k / 16) * 0.9;
+          ctx.lineWidth = 2.6 * (1 - k / 16) + 0.4;
+          ctx.beginPath();
+          ctx.moveTo(X(p0.x), Y(p0.y));
+          ctx.lineTo(X(p1.x), Y(p1.y));
+          ctx.stroke();
+        }
+        const p = bez(m.a, c, m.b, e);
+        ctx.globalAlpha = 1;
+        const head = th.night ? glow("#FFC49A") : null;
+        if (head) (ctx.globalCompositeOperation = "lighter"), ctx.drawImage(head, X(p.x) - 14, Y(p.y) - 14, 28, 28), (ctx.globalCompositeOperation = "source-over");
+        else (ctx.fillStyle = th.accent), ctx.beginPath(), ctx.arc(X(p.x), Y(p.y), 2.5, 0, 7), ctx.fill();
+        ctx.lineCap = "butt";
+      }
+    }
   }
 
   // Memory marks: lines to their pages (dotted for a mention), then the marks over the stars below.
@@ -731,14 +1041,16 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     ctx.globalAlpha = 1;
   }
 
-  // The Moon, in tonight's real phase, its unlit side faint.
+  // The Moon, in tonight's real phase, its unlit side faint in earthshine and its lit side glowing at night.
   const mr = MOON_R * s * moonIn;
   const phase = moonPhase(st.now);
   if (mr > 0.5) {
     const moon = parseColor(th.accent) ?? [232, 89, 12];
     const halo = ctx.createRadialGradient(cx, cy, mr * 0.7, cx, cy, mr * 4);
     halo.addColorStop(0, rgba(moon, th.night ? 0.42 : 0.2));
+    halo.addColorStop(0.18, rgba(moon, th.night ? 0.22 : 0.1));
     halo.addColorStop(0.4, rgba(moon, th.night ? 0.1 : 0.05));
+    halo.addColorStop(0.7, rgba(moon, th.night ? 0.03 : 0.015));
     halo.addColorStop(1, rgba(moon, 0));
     ctx.fillStyle = halo;
     ctx.beginPath();
@@ -763,14 +1075,15 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       ctx.arc(0, 0, mr, -Math.PI / 2, Math.PI / 2);
       if (phase.lit < 0.5) ctx.ellipse(0, 0, rx, mr, 0, Math.PI / 2, -Math.PI / 2, true);
       else ctx.ellipse(0, 0, rx, mr, 0, Math.PI / 2, (3 * Math.PI) / 2);
+      if (th.night) (ctx.shadowColor = "rgba(255,150,90,.9)"), (ctx.shadowBlur = Math.min(24, mr * 0.6)), (ctx.fillStyle = "#F7893F"), ctx.fill(), (ctx.shadowBlur = 0), (ctx.shadowColor = "transparent");
       ctx.clip();
       ctx.drawImage(face, -mr, -mr, 2 * mr, 2 * mr);
       ctx.restore();
     }
   }
 
-  // Stars, then scrolls up close.
-  const cardsA = scrollsAlpha(s);
+  // Stars, then scrolls up close. A star shows once the intro's light has reached it, brightest as the light passes;
+  // pages edited today breathe, and a page a meteor reached flares.
   const labelA = smooth(0.3, 0.45, s) * (1 - cardsA);
   const hubA = smooth(fit * 1.5, fit * 2.4, s) * (1 - cardsA);
   const near = new Set(linked.map((n) => n.path));
@@ -780,24 +1093,31 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     if (th.night) ctx.globalCompositeOperation = "lighter";
     // shortcut: tiny stars are plain squares batched by colour with no glow, so 10,000 pages stay smooth; a WebGL layer would keep the glow.
     const batch = new Map<string, number[]>();
+    const breathe: { x: number; y: number; r: number; a: number; color: string; k: number }[] = [];
     for (const p of scene.stars) {
       const [x, y] = [X(p.x), Y(p.y)];
-      if (x < -40 || x > W + 40 || y < -40 || y > H + 40) continue;
-      const r = starRadius(p.degree, s);
-      const a = (1 - cardsA) * (dim(p) ? 0.2 : 1) * moonIn;
-      const color = p === current ? th.accent : th.star[scene.color.get(p.path) ?? "cream"]!;
-      const tiny = r < 4 && p !== current && p.degree < 10;
+      if (x < -40 || x > W + 40 || y < -40 || y > H + 40 || p.rad > wave) continue;
+      const crest = waveOn ? Math.exp(-(((wave - p.rad) / 260) ** 2)) : 0;
+      const at = motion?.flares.get(p.path);
+      const flare = at === undefined ? 0 : Math.max(0, 1 - (t - at) / 900);
+      if (at !== undefined && flare <= 0) motion!.flares.delete(p.path);
+      const r = starRadius(p.degree, s) * (1 + 0.8 * crest + 0.9 * flare);
+      const a = (1 - cardsA) * (dim(p) ? 0.2 : 1);
+      const tone = th.star[scene.color.get(p.path) ?? "cream"]!;
+      const color = p === current ? th.accent : tone;
+      const tiny = r < 4 && p !== current && p.degree < 10 && !crest && !flare;
       if (tiny) {
         const key = `${color}|${a.toFixed(2)}`;
         (batch.get(key) ?? batch.set(key, []).get(key)!).push(x - r * 0.55, y - r * 0.55, r * 1.1);
       } else {
-        const g = th.night ? glow(th.star[scene.color.get(p.path) ?? "cream"]!) : null;
-        if (g) (ctx.globalAlpha = Math.min(1, a * 0.6)), ctx.drawImage(g, x - r * 2.4, y - r * 2.4, r * 4.8, r * 4.8);
+        const gl = th.night ? glow(tone) : null;
+        if (gl) (ctx.globalAlpha = Math.min(1, a * (0.6 + crest + flare))), ctx.drawImage(gl, x - r * 2.4, y - r * 2.4, r * 4.8, r * 4.8);
         ctx.globalAlpha = a;
         ctx.fillStyle = color;
         fourPoint(ctx, x, y, r * (p === current ? 1.5 : 1), (Math.PI / 4) * (hash01(p.path) < 0.5 ? 0 : 1));
         ctx.fill();
       }
+      if (motion && p.days < 1 && a > 0.3) breathe.push({ x, y, r: Math.max(r, 2.5), a, color: tone, k: (t / 2600 + hash01(p.path, 0x27d4eb2f)) % 1 });
       const la = p.degree >= 10 ? Math.max(hubA, labelA) : labelA;
       if (la > 0.02 && !dim(p)) labels.push({ p, x, y, r, a: la, big: p.degree >= 10 });
     }
@@ -809,22 +1129,51 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       for (let i = 0; i < q.length; i += 3) ctx.rect(q[i]!, q[i + 1]!, q[i + 2]!, q[i + 2]!);
       ctx.fill();
     }
+    ctx.lineWidth = 1;
+    for (const b of breathe.slice(0, 400)) {
+      ctx.globalAlpha = b.a * (1 - b.k) * 0.55;
+      ctx.strokeStyle = b.color;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r * (1 + b.k * 3), 0, 7);
+      ctx.stroke();
+    }
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
+    // The wavefront itself, during the intro, at night.
+    if (waveOn && th.night && wave * s > mr) {
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = "rgba(255,200,140,.5)";
+      ctx.globalAlpha = 1 - ph(0.6, 0.8);
+      ctx.lineWidth = 2;
+      ctx.shadowColor = "#FFB27F";
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.arc(cx, cy, wave * s, 0, 7);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = 1;
+    }
   }
 
-  // Ring names along each ring in the free arc at the top, then Today and the phase around the Moon.
+  // Ring names along each ring in the free arc at the top (or beside the pointer on the ring it is on), then Today and
+  // the phase round the Moon.
   if (ringsA > 0.01) {
     const fs = Math.round(clamp(11 * Math.sqrt(s / fit), 11, 14));
     ctx.font = font(500, fs);
-    ctx.fillStyle = th.muted;
     for (const ring of rings) {
       if (ring.key === "today") continue;
       const rr = ring.radius * s;
       const fits = smooth(0.9, 0.6, widthOf(ctx, w.rings[ring.key]) / (0.16 * rr));
-      if (fits < 0.02) continue;
-      ctx.globalAlpha = ringsA * fits;
-      arcText(ctx, w.rings[ring.key], cx, cy, rr + (ring.key === "older" ? 0 : -5), -Math.PI / 2, 0.2, th.halo);
+      // On or off near the pointer: a half-faded name is unreadable.
+      const close = nearRing(pr, ring.radius) > 0.5 ? 1 : 0;
+      const a = Math.min(1, Math.max(fits, passing(ring.radius), close));
+      if (a < 0.02) continue;
+      ctx.globalAlpha = ringsA * a;
+      ctx.fillStyle = close > fits ? th.ink : th.muted;
+      const mid = close > fits && st.pointer ? Math.atan2(st.pointer.y - cy, st.pointer.x - cx) + 60 / rr : -Math.PI / 2;
+      arcText(ctx, w.rings[ring.key], cx, cy, rr + (ring.key === "older" ? 0 : -5), mid, 0.2, th.halo);
     }
     ctx.globalAlpha = 1;
   }
@@ -833,7 +1182,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     if (ma > 0.01) {
       const fs = Math.round(clamp(14 * Math.sqrt(s / fit), 12, 20));
       ctx.globalAlpha = ma;
-      // Each name keeps clear of the Moon and its glow, and bends at most ~70° round it, so it never hugs the Moon's sides.
+      // Both hug the Moon like the lettering on a dial, bending at most ~125° round it so they never wrap its sides.
       const today = THAI.test(w.today) ? w.today : w.today.toLocaleUpperCase();
       const todayTrack = THAI.test(w.today) ? 0.2 : fs * 0.14;
       ctx.font = font(700, Math.round(fs * 0.78));
@@ -842,8 +1191,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const phaseText = `${w.phases[phase.index]} · ${Math.round(phase.lit * 100)}%`;
       ctx.font = font(500, Math.round(fs * 0.8));
       ctx.fillStyle = th.ink;
-      // At the bottom the letters stand toward the Moon: the baseline sits a full line plus a gap outside its edge.
-      arcText(ctx, phaseText, cx, cy, Math.max(mr + fs * 2.1, arcLength(ctx, phaseText, 0.8) / 1.2 + fs), Math.PI / 2, 0.8, th.halo);
+      // At the bottom the letters stand toward the Moon: the baseline sits a line plus a gap outside its edge.
+      arcText(ctx, phaseText, cx, cy, Math.max(mr + fs * 1.6, arcLength(ctx, phaseText, 0.8) / 2.2 + fs * 0.6), Math.PI / 2, 0.8, th.halo);
       ctx.globalAlpha = 1;
     }
   }
@@ -869,6 +1218,23 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       ctx.fillText(it.p.title, x, y);
     }
     ctx.globalAlpha = 1;
+  }
+
+  // A ripple where a page was clicked.
+  const rp = motion?.ripple;
+  if (rp) {
+    const k = (t - rp.at) / 900;
+    const at = scene.byPath.get(rp.path);
+    if (k >= 1 || !at) motion!.ripple = null;
+    else if (k >= 0) {
+      ctx.strokeStyle = th.accent;
+      ctx.globalAlpha = (1 - k) * 0.8;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(X(at.x), Y(at.y), 10 + easeOut(k) * 120, 0, 7);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
   }
 
   // Scrolls: paper between two rods, with the title, first line, two tags and the link count.
@@ -977,7 +1343,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   ctx.globalAlpha = 1;
 
   // Constellation names, lettered along the band, with their page counts.
-  const nameA = 1 - smooth(fit * 2.2, fit * 3.6, s);
+  const nameA = (1 - smooth(fit * 2.2, fit * 3.6, s)) * ph(0.64, 0.74);
   if (nameA > 0.02) {
     const bandPx = (BAND1 - BAND0) * s;
     const fos = scene.layout.folders;
@@ -1007,11 +1373,14 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         label = k ? `${n.glyphs.slice(0, k).join("").trimEnd()}…` : "";
       }
       const bottom = Math.sin(fo.am) > 0.15;
-      ctx.globalAlpha = nameA * moonIn;
+      // Written in as the band is drawn round to it.
+      const writeIn = clamp((g - 0.66 - (0.2 * ((((fo.am + Math.PI / 2) % TAU) + TAU) % TAU)) / TAU) / 0.14, 0, 1);
+      ctx.globalAlpha = nameA * (st.hoverFolder !== null && !lit ? 0.8 : 1);
       ctx.fillStyle = lit ? th.accent : th.ink;
       ctx.font = font(600, Math.round(fs));
-      if (label) arcText(ctx, label, cx, cy, BANDM * s + (bottom ? fs * 0.33 : -fs * 0.33), fo.am, fs * n.track, th.night ? th.halo : null);
-      if (bandPx > 46) {
+      if (label) arcText(ctx, label, cx, cy, BANDM * s + (bottom ? fs * 0.33 : -fs * 0.33), fo.am, fs * n.track, th.night ? th.halo : null, writeIn);
+      ctx.globalAlpha = nameA;
+      if (bandPx > 46 && writeIn >= 1) {
         ctx.fillStyle = th.count;
         ctx.font = font(500, Math.max(10, Math.round(fs * 0.62)));
         arcText(ctx, w.pages(scene.counts.get(fo.name) ?? 0), cx, cy, BANDM * s + (bottom ? -fs * 0.55 : fs * 0.6), fo.am, 0.4, null);

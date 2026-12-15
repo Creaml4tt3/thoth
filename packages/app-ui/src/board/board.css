@@ -204,11 +204,14 @@
 .board-sky-star:focus-visible { outline: 2px solid var(--thoth-moon); outline-offset: 2px; }
 /* The preview card: papyrus paper by day, the ink panel by night, Inter only. */
 .board-sky-card {
-  position: absolute; z-index: 1; box-sizing: border-box; width: max-content; max-width: 320px; padding: 12px 14px; pointer-events: none;
-  border-radius: var(--thoth-radius-md); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); color: var(--thoth-ink-primary); font: 400 13px / 1.45 var(--thoth-font-sans);
+  position: absolute; z-index: 1; box-sizing: border-box; width: max-content; max-width: 320px; padding: 14px 16px; pointer-events: none;
+  border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); color: var(--thoth-ink-primary); font: 400 13px / 1.45 var(--thoth-font-sans);
 }
+/* It eases in when it appears (not on each move to another star): only when motion is welcome. */
+@keyframes board-sky-card-in { from { opacity: 0; transform: translateY(3px); } }
+@media (prefers-reduced-motion: no-preference) { .board-sky-card { animation: board-sky-card-in 140ms var(--thoth-ease-out); } }
 .board-sky-card[data-fixed] { pointer-events: auto; }
-.board-sky-card h3 { margin: 0 0 4px; font: 600 14px / 1.35 var(--thoth-font-sans); overflow-wrap: anywhere; }
+.board-sky-card h3 { margin: 0 0 6px; font: 600 15px / 1.3 var(--thoth-font-sans); letter-spacing: -0.005em; overflow-wrap: anywhere; text-wrap: pretty; }
 .board-sky-card p { margin: 0; }
 .board-sky-where { display: flex; align-items: center; gap: 7px; margin-bottom: 6px !important; font-size: 12px; color: var(--thoth-ink-secondary); }
 .board-sky-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
@@ -240,3 +243,5 @@
 .board-bar :is(.board-sky-levels, .board-views) .board-chip { min-height: calc(var(--thoth-control) - 4px); }
 .board-bar :is(.board-sky-levels, .board-views) .board-chip:hover:not([aria-pressed="true"]) { background: var(--thoth-bg-active); }
 .board-sky .board-hint > span:not(.board-status) { white-space: normal; }
+/* The status sits over the sky (scrolls too): a quiet pill keeps it readable on paper and stars alike. */
+.board-sky .board-hint > span { margin: 0; padding: 2px 10px; border-radius: var(--thoth-radius-pill); background: var(--thoth-bg); background: color-mix(in srgb, var(--thoth-bg) 84%, transparent); }

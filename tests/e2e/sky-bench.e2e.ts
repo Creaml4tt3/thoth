@@ -1,7 +1,7 @@
 /**
  * Thoth's Sky at 10,000 pages (ADR-0066, release gate 5), in Chromium on the real host: the time from the Board button to
- * the first Sky frame, the frame intervals while the sky is panned and zoomed, and no frame at all while it is still
- * (gate 4). Numbers, not a pass/fail gate on shared CI runners: run with SKY_BENCH=1; it prints what it measured.
+ * the first Sky frame, the frame intervals while the sky is panned and zoomed, about 30 frames a second while it is
+ * still and only its own motion runs, and no frame at all while it is still with reduced motion (gate 4). Numbers, not a pass/fail gate on shared CI runners: run with SKY_BENCH=1; it prints what it measured.
  * Chromium only: Tauri's WKWebView and WebView2 are not measured here.
  */
 import { expect, test } from "@playwright/test";
@@ -39,7 +39,7 @@ const pct = (xs: number[], p: number) => {
   return s.length ? s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]! : NaN;
 };
 
-test("10,000 pages: the first Sky frame, frames while moving, none while still", async ({ page }) => {
+test("10,000 pages: the first Sky frame, frames while moving, about 30 a second while still, none with reduced motion", async ({ page }) => {
   const built = await buildAll();
   const scratch = await realpath(await mkdtemp(join(tmpdir(), "thoth-e2e-sky-bench-")));
   const vault = join(scratch, "Vault");
@@ -99,11 +99,22 @@ test("10,000 pages: the first Sky frame, frames while moving, none while still",
 
     await page.mouse.move(box.x + 4, box.y + box.height - 4); // off the stars, so no hover changes
     await page.waitForTimeout(1500); // the zoom eases out
+    // Still for longer than STILL_MS: the sky's own motion runs at about 30 fps (a hidden or unfocused window runs none).
+    await page.waitForTimeout(2000);
     const before = (await frames()).length;
     await page.waitForTimeout(2000);
-    const idle = (await frames()).length - before;
-    console.log(`[sky-bench] frames drawn in 2 s with no input: ${idle}`);
-    expect(idle).toBe(0);
+    const idle = (await frames()).slice(before);
+    const idleGaps = idle.slice(1).map((t, i) => t - idle[i]!);
+    console.log(`[sky-bench] frames drawn in 2 s with no input: ${idle.length} (interval p50 ${pct(idleGaps, 50).toFixed(1)} ms)`);
+    expect(idle.length).toBeLessThanOrEqual(2 * 31 + 3);
+    // Reduced motion: no frame at all while nothing changes.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.waitForTimeout(300);
+    const reducedBefore = (await frames()).length;
+    await page.waitForTimeout(2000);
+    const reducedIdle = (await frames()).length - reducedBefore;
+    console.log(`[sky-bench] frames drawn in 2 s with no input, reduced motion: ${reducedIdle}`);
+    expect(reducedIdle).toBe(0);
   } finally {
     await bridge?.close();
     await rm(scratch, { recursive: true, force: true });

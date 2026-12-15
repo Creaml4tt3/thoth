@@ -11,8 +11,10 @@
  *   zoom key during the flight stops it there and still opens the page. Escape, or a flight elsewhere (another star,
  *   a constellation, a zoom level, 0), drops the open and says so. Reduced motion (or the app's
  *   setting): no intro and no flight, the page opens at once.
- * - Frames are drawn on demand: on input, a data or theme change, a resize, and while a flight or the intro runs. No
- *   animation frame is asked for while the sky is still.
+ * - The sky moves on its own (meteors along real links, today's pages breathing, the far sky turning, light along the
+ *   current page's links) only while it is on screen, the window is shown and focused, and motion is allowed; once
+ *   nothing has moved for a few seconds that loop drops to about 30 fps. Otherwise frames are drawn on demand only:
+ *   on input, a data or theme change, a resize, a font load, and while a flight, a glide or the intro runs.
  * - The Memory layer: each memory is a small mark beside the page it links or mentions most (a ring outside the Moon
  *   when none), with lines to its pages (dotted for a mention). Focused, its card offers Link for each mention;
  *   Escape in the card, or a link made, puts focus back on the mark.
@@ -25,14 +27,21 @@ import { KIND_COLOR, track, type BoardActions, type MemoryLayerProps } from "./B
 import type { MemoryCard } from "./memory-model.ts";
 import { folderColor, type GraphLink } from "./model.ts";
 import { editedAgo, levelOf, levelScale, nearestInDirection, radiusOf, skyLayout, skySearch, SKY, type SkyDirection, type SkyLevel, type SkyStar } from "./sky-model.ts";
-import { fitScale, markPlace, paintSky, pickAt, rankStars, readSkyTheme, scrollBox, scrollsAlpha, skyScene, starRadius, starsInView, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
+import { fitScale, markPlace, paintSky, pickAt, rankStars, readSkyTheme, ringAt, scrollBox, scrollsAlpha, skyMotion, skyScene, starRadius, starsInView, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
 
 export interface SkyPage { path: string; title: string; tags: readonly string[]; excerpt: string; modifiedMs: number }
 
 /** Buttons in the DOM layer at most: the DOM stays small at 10,000 pages; search and List reach the rest. */
 export const SKY_BUTTONS = 400;
 const MAX_ZOOM = 3;
-const INTRO_MS = 1400;
+const INTRO_MS = 3600;
+/** After this long with nothing moving but the sky's own motion, its loop paints at about 30 fps. */
+export const STILL_MS = 3000;
+export const IDLE_FRAME_MS = 1000 / 30;
+/** Whether the sky animates on its own: only while it is on screen, the window is shown and focused, and motion is allowed. */
+export const skyAnimates = (s: { reduced: boolean; onScreen: boolean; shown: boolean; focused: boolean }): boolean => !s.reduced && s.onScreen && s.shown && s.focused;
+/** Whether a frame of that loop paints: every frame for STILL_MS after the last movement, then about one in 1000/30 ms. */
+export const frameDue = (time: number, lastPaint: number, busyAt: number): boolean => time - busyAt < STILL_MS || time - lastPaint >= IDLE_FRAME_MS - 4;
 const FOCUS_MARGIN = 16;
 const HIT = 24;
 const ANNOUNCE_MS = 100;
@@ -169,6 +178,17 @@ export function SkyView({
   const dragging = useRef(false);
   const last = useRef(0);
   const pending = useRef(0);
+  /** A frame was asked for by a change (input, data, theme): it paints at once, never skipped by the idle rate. */
+  const kick = useRef(false);
+  const lastPaint = useRef(-1e9);
+  const busyAt = useRef(-1e9);
+  /** The glide after a drag is let go, in world units per ms. */
+  const glide = useRef<{ vx: number; vy: number } | null>(null);
+  const motion = useRef(skyMotion());
+  const pointerAt = useRef<{ x: number; y: number } | null>(null);
+  const onScreen = useRef(true);
+  const focused = useRef(typeof document !== "undefined" && typeof document.hasFocus === "function" ? document.hasFocus() : true);
+  const animates = () => skyAnimates({ reduced: reduced.current, onScreen: onScreen.current, shown: typeof document === "undefined" || document.visibilityState !== "hidden", focused: focused.current });
   const [theme, setTheme] = useState(() => readSkyTheme(null));
   /** The device pixel ratio the canvas is sized for; every frame paints with this same value. */
   const [dprRaw, setDprRaw] = useState(() => globalThis.devicePixelRatio || 1);
@@ -204,6 +224,13 @@ export function SkyView({
   const ctx = useRef<CanvasRenderingContext2D | null | undefined>(undefined);
   const step = (time: number) => {
     pending.current = 0;
+    const kicked = kick.current;
+    kick.current = false;
+    const anim = animates();
+    if (kicked || intro.current.p < 1 || fly.current || zoom.current || dragging.current || glide.current) busyAt.current = time;
+    // The sky's own motion alone, still for a while: paint at about 30 fps and keep the loop going.
+    if (!kicked && anim && !frameDue(time, lastPaint.current, busyAt.current)) return void schedule();
+    lastPaint.current = time;
     const L = live.current;
     const c = cam.current;
     const sFit = L.frame.fit;
@@ -213,8 +240,18 @@ export function SkyView({
     if (intro.current.p < 1) {
       if (intro.current.t0 < 0) intro.current.t0 = time;
       intro.current.p = clamp((time - intro.current.t0) / INTRO_MS, 0, 1);
-      if (!fly.current && !zoom.current && !dragging.current) c.s = Math.exp(lerp(Math.log(sFit * 0.55), Math.log(sFit), easeOut(intro.current.p)));
+      if (!fly.current && !zoom.current && !dragging.current) c.s = Math.exp(lerp(Math.log(sFit * 0.55), Math.log(sFit), easeOut(clamp(intro.current.p * 1.6, 0, 1))));
       more = intro.current.p < 1;
+    }
+    const gl = glide.current;
+    if (gl && !dragging.current) {
+      c.x += gl.vx * dt;
+      c.y += gl.vy * dt;
+      const d = Math.exp(-dt / 260);
+      gl.vx *= d;
+      gl.vy *= d;
+      if (Math.hypot(gl.vx, gl.vy) * c.s < 0.02) glide.current = null;
+      else more = true;
     }
     const f = fly.current;
     if (f) {
@@ -243,17 +280,22 @@ export function SkyView({
     const g = ctx.current;
     if (g && canvas.current) {
       g.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-      paintSky(g, L.scene, c, L.frame, L.theme, { hover: L.hover, current: L.current, hoverFolder: L.hoverFolder, intro: intro.current.p, now: L.now }, L.words);
+      const moving = !reduced.current;
+      paintSky(g, L.scene, c, L.frame, L.theme, { hover: L.hover, current: L.current, hoverFolder: L.hoverFolder, intro: intro.current.p, now: L.now, time: moving ? time : 0, moving, pointer: pointerAt.current, motion: motion.current }, L.words);
     }
     setView((v) => (v.x === c.x && v.y === c.y && v.s === c.s ? v : { ...c }));
     L.onDraw?.();
-    if (more) requestDraw();
+    if (more || anim) schedule();
   };
   const stepRef = useRef(step);
   stepRef.current = step;
-  /** At most one frame is pending; none is asked for while nothing moves. */
-  const requestDraw = () => {
+  /** At most one frame is pending. Without the sky's own motion, none is asked for while nothing moves. */
+  const schedule = () => {
     if (!pending.current && !torn.current) pending.current = raf((time) => stepRef.current(time));
+  };
+  const requestDraw = () => {
+    kick.current = true;
+    schedule();
   };
 
   // Measure the stage, and size the canvas to it.
@@ -297,7 +339,8 @@ export function SkyView({
     const motion = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
     const onMotion = () => {
       reduced.current = motionOff();
-      if (!reduced.current) return;
+      if (!reduced.current) return void (animates() && schedule());
+      glide.current = null;
       intro.current.p = 1;
       const f = fly.current;
       if (f) (Object.assign(cam.current, f.to), (fly.current = null), f.done?.());
@@ -311,6 +354,38 @@ export function SkyView({
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The sky's own motion starts when it comes on screen, the window is shown or focused again, and stops (at the next
+  // frame) when any of those ends. A font finishing loading redraws the lettering in it.
+  useEffect(() => {
+    const el = region.current;
+    const wake = () => void (animates() && schedule());
+    const onFocus = () => ((focused.current = true), wake());
+    const onBlur = () => void (focused.current = false);
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    const io = typeof IntersectionObserver === "function" && el ? new IntersectionObserver((es) => ((onScreen.current = es.some((e) => e.isIntersecting)), wake())) : null;
+    if (el) io?.observe(el);
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    fonts?.addEventListener?.("loadingdone", requestDraw);
+    wake();
+    return () => {
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+      io?.disconnect();
+      fonts?.removeEventListener?.("loadingdone", requestDraw);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The canvas letters in the app's faces: ask for the weights it uses (and Thai when a title has it) so the first frames
+  // do not settle on a fallback; loadingdone above redraws.
+  useEffect(() => {
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    if (!fonts?.load) return;
+    for (const wgt of [500, 600, 700]) void fonts.load(`${wgt} 13px ${theme.font}`).catch(() => undefined);
+    if (pages.some((p) => /[\u0E00-\u0E7F]/.test(p.title)) || /[\u0E00-\u0E7F]/.test(ts.rings.today)) void fonts.load(`600 13px ${theme.font}`, "ก").catch(() => undefined);
+  }, [theme.font, pages, ts]);
+
   // Anything drawn changed: one frame.
   useEffect(requestDraw, [scene, size.w, size.h, dpr, theme, hoverPath, current, hover]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -318,6 +393,7 @@ export function SkyView({
   const userMoved = () => {
     fitted.current = false;
     intro.current.p = 1;
+    glide.current = null;
   };
   /** Flies the camera; `opens` is the page to open on landing. A flight elsewhere replaces one that was to open a page: say so. */
   const flyTo = (x: number, y: number, s: number, opens?: string) => {
@@ -391,6 +467,7 @@ export function SkyView({
   /** Flies to a page or memory, then opens it; reduced motion opens it at once. */
   const go = (path: string) => {
     const at = placeOf(path);
+    motion.current.ripple = { path, at: performance.now() };
     setSelected(path);
     setDismissed(false);
     announce(ts.opening(titleOf(path)));
@@ -427,16 +504,23 @@ export function SkyView({
     // What the press landed on: if the scene changes under it, the release opens nothing rather than a neighbour.
     const pressed = hitKey(pickAt(scene, cam.current, frame, at.x, at.y, current));
     dragging.current = true;
+    glide.current = null;
+    // The drag's speed, smoothed over its last moves, so letting go mid-drag glides on and slows to a stop.
+    const vel = { x: 0, y: 0, t: performance.now(), cx: start.x, cy: start.y };
     endPress.current = track(
       e,
       (dx, dy) => {
         userMoved();
         Object.assign(cam.current, { x: start.x - dx / start.s, y: start.y - dy / start.s });
+        const now = performance.now();
+        const dtm = now - vel.t;
+        if (dtm > 0) Object.assign(vel, { x: lerp(vel.x, (cam.current.x - vel.cx) / dtm, 0.5), y: lerp(vel.y, (cam.current.y - vel.cy) / dtm, 0.5), t: now, cx: cam.current.x, cy: cam.current.y });
         setHover(null);
         requestDraw();
       },
       (moved, released) => {
         dragging.current = false;
+        if (moved && released && !reduced.current && performance.now() - vel.t < 80 && Math.hypot(vel.x, vel.y) * cam.current.s > 0.05) (glide.current = { vx: vel.x, vy: vel.y }), requestDraw();
         // Picked at release, from the scene as it is then: a star deleted during the press is not there to open.
         if (!moved && released) return latest.current.clickAt(at.x, at.y, mods, held, pressed);
         // Esc, a blur or leaving the Board puts the sky back and cancels the open, like Escape anywhere else.
@@ -464,6 +548,10 @@ export function SkyView({
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (dragging.current) return;
     const p = local(e);
+    // The ring under the pointer brightens: a frame only when that ring changes (the loop draws the rest).
+    const before = pointerAt.current ? ringAt(layout, cam.current, frame, pointerAt.current.x, pointerAt.current.y) : -1;
+    pointerAt.current = p;
+    if (ringAt(layout, cam.current, frame, p.x, p.y) !== before) requestDraw();
     const hit = pickAt(scene, cam.current, frame, p.x, p.y, current);
     if (hit && hitKey(hit) !== hitKey(hover)) setDismissed(false);
     setHover((h) => (hitKey(h) === hitKey(hit) ? h : hit));
@@ -471,6 +559,8 @@ export function SkyView({
   };
   const onPointerLeave = () => {
     if (dragging.current) return;
+    if (pointerAt.current && ringAt(layout, cam.current, frame, pointerAt.current.x, pointerAt.current.y) >= 0) requestDraw();
+    pointerAt.current = null;
     setHover(null);
     setPointer(null);
   };
@@ -788,8 +878,10 @@ export function SkyView({
               onClick={() => {
                 if (l === "sky") return fitAll();
                 const c = cam.current;
-                // From the middle, the levels head for this week's pages, not into the Moon.
-                const at = Math.hypot(c.x, c.y) > SKY.R0 + 400 ? c : { x: 0, y: -radiusOf(4) };
+                // From the middle, the levels head for this week's pages in the biggest constellation, not into the Moon
+                // (nor into the empty gap at the top, where the ring names go).
+                const big = layout.folders.reduce<(typeof layout.folders)[number] | undefined>((a, f) => (!a || (scene.counts.get(f.name) ?? 0) > (scene.counts.get(a.name) ?? 0) ? f : a), undefined);
+                const at = Math.hypot(c.x, c.y) > SKY.R0 + 400 || !big ? c : { x: Math.cos(big.am) * radiusOf(4), y: Math.sin(big.am) * radiusOf(4) };
                 const target = (selected ? scene.byPath.get(selected) : undefined) ?? scene.stars.reduce<SkyStar | undefined>((a, s) => (!a || Math.hypot(s.x - at.x, s.y - at.y) < Math.hypot(a.x - at.x, a.y - at.y) ? s : a), undefined);
                 flyTo(target?.x ?? c.x, target?.y ?? c.y, levelScale(l, fit));
               }}

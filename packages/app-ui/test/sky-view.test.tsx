@@ -10,7 +10,7 @@ import type { MemoryCard, MentionString } from "../src/board/memory-model.ts";
 import type { GraphLink } from "../src/board/model.ts";
 import { fitScale, toScreen } from "../src/board/sky-draw.ts";
 import { skyLayout } from "../src/board/sky-model.ts";
-import { SkyView, type SkyPage } from "../src/board/SkyView.tsx";
+import { frameDue, IDLE_FRAME_MS, skyAnimates, SkyView, STILL_MS, type SkyPage } from "../src/board/SkyView.tsx";
 
 const NOW = new Date(2026, 11, 15, 12).getTime();
 const DAY = 86_400_000;
@@ -24,13 +24,18 @@ const pages = [
 const links: GraphLink[] = [{ from: "Work/Plan.md", to: "Work/Notes.md" }, { from: "Ideas.md", to: "Work/Plan.md" }];
 
 let reduced = true;
+/** Whether the window has focus: off by default, so frames are drawn on demand only unless a test turns the sky's own motion on. */
+let windowFocused = false;
 beforeEach(() => {
   reduced = true;
+  windowFocused = false;
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: reduced && query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {} }));
+  vi.spyOn(document, "hasFocus").mockImplementation(() => windowFocused);
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function setup(props: { shown?: ReadonlySet<string> | null; memories?: MemoryLayerProps; onDraw?: () => void } = {}) {
@@ -329,19 +334,19 @@ describe("SkyView", () => {
     expect(document.activeElement).toBe(mark());
   });
 
-  it("draws on demand: once the intro has run, no frame is asked for while nothing changes", async () => {
+  it("draws on demand while the window is not focused: once the intro has run, no frame is asked for while nothing changes", async () => {
     reduced = false;
     let draws = 0;
     const raf = vi.spyOn(window, "requestAnimationFrame");
     setup({ onDraw: () => void draws++ });
-    // The intro runs for well under 2 s, then the sky is still.
+    // The intro runs for under 4 s, then the sky is still.
     await waitFor(
       async () => {
         const before = draws;
         await frames(150);
         expect(draws).toBe(before);
       },
-      { timeout: 4000 },
+      { timeout: 7000 },
     );
     expect(draws).toBeGreaterThan(1);
     const asked = raf.mock.calls.length;
@@ -561,5 +566,96 @@ describe("SkyView", () => {
     cleanup();
     await frames(100);
     expect(raf.mock.calls.length).toBe(asked);
+  });
+
+  describe("the sky's own motion", () => {
+    const asked = (raf: { mock: { calls: unknown[] } }) => raf.mock.calls.length;
+    /** Frames keep being asked for over `ms` with no input. */
+    const keepsGoing = async (raf: { mock: { calls: unknown[] } }, ms = 200) => {
+      const before = asked(raf);
+      await frames(ms);
+      return asked(raf) > before + 2;
+    };
+
+    it("runs only while the sky is on screen, the window shown and focused, and motion allowed", () => {
+      const on = { reduced: false, onScreen: true, shown: true, focused: true };
+      expect(skyAnimates(on)).toBe(true);
+      expect(skyAnimates({ ...on, reduced: true })).toBe(false);
+      expect(skyAnimates({ ...on, onScreen: false })).toBe(false);
+      expect(skyAnimates({ ...on, shown: false })).toBe(false);
+      expect(skyAnimates({ ...on, focused: false })).toBe(false);
+    });
+
+    it("paints every frame while something moved lately, then about 30 a second", () => {
+      // A 60 Hz and a 120 Hz display, one second each: busy, then still for longer than STILL_MS.
+      for (const hz of [60, 120]) {
+        const count = (busyAt: number, from: number) => {
+          let last = -1e9;
+          let n = 0;
+          for (let t = from; t < from + 1000; t += 1000 / hz) if (frameDue(t, last, busyAt)) (n++, (last = t));
+          return n;
+        };
+        expect(count(0, 0)).toBeGreaterThanOrEqual(hz - 1);
+        const still = count(0, STILL_MS + 1000);
+        expect(still).toBeGreaterThanOrEqual(28);
+        expect(still).toBeLessThanOrEqual(31);
+      }
+      expect(IDLE_FRAME_MS).toBeCloseTo(1000 / 30);
+    });
+
+    it("keeps asking for frames while focused, stops on blur and when the window is hidden, and starts again on focus", async () => {
+      reduced = false;
+      windowFocused = true;
+      const raf = vi.spyOn(window, "requestAnimationFrame");
+      const { region } = setup();
+      // A zoom key ends the intro; once its easing settles, only the sky's own motion asks for frames.
+      fireEvent.keyDown(region, { key: "-" });
+      await frames(800);
+      expect(await keepsGoing(raf)).toBe(true);
+      windowFocused = false;
+      fireEvent.blur(window);
+      await frames(60); // the frame already asked for runs, and asks for no other
+      const stopped = asked(raf);
+      await frames(200);
+      expect(asked(raf)).toBe(stopped);
+      windowFocused = true;
+      fireEvent.focus(window);
+      expect(await keepsGoing(raf)).toBe(true);
+      const shown = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      fireEvent(document, new Event("visibilitychange"));
+      await frames(60);
+      const hidden = asked(raf);
+      await frames(200);
+      expect(asked(raf)).toBe(hidden);
+      shown.mockReturnValue("visible");
+      fireEvent(document, new Event("visibilitychange"));
+      expect(await keepsGoing(raf)).toBe(true);
+    });
+
+    it("never runs with reduced motion: the sky is drawn once and stays still, focused or not", async () => {
+      reduced = true;
+      windowFocused = true;
+      const raf = vi.spyOn(window, "requestAnimationFrame");
+      let draws = 0;
+      setup({ onDraw: () => void draws++ });
+      await frames(100);
+      expect(draws).toBeGreaterThan(0);
+      const settled = asked(raf);
+      await frames(300);
+      expect(asked(raf)).toBe(settled);
+    });
+
+    it("stops when the view unmounts", async () => {
+      reduced = false;
+      windowFocused = true;
+      const raf = vi.spyOn(window, "requestAnimationFrame");
+      setup();
+      expect(await keepsGoing(raf)).toBe(true);
+      cleanup();
+      await frames(60);
+      const gone = asked(raf);
+      await frames(200);
+      expect(asked(raf)).toBe(gone);
+    });
   });
 });
