@@ -188,10 +188,12 @@
 
 /* Thoth's Sky (ADR-0066): the Overview's default view. The canvas draws; the buttons over it are for the keyboard and
    screen readers (the stage takes every pointer press, so a click is never counted twice). */
-/* Full bleed in both themes: the sky runs to the panel's edges under one hairline below the bar, never an inset sheet. */
+/* Full bleed in both themes: the sky runs to the panel's edges under one hairline below the bar, never an inset sheet.
+   The hairline is the bar's, so the stage has no border: its measured box is the canvas's, the buttons' and the pointer's. */
+.board-sky > .board-bar { border-bottom: 1px solid var(--thoth-border); }
 .board-sky-stage {
   position: relative; flex: 1; min-height: 0; margin: 0; overflow: clip; touch-action: none; cursor: grab;
-  border-top: 1px solid var(--thoth-border); border-radius: 0 0 var(--thoth-radius-lg) var(--thoth-radius-lg); background: var(--thoth-bg);
+  border-radius: 0 0 var(--thoth-radius-lg) var(--thoth-radius-lg); background: var(--thoth-bg);
 }
 .board-sky-stage[data-pointing] { cursor: pointer; }
 .board-sky-stage:active { cursor: grabbing; }

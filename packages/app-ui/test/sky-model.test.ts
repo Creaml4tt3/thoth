@@ -214,6 +214,16 @@ describe("skySearch", () => {
     // The exact title beats a title that only starts with it.
     expect(skySearch([{ path: "A/Planning.md", title: "Planning", degree: 9, days: 0 }, ...copies.slice(0, 1)], "plan")[0]!.path).toBe("Work/Plan.md");
   });
+
+  it("adds the implied .md only when the query does not end in it", () => {
+    const both = [
+      { path: "Work/Plan.md.md", title: "Plan.md", degree: 3, days: 0 },
+      { path: "Work/Plan.md", title: "Plan", degree: 0, days: 40 },
+    ];
+    expect(skySearch(both, "Work/Plan.md")[0]!.path).toBe("Work/Plan.md");
+    expect(skySearch(both, "Work/Plan.md.md")[0]!.path).toBe("Work/Plan.md.md");
+    expect(skySearch(both, "Work/Plan")[0]!.path).toBe("Work/Plan.md");
+  });
 });
 
 describe("levels and arrow keys", () => {

@@ -1,10 +1,10 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
-import { describe, expect, it } from "vitest";
-import { ellipsize, pickAt, scrollBox, scrollOrder, skyScene, type SkyFrame } from "../src/board/sky-draw.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ellipsize, paintSky, pickAt, readSkyTheme, scrollBox, scrollOrder, skyScene, type SkyFrame, type SkyWords } from "../src/board/sky-draw.ts";
 import { skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 
-const star = (path: string, x: number, y: number): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 0, days: 1, degree: 0, band: 1 });
+const star = (path: string, x: number, y: number, degree = 0): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 0, days: 1, degree, band: 1 });
 
 describe("overlapping scrolls", () => {
   const upper = star("Upper.md", 0, 0);
@@ -27,6 +27,51 @@ describe("overlapping scrolls", () => {
       const painted = [upper, lower].sort((a, c) => scrollOrder(a, c, current));
       expect(pickAt(scene, cam, f, px, py, current)).toEqual({ kind: "star", path: painted.at(-1)!.path });
     }
+  });
+});
+
+/** A 2D context that draws nothing and records the text it is asked to fill. */
+function recorder() {
+  const texts: string[] = [];
+  const noop = () => undefined;
+  const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (k === "fillText") return (text: string) => void texts.push(text);
+      if (k === "measureText") return (text: string) => ({ width: 7 * text.length });
+      if (k === "createRadialGradient" || k === "createLinearGradient") return () => ({ addColorStop: noop });
+      if (k === "createPattern") return () => null;
+      return noop;
+    },
+    set(t, k, v) {
+      t[k] = v;
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  return { ctx, texts };
+}
+const words: SkyWords = { rings: { today: "Today", week: "Week", month: "Month", quarter: "Quarter", year: "Year", older: "Older" }, today: "Today", phases: Array(8).fill("Moon"), pages: (n) => `${n} pages`, top: "Top", links: (n) => `${n} links` };
+
+describe("scrolls at maximum zoom", () => {
+  // The current page sits below the screen, its big scroll's top edge just inside it, over a visible scroll.
+  const cam = { x: 0, y: 0, s: 3 };
+  const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+  const visible = star("Visible.md", 0, (500 - 300) / 3);
+  const below = star("Below.md", 0, (760 - 300) / 3, 40);
+  const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [visible, below] };
+  const scene = skyScene(layout, [], [], null, new Map());
+
+  it("picks only a scroll it paints, and the one painted last under the point", () => {
+    const { ctx, texts } = recorder();
+    paintSky(ctx, scene, cam, f, readSkyTheme(null), { hover: null, current: "Below.md", hoverFolder: null, intro: 1, now: 0 }, words);
+    const painted = ["Visible.md", "Below.md"].filter((t) => texts.includes(t));
+    for (const py of [560, 595, 599]) {
+      const hit = pickAt(scene, cam, f, 400, py, "Below.md");
+      expect(hit?.kind).toBe("star");
+      expect(painted).toContain((hit as { path: string }).path);
+    }
+    // The current scroll is drawn last, so where both are it is the one picked.
+    expect(pickAt(scene, cam, f, 400, 599, "Below.md")).toEqual({ kind: "star", path: painted.at(-1) });
   });
 });
 
@@ -54,5 +99,34 @@ describe("ellipsize", () => {
     expect(out.length).toBeGreaterThan(0);
     const gs = graphemes(word);
     expect(gs.map((_, i) => gs.slice(0, i + 1).join(""))).toContain(out);
+  });
+
+  it("leaves the ellipsis alone when nothing fits, never a lone leading vowel", () => {
+    expect(ellipsize(ctx, "เกรงใจ", 15)).toBe("…");
+    expect(ellipsize(ctx, "เกรงใจ", 25)).toBe("…");
+    expect(ellipsize(ctx, "เกรงใจ", 30)).toBe("เก…");
+    expect(ellipsize(ctx, "Word", 5)).toBe("…");
+  });
+});
+
+describe("ellipsize without Intl.Segmenter", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+  it("still cuts between graphemes, Thai marks kept with their consonant", async () => {
+    const { Segmenter } = Intl;
+    vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
+    vi.resetModules();
+    const draw = await import("../src/board/sky-draw.ts");
+    const ctx = { measureText: (t: string) => ({ width: 10 * t.length }) } as unknown as CanvasRenderingContext2D;
+    const word = "กิ๊กก๊อกก้ำกึ่งกิ๊กก๊อกก้ำกึ่ง";
+    const gs = [...new Segmenter(undefined, { granularity: "grapheme" }).segment(word)].map((x) => x.segment);
+    const prefixes = gs.map((_, i) => gs.slice(0, i + 1).join(""));
+    for (const w of [40, 60, 80, 120, 160]) {
+      const out = draw.ellipsize(ctx, word, w).slice(0, -1);
+      if (out) expect(prefixes).toContain(out);
+    }
+    expect(draw.ellipsize(ctx, "เกรงใจ", 25)).toBe("…");
   });
 });

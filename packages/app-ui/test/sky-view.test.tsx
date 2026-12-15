@@ -377,6 +377,23 @@ describe("SkyView", () => {
     expect(stars(region).length).toBe(400);
   });
 
+  it("a focused memory that falls beyond the button cap keeps its button and its focus", () => {
+    const card = (i: number): MemoryCard => ({ path: `Memory/m${i}.md`, title: `Memory ${i}`, kind: "note", agent: "Claude Code", stated: true, stale: false, ageDays: 1, area: null, x: 0, y: 0 });
+    const layer = (cards: MemoryCard[]): MemoryLayerProps => ({ cards, links: [], dotted: [], badges: [], areas: [], agent: null, onAgent: vi.fn(), onLink: vi.fn(), onTurnIntoPage: vi.fn() });
+    const ui = (m: MemoryLayerProps) => <SkyView label="Overview" pages={pages} links={links} colors={{}} actions={{ open: vi.fn() }} now={NOW} memories={m} />;
+    const focused = card(999);
+    const { rerender } = render(ui(layer([focused])));
+    const region = screen.getByRole("application", { name: "Overview" });
+    const button = () => stars(region).find((b) => b.dataset.path === focused.path);
+    act(() => button()!.focus());
+    // 409 memories now come before it: without focus it would be far past the 400th button.
+    rerender(ui(layer([...Array.from({ length: 409 }, (_, i) => card(i)), focused])));
+    expect(stars(region).length).toBe(400);
+    expect(stars(region).filter((b) => b.dataset.kind === "memory").map((b) => b.dataset.path)).not.toContain("Memory/m400.md");
+    expect(button()).toBeDefined();
+    expect(document.activeElement).toBe(button());
+  });
+
   it("keyboard focus on a memory wins over the pointer hovering it: its Link stays reachable and the card stays put", () => {
     const card: MemoryCard = { path: "Memory/a.md", title: "Plan first", kind: "preference", agent: "Claude Code", stated: true, stale: false, ageDays: 2, area: null, x: 0, y: 0 };
     const dotted: MentionString = { from: "Memory/a.md", to: "Work/Notes.md", name: "Notes", mention: { start: 0, text: "Notes", occurrence: 0 } };
@@ -423,17 +440,71 @@ describe("SkyView", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("a move to a display with another pixel ratio resizes the canvas and paints at that ratio", async () => {
-    const listeners: (() => void)[] = [];
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener: (_: string, l: () => void) => query.includes("resolution") && listeners.push(l), removeEventListener() {} }));
+  it("Cmd/Ctrl+click on a star deleted during the press opens nothing: the click is picked at release", () => {
+    const open = vi.fn();
+    const ui = (ps: SkyPage[]) => <SkyView label="Overview" pages={ps} links={links} colors={{}} actions={{ open }} now={NOW} />;
+    const { rerender } = render(ui(pages));
+    const region = screen.getByRole("application", { name: "Overview" });
+    const fit = fitScale(1200, 800);
+    const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Old/Archive.md")!;
+    const p = toScreen({ x: 0, y: 0, s: fit }, { w: 1200, h: 800, fit }, at.x, at.y);
+    for (const mods of [{ metaKey: true }, { ctrlKey: true }, {}]) {
+      rerender(ui(pages));
+      fireEvent.pointerDown(region, { button: 0, clientX: p.x, clientY: p.y, ...mods });
+      rerender(ui(pages.filter((q) => q.path !== "Old/Archive.md")));
+      fireEvent.pointerUp(window, { button: 0, clientX: p.x, clientY: p.y });
+    }
+    expect(open.mock.calls.filter((c) => c[0] === "Old/Archive.md")).toEqual([]);
+  });
+
+  it("Escape closes the preview while its star keeps focus; the next focus move shows it again", () => {
+    const { region } = setup();
+    const card = () => region.querySelector(".board-sky-card");
+    const plan = star("Plan")!;
+    act(() => plan.focus());
+    expect(card()?.querySelector("h3")?.textContent).toBe("Plan");
+    fireEvent.keyDown(plan, { key: "Escape" });
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(star("Plan"));
+    // Hovering empty sky does not bring it back; focus on another star does.
+    fireEvent.pointerMove(region, { clientX: 2, clientY: 2 });
+    expect(card()).toBeNull();
+    act(() => star("Ideas")!.focus());
+    expect(card()?.querySelector("h3")?.textContent).toBe("Ideas");
+    fireEvent.keyDown(star("Ideas")!, { key: "Escape" });
+    expect(card()).toBeNull();
+    act(() => star("Plan")!.focus());
+    expect(card()?.querySelector("h3")?.textContent).toBe("Plan");
+  });
+
+  it("a move to a display with another pixel ratio resizes the canvas and paints at that ratio, each time", async () => {
+    // The live resolution listeners, by the query each one watches.
+    const live = new Map<() => void, string>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      addEventListener: (_: string, l: () => void) => void (query.includes("resolution") && live.set(l, query)),
+      removeEventListener: (_: string, l: () => void) => void live.delete(l),
+    }));
+    const watching = () => [...live.values()];
+    const fire = () => act(() => [...live.keys()].forEach((l) => l()));
     vi.stubGlobal("devicePixelRatio", 1);
     const { region } = setup();
     const canvas = region.querySelector("canvas")!;
     expect(canvas.width).toBe(1200);
+    expect(watching()).toEqual(["(resolution: 1dppx)"]);
     vi.stubGlobal("devicePixelRatio", 2);
-    act(() => listeners.at(-1)!());
+    fire();
     await waitFor(() => expect(canvas.width).toBe(2400));
     expect(canvas.height).toBe(1600);
+    expect(watching()).toEqual(["(resolution: 2dppx)"]);
+    vi.stubGlobal("devicePixelRatio", 1.5);
+    fire();
+    await waitFor(() => expect(canvas.width).toBe(1800));
+    expect(canvas.height).toBe(1200);
+    expect(watching()).toEqual(["(resolution: 1.5dppx)"]);
+    cleanup();
+    expect(watching()).toEqual([]);
   });
 
   it("unmounting mid-press asks for no more frames", async () => {

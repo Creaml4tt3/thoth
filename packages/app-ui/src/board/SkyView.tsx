@@ -183,6 +183,8 @@ export function SkyView({
   const [selected, setSelected] = useState<string | null>(null);
   /** The page or memory keyboard focus is on (its button, or inside its card): it wins over the pointer's hover. */
   const [focusPath, setFocusPath] = useState<string | null>(null);
+  /** Escape closed the preview; the next focus move, hover or selection shows it again. Focus stays where it was. */
+  const [dismissed, setDismissed] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   /** Focus left the button and the card both: hover may lead the card again. */
   const onFocusOut = (e: { relatedTarget: EventTarget | null }) => {
@@ -367,22 +369,32 @@ export function SkyView({
     dropOpen(f.opens);
     return true;
   };
-  /** Every new-tab open, from any input: the page the sky was flying to does not open too (the status says so). */
+  /**
+   * Every open, from any input (a click, Cmd/Ctrl, Enter, search, a flight landing, a held press), goes through here: a
+   * page or memory no longer in the data (deleted or renamed meanwhile) does not open, and the status says so.
+   */
+  const openChecked = (path: string, newTab: boolean, title = titleOf(path)) => {
+    if (!exists.current(path)) return announce(ts.gone(title));
+    if (newTab) actions.open(path, { newTab: true });
+    else actions.open(path);
+  };
+  /** Every new-tab open: the page the sky was flying to does not open too (the status says so). */
   const openNewTab = (path: string, held: Fly | null = null) => {
     if (!cancelOpen()) dropOpen(held?.opens);
-    actions.open(path, { newTab: true });
+    openChecked(path, true);
   };
-  /** Opens `path` when the flight lands (or a held press ends), unless it was deleted or renamed meanwhile: then it says so. */
+  /** Opens `path` when the flight lands (or a held press ends), checked against the data as it is then. */
   const openIfThere = (path: string) => {
     const title = titleOf(path);
-    return () => (exists.current(path) ? actions.open(path) : announce(ts.gone(title)));
+    return () => openChecked(path, false, title);
   };
   /** Flies to a page or memory, then opens it; reduced motion opens it at once. */
   const go = (path: string) => {
     const at = placeOf(path);
     setSelected(path);
+    setDismissed(false);
     announce(ts.opening(titleOf(path)));
-    if (!at) return void ((fly.current = null), actions.open(path));
+    if (!at) return void ((fly.current = null), openChecked(path, false));
     flyTo(at.x, at.y, Math.max(cam.current.s, 1.3), path);
   };
 
@@ -423,7 +435,8 @@ export function SkyView({
       },
       (moved, released) => {
         dragging.current = false;
-        if (!moved && released) return clickAt(at.x, at.y, mods, held);
+        // Picked at release, from the scene as it is then: a star deleted during the press is not there to open.
+        if (!moved && released) return latest.current.clickAt(at.x, at.y, mods, held);
         // Esc, a blur or leaving the Board puts the sky back and cancels the open, like Escape anywhere else.
         if (!released) return void (Object.assign(cam.current, start), requestDraw(), dropOpen(held?.opens));
         held?.done?.();
@@ -431,7 +444,7 @@ export function SkyView({
     );
   };
   const clickAt = (x: number, y: number, mods: { metaKey: boolean; ctrlKey: boolean }, held: Fly | null = null) => {
-    const hit = pickAt(scene, cam.current, frame, x, y, live.current.current);
+    const hit = pickAt(scene, cam.current, frame, x, y, current);
     if (!hit) return void (setSelected(null), held?.done?.());
     // Another destination: the held open is dropped (go announces its own).
     if (hit.kind === "folder") {
@@ -443,10 +456,13 @@ export function SkyView({
     if (clickOpens(mods)) return openNewTab(hit.path, held);
     go(hit.path);
   };
+  const latest = useRef({ clickAt });
+  latest.current.clickAt = clickAt;
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (dragging.current) return;
     const p = local(e);
     const hit = pickAt(scene, cam.current, frame, p.x, p.y, current);
+    if (hit && hitKey(hit) !== hitKey(hover)) setDismissed(false);
     setHover((h) => (hitKey(h) === hitKey(hit) ? h : hit));
     setPointer(hit ? p : null);
   };
@@ -546,6 +562,7 @@ export function SkyView({
   /** Keyboard focus on a star pans just enough to show it, with a margin (WCAG 2.4.11). */
   const onItemFocus = (it: Item) => {
     setSelected(it.path);
+    setDismissed(false);
     setFocusPath(it.path);
     const shift = (a: number, b: number, room: number) => (a < FOCUS_MARGIN ? a - FOCUS_MARGIN : b > room - FOCUS_MARGIN ? Math.min(b - room + FOCUS_MARGIN, a - FOCUS_MARGIN) : 0);
     const dx = shift(it.box.x0, it.box.x1, size.w);
@@ -578,7 +595,7 @@ export function SkyView({
     else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.5);
     else if (e.key === "0") fitAll();
     else if (e.key === "Escape" && cancelOpen()) return void e.preventDefault();
-    else if (e.key === "Escape" && (selected !== null || hover !== null)) (setSelected(null), setHover(null));
+    else if (e.key === "Escape" && !dismissed && (selected !== null || hover !== null || focusPath !== null)) (setSelected(null), setHover(null), setDismissed(true));
     else return;
     e.preventDefault();
   };
@@ -616,8 +633,8 @@ export function SkyView({
 
   // ---------------------------------------------------------------- the preview card
   const level = levelOf(view.s, fit);
-  const shownFolder = hover?.kind === "folder" ? layout.folders.find((f) => f.name === hover.name) : undefined;
-  const cardPath = focusPath ?? hoverPath ?? (hover ? null : selected);
+  const shownFolder = !dismissed && hover?.kind === "folder" ? layout.folders.find((f) => f.name === hover.name) : undefined;
+  const cardPath = dismissed ? null : (focusPath ?? hoverPath ?? (hover ? null : selected));
   /** The card follows the pointer only while keyboard focus is not on an item or in the card. */
   const following = hover !== null && focusPath === null;
   const cardStar = cardPath ? scene.byPath.get(cardPath) : undefined;

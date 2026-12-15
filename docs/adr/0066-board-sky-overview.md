@@ -45,8 +45,8 @@ ADR-0056's own alternatives noted that a canvas is not accessible without a para
    drag, the wheel or + / - during a flight stops it where it is, and the page it was flying to still opens; a press
    holds that open until it ends, so a click on another star opens that one instead. Escape (also while a press is
    down), a press cut short by a blur or by leaving the Board, a new-tab open from any input (Cmd/Ctrl click or
-   Cmd/Ctrl+Enter, on the sky, a star or search), or a flight elsewhere (a constellation, a zoom level, Show
-   everything, 0) drops the open and the status says so. The clock is read
+   Cmd/Ctrl+Enter, on the sky, a star or search), or a flight elsewhere (a constellation, a zoom level, Whole
+   sky or the `0` key) drops the open and the status says so. The clock is read
    again at each local midnight and when the window comes back (timers do not count time asleep), so "Today" and the
    "Edited today" filter follow the day.
 7. **Notes and List stay.** The Overview's bar switches between Sky (default), Notes (ADR-0056's desk, unchanged) and

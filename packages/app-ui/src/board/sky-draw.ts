@@ -267,6 +267,16 @@ export type SkyHit = { kind: "star"; path: string } | { kind: "memory"; path: st
  */
 export const scrollOrder = (a: SkyStar, b: SkyStar, current: string | null) => Number(a.path === current) - Number(b.path === current) || a.y - b.y;
 
+/** The scrolls paintSky draws, in paint order (last on top): those whose box, shadow included, meets the screen. pickAt picks from these only. */
+export function scrollsOnScreen<S extends SkyStar>(stars: readonly S[], cam: SkyCamera, f: SkyFrame, current: string | null): S[] {
+  const m = 30 * cam.s * CARD; // the shadow's reach
+  const vis = stars.filter((p) => {
+    const b = scrollBox(p.degree, (p.x - cam.x) * cam.s + f.w / 2, (p.y - cam.y) * cam.s + f.h / 2, cam.s);
+    return b.x1 > -m && b.x0 < f.w + m && b.y1 > -m && b.y0 < f.h + m;
+  });
+  return vis.sort((a, b) => scrollOrder(a, b, current));
+}
+
 /** What is under the screen point: a scroll, else the nearest star or memory mark within reach, else a constellation. */
 export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number, py: number, current: string | null = null): SkyHit | null {
   const s = cam.s;
@@ -274,11 +284,11 @@ export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number,
   const Y = (y: number) => (y - cam.y) * s + f.h / 2;
   for (const m of scene.marks) if (Math.hypot(X(m.x) - px, Y(m.y) - py) < Math.max(10, 40 * s)) return { kind: "memory", path: m.path };
   if (scrollsAlpha(s) > 0.5) {
-    // The one drawn last is on top.
+    // Only the scrolls painted, and the one drawn last is on top.
     let top: SkyStar | null = null;
-    for (const st of scene.stars) {
+    for (const st of scrollsOnScreen(scene.stars, cam, f, current)) {
       const b = scrollBox(st.degree, X(st.x), Y(st.y), s);
-      if (px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1 && (!top || scrollOrder(st, top, current) >= 0)) top = st;
+      if (px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1) top = st;
     }
     if (top) return { kind: "star", path: top.path };
   } else {
@@ -438,7 +448,18 @@ const THAI = /[\u0E00-\u0E7F]/;
 const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 const thaiWords = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("th", { granularity: "word" }) : null;
 const words = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "word" }) : null;
-const splitGraphemes = (s: string) => (graphemes ? [...graphemes.segment(s)].map((x) => x.segment) : [...s]);
+/** Without Intl.Segmenter: code points, each combining mark (Thai tone marks, upper and lower vowels and sara am too) and joiner kept with the one before. */
+const splitGraphemes = (s: string): string[] => {
+  if (graphemes) return [...graphemes.segment(s)].map((x) => x.segment);
+  const out: string[] = [];
+  let join = false;
+  for (const ch of s) {
+    if (out.length && (join || /[\p{M}\u0E33\u0EB3\u200D\uFE0F]/u.test(ch))) out[out.length - 1] += ch;
+    else out.push(ch);
+    join = ch === "\u200D";
+  }
+  return out;
+};
 const widths = new Map<string, number>();
 if (typeof document !== "undefined") document.fonts?.addEventListener?.("loadingdone", () => (widths.clear(), names.clear(), wraps.clear()));
 const widthOf = (ctx: CanvasRenderingContext2D, text: string) => {
@@ -511,8 +532,9 @@ export function ellipsize(ctx: CanvasRenderingContext2D, line: string, maxW: num
     const t = parts.join("");
     if (t.trim() && !LEADING_VOWEL.test(t.trimEnd()) && fits(t)) return `${t.trimEnd()}…`;
   }
+  // Down to the ellipsis alone when not even one grapheme fits; never a lone leading vowel.
   const gs = splitGraphemes(parts[0] ?? "");
-  while (gs.length > 1 && (!fits(gs.join("")) || LEADING_VOWEL.test(gs.join("").trimEnd()))) gs.pop();
+  while (gs.length > 0 && (!fits(gs.join("")) || LEADING_VOWEL.test(gs.join("").trimEnd()))) gs.pop();
   return `${gs.join("").trimEnd()}…`;
 }
 
@@ -852,11 +874,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   // Scrolls: paper between two rods, with the title, first line, two tags and the link count.
   if (cardsA > 0.02) {
     const k = s * CARD;
-    const vis = scene.stars.filter((p) => {
-      const [x, y] = [X(p.x), Y(p.y)];
-      return x > -200 && x < W + 200 && y > -150 && y < H + 150;
-    });
-    vis.sort((a, b) => scrollOrder(a, b, st.current));
+    const vis = scrollsOnScreen(scene.stars, cam, f, st.current);
     const pat = papyrus();
     const grain = pat ? ctx.createPattern(pat, "repeat") : null;
     for (const p of vis) {

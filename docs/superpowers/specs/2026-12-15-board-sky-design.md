@@ -83,7 +83,7 @@ a switch the new view's pressed switch button takes the focus back (it would oth
   a frame from it, a camera and a theme read from the CSS tokens (`readSkyTheme`, read again when `data-theme` or the
   system scheme changes). Hit testing (`pickAt`, `starRadius`, `scrollBox`) is pure, so it needs no 2D context.
 - `packages/app-ui/src/board/SkyView.tsx`: the React component. One `<canvas>` (`aria-hidden`) under a DOM layer of
-  real controls: the search combobox, filters, level buttons, Fit, the view switch, the preview card, and a button
+  real controls: the search combobox, filters, level buttons (Whole sky shows it all, like the `0` key), the view switch, the preview card, and a button
   for each page in view.
 - `apps/desktop/src/features/board/BoardTab.tsx`: reads the data as today, owns the view choice, and passes the
   Memory layer and the open actions to SkyView.
@@ -124,8 +124,8 @@ change, and positions are never written.
   was flying to still opens, as "Opening …" said. A press holds that open until it ends: a drag or a click on empty
   sky runs it, a click on another star or memory opens that one instead. Escape (on the sky or in search, also while
   a press is down), a press cut short by a blur or by leaving the Board, a new-tab open from any input (Cmd/Ctrl
-  click or Cmd/Ctrl+Enter, on the sky, a star or search), or a flight elsewhere (a constellation, a zoom level, Show
-  everything, 0) drops the open, and the status says "Stopped, … not opened".
+  click or Cmd/Ctrl+Enter, on the sky, a star or search), or a flight elsewhere (a constellation, a zoom level, Whole
+  sky or the `0` key) drops the open, and the status says "Stopped, … not opened".
 - Light and dark: the night sky is the Papyrus Black ink (ADR-0053), the day sky is papyrus paper, not blue. Colours
   come from the theme tokens in `packages/ui/src/tokens.css`; Moon orange marks only what is current (the focused
   star, its links, Today). Type is Inter and Noto Sans Thai, no serif, no italics; Thai is never uppercased.
