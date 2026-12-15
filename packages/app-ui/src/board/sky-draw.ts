@@ -1258,7 +1258,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   // Today and the phase round the Moon, measured before the stars so a breathing ring keeps out of their arcs.
   const cap = (() => {
     const ma = mr > 0.5 ? moonIn * (1 - smooth(0.35, 0.6, s)) : 0;
-    if (ma <= 0.01) return null;
+    // With the Moon off screen its lettering would poke in at an edge, naming nothing.
+    if (ma <= 0.01 || cx < 0 || cx > W || cy < 0 || cy > H) return null;
     const fs = Math.round(clamp(14 * Math.sqrt(s / fit), 12, 20));
     const thai = THAI.test(w.today);
     const today = thai ? w.today : w.today.toLocaleUpperCase();
@@ -1332,7 +1333,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       if (crest) crests++;
       const at = motion?.flares.get(p.path);
       const la = p.degree >= 10 ? Math.max(hubA, labelA) : labelA;
-      const forName = !!ix && la > 0.02 && !dim(p) && (p === current || ix.rank[i]! < MAX_LABELS);
+      const forName = la > 0.02 && !dim(p);
       const flare = at === undefined || forName || named?.has(p.path) ? 0 : Math.max(0, 1 - (t - at) / FLARE_MS);
       const r = starRadius(p.degree, s) * (1 + 0.8 * crest + 0.9 * flare);
       // A star under the lettering round the Moon fades with it: the caption stays readable.
@@ -1373,8 +1374,9 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       }
       if (drawn) {
         if (la > 0.02 && !dim(p) && under === 1) labels.push({ p, x, y, r, a: la, big: p.degree >= 10, i: drawn.length, rank: p === current ? -1 : ix!.rank[i]! });
-        drawn.push(x, y, starRadius(p.degree, s));
-        maxR = Math.max(maxR, starRadius(p.degree, s));
+        const shown = starRadius(p.degree, s) * (p === current ? 1.5 : 1);
+        drawn.push(x, y, shown);
+        maxR = Math.max(maxR, shown);
       }
     }
     for (const [key, q] of batch) {
@@ -1480,8 +1482,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const placed: number[][] = [];
       painted = [];
       for (const [n, it] of cand.entries()) {
-        const big = it.big ? 13 : 12;
-        ctx.font = font(it.big ? 600 : 500, big);
+        const big = it.big ? 14 : 12;
+        ctx.font = font(it.big ? 700 : 500, big);
         const tw = widthOf(ctx, it.p.title);
         // Right, left, above and below the star (x, baseline), `g` px off its disc.
         const spots = (g: number): [number, number][] => [
@@ -1516,7 +1518,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     ctx.lineWidth = 3.5;
     ctx.lineJoin = "round";
     for (const n of painted) {
-      ctx.font = font(n.big ? 600 : 500, n.big ? 13 : 12);
+      ctx.font = font(n.big ? 700 : 500, n.big ? 14 : 12);
       ctx.globalAlpha = n.a;
       ctx.strokeStyle = th.halo;
       ctx.strokeText(n.title, n.x, n.y);

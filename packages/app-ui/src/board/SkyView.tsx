@@ -146,7 +146,8 @@ export function groupFrame(hub: Pt, group: readonly Pt[], level: "stars" | "scro
   for (const p of group) [x0, y0, x1, y1] = [Math.min(x0, p.x), Math.min(y0, p.y), Math.max(x1, p.x), Math.max(y1, p.y)];
   const box = Math.max(x1 - x0, y1 - y0) > 0 ? GROUP_FILL * Math.min(W / (x1 - x0), H / (y1 - y0)) : levelScale("stars", fit);
   // The Stars' range (levelOf): from fit × 2.2 up to just under the Scrolls'.
-  const s = level === "scrolls" ? levelScale("scrolls", fit) : clamp(box, fit * 2.2, 0.95);
+  // A little above fit × 2.2 (levelOf's edge), so an eased flight that lands a hair short still reads as the Stars.
+  const s = level === "scrolls" ? levelScale("scrolls", fit) : clamp(box, fit * 2.25, 0.95);
   const [rx, ry] = [(W * (0.5 - HUB_INSET)) / s, (H * (0.5 - HUB_INSET)) / s];
   return { x: clamp((x0 + x1) / 2, hub.x - rx, hub.x + rx), y: clamp((y0 + y1) / 2, hub.y - ry, hub.y + ry), s };
 }
@@ -930,13 +931,13 @@ export function SkyView({
     else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.5);
     else if (e.key === "0") fitAll();
     else if (e.key === "Escape" && cancelOpen()) return void e.preventDefault();
-    else if (e.key === "Escape" && !dismissed && (selected !== null || hover !== null || focusPath !== null || previewDue())) (setSelected(null), setDismissed(true));
+    else if (e.key === "Escape" && !dismissed && (selected !== null || hover !== null || focusPath !== null || previewDue())) (keepHover(), setSelected(null), setDismissed(true));
     else return;
     e.preventDefault();
   };
   const onRootKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // Escape with focus on the toolbar still closes a pointer preview (hover is kept, so it stays closed until the pointer moves to another star).
-    if (e.key === "Escape" && !e.defaultPrevented && (hover !== null || previewDue()) && !dismissed) return void (e.preventDefault(), setDismissed(true));
+    if (e.key === "Escape" && !e.defaultPrevented && (hover !== null || previewDue()) && !dismissed) return void (e.preventDefault(), keepHover(), setDismissed(true));
     if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
     e.preventDefault();
