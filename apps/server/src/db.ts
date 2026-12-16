@@ -373,6 +373,20 @@ export async function retryOnDeadlock<T>(attempt: () => Promise<T>, tries = 3): 
   }
 }
 
+/**
+ * One cleanup statement on its own under `retryOnDeadlock`: a bulk delete can meet an account deletion's cascade in the
+ * other order (review round 4). One that still deadlocks after the tries is left for the next run and counts 0; only
+ * deletions that commit are counted. Any other error goes through.
+ */
+export async function cleanupStatement(db: Queryable, sql: string): Promise<number> {
+  try {
+    return (await retryOnDeadlock(() => db.query(sql))).rowCount ?? 0;
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== "40P01") throw error;
+    return 0;
+  }
+}
+
 /** `db.tx(fn)` under `retryOnDeadlock`: `fn` may run more than once and must touch nothing but the transaction. */
 export const txRetry = <T>(db: Database, fn: (tx: Tx) => Promise<T>): Promise<T> => retryOnDeadlock(() => db.tx(fn));
 

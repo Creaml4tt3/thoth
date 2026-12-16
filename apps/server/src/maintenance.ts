@@ -1,6 +1,6 @@
 import { timingSafeEqual, createHash } from "node:crypto";
 import { AdminError, assertMayDelete, isLastAdmin, lockAdmins, purgeAdminSetupTokens } from "./admin.ts";
-import { txRetry, type Database, type Queryable } from "./db.ts";
+import { cleanupStatement, txRetry, type Database, type Queryable } from "./db.ts";
 import { purgeFeedback } from "./feedback.ts";
 import { purgeIdempotencyRecords } from "./idempotency.ts";
 import { purgePresence } from "./presence.ts";
@@ -178,8 +178,13 @@ export async function runMaintenance(db: Database, options: { revisionRetentionD
     feedbackDeleted: await purgeFeedback(db),
     presenceRowsDeleted: await purgePresence(db),
     adminSetupLinksDeleted: await purgeAdminSetupTokens(db),
-    adminSessionsDeleted: (await db.query("DELETE FROM admin_sessions WHERE expires_at <= now()")).rowCount ?? 0,
+    adminSessionsDeleted: await purgeAdminSessions(db),
   };
+}
+
+/** Removes expired admin page sessions, retried on its own like the sign-in cleanup (review re-check 4). Returns the number deleted. */
+export async function purgeAdminSessions(db: Queryable): Promise<number> {
+  return cleanupStatement(db, "DELETE FROM admin_sessions WHERE expires_at <= now()");
 }
 
 /** Constant-time comparison of `Authorization: Bearer <secret>` against the configured secret (compares fixed-size digests). */

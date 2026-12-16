@@ -1,5 +1,5 @@
 import type { SignInConfig } from "../config.ts";
-import { retryOnDeadlock, txRetry, type Database, type Queryable, type Tx } from "../db.ts";
+import { cleanupStatement, txRetry, type Database, type Queryable, type Tx } from "../db.ts";
 import { audit } from "../http.ts";
 import { opaqueId } from "../ids.ts";
 import type { ClientId } from "./clients.ts";
@@ -195,14 +195,7 @@ export async function purgeSignIn(db: Queryable): Promise<number> {
     "DELETE FROM sign_ups WHERE created_at <= now() - interval '1 day'",
     // ADR-0024: join tickets of invite pages, once expired (used or not).
     "DELETE FROM invite_tickets WHERE expires_at <= now()",
-  ]) {
-    // Each statement on its own, retried after a deadlock (a bulk delete can meet an account deletion's cascade in the
-    // other order, review round 4). One that still loses is left for the next run; only deletions that commit count.
-    try {
-      total += (await retryOnDeadlock(() => db.query(sql))).rowCount ?? 0;
-    } catch (error) {
-      if ((error as { code?: unknown }).code !== "40P01") throw error;
-    }
-  }
+  ])
+    total += await cleanupStatement(db, sql);
   return total;
 }

@@ -5,8 +5,8 @@
 import pgDriver from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeAdmin } from "../src/admin.ts";
-import { deadlockRetries, retryOnDeadlock } from "../src/db.ts";
-import { deleteAccount } from "../src/maintenance.ts";
+import { cleanupStatement, deadlockRetries, retryOnDeadlock } from "../src/db.ts";
+import { deleteAccount, purgeAdminSessions } from "../src/maintenance.ts";
 import { resetPassword } from "../src/password-accounts.ts";
 import { startServer } from "../src/server.ts";
 import { sha256Hex } from "../src/signin/secrets.ts";
@@ -59,6 +59,16 @@ describe("the deadlock retry gives up (review A)", () => {
     const deadlock = Object.assign(new Error("deadlock detected"), { code: "40P01" });
     await expect(retryOnDeadlock(async () => (runs++, Promise.reject(deadlock)))).rejects.toBe(deadlock);
     expect(runs).toBe(3);
+  });
+
+  it("a cleanup statement that keeps deadlocking runs 3 times, then counts 0 and leaves the rows for the next run; any other error goes through", async () => {
+    let runs = 0;
+    const deadlock = Object.assign(new Error("deadlock detected"), { code: "40P01" });
+    const failing = (error: Error) => ({ query: async () => (runs++, Promise.reject(error)) }) as never;
+    expect(await cleanupStatement(failing(deadlock), "DELETE FROM admin_sessions WHERE expires_at <= now()")).toBe(0);
+    expect(runs).toBe(3);
+    const other = Object.assign(new Error("relation does not exist"), { code: "42P01" });
+    await expect(cleanupStatement(failing(other), "DELETE FROM nowhere")).rejects.toBe(other);
   });
 
   it("any other error is not retried", async () => {
@@ -197,6 +207,7 @@ describe.runIf(pg)("the token cleanup against an account deletion (review round 
         await fresh.db.query("INSERT INTO refresh_tokens (token_hash, session_id, expires_at) VALUES ($1, $2, now() - make_interval(days => $3))", [hash, session, days]);
       }
       const held = await holdRow(fresh, "SELECT 1 FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE", [r0]);
+      const before = deadlockRetries.count;
       let cleanup: Promise<number | string> | undefined;
       let deletion: Promise<string> | undefined;
       try {
@@ -210,8 +221,48 @@ describe.runIf(pg)("the token cleanup against an account deletion (review round 
         await held.release();
       }
       expect(await deletion).toBe("deleted");
-      expect(typeof (await cleanup)).toBe("number");
+      // The cleanup lost once and ran its statement again, which then deleted only the bystander's token.
+      expect(await cleanup).toBe(1);
+      expect(deadlockRetries.count - before).toBe(1);
       expect((await fresh.db.query("SELECT 1 FROM refresh_tokens WHERE token_hash = ANY($1)", [[r0, r1, r2]])).rowCount).toBe(0);
+    } finally {
+      await fresh.close();
+    }
+  });
+});
+
+describe.runIf(pg)("the admin session cleanup against an account deletion (review re-check 4)", () => {
+  it("they visit admin sessions in opposite orders: the cleanup statement is retried on its own and maintenance goes on", async () => {
+    const fresh = await startTestEnv();
+    try {
+      const [two, other, filler, actor] = [await fresh.user("Two admin sessions"), await fresh.user("Bystander"), await fresh.user("Filler"), await fresh.user("Deleter")];
+      // Enough live rows that the cleanup reads the expires_at index (expiry order) and the deletion the user_id index
+      // (row order): a1 is stored first but expires last, so the two visit a1 and a2 in opposite orders.
+      await fresh.db.query("INSERT INTO admin_sessions (session_hash, user_id, expires_at) SELECT md5(i::text) || md5((-i)::text), $1, now() + interval '1 hour' FROM generate_series(1, 5000) i", [filler.userId]);
+      const [a1, b0, a2] = ["a".repeat(64), "0".repeat(64), "b".repeat(64)];
+      for (const [hash, userId, minutes] of [[a1, two.userId, 10], [b0, other.userId, 20], [a2, two.userId, 30]] as const) {
+        await fresh.db.query("INSERT INTO admin_sessions (session_hash, user_id, expires_at) VALUES ($1, $2, now() - make_interval(mins => $3))", [hash, userId, minutes]);
+      }
+      await fresh.db.query("ANALYZE admin_sessions");
+      // Holding b0 stops the cleanup with a2 in hand; the deletion then takes a1 and waits for a2.
+      const held = await holdRow(fresh, "SELECT 1 FROM admin_sessions WHERE session_hash = $1 FOR UPDATE", [b0]);
+      const before = deadlockRetries.count;
+      let cleanup: Promise<number | string> | undefined;
+      let deletion: Promise<string> | undefined;
+      try {
+        cleanup = purgeAdminSessions(fresh.server.deps.db).then((n) => n, (error: unknown) => (error as Error).message);
+        await waitForLockWaiters(fresh, 1);
+        deletion = deleteAccount(fresh.server.deps.db, fresh.server.deps.blobs, two.userId, actor.userId).then(() => "deleted", (error: unknown) => (error as Error).message);
+        await waitForLockWaiters(fresh, 2);
+        // Past the deletion's one deadlock check (deadlock_timeout, 1 s), so the cleanup, waiting last, is the victim.
+        await new Promise((r) => setTimeout(r, 1500));
+      } finally {
+        await held.release();
+      }
+      expect(await deletion).toBe("deleted");
+      expect(await cleanup).toBe(1);
+      expect(deadlockRetries.count - before).toBe(1);
+      expect((await fresh.db.query("SELECT 1 FROM admin_sessions WHERE session_hash = ANY($1)", [[a1, b0, a2]])).rowCount).toBe(0);
     } finally {
       await fresh.close();
     }
