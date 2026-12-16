@@ -251,7 +251,7 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
   registerPresenceRoutes(app, deps);
   const invitePages = registerInvitePages(app, deps);
   registerMaintenanceRoutes(app, deps);
-  // ADR-0065: only with ADMIN_PAGE=on; otherwise /admin/* is 404 like any unknown route.
+  // ADR-0065: on by default; with ADMIN_PAGE=off, /admin/* is 404 like any unknown route.
   const adminSetup = config.adminPage ? registerAdminSetupPages(app, deps) : undefined;
   const adminPages = config.adminPage ? registerAdminPages(app, deps) : undefined;
   const broker = registerSignInRoutes(app, deps, { inviteSignedIn: invitePages.signedIn, ...(adminSetup ? { adminSetupSignedIn: adminSetup.signedIn } : {}), ...(adminPages ? { adminSignedIn: adminPages.signedIn } : {}) });

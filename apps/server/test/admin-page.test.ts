@@ -65,7 +65,7 @@ describe("admin page HTML", () => {
     expect(ADMIN_CSP).toContain("default-src 'none'");
     expect(ADMIN_CSP).toContain("frame-ancestors 'none'");
     expect(ADMIN_CSP).not.toContain("unsafe");
-    expect(SECTIONS.map((s) => s.path)).toEqual(["/admin", "/admin/users", "/admin/workspaces", "/admin/tokens", "/admin/limits", "/admin/feedback", "/admin/maintenance"]);
+    expect(SECTIONS.map((s) => s.path)).toEqual(["/admin", "/admin/users", "/admin/workspaces", "/admin/tokens", "/admin/limits", "/admin/feedback", "/admin/maintenance", "/admin/backup"]);
   });
 
   it("the CSRF value is derived from the session secret, not equal to it", () => {
