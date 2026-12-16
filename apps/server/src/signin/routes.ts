@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createWorkspaceIn, firstWorkspaceName } from "../admin.ts";
 import type { SignInConfig } from "../config.ts";
-import type { Queryable } from "../db.ts";
+import { txRetry, type Queryable } from "../db.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../errors.ts";
 import { audit, bodyOf, headerOf } from "../http.ts";
@@ -367,7 +367,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
 
   /** Account by (provider, subject), never by email. A new one passes the per-IP sign-up limit and the account cap first, and gets its first workspace in the same transaction. */
   async function findOrCreateAccount(d: Deps, providerId: string, identity: UpstreamIdentity, ip: string): Promise<string> {
-    return d.db.tx((tx) => findOrCreateAccountIn(tx, d, providerId, identity, ip));
+    return txRetry(d.db, (tx) => findOrCreateAccountIn(tx, d, providerId, identity, ip));
   }
 
   const lockIdentity = (tx: Queryable, providerId: string, subject: string) => tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", [`identity:${providerId}:${subject}`]);

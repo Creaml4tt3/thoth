@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { txRetry } from "../db.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../errors.ts";
 import { bodyOf, headerOf } from "../http.ts";
@@ -133,7 +134,7 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
     const invite = await activeInviteById(db, ticket.inviteId);
     if (!invite) return notFound(request, reply);
     try {
-      const accepted = await db.tx(async (tx) => {
+      const accepted = await txRetry(db, async (tx) => {
         // The account row first (FOR SHARE, as a reset takes it FOR UPDATE), as deleting an account takes it before its
         // tickets: the two never wait on each other in a circle (review N1). Then the workspace and the invite, as deleting
         // the workspace's owner purges them before the tickets (review B2). Then the ticket: single use, locked and burnt

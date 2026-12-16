@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type { Queryable } from "../db.ts";
+import { txRetry, type Queryable } from "../db.ts";
 import type { Deps } from "../deps.ts";
 import { audit, bodyOf, headerOf } from "../http.ts";
 import { endAccountSessions } from "../password-accounts.ts";
@@ -261,7 +261,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
     }
 
     const account = credential!;
-    const outcome = await db.tx(async (tx) => {
+    const outcome = await txRetry(db, async (tx) => {
       // The account row, then the request row: the order deleting an account takes them (the users row, then the cascade
       // into auth_requests), so the two never deadlock (review I5). Locked first and re-read after: a locking SELECT
       // computes its columns before it waits, so a clock_timestamp() there would be the time before the wait.
@@ -339,7 +339,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
       if (error instanceof ServerBusy) return busy(reply);
       throw error;
     }
-    const outcome = await db.tx(async (tx) => {
+    const outcome = await txRetry(db, async (tx) => {
       // Both locks first, account then request (see above), then the re-read against a fresh clock.
       await tx.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [userId]);
       await tx.query("SELECT 1 FROM auth_requests WHERE state_hash = $1 FOR UPDATE", [stateHash]);
@@ -403,7 +403,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
       if (error instanceof ServerBusy) return busy(reply);
       throw error;
     }
-    const changed = await db.tx(async (tx) => {
+    const changed = await txRetry(db, async (tx) => {
       await tx.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [account.user_id]);
       // Re-read under the lock against a fresh clock (review I2): a temporary password that expired while this request
       // hashed or waited, or an account disabled meanwhile, gets the public answer; a version that moved, its own text.

@@ -7,7 +7,7 @@ import { limitRows } from "../admin-page/limits.ts";
 import { generateToken, personalTokenPrincipal } from "../auth.ts";
 import { BackupBusy, BackupError, startBackup } from "../backup.ts";
 import { ConfigError, STORED_SETTINGS, type StoredSetting } from "../config.ts";
-import { isPglite } from "../db.ts";
+import { isPglite, txRetry } from "../db.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../errors.ts";
 import { listFeedback } from "../feedback.ts";
@@ -138,7 +138,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   async function openSession(request: FastifyRequest, reply: FastifyReply, userId: string, via: "token" | "provider" | "password", done: () => FastifyReply, credentialVersion?: number): Promise<FastifyReply> {
     if (!cookiesAllowed(request)) return needsHttps(reply);
     const value = randomSecret();
-    const opened = await db.tx(async (tx) => {
+    const opened = await txRetry(db, async (tx) => {
       // ADR-0067 rule 13: a password sign-in's verified version, compared under the account row lock a reset takes.
       if (credentialVersion !== undefined) {
         await tx.query("SELECT 1 FROM users WHERE id = $1 FOR SHARE", [userId]);

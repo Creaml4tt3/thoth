@@ -1,6 +1,6 @@
 import { AdminError, bootstrapAdmin, createWorkspaceIn, firstWorkspaceName, lockAdmins, NO_ADMIN } from "./admin.ts";
 import { ConfigError, type ServerConfig } from "./config.ts";
-import type { Database, Queryable } from "./db.ts";
+import { txRetry, type Database, type Queryable } from "./db.ts";
 import { audit } from "./http.ts";
 import { opaqueId } from "./ids.ts";
 import { hashPassword, normalizeUsername, passwordProblem, temporaryPassword } from "./password.ts";
@@ -66,7 +66,7 @@ export async function createPasswordAccount(db: Database, input: { username: str
   const password = temporaryPassword();
   const hash = await hashPassword(password);
   await options.beforeCommit?.(password);
-  const userId = await db.tx((tx) => insertPasswordAccount(tx, { ...input, hash, mustChange: true, temporary: true }, quotas));
+  const userId = await txRetry(db, (tx) => insertPasswordAccount(tx, { ...input, hash, mustChange: true, temporary: true }, quotas));
   forgetPasswordListing(db);
   return { userId, temporaryPassword: password };
 }
@@ -85,7 +85,7 @@ export async function resetPassword(db: Database, input: { userId?: string; user
   const password = temporaryPassword();
   const hash = await hashPassword(password);
   await options.beforeCommit?.(password);
-  return db.tx(async (tx) => {
+  return txRetry(db, async (tx) => {
     // The acting admin first, through the admins' lock that disabling and deleting an account take, then the target: the
     // two never wait on each other in a circle, and an admin removed, disabled or deleted meanwhile cannot reset (review B3).
     const admins = await lockAdmins(tx);
