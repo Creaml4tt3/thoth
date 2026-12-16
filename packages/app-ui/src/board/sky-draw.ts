@@ -480,9 +480,9 @@ const dust = (night: boolean) =>
     return c;
   });
 /**
- * The far sky: a Milky Way band, a few dark lanes and fine stars, painted once per theme and drawn behind everything,
- * turning slowly and moving less than the near sky. The band's softness comes from radial gradients, not `ctx.filter`
- * (older WKWebView has none), so it looks the same in every webview.
+ * The far sky, engraved: a Milky Way of stipple (about 6,000 seeded dots along a wavy band), at night a dark waterway
+ * along its spine (Nut's Milky Way), and fine stars round it. Painted once per theme and drawn behind everything,
+ * turning slowly and moving less than the near sky. No gradients and no `ctx.filter` (older WKWebView has none).
  */
 export const DEEP_PX = 1400;
 const deepSky = (night: boolean) =>
@@ -492,46 +492,28 @@ const deepSky = (night: boolean) =>
     const [c, g] = o;
     const r = seeded(9);
     const half = DEEP_PX / 2;
-    // A blurred ellipse: a radial gradient squashed to the ellipse, reaching `soft` px past its edge.
-    const blob = (x: number, y: number, rx: number, ry: number, rot: number, col: RGB, a: number, soft: number) => {
-      g.save();
-      g.translate(x, y);
-      g.rotate(rot);
-      g.scale(1, (ry + soft) / (rx + soft));
-      const R = rx + soft;
-      const k = rx / R;
-      const m = g.createRadialGradient(0, 0, 0, 0, 0, R);
-      // Close to a Gaussian blur of the ellipse: its middle a little under full, half at its edge, a long soft tail.
-      m.addColorStop(0, rgba(col, a * 0.62));
-      m.addColorStop(k * 0.5, rgba(col, a * 0.55));
-      m.addColorStop(k, rgba(col, a * 0.32));
-      m.addColorStop(Math.min(1, k + (1 - k) * 0.45), rgba(col, a * 0.1));
-      m.addColorStop(1, rgba(col, 0));
-      g.fillStyle = m;
-      g.fillRect(-R, -R, 2 * R, 2 * R);
-      g.restore();
-    };
     g.translate(half, half);
     g.rotate(-0.5);
     const wave = (x: number) => Math.sin(x / 260) * 70;
-    for (let i = 0; i < 70; i++) {
-      const x = (r() - 0.5) * 1300;
-      const y = (r() + r() - 1) * 110 + wave(x);
-      const [rx, ry, rot] = [60 + r() * 140, 25 + r() * 50, (r() - 0.5) * 0.4];
-      // Neutral, never orange: Moon orange is kept for what is current.
-      const col: RGB = night ? (r() < 0.7 ? [232, 226, 216] : [201, 184, 160]) : r() < 0.5 ? [160, 140, 112] : [127, 118, 104];
-      blob(x, y, rx, ry, rot, col, night ? 0.055 : 0.025, 76);
+    for (let i = 0; i < 6000; i++) {
+      const x = (r() - 0.5) * 1400;
+      const y = (r() + r() + r() + r() - 2) * 110 + wave(x);
+      const a = night ? 0.05 + r() * 0.12 : 0.06 + r() * 0.14;
+      g.fillStyle = night ? `rgba(241,233,219,${a})` : `rgba(122,90,58,${a})`;
+      const z = 0.5 + r() * 0.7;
+      g.fillRect(x, y, z, z);
     }
-    if (night)
-      for (let i = 0; i < 26; i++) {
-        const x = (r() - 0.5) * 1200;
-        blob(x, (r() - 0.5) * 50 + wave(x), 30 + r() * 50, 8 + r() * 12, (r() - 0.5) * 0.5, [8, 7, 6], 0.4, 28);
-      }
-    for (let i = 0; i < 4200; i++) {
-      const inBand = r() < 0.75;
-      const x = (r() - 0.5) * 1500;
-      const y = inBand ? (r() + r() + r() + r() - 2) * 110 + wave(x) : (r() - 0.5) * 1500;
-      g.fillStyle = night ? `rgba(240,234,224,${0.08 + r() * 0.45})` : `rgba(31,27,20,${0.04 + r() * 0.14})`;
+    if (night) {
+      g.strokeStyle = "rgba(6,5,4,.5)";
+      g.lineWidth = 5;
+      g.lineCap = "round";
+      g.beginPath();
+      for (let x = -600; x <= 600; x += 10) g.lineTo(x, wave(x) + Math.sin(x / 90) * 9);
+      g.stroke();
+    }
+    for (let i = 0; i < 1100; i++) {
+      const [x, y] = [(r() - 0.5) * 1500, (r() - 0.5) * 1500];
+      g.fillStyle = night ? `rgba(240,234,224,${0.08 + r() * 0.4})` : `rgba(31,27,20,${0.04 + r() * 0.12})`;
       const z = r() < 0.03 ? 1.8 : 0.5 + r() * 0.7;
       g.fillRect(x, y, z, z);
     }
@@ -542,13 +524,6 @@ const deepSky = (night: boolean) =>
     fade.addColorStop(1, "rgba(0,0,0,0)");
     g.fillStyle = fade;
     g.fillRect(0, 0, DEEP_PX, DEEP_PX);
-    // The band's faint gradients sit in a few alpha steps: jitter each by one so the steps do not show as rings.
-    const img = typeof g.getImageData === "function" ? g.getImageData(0, 0, DEEP_PX, DEEP_PX) : null;
-    if (img) {
-      const d = img.data;
-      for (let i = 3; i < d.length; i += 4) if (d[i]! > 0 && d[i]! < 40) d[i] = Math.max(0, d[i]! + Math.round((r() - 0.5) * 2.2));
-      g.putImageData(img, 0, 0);
-    }
     return c;
   });
 /**
@@ -584,27 +559,6 @@ const cloudColor = (scene: SkyScene, th: SkyTheme, folder: string): RGB => {
   const name = scene.folderColor.get(folder) ?? "cream";
   return parseColor(th.night ? th.star[name]! : th.soft[name]!) ?? [128, 128, 128];
 };
-/** World units per texel of the glows' texture. */
-export const NEBULA_PX = 1024;
-const NEBULA_UNIT = (2 * SKY.R) / NEBULA_PX;
-/** Every constellation glow of a scene, painted once per scene and theme into one world-space texture. */
-const nebulas = new WeakMap<SkyScene, { key: string; c: HTMLCanvasElement | null }>();
-function nebula(scene: SkyScene, th: SkyTheme): HTMLCanvasElement | null {
-  const key = `${th.night}|${th.bg1}|${th.star.gray}`;
-  const hit = nebulas.get(scene);
-  if (hit && hit.key === key) return hit.c;
-  const o = offscreen(NEBULA_PX, NEBULA_PX);
-  const c = o?.[0] ?? null;
-  if (o) {
-    const g = o[1];
-    g.globalCompositeOperation = th.night ? "lighter" : "source-over";
-    const k = 1 / NEBULA_UNIT;
-    for (const cl of scene.clouds) cloud(g, NEBULA_PX / 2 + cl.x * k, NEBULA_PX / 2 + cl.y * k, cl.r * k, cloudColor(scene, th, cl.folder), cl.w, th.night);
-  }
-  nebulas.set(scene, { key, c });
-  return c;
-}
-
 /** A soft glow per colour. */
 const glow = (color: string) =>
   once(`glow-${color}`, () => {
@@ -1012,24 +966,15 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     ctx.globalAlpha = 1;
   }
 
-  // Constellation glows: from one texture while it is fine enough, live (only those on screen) up close; the hovered
-  // constellation's glow brightens.
-  {
+  // The hovered constellation's glow, as hover feedback: only those of its glows on screen.
+  if (st.hoverFolder !== null) {
     const na = ph(0.3, 0.9);
     ctx.globalCompositeOperation = th.night ? "lighter" : "source-over";
-    const live = NEBULA_UNIT * s > 4;
-    const tex = live ? null : nebula(scene, th);
-    if (tex && na > 0.01) {
-      ctx.globalAlpha = na;
-      ctx.drawImage(tex, X(-R), Y(-R), 2 * R * s, 2 * R * s);
-      ctx.globalAlpha = 1;
-    }
     for (const c of scene.clouds) {
-      const lit = st.hoverFolder === c.folder;
-      if (!live && !lit) continue;
+      if (c.folder !== st.hoverFolder) continue;
       const [x, y, r] = [X(c.x), Y(c.y), c.r * s];
       if (x < -r || x > W + r || y < -r || y > H + r) continue;
-      cloud(ctx, x, y, r, cloudColor(scene, th, c.folder), c.w * na * (live ? (lit ? 1.8 : 1) : 0.8), th.night);
+      cloud(ctx, x, y, r, cloudColor(scene, th, c.folder), c.w * na * 0.9, th.night);
     }
     ctx.globalCompositeOperation = "source-over";
   }

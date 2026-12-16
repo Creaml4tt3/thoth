@@ -781,3 +781,40 @@ describe("folder names in cartouches", () => {
     expect(caps.length).toBe(2);
   });
 });
+
+describe("the far sky in stipple", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+  it("with no constellation hovered, draws images of the far sky, the dust and the Moon's face only: no glows' texture", async () => {
+    // Offscreen canvases that work: a recorder for a context, image data the size asked.
+    const canvas = () => {
+      const c = { width: 0, height: 0, getContext: () => ctx2d() };
+      return c;
+    };
+    const ctx2d = () => {
+      const r = recorder();
+      Object.assign(r.ctx, { createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), getImageData: () => null });
+      return r.ctx;
+    };
+    vi.stubGlobal("document", { createElement: canvas });
+    vi.resetModules();
+    const draw = await import("../src/board/sky-draw.ts");
+    const pages = Array.from({ length: 60 }, (_, i) => ({ path: `F${i % 3}/${i}.md`, title: `${i}`, tags: [], excerpt: "", modifiedMs: 400 * 864e5 - i * 3 * 864e5 }));
+    const links = pages.slice(1).map((p) => ({ from: p.path, to: pages[(Number(p.title) % 3)]!.path }));
+    const layout = skyLayout(pages, links, 400 * 864e5);
+    const scene = draw.skyScene(layout, [], links, null, new Map());
+    expect(scene.clouds.length).toBeGreaterThan(0);
+    const f: SkyFrame = { w: 1200, h: 800, fit: 0.05 };
+    for (const night of [false, true]) {
+      const th = { ...draw.readSkyTheme(null), night };
+      const rec = recorder();
+      draw.paintSky(rec.ctx, scene, { x: 0, y: 0, s: f.fit }, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0 }, words);
+      const sizes = rec.calls.filter(([k]) => k === "drawImage").map(([, a]) => (a[0] as { width: number }).width);
+      expect(sizes).toContain(draw.DEEP_PX);
+      // The far sky, the dust tile, the Moon's face, and at night the stars' glows: nothing else.
+      for (const w of sizes) expect([draw.DEEP_PX, 512, 256, 64]).toContain(w);
+    }
+  });
+});
