@@ -8,13 +8,12 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
-## [Unreleased]
+## [0.17.0] - 2026-12-16
 
 ### Added
 
-- The Board Overview is now Thoth's Sky: every page is a star, nearer the Moon the more recently you edited it, and each top-level folder is a constellation with a fixed place on the ring. Zoom from the whole Sky to Stars (page names, links, time rings) and Scrolls (title, first line, tags), filter by date, tag or folder, and find a page with search and Enter. It is drawn like an engraved star atlas: star sizes in five steps, graduated time rings, folder names framed along the rim, and a Moon ringed with the days of the lunar month ("day 9", or ขึ้น / แรม N ค่ำ in Thai). Memories show as small rings beside their pages. While the Sky is open and in front, it moves gently: a light now and then travels a link between constellations, the layers shift a few pixels as you move the pointer, and the far sky turns. Pages edited today show short rays. With reduced motion it stays still. The old Overview stays as the Notes and List views, and each Space remembers the view you chose.
+- The Board Overview is now Thoth's Sky: every page is a star, nearer the Moon the more recently you edited it, and each top-level folder is a constellation with a fixed place on the ring. Zoom from the whole Sky to Stars (page names, links, time rings) and Tablets, where each page is a carved stone tablet with its title, first line and a tag. Click a page to look at it: its card shows, and a second click, Enter or Open opens it; Cmd or Ctrl-click opens it in a new tab. Back from a page, the Sky is where you left it. Filter by date, tag or folder, and press / to find a page. It is drawn like an engraved star atlas: star sizes in five steps, graduated time rings, folder names framed along the rim, and a Moon ringed with the days of the lunar month ("day 9", or ขึ้น / แรม N ค่ำ in Thai). Memories show as small rings beside their pages. While the Sky is open and in front, it moves gently: a light now and then travels a link between constellations, the layers shift a few pixels as you move the pointer, and the far sky turns. Pages edited today show short rays. With reduced motion it stays still. The old Overview stays as the Notes and List views, and each Space remembers the view you chose.
 - Self-hosting with PGlite: `compose.pglite.yaml` runs the server in one container with one volume and no database password, and `node src/cli.ts backup` and `restore` save and bring back the whole database as one file. The guide covers choosing PGlite or PostgreSQL, the admin page (`ADMIN_PAGE=on`) and its first admin, `PUBLIC_URL` behind a proxy, and upgrading several servers.
-
 - Favorite folders: "Add to Favorites" in a folder's menu pins it to the Favorites section, like Quick Access in Finder or File Explorer. Folders come first, and clicking one shows it in the sidebar, unfolded. A starred folder follows a rename or move made in Thoth. One renamed or deleted elsewhere stays as "Not found" until it is back or you remove it. This works in your Private Space and in shared workspaces, on the desktop and on the web.
 
 ### Changed
@@ -603,6 +602,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
+[0.17.0]: https://github.com/Creaml4tt3/thoth/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Creaml4tt3/thoth/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/Creaml4tt3/thoth/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/Creaml4tt3/thoth/compare/v0.14.3...v0.15.0
