@@ -12,3 +12,4 @@ export * from "./scan.ts";
 export * from "./schema.ts";
 export * from "./skills.ts";
 export * from "./vault.ts";
+export * from "./tasks.ts";
