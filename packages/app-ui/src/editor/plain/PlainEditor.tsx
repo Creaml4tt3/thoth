@@ -92,72 +92,81 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
 
   useImperativeHandle(
     handleRef,
-    (): PageEditorHandle => ({
-      markdown() {
-        const current = view.current;
-        return current ? bom.current + current.state.sliceDoc() : "";
-      },
-      load(source) {
-        const current = view.current;
-        if (!current) return;
-        const hadFocus = current.hasFocus;
-        loading.current = true;
-        try {
-          // A fresh state (not a transaction) so undo history starts clean: Undo must never resurrect replaced text.
-          current.setState(createState(source, current.state.selection.main.head));
-        } finally {
-          loading.current = false;
-        }
-        if (hadFocus) current.focus();
-      },
-      setEditable(on) {
-        editable.current = on;
-        view.current?.dispatch({ effects: access.current.reconfigure(accessExtensions(on)) });
-      },
-      focus() {
-        const current = view.current;
-        if (!current) return;
-        current.focus();
-        // As in Blocks: the caret is shown (a mode switch put it where it was there).
-        current.dispatch({ effects: EditorView.scrollIntoView(current.state.selection.main.head, { y: "nearest" }) });
-      },
-      caret() {
-        const current = view.current;
-        if (!current) return { anchor: 0, head: 0 };
-        // The page's Markdown has the BOM, and each line break is the file's (two characters for CRLF, one in CodeMirror).
-        const extra = current.state.lineBreak.length - 1;
-        const offset = (pos: number) => bom.current.length + pos + extra * (current.state.doc.lineAt(pos).number - 1);
-        const { anchor, head } = current.state.selection.main;
-        return { anchor: offset(anchor), head: offset(head) };
-      },
-      restore(caret, focus) {
-        const current = view.current;
-        if (!current) return;
-        const { doc, lineBreak } = current.state;
-        const text = current.state.sliceDoc();
-        const pos = (offset: number) => {
-          const at = Math.max(0, Math.min(offset - bom.current.length, text.length));
-          const breaks = lineBreak.length > 1 ? text.slice(0, at).split(lineBreak).length - 1 : 0;
-          return Math.min(at - breaks, doc.length);
-        };
-        current.dispatch({ selection: EditorSelection.single(pos(caret.anchor), pos(caret.head)) });
-        if (focus) current.focus();
-      },
-      focusUnder(heading) {
-        const current = view.current;
-        if (!current) return false;
-        const doc = current.state.doc;
-        for (let n = 1; n < doc.lines; n++) {
-          if (/^#{1,6}\s+(.*)$/.exec(doc.line(n).text)?.[1]?.trim() !== heading) continue;
-          // The blank line after the heading's own blank line, where the page's text would start.
-          const line = doc.line(Math.min(n + 2, doc.lines));
-          current.dispatch({ selection: EditorSelection.cursor(line.text === "" ? line.from : doc.line(n).to), scrollIntoView: true });
+    (): PageEditorHandle => {
+      const handle: PageEditorHandle = {
+        markdown() {
+          const current = view.current;
+          return current ? bom.current + current.state.sliceDoc() : "";
+        },
+        load(source) {
+          const current = view.current;
+          if (!current) return;
+          const hadFocus = current.hasFocus;
+          loading.current = true;
+          try {
+            // A fresh state (not a transaction) so undo history starts clean: Undo must never resurrect replaced text.
+            current.setState(createState(source, current.state.selection.main.head));
+          } finally {
+            loading.current = false;
+          }
+          if (hadFocus) current.focus();
+        },
+        setEditable(on) {
+          editable.current = on;
+          view.current?.dispatch({ effects: access.current.reconfigure(accessExtensions(on)) });
+        },
+        focus() {
+          const current = view.current;
+          if (!current) return;
           current.focus();
-          return true;
-        }
-        return false;
-      },
-    }),
+          // As in Blocks: the caret is shown (a mode switch put it where it was there).
+          current.dispatch({ effects: EditorView.scrollIntoView(current.state.selection.main.head, { y: "nearest" }) });
+        },
+        caret() {
+          const current = view.current;
+          if (!current) return { anchor: 0, head: 0 };
+          // The page's Markdown has the BOM, and each line break is the file's (two characters for CRLF, one in CodeMirror).
+          const extra = current.state.lineBreak.length - 1;
+          const offset = (pos: number) => bom.current.length + pos + extra * (current.state.doc.lineAt(pos).number - 1);
+          const { anchor, head } = current.state.selection.main;
+          return { anchor: offset(anchor), head: offset(head) };
+        },
+        restore(caret, focus) {
+          const current = view.current;
+          if (!current) return;
+          const { doc, lineBreak } = current.state;
+          const text = current.state.sliceDoc();
+          const pos = (offset: number) => {
+            const at = Math.max(0, Math.min(offset - bom.current.length, text.length));
+            const breaks = lineBreak.length > 1 ? text.slice(0, at).split(lineBreak).length - 1 : 0;
+            return Math.min(at - breaks, doc.length);
+          };
+          current.dispatch({ selection: EditorSelection.single(pos(caret.anchor), pos(caret.head)) });
+          if (focus) current.focus();
+        },
+        revealAt(offset) {
+          const current = view.current;
+          if (!current) return;
+          handle.restore({ anchor: offset, head: offset }, true);
+          current.dispatch({ effects: EditorView.scrollIntoView(current.state.selection.main.head, { y: "center" }) });
+        },
+        focusUnder(heading) {
+          const current = view.current;
+          if (!current) return false;
+          const doc = current.state.doc;
+          for (let n = 1; n < doc.lines; n++) {
+            if (/^#{1,6}\s+(.*)$/.exec(doc.line(n).text)?.[1]?.trim() !== heading) continue;
+            // The blank line after the heading's own blank line, where the page's text would start.
+            const line = doc.line(Math.min(n + 2, doc.lines));
+            current.dispatch({ selection: EditorSelection.cursor(line.text === "" ? line.from : doc.line(n).to), scrollIntoView: true });
+            current.focus();
+            return true;
+          }
+          return false;
+        },
+      };
+      return handle;
+    },
     [],
   );
 

@@ -18,6 +18,8 @@ export interface PageEditorHandle extends EditorBridge {
   restore(caret: Caret, focus: boolean): void;
   /** Focuses the line under the first heading that reads `heading` (an empty one when there is none); false when no heading does. */
   focusUnder?(heading: string): boolean;
+  /** Puts the caret at `offset` in `markdown()`'s text, scrolls it into view and takes focus. */
+  revealAt?(offset: number): void;
   /** Blocks mode only: text is selected that can be styled. */
   canFormat?(): boolean;
   /** Blocks mode only: styles the selection (the command palette). */
@@ -134,6 +136,13 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         editor.view.dispatch(editor.state.tr.setSelection(selection));
         // The view's own focus, now and without scrolling: Tiptap's waits a frame, and could take focus from where it went since.
         if (focus) editor.view.focus();
+      },
+      revealAt(offset) {
+        if (!editor) return;
+        const { doc } = editor.state;
+        const at = docPosition(doc, offset, markdown(), frontmatter.current);
+        editor.view.dispatch(editor.state.tr.setSelection(Selection.near(doc.resolve(at))).scrollIntoView());
+        editor.view.focus();
       },
       focusUnder(heading) {
         if (!editor) return false;

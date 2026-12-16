@@ -351,11 +351,13 @@ function PageFrameReady(props: PageFrameProps) {
     [key],
   );
 
-  // A page opened with a caret request (the Board's "Turn into a page") takes it once its text is in.
+  // A page opened with a caret request (the Board's "Turn into a page", a task in the Tasks view) takes it once its text is in.
   useEffect(() => {
     if (state.phase !== "ready") return;
-    const heading = takeCaretRequest(modeKey.page);
-    if (heading !== null) handle.current?.focusUnder?.(heading);
+    const request = takeCaretRequest(modeKey.page);
+    if (request === null) return;
+    if ("heading" in request) handle.current?.focusUnder?.(request.heading);
+    else handle.current?.revealAt?.(request.offset);
   }, [state.phase, modeKey.page]);
 
   // "Saved" is spoken only after a failure or a save the person asked for (Mod+S, Retry), never after an autosave.

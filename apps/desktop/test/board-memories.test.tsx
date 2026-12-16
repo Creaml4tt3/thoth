@@ -322,7 +322,7 @@ describe("The Overview's memories", () => {
       const page = await readFile(join(root, "thoth.md"), "utf8");
       expect(page).toMatch(/^---\nthoth_id: .+\n---\n# thoth\n\n## In my words\n\n\n\n## From memories\n\n/);
       for (const i of [1, 2, 3, 4, 5]) expect(page).toContain(`- [[Memory/${i}|Point ${i}]]`);
-      expect(takeCaretRequest("thoth.md")).toBe("In my words");
+      expect(takeCaretRequest("thoth.md")).toEqual({ heading: "In my words" });
       await view.user.click(screen.getAllByRole("button", { name: "Turn into a page: thoth" })[0]!);
       await waitFor(async () => expect(await readFile(join(root, "thoth 2.md"), "utf8").catch(() => "")).not.toBe(""));
       const memoriesAfter = await Promise.all([1, 2, 3, 4, 5].map((i) => readFile(join(root, `Memory/${i}.md`), "utf8")));
