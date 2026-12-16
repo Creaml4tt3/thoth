@@ -956,6 +956,18 @@ describe("ostraca in two inks", () => {
   it("shows one tag, as the spec's foot has it", () => {
     expect(paint(null).texts).not.toContain("#q1");
   });
+  it("the stone's thickness is one solid slab: every edge joined to its back, not stepped copies of the outline", () => {
+    const rec = recorder();
+    paintSky(rec.ctx, scene, { x: 0, y: 0, s: 1.3 }, { w: 1200, h: 800, fit: 0.05 }, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0 }, words);
+    const fl = flakeOf(a.path, a.days);
+    const near = (x: unknown, v: number) => Math.abs(Number(x) - v) < 1e-9;
+    const at = (k: string, x: number, y: number) => rec.calls.some(([c, v]) => c === k && near(v[0], x) && near(v[1], y));
+    // Each point of the face meets its back corner (3.2, 4.4) down and to the right.
+    for (const [x, y] of fl.pts) expect(at("lineTo", x + 3.2, y + 4.4) || at("moveTo", x + 3.2, y + 4.4)).toBe(true);
+    // No outline is redrawn a quarter or a half of the way back.
+    const [x0, y0] = fl.pts[0]!;
+    expect(at("moveTo", x0 + 0.8, y0 + 1.1) || at("moveTo", x0 + 1.6, y0 + 2.2)).toBe(false);
+  });
   it("old ink stays readable: at least 4.5:1 on its aged face, title and excerpt alike", () => {
     const rgbaOf = (c: string) => {
       const m = /rgba?\(([\d.]+),([\d.]+),([\d.]+)(?:,([\d.]+))?\)/.exec(c.replace(/\s/g, ""));

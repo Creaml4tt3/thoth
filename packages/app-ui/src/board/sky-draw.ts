@@ -2221,11 +2221,25 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       outline(fl.pts, 3.2, 4.4);
       ctx.fill();
       ctx.shadowColor = "transparent";
-      for (let i = 4; i >= 1; i--) {
-        ctx.fillStyle = rgba(mix(edge, [0x3a, 0x2e, 0x20], (4 - i) * 0.06), 1);
-        outline(fl.pts, (3.2 * i) / 4, (4.4 * i) / 4);
-        ctx.fill();
+      // One solid slab: each edge of the face joined to its back by a side face, darker toward the lower right.
+      const sides = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
+      sides.addColorStop(0, rgba(edge, 1));
+      sides.addColorStop(1, rgba(mix(edge, [0x3a, 0x2e, 0x20], 0.3), 1));
+      ctx.fillStyle = sides;
+      ctx.beginPath();
+      for (let i = 0; i < fl.pts.length; i++) {
+        const [ax, ay] = fl.pts[i]!;
+        const [bx, by] = fl.pts[(i + 1) % fl.pts.length]!;
+        // Every side face wound the same way, so where two overlap the nonzero fill keeps both.
+        const keep = (bx - ax) * 4.4 - (by - ay) * 3.2 >= 0;
+        const [qx, qy, px, py] = keep ? [ax, ay, bx, by] : [bx, by, ax, ay];
+        ctx.moveTo(qx, qy);
+        ctx.lineTo(px, py);
+        ctx.lineTo(px + 3.2, py + 4.4);
+        ctx.lineTo(qx + 3.2, qy + 4.4);
+        ctx.closePath();
       }
+      ctx.fill("nonzero");
       // The face, lighter at the upper left.
       const lg = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
       lg.addColorStop(0, rgba(mix(face, [255, 255, 255], 0.35), 1));
@@ -2250,12 +2264,12 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       }
       // The chipped rim: lit on the upper left, in shade on the lower right.
       const rg = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
-      rg.addColorStop(0, "rgba(255,252,242,.85)");
+      rg.addColorStop(0, "rgba(255,253,246,.95)");
       rg.addColorStop(0.48, "rgba(255,252,242,0)");
       rg.addColorStop(0.52, "rgba(80,60,35,0)");
       rg.addColorStop(1, "rgba(80,60,35,.45)");
       ctx.strokeStyle = rg;
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 6;
       outline(fl.pts);
       ctx.stroke();
       ctx.restore();

@@ -1020,7 +1020,7 @@ export function SkyView({
   };
   /** The card's Open: the same checks as every other open. */
   const openButton = (path: string, tabIndex?: number) => (
-    <button type="button" className="board-tool board-sky-open" tabIndex={tabIndex} onClick={(e) => (clickOpens(e) ? openNewTab(path) : openChecked(path, false))}>
+    <button type="button" className="btn btn-ghost btn-sm board-sky-open" tabIndex={tabIndex} onClick={(e) => (clickOpens(e) ? openNewTab(path) : openChecked(path, false))}>
       {ts.open}
     </button>
   );

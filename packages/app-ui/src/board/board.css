@@ -224,6 +224,7 @@
 .board-sky-with { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--thoth-border); font-size: 12px; color: var(--thoth-ink-secondary); }
 .board-sky-linked { color: var(--thoth-ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .board-sky-hint { margin-top: 10px !important; font-size: 12px; color: var(--thoth-moon-ink); }
+.board-sky-open { margin-top: 10px; }
 .board-sky-mentions { margin: 8px 0 0; padding: 0; list-style: none; }
 /* Search: a combobox in the bar with its results under it. */
 .board-sky-search { position: relative; }
