@@ -5,6 +5,7 @@
 import "../../../tests/helpers/jsdom-shims.ts";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { axeViolations } from "../../../tests/helpers/axe.ts";
 import type { MemoryLayerProps } from "../src/board/BoardView.tsx";
 import type { MemoryCard, MentionString } from "../src/board/memory-model.ts";
 import type { GraphLink } from "../src/board/model.ts";
@@ -250,6 +251,86 @@ describe("SkyView", () => {
       fireEvent.keyDown(region, { key: "Escape" });
       expect(cardTitle(region)).toBeNull();
       expect(region.querySelector("[data-current]")).toBeNull();
+    });
+
+    const openButton = (region: HTMLElement) => region.querySelector<HTMLElement>(".board-sky-card[role=group] button.board-sky-open");
+
+    it("the selected page's card stays at the top right with an Open button; Open opens, Cmd/Ctrl+Open opens a new tab", () => {
+      const { open, region } = setup();
+      const p = spot("Old/Archive.md");
+      click(region, p.x, p.y);
+      const group = screen.getByRole("group", { name: "Archive" });
+      expect(group.getAttribute("aria-hidden")).toBeNull();
+      expect(group.style.right).toBe("16px");
+      expect(group.style.top).toBe("16px");
+      const btn = within(group).getByRole("button", { name: "Open" });
+      fireEvent.click(btn, { metaKey: true });
+      expect(open).toHaveBeenLastCalledWith("Old/Archive.md", { newTab: true });
+      fireEvent.click(btn);
+      expect(open).toHaveBeenLastCalledWith("Old/Archive.md");
+    });
+
+    it("hovering another star shows its card for the moment; leaving brings the selected card back", async () => {
+      const { region } = setup();
+      fireEvent.click(star("Archive")!);
+      expect(screen.getByRole("group", { name: "Archive" })).toBeTruthy();
+      // Back to the whole sky (the selection stays); the buttons follow the camera on the next frame.
+      fireEvent.keyDown(region, { key: "0" });
+      await frames();
+      expect(screen.getByRole("group", { name: "Archive" })).toBeTruthy();
+      const notes = region.querySelector<HTMLElement>('[data-path="Work/Notes.md"]')!;
+      const [nx, ny] = [parseFloat(notes.style.left) + parseFloat(notes.style.width) / 2, parseFloat(notes.style.top) + parseFloat(notes.style.height) / 2];
+      fireEvent.pointerMove(region, { clientX: nx, clientY: ny });
+      expect(cardTitle(region)).toBe("Notes");
+      expect(region.querySelector(".board-sky-card")!.getAttribute("aria-hidden")).toBe("true");
+      fireEvent.pointerLeave(region);
+      await waitFor(() => expect(screen.getByRole("group", { name: "Archive" })).toBeTruthy());
+    });
+
+    it("a selected memory's card also offers Open, next to its Link buttons", () => {
+      const card: MemoryCard = { path: "Memory/a.md", title: "Plan first", kind: "preference", agent: "Claude Code", stated: true, stale: false, ageDays: 2, area: null, x: 0, y: 0 };
+      const dotted: MentionString = { from: "Memory/a.md", to: "Work/Notes.md", name: "Notes", mention: { start: 0, text: "Notes", occurrence: 0 } };
+      const memories: MemoryLayerProps = { cards: [card], links: [], dotted: [dotted], badges: [], areas: [], agent: null, onAgent: vi.fn(), onLink: vi.fn(), onTurnIntoPage: vi.fn() };
+      const { open } = setup({ memories });
+      fireEvent.click(screen.getByRole("button", { name: /^Preference memory: Plan first/ }));
+      const group = screen.getByRole("group", { name: /Plan first/ });
+      const names = within(group).getAllByRole("button").map((b) => b.textContent);
+      expect(names).toEqual(["Open", "Link Notes"]);
+      fireEvent.click(within(group).getByRole("button", { name: "Open" }));
+      expect(open).toHaveBeenCalledWith("Memory/a.md");
+    });
+
+    it("choosing a search result selects it and puts focus on Open; Enter opens; Escape goes back to the search field", () => {
+      const { open, region } = setup();
+      const box = screen.getByRole("combobox", { name: "Find a page" });
+      act(() => box.focus());
+      fireEvent.change(box, { target: { value: "arch" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(open).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(openButton(region));
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(document.activeElement).toBe(box);
+      fireEvent.change(box, { target: { value: "arch" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      // A button's Enter is its click.
+      fireEvent.click(document.activeElement!);
+      expect(open).toHaveBeenCalledWith("Old/Archive.md");
+    });
+
+    it("Escape in a selected card from a star goes back to that star's button", () => {
+      const { region } = setup();
+      fireEvent.click(star("Notes")!);
+      act(() => star("Notes")!.focus());
+      act(() => openButton(region)!.focus());
+      fireEvent.keyDown(openButton(region)!, { key: "Escape" });
+      expect(document.activeElement).toBe(star("Notes"));
+    });
+
+    it("axe: no violations with a selected card open", async () => {
+      const { region } = setup();
+      fireEvent.click(star("Plan")!);
+      expect(openButton(region)).not.toBeNull();
+      expect(await axeViolations(region)).toEqual([]);
     });
   });
 

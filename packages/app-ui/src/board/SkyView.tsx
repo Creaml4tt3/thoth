@@ -587,6 +587,9 @@ export function SkyView({
   /** Whether a page or memory is in the current data (read when it opens, not when it was selected). */
   const exists = useRef<(path: string) => boolean>(() => true);
   exists.current = (path) => info.has(path) || cardOf.has(path);
+  /** Search chose the selected page: its card's Open takes focus once drawn, and Escape there goes back to the field. */
+  const fromSearch = useRef(false);
+  const focusOpen = useRef(false);
   /** The click that last selected: a second one soon and near it opens what it selected. */
   const lastSelect = useRef<{ path: string; title: string; x: number; y: number; t: number } | null>(null);
   /**
@@ -602,6 +605,7 @@ export function SkyView({
   const openNewTab = (path: string) => openChecked(path, true);
   /** Selects a page or memory and flies there; it does not open. */
   const select = (path: string) => {
+    fromSearch.current = false;
     const at = placeOf(path);
     motion.current.ripple = { path, at: clock.current };
     setSelected(path);
@@ -898,6 +902,7 @@ export function SkyView({
   }, [dottedNow]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Keyboard focus on a star pans just enough to show it, with a margin (WCAG 2.4.11). */
   const onItemFocus = (it: Item) => {
+    fromSearch.current = false;
     setDismissed(false);
     setFocusPath(it.path);
     const shift = (a: number, b: number, room: number) => (a < FOCUS_MARGIN ? a - FOCUS_MARGIN : b > room - FOCUS_MARGIN ? Math.min(b - room + FOCUS_MARGIN, a - FOCUS_MARGIN) : 0);
@@ -951,6 +956,10 @@ export function SkyView({
     setQuery("");
     setActive(0);
     select(s.path);
+    // The card holds the focus (it wins over hover, as a focused star does) and Escape there comes back here.
+    setFocusPath(s.path);
+    fromSearch.current = true;
+    focusOpen.current = true;
   };
   const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" && open) setActive((a) => Math.min(found.length - 1, a + 1));
@@ -994,13 +1003,33 @@ export function SkyView({
     onPointerMove: (e: ReactPointerEvent) => e.stopPropagation(),
     onPointerDown: (e: ReactPointerEvent) => e.stopPropagation(),
   };
+  /** The card's Open: the same checks as every other open. */
+  const openButton = (path: string, tabIndex?: number) => (
+    <button type="button" className="board-tool board-sky-open" tabIndex={tabIndex} onClick={(e) => (clickOpens(e) ? openNewTab(path) : openChecked(path, false))}>
+      {ts.open}
+    </button>
+  );
+  /** Escape in a reachable card goes back where focus came from: the search field, else the item's button. */
+  const cardEscape = (path: string) => (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (fromSearch.current) search.current?.focus();
+    else focusItem(path);
+  };
   let card: ReactNode = null;
   if (cardStar) {
     const p = info.get(cardStar.path);
     const linked = scene.neighbours.get(cardStar.path) ?? [];
+    // The selected page's card stays at the top right and can be reached; any other (a hover or focus preview) is for
+    // the eyes only, since the star's button already says all of it.
+    const reach = cardStar.path === selected && !following;
+    const Box = reach ? "div" : "aside";
+    const as = reach
+      ? { role: "group", "aria-label": cardStar.title, "data-fixed": true, onBlur: onFocusOut, onKeyDown: cardEscape(cardStar.path) }
+      : { "aria-hidden": true as const };
     card = (
-      // The focused star's button already says all of this: the card is for the eyes.
-      <aside className="board-sky-card" aria-hidden="true" style={placeCard()} {...hoverable}>
+      <Box className="board-sky-card" style={placeCard()} {...as} {...hoverable}>
         <p className="board-sky-where"><span className="board-sky-dot" style={dot(cardStar.path)} />{folderName(cardStar)}</p>
         <h3>{cardStar.title}</h3>
         {p?.excerpt && <p className="board-sky-excerpt">{p.excerpt}</p>}
@@ -1014,7 +1043,8 @@ export function SkyView({
           </div>
         )}
         <p className="board-sky-hint">{ts.cardHint}</p>
-      </aside>
+        {reach && openButton(cardStar.path)}
+      </Box>
     );
   } else if (cardMemory && memories) {
     const mentions = memories.dotted.filter((d) => d.from === cardMemory.path);
@@ -1028,16 +1058,12 @@ export function SkyView({
         style={placeCard()}
         onBlur={onFocusOut}
         // Escape in the card goes back to its mark (the sky's Escape would close the card under the focus).
-        onKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.preventDefault();
-          e.stopPropagation();
-          focusItem(cardMemory.path);
-        }}
+        onKeyDown={cardEscape(cardMemory.path)}
       >
         <p className="board-sky-where"><span className="board-sky-dot" style={{ background: `var(--thoth-text-${KIND_COLOR[cardMemory.kind]})` }} />{tm.kind[cardMemory.kind]}</p>
         <h3>{cardMemory.title}</h3>
         <p className="board-sky-meta"><span>{cardLabel(cardMemory).split(", ").slice(1).join(", ")}</span></p>
+        {openButton(cardMemory.path, following ? -1 : undefined)}
         {mentions.length > 0 && (
           <ul className="board-sky-mentions" aria-label={tm.mentionsOf(cardMemory.title)}>
             {mentions.map((d) => (
@@ -1075,6 +1101,11 @@ export function SkyView({
     );
   }
 
+  useLayoutEffect(() => {
+    if (!focusOpen.current) return;
+    const btn = cardRef.current?.querySelector<HTMLElement>(".board-sky-open");
+    if (btn) (focusOpen.current = false), btn.focus();
+  });
   const pointing = hover !== null;
   return (
     <div ref={root} className="board board-sky" onKeyDown={onRootKeyDown}>

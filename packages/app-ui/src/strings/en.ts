@@ -1385,6 +1385,7 @@ export const en = {
       linkedWith: "Linked with",
       andMore: (n: number) => `and ${n.toLocaleString()} more`,
       cardHint: "Click again or press Enter to open.",
+      open: "Open",
       folderHint: "Click to fly there.",
       mostLinked: "Most linked",
       /** The line under the sky: how to read it. */

@@ -1246,6 +1246,7 @@ export const th: Strings = {
       linkedWith: "ลิงก์กับ", // REVIEW
       andMore: (n) => `และอีก ${count(n)} หน้า`, // REVIEW
       cardHint: "คลิกอีกครั้งหรือกด Enter เพื่อเปิด", // REVIEW
+      open: "เปิด", // REVIEW
       folderHint: "คลิกเพื่อบินไปที่นั่น", // REVIEW
       mostLinked: "ลิงก์มากที่สุด", // REVIEW
       legend: "วันนี้อยู่ที่ดวงจันทร์ ดาวยิ่งอยู่ไกล ก็ยิ่งนานแล้วที่คุณไม่ได้แตะหน้านั้น", // REVIEW
