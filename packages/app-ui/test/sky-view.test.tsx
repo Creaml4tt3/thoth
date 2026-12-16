@@ -6,7 +6,7 @@ import "../../../tests/helpers/jsdom-shims.ts";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axeViolations } from "../../../tests/helpers/axe.ts";
-import type { MemoryLayerProps } from "../src/board/BoardView.tsx";
+import type { BoardKeep, MemoryLayerProps } from "../src/board/BoardView.tsx";
 import type { MemoryCard, MentionString } from "../src/board/memory-model.ts";
 import type { GraphLink } from "../src/board/model.ts";
 import { fitScale, FOLDER_REACH, MOON_R, ringAt, scrollBox, toScreen } from "../src/board/sky-draw.ts";
@@ -79,6 +79,69 @@ describe("SkyView", () => {
     });
     expect(moved).toBe(true);
     expect((document.activeElement as HTMLButtonElement).tabIndex).toBe(0);
+  });
+
+  describe("coming back keeps the Sky where you left it (keep)", () => {
+    const centre = (path: string) => {
+      const b = document.querySelector<HTMLElement>(`[data-path="${path}"]`)!;
+      return { x: parseFloat(b.style.left) + parseFloat(b.style.width) / 2, y: parseFloat(b.style.top) + parseFloat(b.style.height) / 2, w: parseFloat(b.style.width) };
+    };
+    const ui = (keep: BoardKeep, open = vi.fn()) => <SkyView label="Overview" pages={pages} links={links} colors={{}} actions={{ open }} now={NOW} keep={keep} />;
+
+    it("unmounted and mounted again with the same keep: the same camera and selection, no intro, no fit", async () => {
+      const keep: BoardKeep = {};
+      render(ui(keep));
+      fireEvent.click(star("Archive")!);
+      await frames();
+      expect(keep.sky).toMatchObject({ selected: "Old/Archive.md", s: 1.3 });
+      cleanup();
+      reduced = false; // an intro would play now, if there were one
+      render(ui(keep));
+      expect(centre("Old/Archive.md").x).toBeCloseTo(600, 0);
+      expect(centre("Old/Archive.md").y).toBeCloseTo(400, 0);
+      expect(screen.getByRole("group", { name: "Archive" })).toBeTruthy();
+      await frames(300);
+      expect(centre("Old/Archive.md").x).toBeCloseTo(600, 0);
+    });
+
+    it("a kept selection that no longer exists is dropped; the camera stays", () => {
+      const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Old/Archive.md")!;
+      const keep: BoardKeep = { sky: { x: at.x, y: at.y, s: 1.3, selected: "Gone.md" } };
+      render(ui(keep));
+      expect(document.querySelector(".board-sky-card")).toBeNull();
+      expect(centre("Old/Archive.md").x).toBeCloseTo(600, 0);
+    });
+
+    it("a resize after coming back keeps the kept camera (RF 3)", async () => {
+      let resized: (() => void) | undefined;
+      vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { resized = cb; } observe() {} disconnect() {} });
+      const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Old/Archive.md")!;
+      const keep: BoardKeep = { sky: { x: at.x, y: at.y, s: 1.3, selected: null } };
+      render(ui(keep));
+      const before = centre("Old/Archive.md");
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700, toJSON() {} } as DOMRect);
+      act(() => resized!());
+      await frames();
+      const after = centre("Old/Archive.md");
+      expect(after.x).toBeCloseTo(500, 0);
+      expect(after.y).toBeCloseTo(350, 0);
+      expect(after.w).toBeCloseTo(before.w, 3);
+    });
+
+    it("the first visit with an empty keep plays the intro as today", async () => {
+      reduced = false;
+      const keep: BoardKeep = {};
+      const open = vi.fn();
+      render(ui(keep, open));
+      const region = screen.getByRole("application", { name: "Overview" });
+      // The intro's first camera: the whole sky at 0.55 of its fit, as today.
+      const fit = fitScale(1200, 800);
+      const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Ideas.md")!;
+      const p = toScreen({ x: 0, y: 0, s: fit * 0.55 }, { w: 1200, h: 800, fit }, at.x, at.y);
+      expect(centre("Ideas.md").x).toBeCloseTo(p.x, 0);
+      expect(keep.sky).toBeUndefined();
+      expect(region).toBeTruthy();
+    });
   });
 
   describe("select first, open second", () => {

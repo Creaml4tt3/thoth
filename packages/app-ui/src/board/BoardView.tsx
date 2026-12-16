@@ -81,6 +81,8 @@ export interface BoardActions {
 /** What a board keeps across remounts (another tab, another board and back): its pan and zoom, selection and List view. */
 export interface BoardKeep {
   view?: { x: number; y: number; z: number };
+  /** The Sky's camera and selection (SkyView). */
+  sky?: { x: number; y: number; s: number; selected: string | null };
   selected?: string | null;
   list?: boolean;
 }

@@ -23,7 +23,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import { useStrings } from "../strings/index.ts";
 import { clickOpens } from "../tabs/open-keys.ts";
 import { motionOff } from "../ui/presence.ts";
-import { KIND_COLOR, track, type BoardActions, type MemoryLayerProps } from "./BoardView.tsx";
+import { KIND_COLOR, track, type BoardActions, type BoardKeep, type MemoryLayerProps } from "./BoardView.tsx";
 import type { MemoryCard } from "./memory-model.ts";
 import { folderColor, type GraphLink } from "./model.ts";
 import { editedAgo, levelOf, levelScale, nearestInDirection, skyLayout, skySearch, SKY, type SkyDirection, type SkyLevel, type SkyStar } from "./sky-model.ts";
@@ -191,6 +191,7 @@ export function SkyView({
   empty,
   now: nowProp,
   onDraw,
+  keep,
 }: {
   label: string;
   /** Every page (the sky's layout never moves for a filter). */
@@ -210,6 +211,8 @@ export function SkyView({
   now?: number;
   /** Called after each frame is drawn (tests count them). */
   onDraw?: () => void;
+  /** Where the Sky was left (its camera and selection), shared with the board's other views across remounts. */
+  keep?: BoardKeep | undefined;
 }) {
   const strings = useStrings();
   const t = strings.board;
@@ -271,13 +274,15 @@ export function SkyView({
   const fit = fitScale(size.w, size.h);
   const frame: SkyFrame = { w: size.w, h: size.h, fit };
   const reduced = useRef(motionOff());
-  const cam = useRef<SkyCamera>({ x: 0, y: 0, s: reduced.current ? fit : fit * 0.55 });
+  // Coming back: the camera where it was left, with no intro and no fit to the whole sky.
+  const [kept] = useState(() => keep?.sky);
+  const cam = useRef<SkyCamera>(kept ? { x: kept.x, y: kept.y, s: clamp(kept.s, fit * 0.5, MAX_ZOOM) } : { x: 0, y: 0, s: reduced.current ? fit : fit * 0.55 });
   const [view, setView] = useState<SkyCamera>(() => ({ ...cam.current }));
   const fly = useRef<Fly | null>(null);
   const zoom = useRef<{ s: number; sx: number; sy: number } | null>(null);
-  const intro = useRef({ t0: -1, p: reduced.current ? 1 : 0 });
+  const intro = useRef({ t0: -1, p: kept || reduced.current ? 1 : 0 });
   /** The camera shows the whole sky and should keep doing so when the stage is resized. */
-  const fitted = useRef(true);
+  const fitted = useRef(!kept);
   const dragging = useRef(false);
   const last = useRef(0);
   const pending = useRef(0);
@@ -317,7 +322,7 @@ export function SkyView({
   const [hover, setHover] = useState<SkyHit | null>(null);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   /** The page or memory last focused, clicked or found: its card shows while nothing is hovered. */
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(() => (kept?.selected && (info.has(kept.selected) || cardOf.has(kept.selected)) ? kept.selected : null));
   /** The page or memory keyboard focus is on (its button, or inside its card): it wins over the pointer's hover. */
   const [focusPath, setFocusPath] = useState<string | null>(null);
   /** Escape closed the preview; the next focus move, hover or selection shows it again. Focus stays where it was. */
@@ -537,6 +542,12 @@ export function SkyView({
     if (pages.some((p) => /[\u0E00-\u0E7F]/.test(p.title)) || /[\u0E00-\u0E7F]/.test(ts.rings.today)) void fonts.load(`600 13px ${theme.font}`, "ก").catch(() => undefined);
   }, [theme.font, pages, ts]);
 
+  // Where the Sky is left: written each time the camera rests or the selection changes, once the intro has run.
+  useEffect(() => {
+    if (!keep || intro.current.p < 1) return;
+    const c = cam.current;
+    keep.sky = { x: c.x, y: c.y, s: c.s, selected };
+  }, [keep, settled, selected]); // eslint-disable-line react-hooks/exhaustive-deps
   // Anything drawn changed: one frame.
   useEffect(requestDraw, [scene, size.w, size.h, dpr, theme, hoverPath, current, hover]); // eslint-disable-line react-hooks/exhaustive-deps
 

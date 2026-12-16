@@ -146,6 +146,19 @@ describe("BoardTab", () => {
     expect(pressed()).toEqual(["Sky"]);
   });
 
+  it("back from Notes, the Sky is where it was left: the same selection, its card shown", async () => {
+    setup();
+    await waitFor(() => expect(note(/^Deep, 0 links, edited today$/)).toBeTruthy());
+    fireEvent.click(note(/^Deep, 0 links, edited today$/));
+    expect(screen.getByRole("group", { name: "Deep" })).toBeTruthy();
+    const views = () => within(screen.getByRole("group", { name: "Overview view" }));
+    fireEvent.click(views().getByRole("button", { name: "Notes" }));
+    await waitFor(() => expect(note(/^Deep, 0 links$/)).toBeTruthy());
+    expect(screen.queryByRole("group", { name: "Deep" })).toBeNull();
+    fireEvent.click(views().getByRole("button", { name: "Sky" }));
+    await waitFor(() => expect(screen.getByRole("group", { name: "Deep" })).toBeTruthy());
+  });
+
   it("switching views keeps keyboard focus on the switch, and only the view switch has a button named Sky", async () => {
     setup();
     await waitFor(() => expect(note(/^Deep, 0 links, edited today$/)).toBeTruthy());

@@ -778,6 +778,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
           shown={skyShown}
           actions={actions}
           memories={memoryProps}
+          keep={keep}
           bar={bar}
           viewSwitch={viewSwitch}
           empty={pages && pages.length === 0 ? t.emptyOverview : skyShown && skyShown.size === 0 ? t.sky.emptyFiltered : undefined}
