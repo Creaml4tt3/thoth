@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { newStableId, sha256Hex } from "@thoth/domain";
-import type { Vault } from "../src/index.ts";
-import { NodeSqlDriver, openNodeVault } from "../src/node/index.ts";
+import { Vault } from "../src/index.ts";
+import { NodeSqlDriver, NodeVaultFs, openNodeVault } from "../src/node/index.ts";
 
 const TODAY = "2026-12-16";
 let root: string;
@@ -152,6 +152,27 @@ describe("tasks index", () => {
     expect(await texts({ words: "ส่ง" })).toEqual(["ส่งงานลูกค้า"]);
     expect(await texts({ words: "bank call" })).toEqual(["Call the bank"]);
     expect(await texts({ words: "plan" })).toEqual(["Write the plan", "Ship it"]);
+  });
+
+  it("an upgrade from version 5 that stops halfway is done again in full on the next open", async () => {
+    await vault.close();
+    const file = join(root, ".thoth", "index.sqlite");
+    const old = new NodeSqlDriver(file);
+    await old.run("UPDATE schema_meta SET value = '5' WHERE key = 'version'", []);
+    await old.exec("DELETE FROM tasks");
+    await old.close();
+    // The app stops after the first table is dropped.
+    const crashing = new NodeSqlDriver(file);
+    let drops = 0;
+    const exec = crashing.exec.bind(crashing);
+    crashing.exec = async (statement: string) => {
+      if (statement.startsWith("DROP TABLE") && ++drops === 2) throw new Error("the app stopped");
+      return exec(statement);
+    };
+    await expect(Vault.open({ fs: new NodeVaultFs(root), sql: crashing })).rejects.toThrow("the app stopped");
+    await crashing.close().catch(() => undefined);
+    ({ vault } = await openNodeVault(root));
+    expect(await texts({ due: "today" })).toEqual(["Call the bank"]);
   });
 
   it("an index from version 5 is rebuilt with tasks", async () => {

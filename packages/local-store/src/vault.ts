@@ -300,17 +300,28 @@ export class Vault {
     }
   }
 
+  /**
+   * One transaction, the version read inside its lock: an upgrade that stops halfway leaves the old index and its old
+   * version, so the next open does it all again (else a dropped `schema_meta` would keep old rows under a new version).
+   */
   private async ensureIndexSchema(): Promise<void> {
-    await this.sql.exec("CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
-    const row = await this.sql.get<{ value: string }>("SELECT value FROM schema_meta WHERE key = 'version'");
-    if (row && Number(row.value) !== INDEX_SCHEMA_VERSION) {
-      // The index is a cache: drop everything and rebuild from files.
-      // Drop every user table; dropping an FTS5 virtual table drops its shadow tables too.
-      const tables = await this.sql.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");
-      for (const t of tables) await this.sql.exec(`DROP TABLE IF EXISTS "${t.name.replace(/"/g, '""')}"`);
+    await this.sql.exec("BEGIN IMMEDIATE");
+    try {
+      await this.sql.exec("CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      const row = await this.sql.get<{ value: string }>("SELECT value FROM schema_meta WHERE key = 'version'");
+      if (row && Number(row.value) !== INDEX_SCHEMA_VERSION) {
+        // The index is a cache: drop everything and rebuild from files.
+        // Drop every user table; dropping an FTS5 virtual table drops its shadow tables too.
+        const tables = await this.sql.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");
+        for (const t of tables) await this.sql.exec(`DROP TABLE IF EXISTS "${t.name.replace(/"/g, '""')}"`);
+      }
+      await this.sql.exec(INDEX_DDL);
+      await this.sql.run("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', ?)", [String(INDEX_SCHEMA_VERSION)]);
+      await this.sql.exec("COMMIT");
+    } catch (error) {
+      await this.sql.exec("ROLLBACK").catch(() => undefined);
+      throw error;
     }
-    await this.sql.exec(INDEX_DDL);
-    await this.sql.run("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', ?)", [String(INDEX_SCHEMA_VERSION)]);
   }
 
   /**
