@@ -15,6 +15,7 @@ import { hit } from "../src/ratelimit.ts";
 import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
 import { startTestEnv, TEST_DB, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { createPage, uploadAttachment } from "./support.ts";
+import { holdRow, waitForLockWaiters } from "./password-support.ts";
 
 const sha256Hex = (v: string) => createHash("sha256").update(v).digest("hex");
 const PUBLIC_URL = "https://api.thoth.test";
@@ -455,6 +456,28 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     expect((await gusApi(gus)).status).toBe(401);
   });
   const gusApi = (who: TestPrincipal) => env.api(who, "GET", "/me");
+
+  it.runIf(TEST_DB === "postgres")("workspace delete takes the acting admin's account before the workspace, as a reset and a join do (review round 4, item 1)", async () => {
+    const b = await signedIn();
+    const kit = await env.user("Kit Owner");
+    expect((await b.post("/admin/workspaces", { name: "Kit's team", owner: kit.userId })).status).toBe(303);
+    const ws = (await env.db.query<{ workspace_id: string }>("SELECT workspace_id FROM memberships WHERE user_id = $1 AND role = 'owner'", [kit.userId])).rows[0]!.workspace_id;
+    // A reset holding the admin's row: the delete waits for it before it locks the workspace, so a join can still take
+    // the workspace. In the old order it held the workspace and waited here through workspaces.deleted_by.
+    const held = await holdRow(env, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [admin.userId]);
+    let deleted: Promise<number> | undefined;
+    let free: number | string;
+    try {
+      deleted = b.post(`/admin/workspaces/${ws}/delete`, { confirm: "Kit's team" }).then((r) => r.status);
+      await waitForLockWaiters(env, 1);
+      free = await env.db.tx(async (tx) => (await tx.query("SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE NOWAIT", [ws])).rowCount ?? 0).catch((error: unknown) => (error as { code: string }).code);
+    } finally {
+      await held.release();
+    }
+    expect(free).toBe(1);
+    expect(await deleted).toBe(303);
+    expect(await count(env, "SELECT count(*) AS n FROM workspaces WHERE id = $1 AND deleted_by = $2", [ws, admin.userId])).toBe(1);
+  });
 
   it("workspaces: create with an owner, delete with the typed name (soft, restorable), restore; all audited", async () => {
     const b = await signedIn();

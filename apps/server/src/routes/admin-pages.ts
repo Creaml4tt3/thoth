@@ -17,7 +17,7 @@ import { RESTORABLE_OR_LIVE } from "../quota.ts";
 import type { SignInBroker } from "../signin/routes.ts";
 import { cookieValue } from "../signin/routes.ts";
 import { randomSecret, safeEqual, sha256Hex } from "../signin/secrets.ts";
-import { markDeleted, workspaceName } from "../workspaces.ts";
+import { lockActor, markDeleted, workspaceName } from "../workspaces.ts";
 import { createPasswordAccount, resetPassword } from "../password-accounts.ts";
 import { normalizeUsername, ServerBusy } from "../password.ts";
 import { brokerOrigin, passwordTransportOk } from "../signin/origin.ts";
@@ -434,7 +434,9 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   change<{ workspaceId: string }>("/admin/workspaces/:workspaceId/delete", async (request, reply, s, form) => {
     const id = request.params.workspaceId;
     try {
-      const name = await db.tx(async (tx) => {
+      const name = await txRetry(db, async (tx) => {
+        // The acting admin's account before the workspace, as a reset or a join takes them (review round 4).
+        await lockActor(tx, s.userId);
         const row = (await tx.query<{ name: string }>("SELECT name FROM workspaces WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE", [id])).rows[0];
         if (!row) throw new FormError("alert", "That workspace does not exist or is already deleted.", 404);
         // Rule 7: the exact name, typed. A mismatch changes nothing.

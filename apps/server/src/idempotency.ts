@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { IDEMPOTENCY_MIN_WINDOW_SECONDS, IdempotencyKeySchema } from "@thoth/workspace-protocol";
 import { ApiError, problemReply, type Reply } from "./errors.ts";
-import type { Database, Queryable, Tx } from "./db.ts";
+import { retryOnDeadlock, type Database, type Queryable, type Tx } from "./db.ts";
 
 export const IDEMPOTENCY_WINDOW_SECONDS = IDEMPOTENCY_MIN_WINDOW_SECONDS;
 
@@ -51,13 +51,15 @@ interface StoredRow {
  * A handler that throws `ApiError` is a normal outcome: its partial writes are rolled back to a
  * savepoint and the problem reply is stored like any other 4xx.
  */
-export async function runMutation(db: Database, req: MutationRequest, run: (tx: Tx, info: MutationInfo) => Promise<Reply>): Promise<Reply> {
+export async function runMutation(db: Database, req: MutationRequest, run: (tx: Tx, info: MutationInfo) => Promise<Reply>, options: { retryDeadlock?: boolean } = {}): Promise<Reply> {
   const key = req.idempotencyKey;
   const fingerprint = fingerprintOf(req);
   const info: MutationInfo = { fingerprint };
-  if (key === undefined) return db.tx((tx) => run(tx, info));
+  // Opt-in, for a `run` that touches nothing but the transaction (`retryOnDeadlock`); this wrapper itself is DB-only.
+  const inTx = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => (options.retryDeadlock ? retryOnDeadlock(() => db.tx(fn)) : db.tx(fn));
+  if (key === undefined) return inTx((tx) => run(tx, info));
   if (!IdempotencyKeySchema.safeParse(key).success) throw new ApiError("validation_failed", "Idempotency-Key must be 1 to 255 visible ASCII characters", { errors: [{ pointer: "header:Idempotency-Key", detail: "invalid" }] });
-  return db.tx(async (tx) => {
+  return inTx(async (tx) => {
     await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`${req.principalId.length}:${req.principalId}${key}`]);
     await tx.query("DELETE FROM idempotency_records WHERE principal_id = $1 AND key = $2 AND created_at <= now() - make_interval(secs => $3)", [req.principalId, key, IDEMPOTENCY_WINDOW_SECONDS]);
     const found = await tx.query<StoredRow>("SELECT fingerprint, status, headers, body FROM idempotency_records WHERE principal_id = $1 AND key = $2", [req.principalId, key]);
