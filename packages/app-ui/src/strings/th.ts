@@ -667,7 +667,7 @@ export const th: Strings = {
       openToday: "เปิดหน้าของวันนี้", // REVIEW
       goHome: "ไปหน้าแรก", // REVIEW
       openTimeline: "เปิดไทม์ไลน์", // REVIEW
-      openTasks: "เปิดงาน", // REVIEW
+      openTasks: "เปิดมุมมองงาน", // Codex 2026-12-16
       leaveSpace: "กลับไปที่ Private Space", // REVIEW
       showTour: "แสดงทัวร์", // REVIEW
       hideSidebar: "ซ่อนแถบด้านข้าง",

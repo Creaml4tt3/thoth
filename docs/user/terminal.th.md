@@ -37,7 +37,7 @@
 | `thoth recall [words] [--project P] [--kind K]` | แสดงความจำที่เกี่ยวข้อง |
 | `thoth remember <text> --kind K [--topic T] [--tag X]` | บันทึกความจำ ตามที่สวิตช์ของคุณอนุญาต |
 | `thoth memories [--kind K]` | แสดงความจำของคุณ ใหม่สุดก่อน |
-| `thoth tasks [--due overdue\|today\|upcoming\|none] [--folder F] [--limit N]` | แสดงงานที่ยังไม่เสร็จ งานที่เลยกำหนดก่อน ([tasks.th.md](tasks.th.md)) <!-- REVIEW --> |
+| `thoth tasks [--due overdue\|today\|upcoming\|none] [--folder F] [--limit N]` | แสดงงานที่ยังไม่เสร็จ งานที่เลยกำหนดก่อน ([tasks.th.md](tasks.th.md)) |
 | `thoth open <file.md>` | เปิดไฟล์ Markdown ใน Thoth |
 
 คำขอแต่ละครั้งยาวได้ไม่เกิน 2,162,688 ไบต์ (2 MiB + 64 KiB) นับรวมอาร์กิวเมนต์ การเอสเคปของ JSON และตัวขึ้นบรรทัดใหม่ CLI อ่านจาก stdin หรือไฟล์ได้ไม่เกินเท่านี้ การเอสเคปอาจทำให้ใส่ข้อความได้น้อยลง คำตอบยาวได้ไม่เกิน 1 MiB

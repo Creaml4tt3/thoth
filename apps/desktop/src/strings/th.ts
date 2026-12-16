@@ -614,7 +614,7 @@ export const th: DesktopStrings = {
     tools: {
       search: "ค้นหา",
       list_pages: "รายการหน้า",
-      list_tasks: "รายการงาน", // REVIEW
+      list_tasks: "รายการงาน", // Codex 2026-12-16
       read_page: "อ่านหน้า",
       backlinks: "ลิงก์มายังหน้า",
       propose_create_page: "เสนอหน้าใหม่", // REVIEW
@@ -1535,31 +1535,31 @@ export const th: DesktopStrings = {
 
   tasks: {
     title: "งาน", // owner 2026-12-16
-    open: (n: number) => `ค้างอยู่ ${n.toLocaleString()} งาน`, // REVIEW
-    groups: { overdue: "เลยกำหนด", today: "วันนี้", upcoming: "เร็ว ๆ นี้", none: "ไม่มีวันที่" }, // REVIEW
-    groupLabel: (name: string, n: number) => `${name} ${n.toLocaleString()} งาน`, // REVIEW
-    empty: { before: "ยังไม่มีงานค้าง พิมพ์ ", code: "- [ ]", after: " ในหน้าไหนก็ได้เพื่อเพิ่มงาน" }, // REVIEW
-    allDone: "เสร็จหมดแล้ว", // REVIEW
-    noMatch: "ไม่พบงานที่ตรงกัน", // REVIEW
-    filter: "กรองงาน", // REVIEW
-    showMore: "แสดงเพิ่ม", // REVIEW
-    addDate: "+ วันที่", // REVIEW
-    repeats: "ทำซ้ำ", // REVIEW
-    todayChip: "วันนี้", // REVIEW
-    ticked: (text: string) => `ทำ “${text}” เสร็จแล้ว`, // REVIEW
-    undo: "เลิกทำ", // REVIEW
-    undoChanged: "งานนี้เปลี่ยนไปแล้วตั้งแต่ตอนนั้น", // REVIEW
-    changed: "งานนี้เปลี่ยนไปแล้ว รายการอัปเดตแล้ว", // REVIEW
-    unsaved: "บันทึกหน้าที่เปิดอยู่ก่อน", // REVIEW
-    openPage: "เปิดหน้า", // REVIEW
-    notEditable: "Thoth แก้หน้านี้ไม่ได้ เพราะไม่ใช่ข้อความ UTF-8", // REVIEW
-    repeatHint: "งานที่ทำซ้ำต้องติ๊กในหน้าของมัน", // REVIEW
-    dueSet: (text: string, date: string) => `${text}: กำหนด ${date}`, // REVIEW
-    dueRemoved: (text: string) => `${text}: ไม่มีวันที่`, // REVIEW
-    pick: { label: "เลือกวันที่", today: "วันนี้", tomorrow: "พรุ่งนี้", nextWeek: "สัปดาห์หน้า", remove: "ลบวันที่", previousMonth: "เดือนก่อน", nextMonth: "เดือนถัดไป" }, // REVIEW
-    chipLabel: (date: string) => `กำหนด ${date} เปลี่ยนวันที่`, // REVIEW
-    addDateLabel: "เพิ่มวันที่", // REVIEW
-    checkLabel: (text: string) => `เสร็จแล้ว: ${text}`, // REVIEW
+    open: (n: number) => `ยังไม่เสร็จ ${n.toLocaleString()} งาน`, // Codex 2026-12-16
+    groups: { overdue: "เลยกำหนด", today: "วันนี้", upcoming: "เร็ว ๆ นี้", none: "ไม่มีวันที่" }, // Codex 2026-12-16
+    groupLabel: (name: string, n: number) => `${name}, ${n.toLocaleString()} งาน`, // Codex 2026-12-16
+    empty: { before: "ยังไม่มีงานให้ทำ พิมพ์ ", code: "- [ ]", after: " ในหน้าไหนก็ได้เพื่อเพิ่มงาน" }, // Codex 2026-12-16
+    allDone: "เสร็จหมดแล้ว", // Codex 2026-12-16
+    noMatch: "ไม่มีงานที่ตรงกับตัวกรอง", // Codex 2026-12-16
+    filter: "กรองงาน", // Codex 2026-12-16
+    showMore: "แสดงเพิ่ม", // Codex 2026-12-16
+    addDate: "+ วันที่", // Codex 2026-12-16
+    repeats: "ทำซ้ำ", // Codex 2026-12-16
+    todayChip: "วันนี้", // Codex 2026-12-16
+    ticked: (text: string) => `ติ๊ก “${text}” แล้ว`, // Codex 2026-12-16
+    undo: "เลิกทำ", // Codex 2026-12-16
+    undoChanged: "งานนี้เปลี่ยนไปแล้ว จึงเลิกทำไม่ได้", // Codex 2026-12-16
+    changed: "งานนี้เปลี่ยนไป อัปเดตรายการให้แล้ว", // Codex 2026-12-16
+    unsaved: "บันทึกหน้าที่เปิดอยู่ก่อน", // Codex 2026-12-16
+    openPage: "เปิดหน้า", // Codex 2026-12-16
+    notEditable: "Thoth แก้หน้านี้ไม่ได้ เพราะไม่ใช่ข้อความ UTF-8", // Codex 2026-12-16
+    repeatHint: "งานที่ทำซ้ำต้องติ๊กในหน้าต้นทาง", // Codex 2026-12-16
+    dueSet: (text: string, date: string) => `${text}: ครบกำหนด ${date}`, // Codex 2026-12-16
+    dueRemoved: (text: string) => `${text}: ไม่มีวันที่`, // Codex 2026-12-16
+    pick: { label: "เลือกวันที่", today: "วันนี้", tomorrow: "พรุ่งนี้", nextWeek: "สัปดาห์หน้า", remove: "ลบวันที่", previousMonth: "เดือนก่อน", nextMonth: "เดือนถัดไป" }, // Codex 2026-12-16
+    chipLabel: (date: string) => `ครบกำหนด ${date}, เปลี่ยนวันที่`, // Codex 2026-12-16
+    addDateLabel: "เพิ่มวันที่", // Codex 2026-12-16
+    checkLabel: (text: string) => `ติ๊กว่าเสร็จแล้ว: ${text}`, // Codex 2026-12-16
   },
   newPage: {
     heading: "หน้าใหม่ใน", // REVIEW
