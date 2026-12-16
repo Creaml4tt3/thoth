@@ -19,6 +19,7 @@ import { useDesktopStrings } from "../../strings/index.ts";
 import { DatePicker } from "./DatePicker.tsx";
 import { changeTask } from "./edit.ts";
 import { msToMidnight } from "./today.ts";
+import { useMemoryFolderOf } from "../connected-apps/memory-folder.ts";
 import "./tasks.css";
 
 type Group = Exclude<TaskDue, "all">;
@@ -45,11 +46,18 @@ function whereOf(row: TaskRow): string {
 }
 
 /** "Dec 10" in the UI language, with the year when it is not this year's. */
+/** Made once per language and kind (this year's dates, or with the year): a list draws hundreds of dates. */
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
 function shortDate(day: string, today: string, lang: string): string {
   const [y, m, d] = day.split("-").map(Number) as [number, number, number];
   const date = new Date(y, m - 1, d);
   date.setFullYear(y);
-  return new Intl.DateTimeFormat(lang, { month: "short", day: "numeric", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) }).format(date);
+  const withYear = day.slice(0, 4) !== today.slice(0, 4);
+  const key = `${lang}\n${withYear}`;
+  let format = dateFormats.get(key);
+  if (!format) dateFormats.set(key, (format = new Intl.DateTimeFormat(lang, { month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}) })));
+  return format.format(date);
 }
 
 export function TasksView() {
@@ -65,19 +73,10 @@ export function TasksView() {
     return () => clearTimeout(timer);
   }, [clock]);
 
-  // undefined while settings load; null when no memory folder is recorded (spec: then nothing more is left out).
-  const [memory, setMemory] = useState<string | null | undefined>(platform.connectedApps ? undefined : null);
-  useEffect(() => {
-    let live = true;
-    void platform.connectedApps
-      ?.settings()
-      .then((s) => s.memoryFolders?.[connection.root] ?? null)
-      .catch(() => null)
-      .then((folder) => live && setMemory(folder));
-    return () => {
-      live = false;
-    };
-  }, [platform, connection.root]);
+  // As the window's Connected apps last read it: undefined until then; null when none is recorded (spec: then nothing
+  // more is left out), or when this window has no Connected apps at all.
+  const known = useMemoryFolderOf(connection.root);
+  const memory = platform.connectedApps ? known : null;
 
   const [filter, setFilter] = useState("");
   const [words, setWords] = useState("");

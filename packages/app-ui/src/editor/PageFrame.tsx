@@ -573,6 +573,9 @@ function PageFrameReady(props: PageFrameProps) {
 }
 
 /** "Created 20 Nov 2026 · Edited today, 10:14 by Mali": the parts the store knew. */
+/** The date formats of each language, made once: the tree asks for every page's line on each render. */
+const pageInfoFormats = new Map<string, { day: Intl.DateTimeFormat; time: Intl.DateTimeFormat; relative: Intl.RelativeTimeFormat }>();
+
 export function pageInfoText(
   dates: PageDates,
   t: EditorStrings["pageInfo"],
@@ -580,14 +583,18 @@ export function pageInfoText(
   nameOf?: (id: string) => string | null,
   now: Date = new Date(),
 ): string | null {
-  const day = new Intl.DateTimeFormat(lang, { dateStyle: "medium" });
-  const time = new Intl.DateTimeFormat(lang, { timeStyle: "short" });
+  let formats = pageInfoFormats.get(lang);
+  if (!formats) {
+    formats = { day: new Intl.DateTimeFormat(lang, { dateStyle: "medium" }), time: new Intl.DateTimeFormat(lang, { timeStyle: "short" }), relative: new Intl.RelativeTimeFormat(lang, { numeric: "auto" }) };
+    pageInfoFormats.set(lang, formats);
+  }
+  const { day, time, relative } = formats;
   const valid = (ms: number | null | undefined): ms is number => typeof ms === "number" && Number.isFinite(ms) && ms > 0;
   const when = (ms: number): string => {
     const date = new Date(ms);
     // Today and yesterday by their names; other days by their date. Only today's has the time.
     const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86_400_000);
-    if (days === 0 || days === 1) return `${new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(-days, "day")}, ${time.format(date)}`;
+    if (days === 0 || days === 1) return `${relative.format(-days, "day")}, ${time.format(date)}`;
     return day.format(date);
   };
   const parts: string[] = [];

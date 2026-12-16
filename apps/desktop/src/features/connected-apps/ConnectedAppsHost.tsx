@@ -11,6 +11,7 @@ import { TEAM_MEMORY_CHANGED } from "./TeamMemory.tsx";
 import { folderName } from "./names.ts";
 import { offerSkills } from "./skills-offered.ts";
 import { answered, useWaitingSource, type WaitingItem } from "../shell/waiting.ts";
+import { setMemoryFolderOf } from "./memory-folder.ts";
 
 /** How long after the last memory change the background fill of meaning search starts. */
 const FILL_DELAY_MS = 2000;
@@ -100,6 +101,7 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
       if (!live) return;
       setPending(s.pending);
       setMemoryFolder(s.memoryFolders?.[connection.root] ?? null);
+      setMemoryFolderOf(connection.root, s.memoryFolders?.[connection.root] ?? null);
       setProposers(s.proposers ?? []);
       setShared(s.spaces);
       setFolders(s.folders ?? []);
@@ -114,7 +116,8 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
       }
     };
     // Who waits for which question is in the settings.
-    const show = () => void connectedApps.settings().then(shown, () => undefined);
+    // Unreadable settings record no folder (Tasks then leaves out only Templates), never a wait.
+    const show = () => void connectedApps.settings().then(shown, () => live && setMemoryFolderOf(connection.root, null));
     void connectedApps.onPending(show).then((remove) => (live ? (stop = remove) : remove()));
     // An app may have asked before this window opened.
     show();

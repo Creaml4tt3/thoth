@@ -114,6 +114,35 @@ describe("the Tasks view", () => {
     await waitFor(() => expect(rowTexts(within(again).getByRole("list", { name: /^No date/ })).sort()).toEqual(["A real task", "From Memory", "From the memory folder"]));
   });
 
+  it("opens on the memory folder the window already read, without asking the host again, and follows a new one", async () => {
+    await seed(root, { "AI/Memory/Note.md": "- [ ] From the memory folder\n", "Notes.md": "- [ ] A real task\n" });
+    const apps = new FakeConnectedApps();
+    const platform = createNodePlatform({ vault: root, connectedApps: apps });
+    const asked = vi.spyOn(apps, "settings");
+    const app = await openApp(root, {}, platform);
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    const before = asked.mock.calls.length;
+    const view = await openTasks(app);
+    const list = await within(view).findByRole("list", { name: /^No date/ });
+    await waitFor(() => expect(rowTexts(list).sort()).toEqual(["A real task", "From the memory folder"]));
+    expect(asked.mock.calls.length).toBe(before);
+    // An agent's first memory records the folder; the host tells the windows.
+    apps.state = { ...apps.state, memoryFolders: { [root]: "AI/Memory" } };
+    apps.emitPending();
+    await waitFor(() => expect(rowTexts(within(view).getByRole("list", { name: /^No date/ }))).toEqual(["A real task"]));
+  });
+
+  it("dates are written with one format per kind, not one per row (a long list renders fast)", async () => {
+    const made = vi.spyOn(Intl, "DateTimeFormat");
+    await seed(root, { "Many.md": Array.from({ length: 10 }, (_, i) => `- [ ] Task ${i} 📅 ${day(i + 2)}\n`).join("") });
+    const app = await openApp(root);
+    const view = await openTasks(app);
+    await waitFor(() => expect(within(view).getAllByRole("listitem")).toHaveLength(10));
+    const short = made.mock.calls.filter(([, options]) => (options as Intl.DateTimeFormatOptions | undefined)?.month === "short");
+    expect(short.length).toBeLessThanOrEqual(2);
+    made.mockRestore();
+  });
+
   it("empty states: no tasks at all, all done, and no match", async () => {
     await seed(root, { "Notes.md": "# Notes\n" });
     let app = await openApp(root);
