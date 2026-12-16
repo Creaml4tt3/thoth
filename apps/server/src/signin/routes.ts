@@ -6,7 +6,7 @@ import { ApiError } from "../errors.ts";
 import { audit, bodyOf, headerOf } from "../http.ts";
 import { opaqueId } from "../ids.ts";
 import { assertCanCreateAccount } from "../quota.ts";
-import { clientIp } from "../ratelimit.ts";
+import { clientIp, hit } from "../ratelimit.ts";
 import { DESKTOP, WEB, knownClient, redirectAllowed, type ClientId } from "./clients.ts";
 import { chooserPage, errorPage, inviteErrorPage, sendHtml } from "./html.ts";
 import { TokenRejected } from "./jwt.ts";
@@ -451,6 +451,16 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
   async function startPageSignIn(reply: FastifyReply, providerId: string, clientId: string, link: { inviteId?: string; setupId?: string }): Promise<boolean> {
     const provider = providers.get(providerId);
     if (provider === undefined) return false;
+    // Each start stores an auth request, so it counts against the per-IP limit like /auth/authorize (the app hook's key).
+    const perIp = deps.config.rateLimit.perIp;
+    if (perIp !== undefined) {
+      const decision = await hit(db, `ip:${clientIp(reply.request.headers, reply.request.socket.remoteAddress, deps.config.trustProxy)}`, perIp, deps.config.rateLimit.windowSeconds);
+      if (!decision.allowed) {
+        reply.header("retry-after", String(decision.retryAfterSeconds));
+        sendHtml(reply, 429, inviteErrorPage("Too many requests", "Too many requests came from your network. Wait a minute and try again."));
+        return true;
+      }
+    }
     const upstreamState = randomSecret();
     const binding = randomSecret();
     const verifier = randomSecret();

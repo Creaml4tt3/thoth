@@ -13,7 +13,7 @@
  *   node src/cli.ts remove-admin --user <id>
  *   node src/cli.ts maintenance
  *   node src/cli.ts backup --out <file>          (PGlite, server stopped)
- *   node src/cli.ts restore --from <file> --into <folder>   (PGlite, server stopped)
+ *   node src/cli.ts restore --from <file> --into <folder> [--blobs-into <folder>]   (PGlite, server stopped)
  *   node src/cli.ts feedback list [--since <date | 7d | 12h>]
  *   node src/cli.ts feedback export --json [--since <date | 7d | 12h>]
  *
@@ -22,12 +22,14 @@
  */
 import { parseArgs } from "node:util";
 import { BACKFILL_BATCH_DEFAULT, BACKFILL_BATCH_MAX, backfillPageKind, backfillPageTags } from "./backfill.ts";
-import { AdminError, addMember, createToken, createUser, createWorkspace, makeAdmin, removeAdmin, revokeToken, writeSecretFile } from "./admin.ts";
+import { AdminError, addMember, createToken, createUser, createWorkspace, makeAdmin, removeAdmin, revokeToken } from "./admin.ts";
 import { ConfigError, loadConfig } from "./config.ts";
-import { readFile } from "node:fs/promises";
+import { access, link, open, unlink } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
 import { resolve } from "node:path";
-import { gunzipSync } from "node:zlib";
-import { createDatabase, isPglite, PGLITE_SCHEME, restorePglite, type PgliteDatabase } from "./db.ts";
+import { restoreBackup, startBackup } from "./backup.ts";
+import { createDatabase, isPglite, PGLITE_SCHEME, type PgliteDatabase } from "./db.ts";
+import pkg from "../package.json" with { type: "json" };
 import { ApiError } from "./errors.ts";
 import { runMaintenance } from "./maintenance.ts";
 import { FsBlobStore, PgBlobStore } from "./blob.ts";
@@ -57,11 +59,13 @@ Commands:
                                                             (REVISION_RETENTION_DAYS), expired idempotency records, rate-limit
                                                             rows, sign-in rows, used admin setup links and feedback older than 90 days;
                                                             prints what was removed
-  backup --out <file>                                       PGlite only, with the server stopped: the whole database as one
-                                                            .tar.gz (mode 0600; it holds every workspace). Attachments in
-                                                            BLOB_DIR (BLOB_STORE=fs) are not in it: copy that folder too
-  restore --from <file> --into <folder>                     PGlite only: a backup into a new or empty data folder; then point
-                                                            DATABASE_URL at pglite://<folder> and start the server
+  backup --out <file>                                       PGlite only, with the server stopped: the whole server as one
+                                                            .tar.gz, the database and (BLOB_STORE=fs) every attachment in
+                                                            BLOB_DIR (mode 0600; it holds every workspace)
+  restore --from <file> --into <folder> [--blobs-into <folder>]
+                                                            PGlite only: a backup into a new or empty data folder, and its
+                                                            attachments into a new or empty folder; then point DATABASE_URL
+                                                            at pglite://<folder> and BLOB_DIR at the attachments folder
   feedback list [--since <when>]                            feedback from users (ADR-0033), newest first; <when> is a date
                                                             (2026-10-27, or an ISO time) or an age (7d, 12h)
   feedback export --json [--since <when>]                   the same as a JSON array on stdout
@@ -99,6 +103,7 @@ async function main(argv: string[]): Promise<number> {
       "export-restricted": { type: "boolean" },
       from: { type: "string" },
       into: { type: "string" },
+      "blobs-into": { type: "string" },
     },
     strict: true,
     allowPositionals: true,
@@ -114,11 +119,11 @@ async function main(argv: string[]): Promise<number> {
     if (process.env.DATABASE_URL && !process.env.DATABASE_URL.startsWith(PGLITE_SCHEME)) fail("restore is for a PGlite server; restore PostgreSQL with pg_restore (see docs/deploy/self-host.md)");
     const from = values.from ?? fail("--from is required");
     const into = values.into ?? fail("--into is required");
-    const archive = await readFile(from);
-    // PGlite reports a damaged archive as a blank TypeError from inside its stream; check it here for a clear message.
-    try { gunzipSync(archive); } catch { fail(`${from} is not a complete backup (the gzip data is damaged or cut short)`); }
-    await restorePglite(into, new Blob([archive]));
-    console.log(`restored into ${into}; start the server with DATABASE_URL=pglite://${resolve(into)}`);
+    const blobsInto = values["blobs-into"];
+    const { attachments, hasAttachments } = await restoreBackup(from, into, blobsInto);
+    if (blobsInto !== undefined && !hasAttachments) console.error(`warning: this backup holds no attachments (it was made without BLOB_STORE=fs, or by 0.17.0); nothing was written to ${blobsInto}`);
+    const blobs = hasAttachments ? blobsInto : undefined;
+    console.log(`restored into ${into}${blobs === undefined ? "" : ` and ${attachments} attachment(s) into ${blobs}`}; start the server with DATABASE_URL=pglite://${resolve(into)}${blobs === undefined ? "" : ` and BLOB_DIR=${resolve(blobs)}`}`);
     return 0;
   }
   const url = process.env.DATABASE_URL;
@@ -211,8 +216,18 @@ async function main(argv: string[]): Promise<number> {
       case "backup": {
         const out = values.out ?? fail("--out is required");
         if (!isPglite(db)) fail("backup is for a PGlite server; back up PostgreSQL with pg_dump (see docs/deploy/self-host.md)");
-        const backup = await (db as PgliteDatabase).dump();
-        await writeSecretFile(out, Buffer.from(await backup.arrayBuffer() as ArrayBuffer));
+        const exists = (path: string) => access(path).then(() => true, () => false);
+        if (await exists(out)) fail(`${out} already exists; choose a new name`);
+        // Written under a temporary name and linked into place once whole and on disk: `out` never exists half written.
+        const partial = `${out}.partial`;
+        const handle = await open(partial, "wx", 0o600).catch((error: NodeJS.ErrnoException) => (error.code === "EEXIST" ? fail(`${partial} exists (an unfinished backup?); delete it or choose a new name`) : Promise.reject(error)));
+        try {
+          // `flush`: synced to disk before the stream closes the file.
+          await pipeline(await startBackup(db as PgliteDatabase, config.blobStore === "fs" ? config.blobDir : undefined, pkg.version), handle.createWriteStream({ flush: true }));
+          await link(partial, out).catch((error: NodeJS.ErrnoException) => (error.code === "EEXIST" ? fail(`${out} already exists; choose a new name`) : Promise.reject(error)));
+        } finally {
+          await unlink(partial).catch(() => undefined);
+        }
         console.log(`wrote ${out}`);
         return 0;
       }

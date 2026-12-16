@@ -6,7 +6,8 @@
 import { createHash } from "node:crypto";
 import { createServer, type AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AdminError, makeAdmin, removeAdmin } from "../src/admin.ts";
+import { request as httpRequest } from "node:http";
+import { AdminError, issueSetupLink, makeAdmin, removeAdmin } from "../src/admin.ts";
 import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
 import { startTestEnv, type TestEnv } from "./helpers.ts";
 import { startServer } from "../src/server.ts";
@@ -54,7 +55,7 @@ describe("migration 022 and the admin CLI helpers", () => {
   let env: TestEnv;
   const logLines: string[] = [];
   beforeAll(async () => {
-    env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, configure: (c) => void (c.logLevel = "info") });
+    env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, env: { ADMIN_PAGE: "off" }, configure: (c) => void (c.logLevel = "info") });
   });
   afterAll(() => env.close());
 
@@ -99,7 +100,7 @@ describe("migration 022 and the admin CLI helpers", () => {
     }
   });
 
-  it("ADMIN_PAGE off (the default): no setup link is made or logged, and /admin/setup is 404 like any unknown route", async () => {
+  it("ADMIN_PAGE=off: no setup link is made or logged, and /admin/setup is 404 like any unknown route", async () => {
     expect(env.config.adminPage).toBe(false);
     expect(logLines.join("\n")).not.toContain("/admin/setup");
     expect((await env.db.query("SELECT 1 FROM admin_setup_tokens")).rowCount).toBe(0);
@@ -340,7 +341,7 @@ describe("the setup link without PUBLIC_URL or sign-in providers", () => {
   let env: TestEnv;
   const logLines: string[] = [];
   beforeAll(async () => {
-    env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, env: { ADMIN_PAGE: "on" }, configure: (c) => void (c.logLevel = "info") });
+    env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, configure: (c) => void (c.logLevel = "info") }); // ADMIN_PAGE unset: on by default (rule 2)
   });
   afterAll(() => env.close());
 
@@ -357,5 +358,79 @@ describe("the setup link without PUBLIC_URL or sign-in providers", () => {
     expect((await post("http://evil.example:1234")).status).toBe(404);
     expect((await post(env.url)).status).toBe(200);
     expect(await adminsOf(env)).toEqual([user.userId]);
+  });
+});
+
+describe("the review of the backup PR (findings 8 and 9)", () => {
+  /** A plain request with any Host (fetch() cannot set one), as if the server were reached at that address. */
+  const raw = (url: string, host: string, method = "GET", body?: string) =>
+    new Promise<{ status: number; cookies: string[]; text: string }>((done, fail) => {
+      const req = httpRequest(url, { method, headers: { host, accept: "text/html", ...(body === undefined ? {} : { "content-type": "application/x-www-form-urlencoded", origin: `http://${host}` }) } }, (res) => {
+        let text = "";
+        res.on("data", (c: Buffer) => (text += c.toString()));
+        res.on("end", () => done({ status: res.statusCode ?? 0, cookies: res.headers["set-cookie"] ?? [], text }));
+      });
+      req.on("error", fail);
+      req.end(body);
+    });
+
+  it("8. the setup link has the admin page's transport rule: plain http only on loopback", async () => {
+    const env = await startTestEnv({ env: { ADMIN_PAGE: "on" } });
+    try {
+      await env.db.query("UPDATE users SET is_server_admin = false");
+      const token = (await issueSetupLink(env.db))!;
+      const ada = await env.user("Ada Lan");
+      const lan = await raw(`${env.url}/admin/setup/${token}`, "192.168.1.20:8080");
+      expect(lan.status).toBe(403);
+      expect(lan.text).toContain("needs HTTPS");
+      const post = await raw(`${env.url}/admin/setup`, "192.168.1.20:8080", "POST", new URLSearchParams({ setup: token, token: ada.token }).toString());
+      expect(post.status).toBe(403);
+      expect(await adminsOf(env)).toEqual([]);
+      // From this machine it works as before.
+      expect((await raw(`${env.url}/admin/setup/${token}`, "127.0.0.1:8080")).status).toBe(200);
+    } finally {
+      await env.close();
+    }
+  });
+
+  it("second pass 8. an https PUBLIC_URL counts only for requests addressed to it: http://<lan-ip>:8080 is refused", async () => {
+    const env = await startTestEnv({ env: { ADMIN_PAGE: "on", PUBLIC_URL } });
+    try {
+      await env.db.query("UPDATE users SET is_server_admin = false");
+      const token = (await issueSetupLink(env.db))!;
+      const lan = await raw(`${env.url}/admin/setup/${token}`, "192.168.1.20:8080");
+      expect(lan.status).toBe(403);
+      expect(lan.text).toContain("needs HTTPS");
+      expect((await raw(`${env.url}/admin`, "192.168.1.20:8080")).status).toBe(403);
+      // Addressed to PUBLIC_URL's host (a TLS proxy in front), or from this machine: as before.
+      expect((await raw(`${env.url}/admin/setup/${token}`, "API.thoth.test")).status).toBe(200);
+      expect((await raw(`${env.url}/admin`, "api.thoth.test")).status).toBe(200);
+      expect((await raw(`${env.url}/admin`, "127.0.0.1:8080")).status).toBe(200);
+    } finally {
+      await env.close();
+    }
+  });
+
+  it("9. starting an admin sign-in counts against the per-IP limit, like /auth/*", async () => {
+    const issuer = await startFakeIssuer();
+    const env = await startTestEnv({
+      env: { ADMIN_PAGE: "on", PUBLIC_URL, OIDC_GOOGLE_CLIENT_ID: issuer.clientId, OIDC_GOOGLE_CLIENT_SECRET: issuer.clientSecret, RATE_LIMIT_PER_IP: "3", RATE_LIMIT_WINDOW_SECONDS: "3600" },
+      configure: (c) => {
+        for (const p of c.signIn!.providers) if (p.kind === "oidc") p.issuer = issuer.url;
+      },
+    });
+    try {
+      const before = Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM auth_requests")).rows[0]!.n);
+      const statuses: number[] = [];
+      for (let i = 0; i < 5; i++) statuses.push((await fetch(`${env.url}/admin/sign-in?provider=google`, { redirect: "manual" })).status);
+      expect(statuses.slice(3)).toEqual([429, 429]);
+      expect(Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM auth_requests")).rows[0]!.n)).toBeLessThanOrEqual(before + 3);
+      // The setup link's start goes through the same counted start (a dead link is refused before it, with no row).
+      expect((await fetch(`${env.url}/admin/setup/thoth_setup_${"A".repeat(43)}/sign-in?provider=google`, { redirect: "manual" })).status).toBe(404);
+      expect(Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM auth_requests")).rows[0]!.n)).toBeLessThanOrEqual(before + 3);
+    } finally {
+      await env.close();
+      await issuer.close();
+    }
   });
 });
