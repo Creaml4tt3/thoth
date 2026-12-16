@@ -154,8 +154,10 @@ describe("the review of the backup PR (findings 8 and 9)", () => {
       expect(lan.status).toBe(403);
       expect(lan.text).toContain("needs HTTPS");
       expect((await raw(`${env.url}/admin`, "192.168.1.20:8080")).status).toBe(403);
-      // Addressed to PUBLIC_URL's host (a TLS proxy in front), or from this machine: as before.
-      expect((await raw(`${env.url}/admin/setup`, "API.thoth.test")).status).toBe(200);
+      // The setup page holds the code: a Host naming PUBLIC_URL is no proof of TLS without TRUST_PROXY (review I3); this
+      // machine still works. The admin page keeps ADR-0065 rule 5.
+      expect((await raw(`${env.url}/admin/setup`, "API.thoth.test")).status).toBe(403);
+      expect((await raw(`${env.url}/admin/setup`, "127.0.0.1:8080")).status).toBe(200);
       expect((await raw(`${env.url}/admin`, "api.thoth.test")).status).toBe(200);
       expect((await raw(`${env.url}/admin`, "127.0.0.1:8080")).status).toBe(200);
     } finally {

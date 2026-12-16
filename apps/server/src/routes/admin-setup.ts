@@ -2,14 +2,14 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { AdminError, bootstrapAdmin, liveSetupLink, NO_ADMIN } from "../admin.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../errors.ts";
-import { adminTransportAllowed, bodyOf, headerOf, sameOrigin } from "../http.ts";
+import { bodyOf, headerOf } from "../http.ts";
 import { INVITE_HEADERS } from "../invite/html.ts";
 import { MARK } from "../mark.ts";
 import { insertPasswordAccount } from "../password-accounts.ts";
 import { admitSetup, hashPassword, normalizeUsername, passwordProblem, ServerBusy } from "../password.ts";
 import { clientIp } from "../ratelimit.ts";
 import { escapeHtml as esc } from "../signin/html.ts";
-import { brokerOrigin, forgetPasswordListing, PASSWORD_PROVIDER, passwordTransportOk } from "../signin/origin.ts";
+import { brokerOrigin, credentialPageOrigin, exactOrigin, forgetPasswordListing, PASSWORD_PROVIDER, passwordTransportOk } from "../signin/origin.ts";
 import { AccountDisabled, SignUpRefused, type SignInBroker, type SignInHooks } from "../signin/routes.ts";
 
 /** ADR-0067 rule 20: two passwords at rule 14's limit, percent-encoded, fit; anything larger is 413 before parsing. */
@@ -53,11 +53,12 @@ export function registerAdminSetupPages(app: FastifyInstance, deps: Deps): Admin
   }
   const refused = (reply: FastifyReply) =>
     html(reply, 404, "This setup code does not work", "<p>The code may be mistyped, used or expired, or this server already has an admin. Restart the server for a new code (it is in the server log), or use <code>node src/cli.ts make-admin</code>.</p>");
-  /** ADR-0065 rule 5, as on the admin page: https, or plain http on this machine only. */
-  const needsHttps = (request: FastifyRequest, reply: FastifyReply) =>
-    adminTransportAllowed(request, config)
-      ? null
-      : html(reply, 403, "The setup page needs HTTPS here", "<p>Open it over HTTPS (set PUBLIC_URL to the https address, or TRUST_PROXY=true behind your TLS proxy), or from this machine at http://127.0.0.1.</p>");
+  /**
+   * ADR-0067 rule 4 for the whole page (review I3): proxied HTTPS (TRUST_PROXY and the proxy's X-Forwarded-Proto), or
+   * this machine at a loopback address with TRUST_PROXY off. An https PUBLIC_URL named in Host is no proof of TLS.
+   */
+  const needsHttps = (reply: FastifyReply) =>
+    html(reply, 403, "The setup page needs HTTPS here", "<p>Open it over HTTPS (behind your TLS proxy, with PUBLIC_URL set and TRUST_PROXY=true), or from this machine at http://127.0.0.1.</p>");
   const granted = (reply: FastifyReply, password: boolean) =>
     html(reply, 200, "You are now this server's admin", `<p class="invite-lede" role="status">This account is the server admin. The setup code no longer works.</p>
 <p><a class="button primary" href="/admin">${password ? "Sign in to the admin page" : "Open the admin page"}</a></p>`);
@@ -108,16 +109,16 @@ ${field("token", "Personal access token", "password", "off", undefined, "From no
   }
 
   app.get("/admin/setup", async (request, reply) => {
-    const refusedTransport = needsHttps(request, reply);
-    if (refusedTransport) return refusedTransport;
+    if (credentialPageOrigin(request, config) === undefined) return needsHttps(reply);
     if (!(await noAdmin())) return html(reply, 404, "This server already has an admin", '<p>Sign in on the <a href="/admin">admin page</a>. Lost access? Run <code>node src/cli.ts list-admins</code> and <code>reset-password</code> on the host.</p>');
     return setupPage(request, reply, 200);
   });
 
   app.post("/admin/setup", { bodyLimit: FORM_LIMIT }, async (request, reply) => {
-    const refusedTransport = needsHttps(request, reply);
-    if (refusedTransport) return refusedTransport;
-    if (!sameOrigin(request, config)) return refused(reply);
+    const origin = credentialPageOrigin(request, config);
+    if (origin === undefined) return needsHttps(reply);
+    // Exactly this origin on every method (rule 4): a missing or null Origin fails, Fetch Metadata is never enough.
+    if (!exactOrigin(request, origin)) return refused(reply);
     // Rule 11: every setup POST passes the budget before the code is looked up or any lock taken.
     const admitted = await admitSetup(db, clientIp(request.headers, request.socket.remoteAddress, config.trustProxy));
     if (!admitted.ok) return html(reply.header("retry-after", String(admitted.minutes * 60)), 429, "Too many tries", `<p>Too many setup attempts came from your network. Wait ${admitted.minutes} minute${admitted.minutes === 1 ? "" : "s"} and try again.</p>`);

@@ -406,6 +406,45 @@ describe("the setup page (ADMIN_PAGE=on)", () => {
     expect(await adminsOf(env)).toEqual([]);
   });
 
+  /** A raw request with any Host (fetch cannot set it). */
+  const raw = (method: string, headers: Record<string, string>, body?: string) =>
+    new Promise<{ status: number; text: string }>((done, fail) => {
+      const req = httpRequest(`${env.url}/admin/setup`, { method, headers }, (res) => {
+        let text = "";
+        res.on("data", (c: Buffer) => (text += c.toString()));
+        res.on("end", () => done({ status: res.statusCode ?? 0, text }));
+      });
+      req.on("error", fail);
+      req.end(body);
+    });
+
+  it("the page needs trusted TLS evidence: a Host naming the https PUBLIC_URL over plain HTTP gets the HTTPS page (review I3)", async () => {
+    const code = await freshCode();
+    // TRUST_PROXY is off here, so neither the Host nor an X-Forwarded-Proto header proves the browser used TLS.
+    for (const headers of [{ host: "api.thoth.test" }, { host: "api.thoth.test", "x-forwarded-proto": "https" }]) {
+      const page = await raw("GET", headers);
+      expect(page.status).toBe(403);
+      expect(page.text).toContain("needs HTTPS");
+      expect(page.text).not.toContain('name="code"');
+      const posted = await raw("POST", { ...headers, origin: PUBLIC_URL, "content-type": "application/x-www-form-urlencoded" }, new URLSearchParams({ code, method: "token", token: "x".repeat(40) }).toString());
+      expect(posted.status).toBe(403);
+    }
+    expect(await adminsOf(env)).toEqual([]);
+  });
+
+  it("every setup POST needs an exact Origin: the token path refuses a missing or null one, Fetch Metadata or not (review I3)", async () => {
+    const code = await freshCode();
+    const holder = await env.user("Token holder");
+    for (const headers of [{ origin: "null", "sec-fetch-site": "same-origin" }, { "sec-fetch-site": "same-origin" }, { origin: env.url }]) {
+      const res = await browser().post("/admin/setup", { code, method: "token", token: holder.token }, headers);
+      expect(res.text).toContain(REFUSED);
+    }
+    expect(await adminsOf(env)).toEqual([]);
+    // PUBLIC_URL's origin, as the browser sends it, still works.
+    expect((await browser().post("/admin/setup", { code, method: "token", token: holder.token })).status).toBe(200);
+    expect(await adminsOf(env)).toEqual([holder.userId]);
+  });
+
   it("maintenance removes setup codes used or expired more than a day ago", async () => {
     await freshCode();
     const { runMaintenance } = await import("../src/maintenance.ts");
@@ -434,6 +473,28 @@ describe("the setup page without PUBLIC_URL or sign-in providers", () => {
     expect((await b.post("/admin/setup", passwordForm(code!), { origin: "http://evil.example:1234" })).status).toBe(404);
     expect((await b.post("/admin/setup", passwordForm(code!))).status).toBe(200);
     expect((await env.db.query("SELECT 1 FROM password_credentials WHERE username = 'pat'")).rowCount).toBe(1);
+  });
+});
+
+describe("the setup page with password sign-in off (review I3)", () => {
+  let env: TestEnv;
+  const logLines: string[] = [];
+  beforeAll(async () => {
+    env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, env: { ADMIN_PAGE: "on", PASSWORD_SIGNIN: "off" }, configure: (c) => void (c.logLevel = "info") });
+  });
+  afterAll(() => env.close());
+
+  it("the token path still needs the exact Origin of the address the browser reached", async () => {
+    const code = CODE_LINE.exec(logLines.find((l) => CODE_LINE.test(l))!)![1]!;
+    const holder = await env.user("Token holder");
+    const b = new Browser(() => env, env.url);
+    expect((await b.get("/admin/setup")).text).toContain('name="code"');
+    for (const headers of [{ origin: "null", "sec-fetch-site": "same-origin" }, { "sec-fetch-site": "same-origin" }, { origin: "http://evil.example:1234" }]) {
+      expect((await b.post("/admin/setup", { code, method: "token", token: holder.token }, headers)).text).toContain(REFUSED);
+    }
+    expect(await adminsOf(env)).toEqual([]);
+    expect((await b.post("/admin/setup", { code, method: "token", token: holder.token })).status).toBe(200);
+    expect(await adminsOf(env)).toEqual([holder.userId]);
   });
 });
 
