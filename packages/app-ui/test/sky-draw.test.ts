@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { SKY, skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 import { en } from "../src/strings/en.ts";
 import { th as thai } from "../src/strings/th.ts";
@@ -816,5 +816,26 @@ describe("the far sky in stipple", () => {
       // The far sky, the dust tile, the Moon's face, and at night the stars' glows: nothing else.
       for (const w of sizes) expect([draw.DEEP_PX, 512, 256, 64]).toContain(w);
     }
+  });
+});
+
+describe("links as engraved strokes", () => {
+  it("stops a link 2 px short of each star", () => {
+    expect(trimSegment(0, 0, 100, 0, 3, 5)).toEqual([5, 0, 93, 0]);
+    expect(trimSegment(0, 0, 6, 0, 3, 3)).toBeNull();
+  });
+  it("dashes the current page's links that cross folders, not those within its folder", () => {
+    const a = { ...star("A/1.md", 2000, 0, 2), folder: "A" };
+    const b = { ...star("A/2.md", 2100, 50, 2), folder: "A" };
+    const c = { ...star("B/3.md", 1900, -80, 2), folder: "B" };
+    const links = [{ from: a.path, to: b.path }, { from: a.path, to: c.path }];
+    const scene = skyScene({ ...skyLayout([], [], 0), stars: [a, b, c] }, [], links, null, new Map());
+    const dashes = (current: string) => {
+      const rec = recorder();
+      paintSky(rec.ctx, scene, { x: 2000, y: 0, s: 0.5 }, { w: 800, h: 600, fit: 0.05 }, readSkyTheme(null), { hover: null, current, hoverFolder: null, intro: 1, now: 0 }, words);
+      return rec.calls.filter(([k]) => k === "setLineDash").map(([, x]) => (x[0] as number[]).join());
+    };
+    expect(dashes("A/1.md")).toContain("2,3");
+    expect(dashes("A/2.md")).not.toContain("2,3");
   });
 });

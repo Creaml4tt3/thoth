@@ -281,6 +281,14 @@ export function scrollBox(degree: number, sx: number, sy: number, s: number): { 
   const [w, h] = [CARD_W * sz * k, CARD_H * sz * k];
   return { x0: sx - w / 2 - 6 * k, y0: sy - h / 2 - 9.4 * k, x1: sx + w / 2 + 6 * k, y1: sy + h / 2 + 9.4 * k };
 }
+/** A link from a to b shortened to stop 2 px short of each star (radii ra, rb); null when nothing is left. */
+export function trimSegment(ax: number, ay: number, bx: number, by: number, ra: number, rb: number): [number, number, number, number] | null {
+  const d = Math.hypot(bx - ax, by - ay);
+  const [da, db] = [ra + 2, rb + 2];
+  if (d <= da + db) return null;
+  const [ux, uy] = [(bx - ax) / d, (by - ay) / d];
+  return [ax + ux * da, ay + uy * da, bx - ux * db, by - uy * db];
+}
 export const toScreen = (cam: SkyCamera, f: SkyFrame, x: number, y: number) => ({ x: (x - cam.x) * cam.s + f.w / 2, y: (y - cam.y) * cam.s + f.h / 2 });
 export const toWorld = (cam: SkyCamera, f: SkyFrame, sx: number, sy: number) => ({ x: (sx - f.w / 2) / cam.s + cam.x, y: (sy - f.h / 2) / cam.s + cam.y });
 
@@ -1119,18 +1127,23 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   // Constellation lines (links within a folder), traced outward from each page like a pen stroke during the intro.
   const current = st.current ? scene.byPath.get(st.current) : undefined;
   const constA = (1 - smooth(0.5, 0.9, s) * 0.6) * ph(0.1, 0.3);
+  // Each a hairline stopping 2 px short of the stars it joins (their drawn radii, the current page's at 1.5×).
+  const drawnR = (p: SkyStar) => starRadius(p.degree, s) * (p === current ? 1.5 : 1);
   if (scene.lines.length && constA > 0.01) {
     ctx.strokeStyle = th.line;
     ctx.globalAlpha = constA * (current ? 0.35 : 1);
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 0.7;
     ctx.beginPath();
-    if (wave >= BAND0) for (const [a, b] of scene.lines) (ctx.moveTo(X(a.x), Y(a.y)), ctx.lineTo(X(b.x), Y(b.y)));
-    else
-      for (const [a, b] of scene.lines) {
-        const [p, q] = a.rad < b.rad ? [a, b] : [b, a];
-        const u = clamp((wave - p.rad) / (q.rad - p.rad + 1), 0, 1);
-        if (u > 0) (ctx.moveTo(X(p.x), Y(p.y)), ctx.lineTo(X(lerp(p.x, q.x, u)), Y(lerp(p.y, q.y, u))));
-      }
+    for (const [a, b] of scene.lines) {
+      const [p, q] = a.rad < b.rad ? [a, b] : [b, a];
+      const u = wave >= BAND0 ? 1 : clamp((wave - p.rad) / (q.rad - p.rad + 1), 0, 1);
+      if (u <= 0) continue;
+      const seg = trimSegment(X(p.x), Y(p.y), X(q.x), Y(q.y), drawnR(p), drawnR(q));
+      if (!seg) continue;
+      const [x0, y0, x1, y1] = seg;
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(lerp(x0, x1, u), lerp(y0, y1, u));
+    }
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
@@ -1146,18 +1159,34 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     ctx.globalAlpha = 0.85;
     ctx.lineCap = "round";
     if (th.night) (ctx.shadowColor = th.accent), (ctx.shadowBlur = 8);
-    ctx.beginPath();
-    for (const n of linked) {
-      const c = ctrl(current, n);
-      ctx.moveTo(X(current.x), Y(current.y));
-      if (grow >= 1) ctx.quadraticCurveTo(X(c.x), Y(c.y), X(n.x), Y(n.y));
-      else
-        for (let k = 1; k <= 24; k++) {
-          const p = bez(current, c, n, (grow * k) / 24);
-          ctx.lineTo(X(p.x), Y(p.y));
-        }
+    // On screen, each curve's ends stopped 2 px short of its stars, along the curve's own direction there.
+    const short = (p: { x: number; y: number }, c: { x: number; y: number }, d: number) => {
+      const [dx, dy] = [c.x - p.x, c.y - p.y];
+      const l = Math.hypot(dx, dy) || 1;
+      return { x: p.x + (dx / l) * d, y: p.y + (dy / l) * d };
+    };
+    // Links within its folder solid, those to another folder dashed.
+    for (const across of [false, true]) {
+      if (!linked.some((n) => (n.folder !== current.folder) === across)) continue;
+      if (across) ctx.setLineDash([2, 3]);
+      ctx.beginPath();
+      for (const n of linked) {
+        if ((n.folder !== current.folder) !== across) continue;
+        const c = ctrl(current, n);
+        const [a, cc, b] = [{ x: X(current.x), y: Y(current.y) }, { x: X(c.x), y: Y(c.y) }, { x: X(n.x), y: Y(n.y) }];
+        if (Math.hypot(b.x - a.x, b.y - a.y) <= drawnR(current) + drawnR(n) + 4) continue;
+        const [p0, p1] = [short(a, cc, drawnR(current) + 2), short(b, cc, drawnR(n) + 2)];
+        ctx.moveTo(p0.x, p0.y);
+        if (grow >= 1) ctx.quadraticCurveTo(cc.x, cc.y, p1.x, p1.y);
+        else
+          for (let k = 1; k <= 24; k++) {
+            const p = bez(p0, cc, p1, (grow * k) / 24);
+            ctx.lineTo(p.x, p.y);
+          }
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
     if (motion && grow >= 1) {
       const spark = th.night ? glow("#FFB596") : null;
@@ -1209,30 +1238,29 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     }
     const m = motion.meteor;
     if (m) {
+      // An engraved streak, as in the 1833 Leonids plates: a tapered wedge in the target constellation's colour, fading
+      // to nothing behind its head; no glow.
       const u = clamp((t - m.t0) / METEOR_MS, 0, 1);
       const c = ctrl(m.a, m.b);
       const e = easeInOut(u);
-      ctx.lineCap = "round";
-      ctx.strokeStyle = th.night ? "#FFC9B0" : th.accent;
-      // At night a tapered trail and a glowing head; by day a 1 px line fading out over about 40 px (a glow or a
-      // wedge reads as a pin on paper).
-      const n = th.night ? 16 : 12;
-      const du = th.night ? 0.02 : 40 / Math.max(40, Math.hypot(X(m.a.x) - X(m.b.x), Y(m.a.y) - Y(m.b.y))) / n;
-      for (let k = 0; k < n; k++) {
-        const p0 = bez(m.a, c, m.b, Math.max(0, e - (k + 1) * du));
-        const p1 = bez(m.a, c, m.b, Math.max(0, e - k * du));
-        ctx.globalAlpha = (1 - k / n) * 0.9;
-        ctx.lineWidth = th.night ? 2.6 * (1 - k / n) + 0.4 : 1;
+      const du = 70 / Math.max(70, Math.hypot(X(m.a.x) - X(m.b.x), Y(m.a.y) - Y(m.b.y)));
+      const [hp, tp] = [bez(m.a, c, m.b, e), bez(m.a, c, m.b, Math.max(0, e - du))];
+      const [hx, hy, tx, ty] = [X(hp.x), Y(hp.y), X(tp.x), Y(tp.y)];
+      const l = Math.hypot(hx - tx, hy - ty);
+      if (l > 1) {
+        const [nx, ny] = [(-(hy - ty) / l) * 1.3, ((hx - tx) / l) * 1.3];
+        const tone = parseColor(th.star[scene.folderColor.get(m.b.folder) ?? "cream"] ?? th.ink) ?? [128, 128, 128];
+        const grd = ctx.createLinearGradient(tx, ty, hx, hy);
+        grd.addColorStop(0, rgba(tone, 0));
+        grd.addColorStop(1, rgba(tone, 0.9));
+        ctx.fillStyle = grd;
         ctx.beginPath();
-        ctx.moveTo(X(p0.x), Y(p0.y));
-        ctx.lineTo(X(p1.x), Y(p1.y));
-        ctx.stroke();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(hx + nx, hy + ny);
+        ctx.lineTo(hx - nx, hy - ny);
+        ctx.closePath();
+        ctx.fill();
       }
-      const p = bez(m.a, c, m.b, e);
-      ctx.globalAlpha = 1;
-      const head = th.night ? glow("#FFC49A") : null;
-      if (head) (ctx.globalCompositeOperation = "lighter"), ctx.drawImage(head, X(p.x) - 14, Y(p.y) - 14, 28, 28), (ctx.globalCompositeOperation = "source-over");
-      ctx.lineCap = "butt";
     }
   }
 
@@ -1408,7 +1436,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const la = p.degree >= 10 ? Math.max(hubA, labelA) : labelA;
       const forName = la > 0.02 && !dim(p);
       const flare = at === undefined || forName || named?.has(p.path) ? 0 : Math.max(0, 1 - (t - at) / FLARE_MS);
-      const r = starRadius(p.degree, s) * (1 + 0.8 * crest + 0.9 * flare);
+      const r = starRadius(p.degree, s) * (1 + 0.8 * crest);
       // A star under the lettering round the Moon fades with it: the caption stays readable.
       const under = cap && roomFromCaption(x, y, r) < r ? 1 - cap.ma : 1;
       const a = (1 - cardsA) * (dim(p) ? 0.2 : 1) * under;
@@ -1425,7 +1453,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       } else {
         const gl = th.night ? glow(tone) : null;
         if (gl) (ctx.globalAlpha = Math.min(1, a * (0.6 + crest + flare)) * (2 / 3)), ctx.drawImage(gl, x - r * 2.4, y - r * 2.4, r * 4.8, r * 4.8);
-        ctx.globalAlpha = a;
+        // A flare brightens the star a moment (no bloom).
+        ctx.globalAlpha = Math.min(1, a * (1 + 0.3 * flare));
         ctx.fillStyle = color;
         const cls = starClass(p.degree);
         const rot = (Math.PI / 4) * (hash01(p.path) < 0.5 ? 0 : 1);
@@ -1449,6 +1478,17 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
             ctx.lineTo(x + Math.cos(ang) * rd * 0.85, y + Math.sin(ang) * rd * 0.85);
           }
           ctx.stroke();
+        }
+        if (flare && at !== undefined) {
+          // A flare redraws the star's ink outline round it, once.
+          const sweep = clamp((t - at) / 400, 0, 1);
+          const per = 8 * rd * Math.sqrt(1 + 0.09 - 0.6 * Math.cos(Math.PI / 4));
+          ctx.lineWidth = 0.9;
+          ctx.strokeStyle = th.night ? "rgba(241,233,219,.8)" : "#1A1715";
+          ctx.setLineDash([per * sweep, per]);
+          fourPoint(ctx, x, y, rd + 1.5, rot);
+          ctx.stroke();
+          ctx.setLineDash([]);
         }
         if (cls === 5) {
           // A hub: a second contour round the star.
@@ -1666,15 +1706,16 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   if (motion?.ripple && !ambient) motion.ripple = null;
   const rp = motion?.ripple;
   if (rp) {
-    const k = (t - rp.at) / 900;
+    // A single hairline that runs out to 60 px and fades, so it never rests as a ring.
+    const k = (t - rp.at) / 500;
     const at = scene.byPath.get(rp.path);
     if (k >= 1 || !at) motion!.ripple = null;
     else if (k >= 0) {
       ctx.strokeStyle = th.accent;
       ctx.globalAlpha = (1 - k) * 0.8;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(X(at.x), Y(at.y), 10 + easeOut(k) * 120, 0, 7);
+      ctx.arc(X(at.x), Y(at.y), 10 + easeOut(k) * 50, 0, 7);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
