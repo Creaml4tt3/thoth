@@ -138,7 +138,9 @@ export interface SignInHooks {
 
 /** What the invite pages may ask of the broker. */
 export interface SignInBroker {
+  /** Upstream providers only; `served()` gives what this request is offered, `password` included (ADR-0067 rule 3). */
   providers: { id: string; name: string }[];
+  served(request: FastifyRequest): Promise<ServedSignIn | undefined>;
   /**
    * Starts a sign-in with `providerId` that returns to `inviteId` and sends the redirect (or an error page); false, with
    * nothing sent or stored, for an unknown provider. (A boolean, not the reply: a Fastify reply is a thenable.)
@@ -175,6 +177,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     bindingCookieName,
     cookieValue,
     clientRedirect,
+    noteFor: (clientId) => (clientId === INVITE_CLIENT ? "No account? Ask this server's admin for one." : undefined),
     async pageDone(request, reply, row, account) {
       if (row.client_id === INVITE_CLIENT && row.invite_id !== null && hooks.inviteSignedIn) return hooks.inviteSignedIn(request, reply, { ...account, inviteId: row.invite_id });
       if (row.client_id === ADMIN_SETUP_CLIENT && row.admin_setup_id !== null && hooks.adminSetupSignedIn) return hooks.adminSetupSignedIn(request, reply, { ...account, setupId: row.admin_setup_id });
@@ -430,7 +433,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
       const redirectUri = form.get("redirect_uri");
       if (code === undefined || redirectUri === undefined) return oauthError(reply, 400, "invalid_request", "code and redirect_uri are required");
       if (code.length > 512) return grantFailed(request, reply, client, grant, { ok: false, reason: "malformed code" });
-      const result = await redeemCode(db, config, { code, clientId: client, redirectUri, verifier: form.get("code_verifier") });
+      const result = await redeemCode(db, config, { code, clientId: client, redirectUri, verifier: form.get("code_verifier"), origin: originOf(request) });
       return result.ok ? grantReply(reply, client, result.tokens) : grantFailed(request, reply, client, grant, result);
     }
     if (grant === "refresh_token") {
@@ -442,7 +445,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
       } else refreshToken = form.get("refresh_token");
       if (refreshToken === undefined || refreshToken.length === 0) return oauthError(reply, 400, "invalid_request", "refresh_token is required");
       if (refreshToken.length > 512) return grantFailed(request, reply, client, grant, { ok: false, reason: "malformed refresh token" });
-      const result = await refreshSession(db, config, { refreshToken, clientId: client });
+      const result = await refreshSession(db, config, { refreshToken, clientId: client, origin: originOf(request) });
       return result.ok ? grantReply(reply, client, result.tokens) : grantFailed(request, reply, client, grant, result);
     }
     return oauthError(reply, 400, grant === undefined ? "invalid_request" : "unsupported_grant_type", grant === undefined ? "grant_type is required" : "grant_type must be authorization_code or refresh_token");
@@ -468,17 +471,18 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
   return {
     providers: config.providers.map((p) => ({ id: p.id, name: p.name })),
     startInvite: (reply, providerId, inviteId) => startPageSignIn(reply, providerId, INVITE_CLIENT, { inviteId }),
+    served: (request) => servedSignIn(request, deps),
     startAdminSetup: (reply, providerId, setupId) => startPageSignIn(reply, providerId, ADMIN_SETUP_CLIENT, { setupId }),
     startAdmin: (reply, providerId) => startPageSignIn(reply, providerId, ADMIN_CLIENT, {}),
   };
 
   /** A sign-in for a server page, marked with that page's client ID and the link it returns to. */
-  async function startPageSignIn(reply: FastifyReply, providerId: string, clientId: string, link: { inviteId?: string; setupId?: string; note?: string }): Promise<boolean> {
+  async function startPageSignIn(reply: FastifyReply, providerId: string, clientId: string, link: { inviteId?: string; setupId?: string }): Promise<boolean> {
     if (providerId === "password") {
       const served = await servedSignIn(reply.request, deps);
       if (served === undefined || !served.password) return false;
       // Form starts count in admitStart (rule 11), inside startForm.
-      await passwordFlow.startForm(reply.request, reply, served.origin, { clientId, redirectUri: "", codeChallenge: "", clientState: "", inviteId: link.inviteId ?? null, setupId: link.setupId ?? null, ...(link.note === undefined ? {} : { note: link.note }) });
+      await passwordFlow.startForm(reply.request, reply, served.origin, { clientId, redirectUri: "", codeChallenge: "", clientState: "", inviteId: link.inviteId ?? null, setupId: link.setupId ?? null });
       return true;
     }
     const provider = providers.get(providerId);

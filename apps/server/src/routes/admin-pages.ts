@@ -35,7 +35,7 @@ export interface AdminPages {
   /** The sign-in broker, once it is registered (absent on a server without sign-in providers). */
   useBroker(broker: SignInBroker | undefined): void;
   /** The broker's callback for a sign-in started here: an admin session for a server admin, 403 for anyone else. */
-  signedIn(request: FastifyRequest, reply: FastifyReply, account: { userId: string }): Promise<FastifyReply>;
+  signedIn(request: FastifyRequest, reply: FastifyReply, account: { userId: string; credentialVersion?: number }): Promise<FastifyReply>;
 }
 
 interface Session {
@@ -122,10 +122,16 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   }
 
   /** A server admin who is not disabled gets a session; anyone else the 403 page and nothing stored. */
-  async function openSession(request: FastifyRequest, reply: FastifyReply, userId: string, via: "token" | "provider", done: () => FastifyReply): Promise<FastifyReply> {
+  async function openSession(request: FastifyRequest, reply: FastifyReply, userId: string, via: "token" | "provider" | "password", done: () => FastifyReply, credentialVersion?: number): Promise<FastifyReply> {
     if (!cookiesAllowed(request)) return needsHttps(reply);
     const value = randomSecret();
     const opened = await db.tx(async (tx) => {
+      // ADR-0067 rule 13: a password sign-in's verified version, compared under the account row lock a reset takes.
+      if (credentialVersion !== undefined) {
+        await tx.query("SELECT 1 FROM users WHERE id = $1 FOR SHARE", [userId]);
+        const v = (await tx.query<{ v: number }>("SELECT version::int AS v FROM password_credentials WHERE user_id = $1", [userId])).rows[0]?.v;
+        if (v !== credentialVersion) return false;
+      }
       const { rowCount } = await tx.query(
         `INSERT INTO admin_sessions (session_hash, user_id, expires_at)
          SELECT $1, id, now() + make_interval(secs => $3) FROM users WHERE id = $2 AND is_server_admin AND disabled_at IS NULL AND deleted_at IS NULL`,
@@ -543,7 +549,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
       broker = next;
     },
     signedIn(request, reply, account) {
-      return openSession(request, reply, account.userId, "provider", () => html(reply, 200, signedInPage()));
+      return account.credentialVersion === undefined ? openSession(request, reply, account.userId, "provider", () => html(reply, 200, signedInPage())) : openSession(request, reply, account.userId, "password", () => html(reply, 200, signedInPage()), account.credentialVersion);
     },
   };
 }

@@ -1,0 +1,162 @@
+/**
+ * ADR-0067 rule 13 (credential versions, serialized on the account row) and rule 23 (invite pages with a password).
+ * Each race holds the account row as a reset does (FOR UPDATE, then a raised version) while the other step waits on it.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { endAccountSessions } from "../src/password-accounts.ts";
+import { sha256Hex } from "../src/signin/secrets.ts";
+import { TEST_DB, startTestEnv, windowRoom, type TestEnv } from "./helpers.ts";
+import { GOOD, HOST, NEW, ORIGIN, changeStep, codeFrom, passwordUser, postForm, redeem, signIn, startFlow, stateOf, waitForLockWaiters, type Flow } from "./password-support.ts";
+
+const pg = TEST_DB === "postgres";
+
+/** A reset holding the account row: FOR UPDATE, version raised, sessions ended; commits on `commit()`. */
+async function heldReset(env: TestEnv, userId: string): Promise<{ commit(): Promise<void> }> {
+  let go!: () => void;
+  const released = new Promise<void>((r) => (go = r));
+  let ready!: () => void;
+  const isReady = new Promise<void>((r) => (ready = r));
+  const done = env.db.tx(async (tx) => {
+    await tx.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [userId]);
+    await tx.query("UPDATE password_credentials SET version = version + 1, must_change = true WHERE user_id = $1", [userId]);
+    await endAccountSessions(tx, userId, "password_reset");
+    ready();
+    await released;
+  });
+  await isReady;
+  return {
+    async commit() {
+      go();
+      await done;
+    },
+  };
+}
+
+const cookieFrom = (headers: Record<string, unknown>, name: string) => ([] as string[]).concat((headers["set-cookie"] as string | string[] | undefined) ?? []).find((c) => c.startsWith(`${name}=`))?.split(";")[0];
+
+describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
+  let env: TestEnv;
+  let owner: Awaited<ReturnType<TestEnv["user"]>>;
+  let ws: string;
+  beforeAll(async () => {
+    env = await startTestEnv({ env: { PASSWORD_SIGNIN: "on" } });
+    owner = await env.user("Owner");
+    ws = await env.workspace("Team", { members: { [owner.userId]: "owner" } });
+  });
+  afterAll(() => env.close());
+  beforeEach(() => windowRoom(env.db, 900, 60));
+
+  const get = (url: string, cookie?: string) => env.server.app.inject({ method: "GET", url, headers: { host: HOST, ...(cookie ? { cookie } : {}) }, remoteAddress: "10.88.0.1" });
+
+  /** An invite link, its page's password start, and the form flow it returns. */
+  async function inviteFlow(): Promise<{ token: string; flow: Flow; html: string }> {
+    const res = await env.api(owner, "POST", `/workspaces/${ws}/invite-links`, { json: { role: "editor" } });
+    expect(res.status).toBe(201);
+    const token = res.json.token as string;
+    const pageHtml = (await get(`/i/${token}`)).body;
+    expect(pageHtml).toContain(`/i/${token}/sign-in?provider=password`);
+    const start = await get(`/i/${token}/sign-in?provider=password`);
+    expect(start.statusCode).toBe(200);
+    expect(start.headers["referrer-policy"]).toBe("same-origin");
+    expect(start.headers["content-security-policy"]).toContain("form-action 'self';");
+    return { token, flow: { state: stateOf(start.body)!, cookie: cookieFrom(start.headers, "thoth_signin")!, verifier: "", status: start.statusCode, html: start.body, headers: start.headers }, html: start.body };
+  }
+
+  /** Signs in on the invite's form and follows the ticket to the join form; returns its CSRF value and the ticket cookie. */
+  async function toJoinForm(flow: Flow, username: string, password: string) {
+    const posted = await signIn(env, flow, username, password);
+    expect(posted.status, posted.html.slice(0, 300)).toBe(302);
+    expect(posted.location).toBe(`${ORIGIN}/i/accept`);
+    const ticket = cookieFrom(posted.headers, "thoth_join")!;
+    const ready = await get("/i/accept", ticket);
+    const csrf = /name="csrf" value="([^"]+)"/.exec(ready.body)?.[1];
+    expect(csrf).toBeDefined();
+    return { ticket, csrf: csrf! };
+  }
+  const join = (ticket: string, csrf: string) => postForm(env, "/i/accept", { csrf }, { cookie: ticket });
+  const member = async (userId: string) => (await env.db.query("SELECT 1 FROM memberships WHERE workspace_id = $1 AND user_id = $2", [ws, userId])).rowCount;
+
+  it("a password user joins from an invite page; the form always says to ask the admin", async () => {
+    const user = await passwordUser(env, "ivy");
+    const { flow, html } = await inviteFlow();
+    expect(html).toContain("No account? Ask this server&#39;s admin for one");
+    const wrong = await signIn(env, flow, "no-such-person", GOOD);
+    expect(wrong.html).toContain("No account? Ask this server&#39;s admin for one");
+    const again = await signIn(env, flow, "ivy", "not the right passphrase");
+    expect(again.html).toContain("No account? Ask this server&#39;s admin for one");
+    const { ticket, csrf } = await toJoinForm(flow, "ivy", GOOD);
+    expect((await env.db.query<{ v: number }>("SELECT credential_version::int AS v FROM invite_tickets WHERE user_id = $1", [user.userId])).rows[0]!.v).toBe(1);
+    expect((await join(ticket, csrf)).status).toBe(200);
+    expect(await member(user.userId)).toBe(1);
+  });
+
+  it("including after the change step", async () => {
+    const user = await passwordUser(env, "jake", GOOD, { mustChange: true, tempExpiresInSeconds: 3600 });
+    const { flow } = await inviteFlow();
+    expect((await signIn(env, flow, "jake", GOOD)).html).toContain("Choose a new password");
+    const changed = await changeStep(env, flow, NEW);
+    expect(changed.status).toBe(302);
+    const ticket = cookieFrom(changed.headers, "thoth_join")!;
+    const csrf = /name="csrf" value="([^"]+)"/.exec((await get("/i/accept", ticket)).body)![1]!;
+    expect((await join(ticket, csrf)).status).toBe(200);
+    expect(await member(user.userId)).toBe(1);
+  });
+
+  it("invite pages offer sign-in only at a loopback origin without PUBLIC_URL", async () => {
+    const res = await env.api(owner, "POST", `/workspaces/${ws}/invite-links`, { json: { role: "viewer" } });
+    const lan = await env.server.app.inject({ method: "GET", url: `/i/${res.json.token}`, headers: { host: "192.168.1.5:8080" } });
+    expect(lan.statusCode).toBe(200);
+    expect(lan.body).not.toContain("sign-in?provider=");
+    expect((await env.server.app.inject({ method: "GET", url: `/i/${res.json.token}/sign-in?provider=password`, headers: { host: "192.168.1.5:8080" } })).statusCode).toBe(404);
+  });
+
+  it.runIf(pg)("reset races code redemption: a reset that commits first makes the redemption refuse", async () => {
+    const user = await passwordUser(env, "kim");
+    const flow = await startFlow(env);
+    const code = codeFrom(await signIn(env, flow, "kim", GOOD));
+    const reset = await heldReset(env, user.userId);
+    const pending = redeem(env, code, flow.verifier);
+    await waitForLockWaiters(env, 1);
+    await reset.commit();
+    expect((await pending).status).toBe(400);
+    expect((await env.db.query("SELECT 1 FROM sessions WHERE user_id = $1", [user.userId])).rowCount).toBe(0);
+  });
+
+  it("reset races code redemption: a reset that commits after ends the session the redemption made", async () => {
+    const user = await passwordUser(env, "lea");
+    const flow = await startFlow(env);
+    const code = codeFrom(await signIn(env, flow, "lea", GOOD));
+    expect((await redeem(env, code, flow.verifier)).status).toBe(200);
+    await (await heldReset(env, user.userId)).commit();
+    expect((await env.db.query("SELECT 1 FROM sessions WHERE user_id = $1 AND revoked_at IS NULL", [user.userId])).rowCount).toBe(0);
+  });
+
+  it.runIf(pg)("reset races invite join: a reset that commits first makes the join refuse", async () => {
+    const user = await passwordUser(env, "max");
+    const { flow } = await inviteFlow();
+    const { ticket, csrf } = await toJoinForm(flow, "max", GOOD);
+    const reset = await heldReset(env, user.userId);
+    const pending = join(ticket, csrf);
+    await waitForLockWaiters(env, 1);
+    await reset.commit();
+    expect((await pending).status).toBe(404);
+    expect(await member(user.userId)).toBe(0);
+    // The ticket was not burnt by the refusal, but it no longer works.
+    expect((await env.db.query("SELECT 1 FROM invite_tickets WHERE ticket_hash = $1 AND used_at IS NULL", [sha256Hex(ticket.split("=")[1]!)])).rowCount).toBe(1);
+  });
+
+  it.runIf(pg)("reset races admin session creation: a reset that commits first refuses the admin sign-in", async () => {
+    const admin = await passwordUser(env, "nora");
+    await env.db.query("UPDATE users SET is_server_admin = true WHERE id = $1", [admin.userId]);
+    const start = await env.server.app.inject({ method: "GET", url: "/admin/sign-in?provider=password", headers: { host: HOST }, remoteAddress: "10.88.0.1" });
+    expect(start.statusCode, start.body.slice(0, 300)).toBe(200);
+    const flow = { state: stateOf(start.body)!, cookie: cookieFrom(start.headers, "thoth_signin")!, verifier: "", status: 200, html: start.body, headers: start.headers };
+    const reset = await heldReset(env, admin.userId);
+    const pending = signIn(env, flow, "nora", GOOD);
+    await waitForLockWaiters(env, 1);
+    await reset.commit();
+    const res = await pending;
+    expect(cookieFrom(res.headers, "thoth_admin")).toBeUndefined();
+    expect((await env.db.query("SELECT 1 FROM admin_sessions WHERE user_id = $1", [admin.userId])).rowCount).toBe(0);
+  });
+});

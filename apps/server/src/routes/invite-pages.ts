@@ -6,6 +6,7 @@ import { bodyOf, headerOf } from "../http.ts";
 import { FORM_REFERRER_POLICY, INVITE_HEADERS, WORDS, donePage, invitePage, langOf, messagePage, readyPage, type Lang } from "../invite/html.ts";
 import { acceptInviteIn, activeInviteById, memberRole, resolveInvite } from "../invites.ts";
 import { clientIp, hit } from "../ratelimit.ts";
+import { brokerOrigin } from "../signin/origin.ts";
 import { cookieValue, type SignInBroker } from "../signin/routes.ts";
 
 /** How long a browser that signed in from an invite page may take to send the join form. */
@@ -26,7 +27,7 @@ export interface InvitePages {
   /** The sign-in broker, once it is registered (absent on a server without sign-in providers). */
   useBroker(broker: SignInBroker | undefined): void;
   /** The broker's callback for a sign-in started here: give this browser a join ticket and send it to the form. */
-  signedIn(request: FastifyRequest, reply: FastifyReply, account: { userId: string; inviteId: string }): Promise<FastifyReply>;
+  signedIn(request: FastifyRequest, reply: FastifyReply, account: { userId: string; inviteId: string; credentialVersion?: number }): Promise<FastifyReply>;
 }
 
 /**
@@ -45,9 +46,11 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
   const signIn = config.signIn;
   // The web client lives where its sign-in returns to: `<origin><base path>callback`.
   const webClient = signIn?.webRedirectUris[0] ? new URL(".", signIn.webRedirectUris[0]).toString() : null;
-  const secure = signIn?.publicUrl?.startsWith("https:") ?? false;
-  const ticketCookie = secure ? "__Host-thoth_join" : "thoth_join";
-  const cookie = (value: string, maxAge: number) => `${ticketCookie}=${value}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
+  // ADR-0067 rule 3: the origin, and so the ticket cookie's `Secure` flag, come from brokerOrigin() per request.
+  const originOf = (request: FastifyRequest) => brokerOrigin(request, config);
+  const secure = (origin: string | undefined) => origin?.startsWith("https:") ?? false;
+  const ticketCookieOf = (origin: string | undefined) => (secure(origin) ? "__Host-thoth_join" : "thoth_join");
+  const cookie = (origin: string | undefined, value: string, maxAge: number) => `${ticketCookieOf(origin)}=${value}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure(origin) ? "; Secure" : ""}`;
   let broker: SignInBroker | undefined;
 
   const lang = (request: FastifyRequest): Lang => langOf(headerOf(request, "accept-language"));
@@ -76,7 +79,7 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
 
   /** The live, unused ticket the browser's cookie names, with the account it signed in as. */
   async function ticketOf(request: FastifyRequest): Promise<{ value: string; userId: string; inviteId: string; account: string } | null> {
-    const value = cookieValue(headerOf(request, "cookie"), ticketCookie);
+    const value = cookieValue(headerOf(request, "cookie"), ticketCookieOf(originOf(request)));
     if (value === undefined) return null;
     const { rows } = await db.query<{ user_id: string; invite_id: string; display_name: string }>(
       `SELECT t.user_id, t.invite_id, u.display_name FROM invite_tickets t JOIN users u ON u.id = t.user_id
@@ -87,12 +90,12 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
     return row ? { value, userId: row.user_id, inviteId: row.invite_id, account: row.display_name } : null;
   }
 
-  const serverName = () => signIn?.publicUrl ?? config.publicUrl ?? "";
+  const serverName = (request: FastifyRequest) => signIn?.publicUrl ?? config.publicUrl ?? originOf(request) ?? "";
 
   // ------------------------------------------------------------------ the join form (after sign-in)
 
   app.get("/i/accept", async (request, reply) => {
-    if (!enabled() || signIn === undefined) return notFound(request, reply);
+    if (!enabled() || originOf(request) === undefined) return notFound(request, reply);
     const refused = await limited(request, reply, "open");
     if (refused) return refused;
     const ticket = await ticketOf(request);
@@ -100,12 +103,13 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
     if (!ticket || !invite) return notFound(request, reply);
     const l = lang(request);
     const role = await memberRole(db, invite.workspaceId, ticket.userId);
-    if (role) return html(reply, 200, donePage(l, { workspace: invite.workspaceName, role, joined: false, webClient, server: serverName() }));
+    if (role) return html(reply, 200, donePage(l, { workspace: invite.workspaceName, role, joined: false, webClient, server: serverName(request) }));
     return html(reply, 200, readyPage(l, { workspace: invite.workspaceName, role: invite.role, account: ticket.account, csrf: csrfFor(ticket.value) }), { "referrer-policy": FORM_REFERRER_POLICY });
   });
 
   app.post("/i/accept", async (request, reply) => {
-    if (!enabled() || signIn === undefined) return notFound(request, reply);
+    const here = originOf(request);
+    if (!enabled() || here === undefined) return notFound(request, reply);
     const refused = await limited(request, reply, "accept");
     if (refused) return refused;
     const ticket = await ticketOf(request);
@@ -117,7 +121,7 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
     // from the cookie. "From this origin": `Origin` names it, or (a browser that sends `Origin: null`) the browser's own
     // Fetch Metadata says so; a page on another site can set neither.
     const origin = headerOf(request, "origin");
-    const fromHere = origin === signIn.publicUrl || ((origin === undefined || origin === "null") && headerOf(request, "sec-fetch-site") === "same-origin");
+    const fromHere = origin === here || ((origin === undefined || origin === "null") && headerOf(request, "sec-fetch-site") === "same-origin");
     if (!fromHere) return stale();
     const type = (headerOf(request, "content-type") ?? "").split(";")[0]!.trim().toLowerCase();
     const body = bodyOf(request);
@@ -132,14 +136,23 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
       const accepted = await db.tx(async (tx) => {
         // Single use: the ticket row is locked and burnt in the same transaction as the join (a refusal keeps it).
         // The account is re-checked under the ticket's lock: disabled since the form was shown, it does not join.
+        // ADR-0067 rule 13: then the account row (FOR SHARE, as a reset takes it FOR UPDATE), and a password sign-in's
+        // credential version: a reset or change that committed first refuses the join.
         const live = await tx.query("SELECT 1 FROM invite_tickets t JOIN users u ON u.id = t.user_id WHERE t.ticket_hash = $1 AND t.used_at IS NULL AND t.expires_at > now() AND u.disabled_at IS NULL FOR UPDATE OF t", [sha256Hex(ticket.value)]);
         if (live.rowCount === 0) throw new ApiError("not_found", "no such invite");
+        await tx.query("SELECT 1 FROM users WHERE id = $1 FOR SHARE", [ticket.userId]);
+        const current = await tx.query(
+          `SELECT 1 FROM invite_tickets t JOIN users u ON u.id = t.user_id LEFT JOIN password_credentials p ON p.user_id = t.user_id
+            WHERE t.ticket_hash = $1 AND u.disabled_at IS NULL AND (t.credential_version IS NULL OR t.credential_version = p.version)`,
+          [sha256Hex(ticket.value)],
+        );
+        if (current.rowCount === 0) throw new ApiError("not_found", "no such invite");
         const result = await acceptInviteIn(tx, ticket.inviteId, ticket.userId, config);
         await tx.query("UPDATE invite_tickets SET used_at = now() WHERE ticket_hash = $1", [sha256Hex(ticket.value)]);
         return result;
       });
-      reply.header("set-cookie", cookie("", 0));
-      return html(reply, 200, donePage(l, { workspace: accepted.name, role: accepted.role, joined: accepted.joined, webClient, server: serverName() }));
+      reply.header("set-cookie", cookie(here, "", 0));
+      return html(reply, 200, donePage(l, { workspace: accepted.name, role: accepted.role, joined: accepted.joined, webClient, server: serverName(request) }));
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       if (error.code === "quota_exceeded") {
@@ -158,7 +171,7 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
     if (refused) return refused;
     const invite = await resolveInvite(db, request.params.token);
     if (!invite) return notFound(request, reply);
-    const providers = broker?.providers ?? [];
+    const providers = (await broker?.served(request))?.providers ?? [];
     const token = encodeURIComponent(request.params.token);
     return html(
       reply,
@@ -173,7 +186,7 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
   });
 
   app.get<{ Params: { token: string }; Querystring: Record<string, string | string[] | undefined> }>("/i/:token/sign-in", async (request, reply) => {
-    if (!enabled() || broker === undefined) return notFound(request, reply);
+    if (!enabled() || broker === undefined || originOf(request) === undefined) return notFound(request, reply);
     const refused = await limited(request, reply, "open");
     if (refused) return refused;
     const provider = request.query.provider;
@@ -190,12 +203,13 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
     useBroker(next) {
       broker = next;
     },
-    async signedIn(_request, reply, account) {
+    async signedIn(request, reply, account) {
+      const origin = originOf(request);
       const value = randomBytes(32).toString("base64url");
-      await db.query("INSERT INTO invite_tickets (ticket_hash, invite_id, user_id, expires_at) VALUES ($1, $2, $3, now() + make_interval(secs => $4))", [sha256Hex(value), account.inviteId, account.userId, TICKET_TTL_SECONDS]);
-      reply.header("set-cookie", cookie(value, TICKET_TTL_SECONDS));
+      await db.query("INSERT INTO invite_tickets (ticket_hash, invite_id, user_id, credential_version, expires_at) VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))", [sha256Hex(value), account.inviteId, account.userId, account.credentialVersion ?? null, TICKET_TTL_SECONDS]);
+      reply.header("set-cookie", cookie(origin, value, TICKET_TTL_SECONDS));
       reply.header("referrer-policy", "no-referrer");
-      reply.header("location", `${signIn!.publicUrl}/i/accept`);
+      reply.header("location", `${origin}/i/accept`);
       return reply.code(302).send();
     },
   };

@@ -3,6 +3,7 @@ import type { Database, Queryable, Tx } from "../db.ts";
 import { audit } from "../http.ts";
 import { opaqueId } from "../ids.ts";
 import type { ClientId } from "./clients.ts";
+import { originMatches } from "./origin.ts";
 import { ACCESS_TOKEN_PREFIX, REFRESH_TOKEN_PREFIX, pkceMatches, randomSecret, sha256Hex } from "./secrets.ts";
 
 /** What a successful grant hands back. `refreshToken` goes to the body (desktop) or a cookie (web), never both. */
@@ -76,14 +77,16 @@ export async function issueCode(q: Queryable, input: { userId: string; clientId:
  * `grant_type=authorization_code`. The code row is locked and burned on every attempt, success or not. A code that
  * was already used is a replay: the session its first use created is revoked (RFC 6749 section 4.1.2).
  */
-export async function redeemCode(db: Database, config: SignInConfig, input: { code: string; clientId: ClientId; redirectUri: string; verifier: string | undefined }): Promise<GrantResult> {
+export async function redeemCode(db: Database, config: SignInConfig, input: { code: string; clientId: ClientId; redirectUri: string; verifier: string | undefined; origin: string }): Promise<GrantResult> {
   return db.tx(async (tx) => {
-    const { rows } = await tx.query<{ user_id: string; client_id: string; redirect_uri: string; code_challenge: string; provider: string; used: boolean; live: boolean; session_id: string | null }>(
-      "SELECT user_id, client_id, redirect_uri, code_challenge, provider, used_at IS NOT NULL AS used, expires_at > now() AS live, session_id FROM auth_codes WHERE code_hash = $1 FOR UPDATE",
+    const { rows } = await tx.query<{ user_id: string; client_id: string; redirect_uri: string; code_challenge: string; provider: string; used: boolean; live: boolean; session_id: string | null; origin: string | null; credential_version: number | null }>(
+      "SELECT user_id, client_id, redirect_uri, code_challenge, provider, used_at IS NOT NULL AS used, expires_at > now() AS live, session_id, origin, credential_version::int AS credential_version FROM auth_codes WHERE code_hash = $1 FOR UPDATE",
       [sha256Hex(input.code)],
     );
     const code = rows[0];
     if (!code) return { ok: false, reason: "unknown code" };
+    // ADR-0067 rule 3: first, before anything changes. A code at the wrong origin is neither used nor burned nor a replay.
+    if (!originMatches(code.origin, input.origin, { signIn: config })) return { ok: false, reason: "origin mismatch" };
     if (code.used) {
       if (code.session_id !== null) await revokeSession(tx, code.session_id, "code_replay");
       await audit(tx, { actorId: code.user_id, action: "auth.code_replay", detail: { clientId: code.client_id, ...(code.session_id ? { sessionId: code.session_id } : {}) } });
@@ -96,9 +99,14 @@ export async function redeemCode(db: Database, config: SignInConfig, input: { co
     if (!pkceMatches(input.verifier, code.code_challenge)) return { ok: false, reason: "PKCE mismatch" };
     // Disabled after the code was issued (ADR-0065 rule 6.2): no session. Locked, so a disable at the same moment waits.
     if (!(await activeAccount(tx, code.user_id))) return { ok: false, reason: "account disabled" };
+    // ADR-0067 rule 13: a reset or change since the code was issued (the account row is locked above, as they lock it).
+    if (code.provider === "password") {
+      const version = (await tx.query<{ v: number }>("SELECT version::int AS v FROM password_credentials WHERE user_id = $1", [code.user_id])).rows[0]?.v;
+      if (version === undefined || version !== code.credential_version) return { ok: false, reason: "credential changed" };
+    }
 
     const sessionId = opaqueId("ses");
-    await tx.query("INSERT INTO sessions (id, user_id, client_id, provider, expires_at) VALUES ($1, $2, $3, $4, now() + make_interval(days => $5))", [sessionId, code.user_id, code.client_id, code.provider, config.sessionMaxDays]);
+    await tx.query("INSERT INTO sessions (id, user_id, client_id, provider, origin, expires_at) VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6))", [sessionId, code.user_id, code.client_id, code.provider, code.origin, config.sessionMaxDays]);
     await tx.query("UPDATE auth_codes SET session_id = $2 WHERE code_hash = $1", [sha256Hex(input.code), sessionId]);
     const tokens = await issueTokens(tx, config, { id: sessionId, userId: code.user_id, clientId: code.client_id });
     await touchUser(tx, code.user_id);
@@ -112,13 +120,15 @@ export async function redeemCode(db: Database, config: SignInConfig, input: { co
  * the whole session (every refresh and access token of the family) is revoked and `auth.refresh_reuse` audited.
  * Two refreshes racing with one token therefore revoke the session; clients refresh one at a time.
  */
-export async function refreshSession(db: Database, config: SignInConfig, input: { refreshToken: string; clientId: ClientId }): Promise<GrantResult> {
+export async function refreshSession(db: Database, config: SignInConfig, input: { refreshToken: string; clientId: ClientId; origin: string }): Promise<GrantResult> {
   return db.tx(async (tx) => {
     const hash = sha256Hex(input.refreshToken);
     // The account's row first, as disabling it does (user, then its sessions): the two never wait on each other in a
     // circle. Unlocked lookup of whose token it is; everything is re-read under the locks below.
-    const owner = (await tx.query<{ user_id: string }>("SELECT s.user_id FROM refresh_tokens r JOIN sessions s ON s.id = r.session_id WHERE r.token_hash = $1", [hash])).rows[0];
+    const owner = (await tx.query<{ user_id: string; origin: string | null }>("SELECT s.user_id, s.origin FROM refresh_tokens r JOIN sessions s ON s.id = r.session_id WHERE r.token_hash = $1", [hash])).rows[0];
     if (!owner) return { ok: false, reason: "unknown refresh token" };
+    // ADR-0067 rule 3: first, before rotation or reuse detection. A session's origin never changes, so no lock is needed.
+    if (!originMatches(owner.origin, input.origin, { signIn: config })) return { ok: false, reason: "origin mismatch" };
     const active = await activeAccount(tx, owner.user_id);
     const { rows } = await tx.query<{ session_id: string; user_id: string; client_id: string; used: boolean; token_live: boolean; session_live: boolean }>(
       `SELECT r.session_id, s.user_id, s.client_id, r.used_at IS NOT NULL AS used, r.expires_at > now() AS token_live,

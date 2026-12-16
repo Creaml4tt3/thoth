@@ -35,6 +35,8 @@ export interface PasswordFlowContext {
   bindingCookieName(origin: string): string;
   cookieValue(header: string | undefined, name: string): string | undefined;
   clientRedirect(redirectUri: string, params: Record<string, string | undefined>): string;
+  /** Fixed text under the form for a page client (the invite page's "ask the admin"), shown on every render. */
+  noteFor(clientId: string): string | undefined;
   /** Finishes a page client's sign-in through its hook (invite, admin, setup), or answers expired without one. */
   pageDone(request: FastifyRequest, reply: FastifyReply, row: { client_id: string; invite_id: string | null; admin_setup_id: string | null }, account: { userId: string; credentialVersion: number }): Promise<FastifyReply>;
 }
@@ -46,8 +48,6 @@ export interface FormStart {
   clientState: string;
   inviteId?: string | null;
   setupId?: string | null;
-  /** Fixed text under the form (the invite page's "ask the admin"). */
-  note?: string;
 }
 
 interface PwRequest {
@@ -211,7 +211,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
       [sha256Hex(state), sha256Hex(binding), start.clientId, start.redirectUri, start.codeChallenge, start.clientState, start.inviteId ?? null, start.setupId ?? null, storedOrigin(origin, config), AUTH_REQUEST_TTL_SECONDS],
     );
     reply.header("set-cookie", ctx.bindingCookie(origin, binding, AUTH_REQUEST_TTL_SECONDS));
-    return sendCredentialPage(reply, 200, passwordFormPage({ state, ...(start.note === undefined ? {} : { note: start.note }) }), formActionOf({ client_id: start.clientId, redirect_uri: start.redirectUri }));
+    return sendCredentialPage(reply, 200, passwordFormPage({ state, note: ctx.noteFor(start.clientId) }), formActionOf({ client_id: start.clientId, redirect_uri: start.redirectUri }));
   }
 
   // ---- POST /auth/password ----------------------------------------------------------------------------------------
@@ -255,7 +255,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
         return expired(reply, now ?? null);
       }
       if (attempts >= MAX_ATTEMPTS) return expired(reply, row);
-      return sendCredentialPage(reply, 400, passwordFormPage({ state, error: WRONG }), formAction);
+      return sendCredentialPage(reply, 400, passwordFormPage({ state, error: WRONG, note: ctx.noteFor(row.client_id) }), formAction);
     }
 
     const account = credential!;

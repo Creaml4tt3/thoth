@@ -7,7 +7,9 @@ import type { FastifyRequest } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeAdmin } from "../src/admin.ts";
 import { exactOrigin, loopbackOrigin } from "../src/signin/origin.ts";
+import { REFRESH_TOKEN_PREFIX, randomSecret, sha256Hex } from "../src/signin/secrets.ts";
 import { startTestEnv, type TestEnv } from "./helpers.ts";
+import { GOOD, REDIRECT, codeFrom, passwordUser, signIn, startFlow } from "./password-support.ts";
 
 const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const authorize = `/auth/authorize?${new URLSearchParams({ response_type: "code", client_id: "thoth-desktop", redirect_uri: "http://127.0.0.1:53682/callback", code_challenge: CHALLENGE, code_challenge_method: "S256", state: "s1", provider: "password" })}`;
@@ -123,5 +125,87 @@ describe("loopbackOrigin and exactOrigin", () => {
     expect(exactOrigin(req({ origin: "http://localhost:8080" }), origin)).toBe(false);
     expect(exactOrigin(req({ origin: "null", "sec-fetch-site": "same-origin" }), origin)).toBe(false);
     expect(exactOrigin(req({ "sec-fetch-site": "same-origin" }), origin)).toBe(false);
+  });
+});
+
+describe("the token endpoint checks the origin first (ADR-0067 rule 3)", () => {
+  let env: TestEnv;
+  beforeAll(async () => {
+    env = await startTestEnv({ env: { PASSWORD_SIGNIN: "on" } });
+  });
+  afterAll(() => env.close());
+
+  const token = (host: string, fields: Record<string, string>) => env.server.app.inject({ method: "POST", url: "/auth/token", headers: { host, "content-type": "application/x-www-form-urlencoded" }, payload: new URLSearchParams({ client_id: "thoth-desktop", ...fields }).toString() });
+  const audits = async (action: string) => Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM audit_events WHERE action = $1", [action])).rows[0]!.n);
+
+  it("a code made at localhost is refused at 127.0.0.1 with no state change, then redeems at its own origin; the same for refresh", async () => {
+    await passwordUser(env, "olga");
+    const flow = await startFlow(env, { host: "localhost:8080" });
+    const posted = await signIn(env, flow, "olga", GOOD, { headers: { host: "localhost:8080", origin: "http://localhost:8080" } });
+    const code = codeFrom(posted, { iss: "http://localhost:8080" });
+    const grant = { grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: flow.verifier };
+    const wrong = await token("127.0.0.1:8080", grant);
+    expect([wrong.statusCode, wrong.json().error]).toEqual([400, "invalid_grant"]);
+    expect((await env.db.query<{ used: boolean }>("SELECT used_at IS NOT NULL AS used FROM auth_codes WHERE code_hash = $1", [sha256Hex(code)])).rows[0]!.used).toBe(false);
+    expect(await audits("auth.code_replay")).toBe(0);
+    const ok = await token("localhost:8080", grant);
+    expect(ok.statusCode).toBe(200);
+    const refresh = ok.json().refresh_token as string;
+    expect((await env.db.query<{ origin: string }>("SELECT origin FROM sessions WHERE user_id = (SELECT user_id FROM auth_codes WHERE code_hash = $1)", [sha256Hex(code)])).rows[0]!.origin).toBe("http://localhost:8080");
+
+    const wrongRefresh = await token("127.0.0.1:8080", { grant_type: "refresh_token", refresh_token: refresh });
+    expect([wrongRefresh.statusCode, wrongRefresh.json().error]).toEqual([400, "invalid_grant"]);
+    expect((await env.db.query<{ used: boolean }>("SELECT used_at IS NOT NULL AS used FROM refresh_tokens WHERE token_hash = $1", [sha256Hex(refresh)])).rows[0]!.used).toBe(false);
+    const rotated = await token("localhost:8080", { grant_type: "refresh_token", refresh_token: refresh });
+    expect(rotated.statusCode).toBe(200);
+    expect(await audits("auth.refresh_reuse")).toBe(0);
+    expect((await env.db.query("SELECT 1 FROM sessions WHERE origin = 'http://localhost:8080' AND revoked_at IS NULL")).rowCount).toBe(1);
+  });
+});
+
+describe("upgrade: sessions from before migration 024 (NULL origin) follow PUBLIC_URL", () => {
+  /** A desktop session and refresh token as a 0.17 server wrote them (no origin). */
+  async function legacyRefresh(env: TestEnv, client = "thoth-desktop"): Promise<string> {
+    const user = await env.user("Legacy");
+    const sessionId = `ses_${randomSecret().slice(0, 12)}`;
+    const value = `${REFRESH_TOKEN_PREFIX}${randomSecret()}`;
+    await env.db.query("INSERT INTO sessions (id, user_id, client_id, provider, expires_at) VALUES ($1, $2, $3, 'github', now() + interval '30 days')", [sessionId, user.userId, client]);
+    await env.db.query("INSERT INTO refresh_tokens (token_hash, session_id, expires_at) VALUES ($1, $2, now() + interval '30 days')", [sha256Hex(value), sessionId]);
+    return value;
+  }
+  const refresh = (env: TestEnv, host: string, value: string) => env.server.app.inject({ method: "POST", url: "/auth/token", headers: { host, "content-type": "application/x-www-form-urlencoded" }, payload: new URLSearchParams({ grant_type: "refresh_token", client_id: "thoth-desktop", refresh_token: value }).toString() });
+  const provider = { OIDC_ISSUER: "https://id.example.org", OIDC_CLIENT_ID: "kc", OIDC_CLIENT_SECRET: "a-test-secret-that-is-not-real" };
+
+  it("PUBLIC_URL unchanged: desktop and web refresh tokens still refresh", async () => {
+    const env = await startTestEnv({ env: { PASSWORD_SIGNIN: "on", PUBLIC_URL: "https://notes.example.org", WEB_REDIRECT_URIS: "https://app.example.org/callback", CORS_ORIGINS: "https://app.example.org", ...provider } });
+    try {
+      expect((await refresh(env, "notes.example.org", await legacyRefresh(env))).statusCode).toBe(200);
+      const web = await legacyRefresh(env, "thoth-web");
+      const res = await env.server.app.inject({ method: "POST", url: "/auth/token", headers: { host: "notes.example.org", origin: "https://app.example.org", cookie: `__Secure-thoth_refresh=${web}`, "content-type": "application/x-www-form-urlencoded" }, payload: "grant_type=refresh_token&client_id=thoth-web" });
+      expect(res.statusCode).toBe(200);
+    } finally {
+      await env.close();
+    }
+  });
+
+  it("PUBLIC_URL removed: refused at a loopback origin with no state change", async () => {
+    const env = await startTestEnv({ env: { PASSWORD_SIGNIN: "on" } });
+    try {
+      const value = await legacyRefresh(env);
+      expect((await refresh(env, "127.0.0.1:8080", value)).statusCode).toBe(400);
+      const row = (await env.db.query<{ used: boolean; revoked: boolean }>("SELECT r.used_at IS NOT NULL AS used, s.revoked_at IS NOT NULL AS revoked FROM refresh_tokens r JOIN sessions s ON s.id = r.session_id WHERE r.token_hash = $1", [sha256Hex(value)])).rows[0];
+      expect(row).toEqual({ used: false, revoked: false });
+    } finally {
+      await env.close();
+    }
+  });
+
+  it("PUBLIC_URL changed: NULL rows follow it", async () => {
+    const env = await startTestEnv({ env: { PASSWORD_SIGNIN: "on", PUBLIC_URL: "https://new.example.org", ...provider } });
+    try {
+      expect((await refresh(env, "new.example.org", await legacyRefresh(env))).statusCode).toBe(200);
+    } finally {
+      await env.close();
+    }
   });
 });

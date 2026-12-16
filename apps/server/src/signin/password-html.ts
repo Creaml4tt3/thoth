@@ -36,7 +36,7 @@ const credentialPage = (title: string, body: string) => page(title, body, { refe
 const error = (text: string | undefined) => (text === undefined ? "" : `<p class="error" role="alert">${esc(text)}</p>\n`);
 
 /** The sign-in form. `note` is fixed text for page clients (the invite page's "ask the admin"). */
-export function passwordFormPage(view: { state: string; error?: string; note?: string }): string {
+export function passwordFormPage(view: { state: string; error?: string; note?: string | undefined }): string {
   return credentialPage(
     "Sign in to Thoth",
     `${error(view.error)}<form method="post" action="/auth/password"><input type="hidden" name="state" value="${esc(view.state)}">
