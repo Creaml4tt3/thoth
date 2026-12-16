@@ -91,13 +91,19 @@ export async function verifyPassword(password: string, stored: string | null, qu
   const nfc = password.normalize("NFC");
   if (!allowed || !m) {
     const { N, r, p } = SCRYPT_PARAMS;
-    await queue.run(() => derive(nfc, DUMMY.salt, N, r, p));
+    // The same fixed-size compare as a real check (review M2); its answer is ignored.
+    timingSafeEqual(await queue.run(() => derive(nfc, DUMMY.salt, N, r, p)), DUMMY.key);
     return { ok: false, rehash: false };
   }
   const [N, r, p] = tuple;
   const key = await queue.run(() => derive(nfc, Buffer.from(m[4]!, "base64url"), N, r, p));
   const ok = timingSafeEqual(key, Buffer.from(m[5]!, "base64url"));
   return { ok, rehash: ok && (N !== SCRYPT_PARAMS.N || r !== SCRYPT_PARAMS.r || p !== SCRYPT_PARAMS.p) };
+}
+
+/** `verifyPassword` for a sign-in: an unknown or inactive account takes the dummy path, whatever its stored hash (review M2). */
+export function verifyAccountPassword(password: string, account: { hash: string; active: boolean } | undefined, queue: HashQueue = hashQueue): Promise<{ ok: boolean; rehash: boolean }> {
+  return verifyPassword(password, account?.active ? account.hash : null, queue);
 }
 
 const TEMP_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";

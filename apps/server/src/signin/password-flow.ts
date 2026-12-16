@@ -3,7 +3,7 @@ import type { Queryable } from "../db.ts";
 import type { Deps } from "../deps.ts";
 import { audit, bodyOf, headerOf } from "../http.ts";
 import { endAccountSessions } from "../password-accounts.ts";
-import { ServerBusy, admitPassword, admitStart, hashPassword, normalizeUsername, passwordProblem, verifyPassword, type Admission } from "../password.ts";
+import { ServerBusy, admitPassword, admitStart, hashPassword, normalizeUsername, passwordProblem, verifyAccountPassword, verifyPassword, type Admission } from "../password.ts";
 import { clientIp } from "../ratelimit.ts";
 import { DESKTOP, WEB } from "./clients.ts";
 import { sendHtml } from "./html.ts";
@@ -174,7 +174,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
   /** Checks a typed password against the account (or the dummy), through the one queue; null when the queue is full. */
   async function check(credential: Credential | undefined, password: string): Promise<{ ok: boolean; matched: boolean; rehash: boolean } | null> {
     try {
-      const verified = await verifyPassword(password, credential?.hash ?? null);
+      const verified = await verifyAccountPassword(password, credential);
       return { ok: verified.ok && credential !== undefined && credential.active && credential.temp_live, matched: verified.ok, rehash: verified.rehash };
     } catch (error) {
       if (error instanceof ServerBusy) return null;
