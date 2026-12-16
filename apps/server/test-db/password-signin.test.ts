@@ -431,6 +431,15 @@ describe("password sign-in (ADR-0067 rule 12)", () => {
       const over = await env.server.app.inject({ method: "POST", url: "/auth/password/change", headers: { host: HOST, origin: ORIGIN, "content-type": "application/x-www-form-urlencoded", cookie: page.cookie }, payload: `csrf=${page.csrf}&x=${"a".repeat(16_385)}`, remoteAddress: peer() });
       expect(over.statusCode).toBe(413);
     });
+
+    it("a body past the server's 1 MiB default is 413 too, on every password POST, and the route never runs (review M1)", async () => {
+      const huge = `x=${"a".repeat(1_100_000)}`;
+      for (const url of ["/auth/password", "/auth/password/change-step", "/auth/password/change"]) {
+        const res = await env.server.app.inject({ method: "POST", url, headers: { host: HOST, origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" }, payload: huge, remoteAddress: peer() });
+        expect([url, res.statusCode]).toEqual([url, 413]);
+        expect(res.body).toContain("too large");
+      }
+    });
   });
 
   it("an admin exists and no password account: the provider is not listed and /auth/password is 404", async () => {

@@ -6,7 +6,7 @@ import { bodyOf, headerOf } from "../http.ts";
 import { INVITE_HEADERS } from "../invite/html.ts";
 import { MARK } from "../mark.ts";
 import { insertPasswordAccount } from "../password-accounts.ts";
-import { admitSetup, hashPassword, normalizeUsername, passwordProblem, ServerBusy } from "../password.ts";
+import { admitSetup, admitStart, hashPassword, normalizeUsername, passwordProblem, ServerBusy } from "../password.ts";
 import { clientIp } from "../ratelimit.ts";
 import { escapeHtml as esc } from "../signin/html.ts";
 import { brokerOrigin, credentialPageOrigin, exactOrigin, forgetPasswordListing, PASSWORD_PROVIDER, passwordTransportOk } from "../signin/origin.ts";
@@ -110,6 +110,9 @@ ${field("token", "Personal access token", "password", "off", undefined, "From no
 
   app.get("/admin/setup", async (request, reply) => {
     if (credentialPageOrigin(request, config) === undefined) return needsHttps(reply);
+    // Rule 11: the setup page's GET is a form start (60 per 15 minutes per IP), as the change page's is (review M1).
+    const started = await admitStart(db, clientIp(request.headers, request.socket.remoteAddress, config.trustProxy));
+    if (!started.ok) return html(reply.header("retry-after", String(started.minutes * 60)), 429, "Too many tries", `<p>Too many requests came from your network. Wait ${started.minutes} minute${started.minutes === 1 ? "" : "s"} and try again.</p>`);
     if (!(await noAdmin())) return html(reply, 404, "This server already has an admin", '<p>Sign in on the <a href="/admin">admin page</a>. Lost access? Run <code>node src/cli.ts list-admins</code> and <code>reset-password</code> on the host.</p>');
     return setupPage(request, reply, 200);
   });

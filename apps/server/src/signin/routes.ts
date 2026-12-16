@@ -101,14 +101,15 @@ function clientRedirect(redirectUri: string, params: Record<string, string | und
 /** Maps errors thrown on /auth/* (rate limit, database) to the shape of the endpoint: HTML for navigations, OAuth JSON otherwise. */
 export function authErrorReply(path: string, error: ApiError, reply: FastifyReply): FastifyReply {
   for (const [name, value] of Object.entries(error.headers)) reply.header(name, value);
-  const status = error.code === "rate_limited" ? 429 : error.code === "service_unavailable" ? 503 : error.code === "validation_failed" ? 400 : 500;
+  const status = error.code === "rate_limited" ? 429 : error.code === "service_unavailable" ? 503 : error.code === "validation_failed" ? 400 : error.code === "payload_too_large" ? 413 : 500;
   if (isAuthCorsPath(path)) {
-    if (status === 400) return oauthError(reply, 400, "invalid_request", "the request body is malformed");
+    if (status === 400 || status === 413) return oauthError(reply, status, "invalid_request", status === 413 ? "the request body is too large" : "the request body is malformed");
     return oauthError(reply, status, status === 500 ? "server_error" : "temporarily_unavailable", status === 429 ? "too many requests; retry after the time in the Retry-After header" : "the server is temporarily unable to handle the request");
   }
   const [title, text] =
     status === 429 ? ["Too many requests", "Too many requests came from your network. Wait a minute and try again."]
     : status === 400 ? ["Invalid sign-in request", "The sign-in request is malformed."]
+    : status === 413 ? ["The form is too large", "The form is too large."]
     : ["Sign-in is unavailable", "The server could not complete the sign-in right now."];
   return sendHtml(reply, status, errorPage(title, text));
 }

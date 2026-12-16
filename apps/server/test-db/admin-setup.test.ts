@@ -371,6 +371,15 @@ describe("the setup page (ADMIN_PAGE=on)", () => {
     expect(await users()).toBe(before);
   });
 
+  it("page GETs count as form starts: the 61st from one IP in 15 minutes is 429 (review M1)", async () => {
+    await freshCode();
+    for (let i = 0; i < 60; i++) expect((await browser().get("/admin/setup")).status).toBe(200);
+    const limited = await browser().get("/admin/setup");
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toMatch(/^\d+$/);
+    expect(limited.text).not.toContain('name="code"');
+  });
+
   it("16 KiB: two passwords at rule 14's limit fit; a larger body is 413", async () => {
     const code = await freshCode();
     // 256 distinct 4-byte code points: 3,072 bytes each once percent-encoded.

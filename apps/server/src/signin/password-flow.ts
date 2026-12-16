@@ -217,7 +217,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
   }
 
   // ---- POST /auth/password ----------------------------------------------------------------------------------------
-  app.post(PASSWORD_PATHS.password, async (request, reply) => {
+  app.post(PASSWORD_PATHS.password, { bodyLimit: PASSWORD_FORM_LIMIT }, async (request, reply) => {
     const origin = await originFor(request, reply, true);
     if (typeof origin !== "string") return origin;
     const form = formOf(request, reply);
@@ -311,7 +311,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
   }
 
   // ---- POST /auth/password/change-step ----------------------------------------------------------------------------
-  app.post(PASSWORD_PATHS.changeStep, async (request, reply) => {
+  app.post(PASSWORD_PATHS.changeStep, { bodyLimit: PASSWORD_FORM_LIMIT }, async (request, reply) => {
     const origin = await originFor(request, reply, true);
     if (typeof origin !== "string") return origin;
     const form = formOf(request, reply);
@@ -370,7 +370,7 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
     return sendCredentialPage(reply, 200, changePasswordPage({ csrf }), null);
   });
 
-  app.post(PASSWORD_PATHS.change, async (request, reply) => {
+  app.post(PASSWORD_PATHS.change, { bodyLimit: PASSWORD_FORM_LIMIT }, async (request, reply) => {
     const origin = await originFor(request, reply, true);
     if (typeof origin !== "string") return origin;
     const form = formOf(request, reply);

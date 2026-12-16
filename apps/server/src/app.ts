@@ -207,6 +207,8 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
       // OAuth endpoints answer OAuth JSON or an HTML page, never a problem document; nothing about the request is logged.
       if (error instanceof ApiError) return authErrorReply(path, error, reply);
       const code = (error as FastifyError).code;
+      // The password forms' route limit (16 KiB) and the server's (1 MiB) answer 413, as the forms' own check does (review M1).
+      if (code === "FST_ERR_CTP_BODY_TOO_LARGE") return authErrorReply(path, new ApiError("payload_too_large", "the request body is too large"), reply);
       if (typeof code === "string" && code.startsWith("FST_ERR_CTP_")) return authErrorReply(path, new ApiError("validation_failed", "the request body is malformed"), reply);
       if (isUnavailable(error)) {
         request.log.error({ err: { code: (error as { code?: string }).code } }, "database unavailable");
