@@ -386,7 +386,7 @@ describe("paint costs and placement", () => {
     const paint = (avoid: NonNullable<SkyPaintState["avoid"]> | null) => {
       const { ctx, out } = counter();
       const res = paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0, avoid }, words2);
-      return { at: out.texts.find((x) => x.text === "Name"), res };
+      return { at: out.texts.find((x) => x.text === "NAME"), res }; // a hub's name, in capitals
     };
     const { at, res } = paint(null);
     expect(at!.x).toBeLessThan(X(a.x)); // moved to the left of its star
@@ -412,11 +412,12 @@ describe("paint costs and placement", () => {
       paintSky(ctx, scene, c, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time, moving: true, motion: skyMotion() }, words2);
       return out.texts.map((x) => x.text);
     };
-    expect(texts(0)).toContain("One");
+    // Hubs' names, in capitals.
+    expect(texts(0)).toContain("ONE");
     // A placement is reused, not redone: a title changed under it shows only once the camera moves.
     (one as { title: string }).title = "Renamed";
-    expect(texts(500)).toContain("One");
-    expect(texts(500, { ...cam, x: 1 })).toContain("Renamed");
+    expect(texts(500)).toContain("ONE");
+    expect(texts(500, { ...cam, x: 1 })).toContain("RENAMED");
   });
 
   it("never letters a page's name over another star or off the screen; it moves to the star's left or is left out", () => {
@@ -433,16 +434,17 @@ describe("paint costs and placement", () => {
     const scene = skyScene(layout, [], [], null, new Map());
     const { ctx, out } = counter();
     paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0 }, words2);
-    const at = (t: string) => out.texts.find((x) => x.text === t);
+    // Hubs' names, in capitals.
+    const at = (t: string) => out.texts.find((x) => x.text === t.toUpperCase());
     const X = (x: number) => (x - cam.x) * s + f.w / 2;
     expect(at("Free")!.x).toBeGreaterThan(X(free.x));
     expect(at("Blocked")!.x).toBeLessThan(X(blocked.x)); // moved to the left of its star
     const e = at("Edge name");
     expect(!e || e.x + 7 * "Edge name".length <= f.w).toBe(true);
-    for (const t of out.texts.filter((x) => layout.stars.some((p) => p.title === x.text))) {
+    for (const t of out.texts.filter((x) => layout.stars.some((p) => p.title.toUpperCase() === x.text))) {
       const w = 7 * t.text.length;
       for (const p of layout.stars) {
-        if (p.title === t.text) continue;
+        if (p.title.toUpperCase() === t.text) continue;
         const [px, py] = [X(p.x), (p.y - cam.y) * s + f.h / 2];
         const r = Math.max(2.2, (13 + 6 * Math.sqrt(p.degree)) * s) + 4;
         expect(Math.hypot(Math.max(t.x, Math.min(px, t.x + w)) - px, Math.max(t.y - 13, Math.min(py, t.y + 3)) - py)).toBeGreaterThanOrEqual(r - 0.01);
@@ -478,7 +480,7 @@ describe("paint costs and placement", () => {
     const scene = skyScene(layout, [], [], null, new Map());
     const { ctx, out } = counter();
     paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0 }, words2);
-    const name = out.texts.find((t) => t.text === "Hub");
+    const name = out.texts.find((t) => t.text === "HUB");
     expect(name).toBeDefined();
     // It may cross a small star's halo, never its core (so a click on the lettering does not open the small page).
     for (const r of ring) {
@@ -496,7 +498,7 @@ describe("paint costs and placement", () => {
     paintSky(c2.ctx, scene2, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0 }, words2);
     const sm = c2.out.texts.find((t) => t.text === "Small");
     expect(sm).toBeDefined();
-    const [bx, by, br] = [36 + 400, 300, (13 + 6 * Math.sqrt(30)) * s + 4];
+    const [bx, by, br] = [36 + 400, 300, (13 + 6 * Math.sqrt(12)) * s + 4]; // class 5
     const [x0, y0, x1, y1] = [sm!.x, sm!.y - 12 * 0.8, sm!.x + 7 * 5, sm!.y + 3];
     expect(Math.hypot(Math.max(x0, Math.min(bx, x1)) - bx, Math.max(y0, Math.min(by, y1)) - by)).toBeGreaterThanOrEqual(br);
   });
@@ -531,11 +533,11 @@ describe("paint costs and placement", () => {
       paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0 }, words2);
       return out.texts.map((x) => x.text);
     };
-    expect(texts()).toContain("Font");
+    expect(texts()).toContain("FONT");
     (one as { title: string }).title = "Loaded";
-    expect(texts()).toContain("Font"); // reused while nothing changed
+    expect(texts()).toContain("FONT"); // reused while nothing changed
     fontsLoaded();
-    expect(texts()).toContain("Loaded");
+    expect(texts()).toContain("LOADED");
   });
 
   it("a star with a name does not flare under it", () => {
@@ -549,7 +551,7 @@ describe("paint costs and placement", () => {
     const reach = () => {
       const { ctx, out } = counter();
       paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 1000, moving: true, ambient: false, motion }, words2);
-      return { named: out.texts.some((t) => t.text === "Named"), r: Math.max(...out.points.filter(([x, y]) => Math.hypot(x - 400, y - 300) < 80).map(([x, y]) => Math.hypot(x - 400, y - 300))) };
+      return { named: out.texts.some((t) => t.text === "NAMED"), r: Math.max(...out.points.filter(([x, y]) => Math.hypot(x - 400, y - 300) < 80).map(([x, y]) => Math.hypot(x - 400, y - 300))) };
     };
     const still = reach();
     expect(still.named).toBe(true);
@@ -561,7 +563,7 @@ describe("paint costs and placement", () => {
     const fresh = skyScene({ ...layout, stars: [st("Named", 0, 0, 12)] }, [], [], null, new Map());
     const { ctx, out } = counter();
     paintSky(ctx, fresh, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 1000, moving: true, ambient: false, motion }, words2);
-    expect(out.texts.some((t) => t.text === "Named")).toBe(true);
+    expect(out.texts.some((t) => t.text === "NAMED")).toBe(true);
     expect(Math.max(...out.points.filter(([x, y]) => Math.hypot(x - 400, y - 300) < 80).map(([x, y]) => Math.hypot(x - 400, y - 300)))).toBeCloseTo(still.r, 6);
   });
 
@@ -668,5 +670,38 @@ describe("page stars in classes", () => {
     expect(rays(paint({ time: 1300, moving: true, motion }))).toBe(0);
     expect(rays(paint({ time: 1600, moving: true, motion }))).toBe(4);
     expect(rays(paint({ time: 9000, moving: true, motion }))).toBe(4);
+  });
+});
+
+describe("hubs and the current page", () => {
+  const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+  const cam = { x: 2000, y: 0, s: 0.5 };
+  const paint = (stars: SkyStar[], st: Partial<SkyPaintState> = {}) => {
+    const rec = recorder();
+    paintSky(rec.ctx, skyScene({ ...skyLayout([], [], 0), stars }, [], [], null, new Map()), cam, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, ...st }, words);
+    return rec;
+  };
+  it("letters a hub's name in tracked capitals; a Thai one as written, never tracked", () => {
+    const latin = paint([star("Release plan", 2000, 0, 12)]);
+    expect(latin.texts).toContain("RELEASE PLAN");
+    const thai = paint([star("แผนงาน", 2000, 0, 12)]);
+    expect(thai.texts).toContain("แผนงาน");
+    let track = "0px";
+    for (const [k, a] of thai.calls) {
+      if (k === "letterSpacing=") track = String(a[0]);
+      if (k === "fillText" && a[0] === "แผนงาน") expect(track).toBe("0px");
+    }
+  });
+  it("marks the current page with four orange ticks on the axes, r + 3 to r + 7", () => {
+    const th = readSkyTheme(null);
+    const { calls } = paint([star("Cur.md", 2000, 0, 4)], { current: "Cur.md" });
+    const r = starRadius(4, 0.5) * 1.5;
+    let col = "";
+    const ends: [number, number][] = [];
+    for (const [k, a] of calls) {
+      if (k === "strokeStyle=") col = String(a[0]);
+      if (k === "lineTo" && col === th.accent) ends.push([a[0] as number, a[1] as number]);
+    }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) expect(ends.some(([x, y]) => Math.abs(x - (400 + dx! * (r + 7))) < 0.01 && Math.abs(y - (300 + dy! * (r + 7))) < 0.01)).toBe(true);
   });
 });

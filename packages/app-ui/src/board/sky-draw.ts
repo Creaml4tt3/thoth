@@ -645,7 +645,7 @@ let fontGen = 0;
 export const fontsLoaded = () => void (fontGen++, widths.clear(), names.clear(), wraps.clear());
 if (typeof document !== "undefined") document.fonts?.addEventListener?.("loadingdone", fontsLoaded);
 const widthOf = (ctx: CanvasRenderingContext2D, text: string) => {
-  const key = `${ctx.font}|${text}`;
+  const key = `${ctx.font}|${ctx.letterSpacing}|${text}`;
   let w = widths.get(key);
   if (w === undefined) widths.set(key, (w = ctx.measureText(text).width));
   return w;
@@ -850,7 +850,7 @@ const above = (xs: Float64Array, v: number) => {
   return lo;
 };
 /** The names a still frame lettered, kept per scene with what placed them: a frame that only moves the sky's own motion reuses them. */
-type Placed = { path: string; title: string; x: number; y: number; big: boolean; a: number; box: number[] };
+type Placed = { path: string; title: string; x: number; y: number; font: string; track: string; a: number; box: number[] };
 const placements = new WeakMap<SkyScene, { key: string; placed: Placed[]; paths: Set<string> }>();
 /** Names that are never left out for want of a place clear of the stars: the first this many (by rank) in view, and every hub's. */
 export const SURE_NAMES = 8;
@@ -1409,6 +1409,27 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
           }
           ctx.stroke();
         }
+        if (cls === 5) {
+          // A hub: a second contour round the star.
+          ctx.lineWidth = 0.6;
+          ctx.strokeStyle = color;
+          fourPoint(ctx, x, y, rd + 2.4, rot);
+          ctx.stroke();
+        }
+        if (p === current) {
+          // The current page's reticle: four orange ticks on the axes, drawn out when it becomes current.
+          const u = motion ? easeOut(clamp((t - motion.focusAt) / 200, 0, 1)) : 1;
+          if (u > 0) {
+            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = th.accent;
+            ctx.beginPath();
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+              ctx.moveTo(x + dx * (rd + 3), y + dy * (rd + 3));
+              ctx.lineTo(x + dx * (rd + 3 + 4 * u), y + dy * (rd + 3 + 4 * u));
+            }
+            ctx.stroke();
+          }
+        }
       }
       // A page edited today: four hairline rays carry each point on out, drawn out once (at once without motion).
       // shortcut: at most MAX_RAYS pages a frame get rays, so a sky of same-day pages stays smooth; batch them on the GPU if more must show.
@@ -1551,9 +1572,16 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const placed: number[][] = [];
       painted = [];
       for (const [n, it] of cand.entries()) {
-        const big = it.big ? 14 : 12;
-        ctx.font = font(it.big ? 700 : 500, big);
-        const tw = widthOf(ctx, it.p.title);
+        // A hub's name is engraved: tracked capitals, a step smaller. Thai is never capitalised or tracked.
+        const thai = THAI.test(it.p.title);
+        const engraved = it.big && !thai;
+        const big = it.big ? (thai ? 14 : 13) : 12;
+        const title = engraved ? it.p.title.toLocaleUpperCase() : it.p.title;
+        const [nameFont, track] = [font(it.big ? 600 : 500, big), engraved ? "1.5px" : "0px"];
+        ctx.font = nameFont;
+        ctx.letterSpacing = track;
+        const tw = widthOf(ctx, title);
+        ctx.letterSpacing = "0px";
         // Right, left, above and below the star (x, baseline), `g` px off its disc.
         const spots = (g: number): [number, number][] => [
           [it.x + it.r + g, it.y + 4],
@@ -1580,20 +1608,22 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         }
         if (!at) continue;
         placed.push(at.pad);
-        painted.push({ path: it.p.path, title: it.p.title, x: at.x, y: at.y, big: it.big, a: it.a, box: at.box });
+        painted.push({ path: it.p.path, title, x: at.x, y: at.y, font: nameFont, track, a: it.a, box: at.box });
       }
       placements.set(scene, { key, placed: painted, paths: new Set(painted.map((n) => n.path)) });
     }
     ctx.lineWidth = 3.5;
     ctx.lineJoin = "round";
     for (const n of painted) {
-      ctx.font = font(n.big ? 700 : 500, n.big ? 14 : 12);
+      ctx.font = n.font;
+      ctx.letterSpacing = n.track;
       ctx.globalAlpha = n.a;
       ctx.strokeStyle = th.halo;
       ctx.strokeText(n.title, n.x, n.y);
       ctx.fillStyle = th.ink;
       ctx.fillText(n.title, n.x, n.y);
     }
+    ctx.letterSpacing = "0px";
     ctx.globalAlpha = 1;
   }
 

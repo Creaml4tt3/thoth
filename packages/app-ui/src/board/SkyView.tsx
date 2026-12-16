@@ -11,7 +11,7 @@
  *   zoom key during the flight stops it there and still opens the page. Escape, or a flight elsewhere (another star,
  *   a constellation, a zoom level, 0), drops the open and says so. Reduced motion (or the app's
  *   setting): no intro and no flight, the page opens at once.
- * - The sky moves on its own (meteors along real links, today's pages breathing, the far sky turning, light along the
+ * - The sky moves on its own (meteors along real links, the far sky turning, the depth drifting with the pointer, light along the
  *   current page's links) only while it is on screen, the window is shown and focused, and motion is allowed; once
  *   nothing has moved for a few seconds that loop drops to about 30 fps. Otherwise frames are drawn on demand only:
  *   on input, a data or theme change, a resize, a font load, and while a flight, a glide or the intro runs.
