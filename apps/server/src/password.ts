@@ -37,6 +37,11 @@ export class HashQueue {
     this.waiting = waiting;
   }
 
+  /** Jobs running or waiting. */
+  get size(): number {
+    return this.active + this.queue.length;
+  }
+
   run<T>(fn: () => Promise<T>): Promise<T> {
     if (this.active >= this.running && this.queue.length >= this.waiting) return Promise.reject(new ServerBusy());
     return new Promise<T>((resolve, reject) => {

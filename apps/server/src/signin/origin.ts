@@ -99,3 +99,15 @@ export async function servedSignIn(request: FastifyRequest, deps: Pick<Deps, "co
   const providers = password ? [...upstream, { ...PASSWORD_PROVIDER }] : upstream;
   return providers.length === 0 ? undefined : { origin, providers, password };
 }
+
+/**
+ * Rule 4: password pages and POSTs only where the password cannot cross a network in plain text. Proxied HTTPS
+ * (TRUST_PROXY and the last X-Forwarded-Proto `https`), or the same machine (TRUST_PROXY off and a loopback `Host`);
+ * on a POST, also an `Origin` equal to the flow's origin. The socket's peer address is not checked (a host browser behind
+ * a Docker or Podman bridge arrives from a bridge address).
+ */
+export function passwordTransportOk(request: FastifyRequest, config: Pick<ServerConfig, "trustProxy">, origin: string, post: boolean): boolean {
+  const viaTls = config.trustProxy && headerOf(request, "x-forwarded-proto")?.split(",").at(-1)?.trim().toLowerCase() === "https";
+  if (!viaTls && (config.trustProxy || loopbackOrigin(headerOf(request, "host")) === undefined)) return false;
+  return !post || exactOrigin(request, origin);
+}

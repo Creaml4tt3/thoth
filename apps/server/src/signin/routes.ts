@@ -13,15 +13,15 @@ import { TokenRejected } from "./jwt.ts";
 import { ProviderError, createProvider, type UpstreamIdentity, type UpstreamProvider } from "./providers.ts";
 import { PKCE_SHAPE, randomSecret, s256, safeEqual, sha256Hex } from "./secrets.ts";
 import { brokerOrigin, servedSignIn, type ServedSignIn } from "./origin.ts";
-import { redeemCode, refreshSession, revokeByToken, touchUser, type GrantResult, type IssuedTokens } from "./sessions.ts";
+import { PASSWORD_PATHS, registerPasswordRoutes } from "./password-flow.ts";
+import { issueCode, redeemCode, refreshSession, revokeByToken, touchUser, type GrantResult, type IssuedTokens } from "./sessions.ts";
 
-export const AUTH_PATHS = { authorize: "/auth/authorize", callback: "/auth/callback", token: "/auth/token", revoke: "/auth/revoke" } as const;
+export const AUTH_PATHS = { authorize: "/auth/authorize", callback: "/auth/callback", token: "/auth/token", revoke: "/auth/revoke", ...PASSWORD_PATHS } as const;
 /** The endpoints a browser calls with `fetch` (CORS applies); the others are top-level navigations. */
 export const isAuthCorsPath = (path: string): boolean => path === AUTH_PATHS.token || path === AUTH_PATHS.revoke;
 export const isAuthPath = (path: string): boolean => path === "/auth" || path.startsWith("/auth/");
 
 const AUTH_REQUEST_TTL_SECONDS = 600;
-const CODE_TTL_SECONDS = 60;
 const SIGNUP_WINDOW_HOURS = 24;
 const STATE_SHAPE = /^[\x20-\x7e]{1,512}$/;
 const FORM_BODY_LIMIT = 16_384;
@@ -129,11 +129,11 @@ export const ADMIN_CLIENT = "thoth-admin";
 
 export interface SignInHooks {
   /** Called on the provider callback of a sign-in started from an invite page, with the account it resolved to. */
-  inviteSignedIn?(request: FastifyRequest, reply: FastifyReply, account: { userId: string; inviteId: string }): Promise<FastifyReply>;
+  inviteSignedIn?(request: FastifyRequest, reply: FastifyReply, account: { userId: string; inviteId: string; credentialVersion?: number }): Promise<FastifyReply>;
   /** Called on the provider callback of a sign-in started from the admin setup page (only with ADMIN_PAGE=on). */
-  adminSetupSignedIn?(request: FastifyRequest, reply: FastifyReply, account: { userId: string; setupId: string }): Promise<FastifyReply>;
+  adminSetupSignedIn?(request: FastifyRequest, reply: FastifyReply, account: { userId: string; setupId: string; credentialVersion?: number }): Promise<FastifyReply>;
   /** Called on the provider callback of a sign-in started from the admin page's sign-in (only with ADMIN_PAGE=on). */
-  adminSignedIn?(request: FastifyRequest, reply: FastifyReply, account: { userId: string }): Promise<FastifyReply>;
+  adminSignedIn?(request: FastifyRequest, reply: FastifyReply, account: { userId: string; credentialVersion?: number }): Promise<FastifyReply>;
 }
 
 /** What the invite pages may ask of the broker. */
@@ -167,6 +167,21 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
   const publicUrl = config.publicUrl ?? "";
   /** The broker origin of a request the app hook let through (it 404s requests with none). */
   const originOf = (request: FastifyRequest) => brokerOrigin(request, deps.config)!;
+  const expiredPage = (reply: FastifyReply) => sendHtml(reply, 400, errorPage(EXPIRED_TITLE, EXPIRED_TEXT));
+  // ADR-0067: the password provider. Page clients get the account through their hook, with the verified credential version.
+  const passwordFlow = registerPasswordRoutes(app, {
+    deps,
+    bindingCookie,
+    bindingCookieName,
+    cookieValue,
+    clientRedirect,
+    async pageDone(request, reply, row, account) {
+      if (row.client_id === INVITE_CLIENT && row.invite_id !== null && hooks.inviteSignedIn) return hooks.inviteSignedIn(request, reply, { ...account, inviteId: row.invite_id });
+      if (row.client_id === ADMIN_SETUP_CLIENT && row.admin_setup_id !== null && hooks.adminSetupSignedIn) return hooks.adminSetupSignedIn(request, reply, { ...account, setupId: row.admin_setup_id });
+      if (row.client_id === ADMIN_CLIENT && hooks.adminSignedIn) return hooks.adminSignedIn(request, reply, account);
+      return expiredPage(reply);
+    },
+  });
 
   // ---- GET /auth/authorize -------------------------------------------------------------------------------------
   app.get(AUTH_PATHS.authorize, async (request, reply) => {
@@ -189,15 +204,18 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     const challenge = params.get("code_challenge");
     if (params.get("code_challenge_method") !== "S256") return fail("invalid_request", "code_challenge_method must be S256");
     if (challenge === undefined || !PKCE_SHAPE.test(challenge)) return fail("invalid_request", "code_challenge must be 43 to 128 unreserved characters");
-    const providerId = params.get("provider");
-    if ((providerId !== undefined && !providers.has(providerId)) || (providerId === undefined && providers.size === 0)) return fail("invalid_request", "unknown provider");
+    const requested = params.get("provider");
+    if (requested !== undefined && !served.providers.some((p) => p.id === requested)) return fail("invalid_request", "unknown provider");
 
-    if (providerId === undefined && providers.size > 1) {
+    if (requested === undefined && served.providers.length > 1) {
       const base = { response_type: "code", client_id: client, redirect_uri: redirectUri, code_challenge: challenge, code_challenge_method: "S256", state };
-      const links = [...providers.values()].map((p) => ({ name: p.name, href: `${AUTH_PATHS.authorize}?${new URLSearchParams({ ...base, provider: p.id }).toString()}` }));
+      const links = served.providers.map((p) => ({ name: p.name, href: `${AUTH_PATHS.authorize}?${new URLSearchParams({ ...base, provider: p.id }).toString()}` }));
       return sendHtml(reply, 200, chooserPage(links));
     }
-    const provider = providerId === undefined ? [...providers.values()][0]! : providers.get(providerId)!;
+    const providerId = requested ?? served.providers[0]!.id;
+    // ADR-0067 rule 12: the server's own form instead of an upstream redirect.
+    if (providerId === "password") return passwordFlow.startForm(request, reply, served.origin, { clientId: client, redirectUri, codeChallenge: challenge, clientState: state });
+    const provider = providers.get(providerId)!;
 
     const upstreamState = randomSecret();
     const binding = randomSecret();
@@ -292,8 +310,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
       return back({ error: "access_denied", error_description: "this server is not accepting new accounts right now" });
     }
 
-    const code = randomSecret();
-    await db.query("INSERT INTO auth_codes (code_hash, user_id, client_id, redirect_uri, code_challenge, provider, expires_at) VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))", [sha256Hex(code), userId, client, pending.redirect_uri, pending.code_challenge, providerId, CODE_TTL_SECONDS]);
+    const code = await issueCode(db, { userId, clientId: client, redirectUri: pending.redirect_uri, codeChallenge: pending.code_challenge, provider: providerId, origin: null, credentialVersion: null });
     return back({ code });
   });
 
@@ -456,7 +473,14 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
   };
 
   /** A sign-in for a server page, marked with that page's client ID and the link it returns to. */
-  async function startPageSignIn(reply: FastifyReply, providerId: string, clientId: string, link: { inviteId?: string; setupId?: string }): Promise<boolean> {
+  async function startPageSignIn(reply: FastifyReply, providerId: string, clientId: string, link: { inviteId?: string; setupId?: string; note?: string }): Promise<boolean> {
+    if (providerId === "password") {
+      const served = await servedSignIn(reply.request, deps);
+      if (served === undefined || !served.password) return false;
+      // Form starts count in admitStart (rule 11), inside startForm.
+      await passwordFlow.startForm(reply.request, reply, served.origin, { clientId, redirectUri: "", codeChallenge: "", clientState: "", inviteId: link.inviteId ?? null, setupId: link.setupId ?? null, ...(link.note === undefined ? {} : { note: link.note }) });
+      return true;
+    }
     const provider = providers.get(providerId);
     if (provider === undefined) return false;
     // Each start stores an auth request, so it counts against the per-IP limit like /auth/authorize (the app hook's key).

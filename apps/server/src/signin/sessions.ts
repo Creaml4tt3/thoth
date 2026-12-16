@@ -57,6 +57,21 @@ async function issueTokens(tx: Tx, config: SignInConfig, session: { id: string; 
   return { accessToken, expiresIn: Math.max(1, row.access_in), refreshToken, refreshExpiresIn: Math.max(1, row.refresh_in) };
 }
 
+const CODE_TTL_SECONDS = 60;
+
+/**
+ * Stores a new authorization code (60 s, single use) and returns it. `origin` is the flow's stored origin (NULL for
+ * PUBLIC_URL's, ADR-0067 rule 3); `credentialVersion` the password version it was issued for (rule 13), else NULL.
+ */
+export async function issueCode(q: Queryable, input: { userId: string; clientId: string; redirectUri: string; codeChallenge: string; provider: string; origin: string | null; credentialVersion: number | null }): Promise<string> {
+  const code = randomSecret();
+  await q.query(
+    "INSERT INTO auth_codes (code_hash, user_id, client_id, redirect_uri, code_challenge, provider, origin, credential_version, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9))",
+    [sha256Hex(code), input.userId, input.clientId, input.redirectUri, input.codeChallenge, input.provider, input.origin, input.credentialVersion, CODE_TTL_SECONDS],
+  );
+  return code;
+}
+
 /**
  * `grant_type=authorization_code`. The code row is locked and burned on every attempt, success or not. A code that
  * was already used is a replay: the session its first use created is revoked (RFC 6749 section 4.1.2).
