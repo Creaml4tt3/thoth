@@ -116,10 +116,14 @@ export function passwordTransportOk(request: FastifyRequest, config: Pick<Server
  * Rule 4 for a page that holds credential fields without being a password flow (the setup page: the code, a token, and
  * the password form; review I3): the origin its forms post to, or undefined where the transport does not allow such a
  * page. The broker's origin when there is one, else PUBLIC_URL's, else (TRUST_PROXY off) the loopback origin of the Host;
- * then the same transport rule as password pages. Its POSTs must carry exactly this `Origin` (`exactOrigin`).
+ * then the same transport rule as password pages, and without TRUST_PROXY an origin equal to the Host's. Its POSTs must
+ * carry exactly this `Origin` (`exactOrigin`).
  */
 export function credentialPageOrigin(request: FastifyRequest, config: Pick<ServerConfig, "signIn" | "publicUrl" | "trustProxy">): string | undefined {
   const origin = brokerOrigin(request, config) ?? config.signIn?.publicUrl ?? config.publicUrl ?? (config.trustProxy ? undefined : loopbackOrigin(headerOf(request, "host")));
-  return origin !== undefined && passwordTransportOk(request, config, origin, false) ? origin : undefined;
+  if (origin === undefined || !passwordTransportOk(request, config, origin, false)) return undefined;
+  // Without TRUST_PROXY the page is served only on loopback, where the browser posts from the Host's own origin: a page
+  // whose forms must post from another origin (an https PUBLIC_URL) could never succeed, so it is not shown (review I3).
+  return config.trustProxy || origin === loopbackOrigin(headerOf(request, "host")) ? origin : undefined;
 }
 

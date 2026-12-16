@@ -34,7 +34,10 @@ interface Page {
   location: string | undefined;
 }
 
-/** A browser that maps PUBLIC_URL onto the server's real address and keeps a cookie jar for it. */
+/**
+ * A browser that maps PUBLIC_URL onto the server's real address and keeps a cookie jar for it. Its requests to the server
+ * carry `X-Forwarded-Proto: https`, as a TLS proxy adds it (read only where TRUST_PROXY is on).
+ */
 class Browser {
   readonly cookies = new Map<string, string>();
   private readonly env: () => TestEnv;
@@ -54,7 +57,7 @@ class Browser {
     const target = url.startsWith(PUBLIC_URL) ? base + url.slice(PUBLIC_URL.length) : url.startsWith("/") ? base + url : url;
     const ours = target.startsWith(base);
     const cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
-    const res = await fetch(target, { method, redirect: "manual", headers: { accept: "text/html", ...(cookie && ours ? { cookie } : {}), ...(init.headers ?? {}) }, ...(init.body === undefined ? {} : { body: init.body }) });
+    const res = await fetch(target, { method, redirect: "manual", headers: { accept: "text/html", ...(ours ? { "x-forwarded-proto": "https" } : {}), ...(cookie && ours ? { cookie } : {}), ...(init.headers ?? {}) }, ...(init.body === undefined ? {} : { body: init.body }) });
     if (ours) {
       for (const line of res.headers.getSetCookie()) {
         const [pair] = line.split(";");
@@ -87,7 +90,8 @@ describe("the setup page (ADMIN_PAGE=on)", () => {
     issuer = await startFakeIssuer();
     env = await startTestEnv({
       startOptions: { logStream: { write: (line: string) => void logLines.push(line) } },
-      env: { ADMIN_PAGE: "on", PASSWORD_SIGNIN: "on", PUBLIC_URL, OIDC_GOOGLE_CLIENT_ID: issuer.clientId, OIDC_GOOGLE_CLIENT_SECRET: issuer.clientSecret },
+      // Behind a TLS proxy, as an https PUBLIC_URL is deployed: the browser (below) arrives with X-Forwarded-Proto https.
+      env: { ADMIN_PAGE: "on", PASSWORD_SIGNIN: "on", PUBLIC_URL, TRUST_PROXY: "true", OIDC_GOOGLE_CLIENT_ID: issuer.clientId, OIDC_GOOGLE_CLIENT_SECRET: issuer.clientSecret },
       configure: (c) => {
         c.logLevel = "info";
         for (const p of c.signIn!.providers) if (p.kind === "oidc") p.issuer = issuer.url;
@@ -438,18 +442,17 @@ describe("the setup page (ADMIN_PAGE=on)", () => {
       req.end(body);
     });
 
-  it("the page needs trusted TLS evidence: a Host naming the https PUBLIC_URL over plain HTTP gets the HTTPS page (review I3)", async () => {
+  it("behind a trusted proxy: X-Forwarded-Proto https and a rewritten backend Host; the page shows and setup succeeds (review I3)", async () => {
     const code = await freshCode();
-    // TRUST_PROXY is off here, so neither the Host nor an X-Forwarded-Proto header proves the browser used TLS.
-    for (const headers of [{ host: "api.thoth.test" }, { host: "api.thoth.test", "x-forwarded-proto": "https" }]) {
-      const page = await raw("GET", headers);
-      expect(page.status).toBe(403);
-      expect(page.text).toContain("needs HTTPS");
-      expect(page.text).not.toContain('name="code"');
-      const posted = await raw("POST", { ...headers, origin: PUBLIC_URL, "content-type": "application/x-www-form-urlencoded" }, new URLSearchParams({ code, method: "token", token: "x".repeat(40) }).toString());
-      expect(posted.status).toBe(403);
-    }
-    expect(await adminsOf(env)).toEqual([]);
+    const holder = await env.user("Proxied holder");
+    // What nginx sends with `proxy_set_header Host thoth-server:8080`: the browser's address is only in Origin.
+    const proxied = { host: "thoth-server:8080", "x-forwarded-proto": "https", "x-real-ip": "203.0.113.7" };
+    const page = await raw("GET", proxied);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('name="code"');
+    const done = await raw("POST", { ...proxied, origin: PUBLIC_URL, "content-type": "application/x-www-form-urlencoded" }, new URLSearchParams({ code, method: "token", token: holder.token }).toString());
+    expect(done.status, done.text).toBe(200);
+    expect(await adminsOf(env)).toEqual([holder.userId]);
   });
 
   it("every setup POST needs an exact Origin: the token path refuses a missing or null one, Fetch Metadata or not (review I3)", async () => {
@@ -493,6 +496,48 @@ describe("the setup page without PUBLIC_URL or sign-in providers", () => {
     expect((await b.post("/admin/setup", passwordForm(code!), { origin: "http://evil.example:1234" })).status).toBe(404);
     expect((await b.post("/admin/setup", passwordForm(code!))).status).toBe(200);
     expect((await env.db.query("SELECT 1 FROM password_credentials WHERE username = 'pat'")).rowCount).toBe(1);
+  });
+});
+
+describe("an https PUBLIC_URL with TRUST_PROXY off (review I3)", () => {
+  let env: TestEnv;
+  const logLines: string[] = [];
+  beforeAll(async () => {
+    env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, env: { ADMIN_PAGE: "on", PASSWORD_SIGNIN: "on", PUBLIC_URL }, configure: (c) => void (c.logLevel = "info") });
+  });
+  afterAll(() => env.close());
+
+  /** A raw request with any Host (fetch cannot set it). */
+  const raw = (method: string, headers: Record<string, string>, body?: string) =>
+    new Promise<{ status: number; text: string }>((done, fail) => {
+      const req = httpRequest(`${env.url}/admin/setup`, { method, headers }, (res) => {
+        let text = "";
+        res.on("data", (c: Buffer) => (text += c.toString()));
+        res.on("end", () => done({ status: res.statusCode ?? 0, text }));
+      });
+      req.on("error", fail);
+      req.end(body);
+    });
+
+  it("the page needs trusted TLS evidence: a Host naming the https PUBLIC_URL over plain HTTP gets the HTTPS page (review I3)", async () => {
+    const code = CODE_LINE.exec(logLines.find((l) => CODE_LINE.test(l))!)![1]!;
+    // TRUST_PROXY is off here, so neither the Host nor an X-Forwarded-Proto header proves the browser used TLS.
+    for (const headers of [{ host: "api.thoth.test" }, { host: "api.thoth.test", "x-forwarded-proto": "https" }]) {
+      const page = await raw("GET", headers);
+      expect(page.status).toBe(403);
+      expect(page.text).toContain("needs HTTPS");
+      expect(page.text).not.toContain('name="code"');
+      const posted = await raw("POST", { ...headers, origin: PUBLIC_URL, "content-type": "application/x-www-form-urlencoded" }, new URLSearchParams({ code, method: "token", token: "x".repeat(40) }).toString());
+      expect(posted.status).toBe(403);
+    }
+    expect(await adminsOf(env)).toEqual([]);
+  });
+
+  it("a direct loopback GET gets the HTTPS page: its form would post from an origin that is not PUBLIC_URL's", async () => {
+    const page = await new Browser(() => env, env.url).get("/admin/setup");
+    expect(page.status).toBe(403);
+    expect(page.text).toContain("needs HTTPS");
+    expect(page.text).not.toContain('name="code"');
   });
 });
 
