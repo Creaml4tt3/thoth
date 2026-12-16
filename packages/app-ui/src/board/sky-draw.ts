@@ -263,8 +263,12 @@ export function fitScale(w: number, h: number): number {
 }
 /** How far the Scrolls show (0 to 1): above it a page is a scroll, not a star. */
 export const scrollsAlpha = (s: number) => smooth(0.85, 1.05, s);
-/** A star's radius on screen. */
-export const starRadius = (degree: number, s: number) => Math.max(2.2, (13 + 6 * Math.sqrt(degree)) * s);
+/** A page's star class by its links, as atlases group stars by brightness: 0, 1–2, 3–5, 6–9 and 10 or more. */
+export const starClass = (degree: number): 1 | 2 | 3 | 4 | 5 => (degree < 1 ? 1 : degree < 3 ? 2 : degree < 6 ? 3 : degree < 10 ? 4 : 5);
+/** Each class's size is that of one degree standing for it. */
+const CLASS_DEGREE = [0, 0, 1.5, 4, 7.5, 12];
+/** A star's radius on screen: the same for every page of a class. */
+export const starRadius = (degree: number, s: number) => Math.max(2.2, (13 + 6 * Math.sqrt(CLASS_DEGREE[starClass(degree)]!)) * s);
 /** A memory mark's half height on screen: it stays a small mark at every zoom, never as big as a star or a scroll. */
 export const markRadius = (s: number) => Math.min(9, Math.max(5, 40 * s));
 const cardScale = (degree: number) => 1 + Math.min(0.4, degree / 40);
@@ -765,7 +769,7 @@ export interface SkyPaintState {
   now: number;
   /** The frame's clock in ms (performance.now): what moves on its own reads it. 0 when nothing should move. */
   time?: number;
-  /** Motion is allowed: meteors, breathing, running light, the ripple. False under reduced motion or the app's setting. */
+  /** Motion is allowed: meteors, flares, draw-ons, running light, the ripple. False under reduced motion or the app's setting. */
   moving?: boolean;
   /**
    * The sky's own loop runs (on screen, window shown and focused, motion on). False on a frame drawn for the camera
@@ -807,9 +811,10 @@ const sincePruned = new WeakMap<SkyMotion, SkyScene>();
 /** How long a flare lasts, and how many may be alight at once (the oldest go first). */
 export const FLARE_MS = 900;
 export const MAX_FLARES = 32;
-/** A meteor's flight, and the breathing rings drawn in one frame at most. */
+/** A meteor's flight. */
 const METEOR_MS = 1500;
-const MAX_BREATHS = 400;
+/** Pages edited today whose rays a frame draws at most. */
+const MAX_RAYS = 600;
 /**
  * Stars this far behind the intro's wavefront (world units) are lit by its crest, those nearest it first. In an intro
  * frame at most MAX_CREST stars are drawn one by one (crest-lit, large or linked alike); the rest are batched.
@@ -818,8 +823,7 @@ const CREST_BAND = 520;
 export const MAX_CREST = 300;
 /** Page names a frame considers at most (the current page's, then the most linked in view). */
 export const MAX_LABELS = 400;
-/** Names keep this clear of the lettering round the Moon's caption and of the status pill (px). */
-const CAPTION_CLEAR = 10;
+/** Names keep this clear of the status pill (px). */
 const PILL_CLEAR = 8;
 
 /** Per scene: its stars' distances from the Moon, sorted (the crest's window), and each star's rank (most linked first). */
@@ -1281,7 +1285,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     }
   }
 
-  // Today and the phase round the Moon, measured before the stars so a breathing ring keeps out of their arcs.
+  // Today and the phase round the Moon, measured before the stars so a star under them fades.
   const cap = (() => {
     const ma = mr > 0.5 ? moonIn * (1 - smooth(0.35, 0.6, s)) : 0;
     // With the Moon off screen its lettering would poke in at an edge, naming nothing.
@@ -1321,7 +1325,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   };
 
   // Stars, then scrolls up close. A star shows once the intro's light has reached it, brightest as the light passes;
-  // pages edited today breathe, and a page a meteor reached flares.
+  // pages edited today carry rays, and a page a meteor reached flares.
   const labelA = smooth(0.3, 0.45, s) * (1 - cardsA);
   const hubA = smooth(fit * 1.5, fit * 2.4, s) * (1 - cardsA);
   const near = new Set(linked.map((n) => n.path));
@@ -1334,7 +1338,9 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     if (th.night) ctx.globalCompositeOperation = "lighter";
     // shortcut: tiny stars are plain squares batched by colour with no glow, so 10,000 pages stay smooth; a WebGL layer would keep the glow.
     const batch = new Map<string, number[]>();
-    let breaths = 0;
+    // Rays of pages edited today, batched by colour: [x0, y0, x1, y1, …].
+    const rays = new Map<string, number[]>();
+    let rayed = 0;
     // Only stars the light has just reached are lit by its crest, the MAX_CREST nearest behind it at most (ties in
     // layout order); those well behind it are batched again.
     let crestFrom = wave - CREST_BAND;
@@ -1377,25 +1383,53 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         (batch.get(key) ?? batch.set(key, []).get(key)!).push(x - r * 0.55, y - r * 0.55, r * 1.1);
       } else {
         const gl = th.night ? glow(tone) : null;
-        if (gl) (ctx.globalAlpha = Math.min(1, a * (0.6 + crest + flare))), ctx.drawImage(gl, x - r * 2.4, y - r * 2.4, r * 4.8, r * 4.8);
+        if (gl) (ctx.globalAlpha = Math.min(1, a * (0.6 + crest + flare)) * (2 / 3)), ctx.drawImage(gl, x - r * 2.4, y - r * 2.4, r * 4.8, r * 4.8);
         ctx.globalAlpha = a;
         ctx.fillStyle = color;
-        fourPoint(ctx, x, y, r * (p === current ? 1.5 : 1), (Math.PI / 4) * (hash01(p.path) < 0.5 ? 0 : 1));
+        const cls = starClass(p.degree);
+        const rot = (Math.PI / 4) * (hash01(p.path) < 0.5 ? 0 : 1);
+        const rd = r * (p === current ? 1.5 : 1);
+        fourPoint(ctx, x, y, rd, rot);
         ctx.fill();
-      }
-      if (motion && p.days < 1 && a > 0.3 && breaths < MAX_BREATHS && x > -20 && x < W + 20 && y > -20 && y < H + 20) {
-        const k = (t / 2600 + hash01(p.path, 0x27d4eb2f)) % 1;
-        const r0 = Math.max(r, 2.5);
-        // A breathing ring stops CAPTION_CLEAR short of the lettering (none at all closer than that).
-        const rr = Math.min(r0 * (1 + k * 3), roomFromCaption(x, y, r0 * 4 + CAPTION_CLEAR) - CAPTION_CLEAR);
-        if (rr > r0) {
-          breaths++;
-          ctx.lineWidth = 1;
-          ctx.globalAlpha = a * (1 - k) * 0.55;
-          ctx.strokeStyle = tone;
-          ctx.beginPath();
-          ctx.arc(x, y, rr, 0, 7);
+        if (cls >= 3) {
+          // An engraved outline in ink.
+          ctx.lineWidth = 0.6;
+          ctx.strokeStyle = th.night ? "rgba(241,233,219,.4)" : "#1A1715";
           ctx.stroke();
+        }
+        if (cls >= 4) {
+          // Four short rays between the points.
+          ctx.lineWidth = 0.7;
+          ctx.strokeStyle = color;
+          ctx.beginPath();
+          for (let k = 0; k < 4; k++) {
+            const ang = rot + Math.PI / 4 + (k * Math.PI) / 2;
+            ctx.moveTo(x + Math.cos(ang) * rd * 0.45, y + Math.sin(ang) * rd * 0.45);
+            ctx.lineTo(x + Math.cos(ang) * rd * 0.85, y + Math.sin(ang) * rd * 0.85);
+          }
+          ctx.stroke();
+        }
+      }
+      // A page edited today: four hairline rays carry each point on out, drawn out once (at once without motion).
+      // shortcut: at most MAX_RAYS pages a frame get rays, so a sky of same-day pages stays smooth; batch them on the GPU if more must show.
+      if (p.days < 1 && a > 0.3 && r >= 3 && rayed < MAX_RAYS) {
+        let u = 1;
+        if (motion) {
+          const key = `ray:${p.path}`;
+          if (!motion.since.has(key)) motion.since.set(key, ambient ? t : -Infinity);
+          u = easeOut(clamp((t - motion.since.get(key)!) / DRAW_ON_MS, 0, 1));
+        }
+        if (u > 0) {
+          rayed++;
+          const rot = (Math.PI / 4) * (hash01(p.path) < 0.5 ? 0 : 1);
+          const rd = r * (p === current ? 1.5 : 1);
+          const [r0, r1] = [rd + 2, rd + 2 + (2.6 * rd - rd - 2) * u];
+          const key = `${tone}|${(a * 0.7).toFixed(2)}`;
+          const q = rays.get(key) ?? rays.set(key, []).get(key)!;
+          for (let k = 0; k < 4; k++) {
+            const ang = rot + (k * Math.PI) / 2;
+            q.push(x + Math.cos(ang) * r0, y + Math.sin(ang) * r0, x + Math.cos(ang) * r1, y + Math.sin(ang) * r1);
+          }
         }
       }
       if (drawn) {
@@ -1412,6 +1446,15 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       ctx.beginPath();
       for (let i = 0; i < q.length; i += 3) ctx.rect(q[i]!, q[i + 1]!, q[i + 2]!, q[i + 2]!);
       ctx.fill();
+    }
+    ctx.lineWidth = 0.7;
+    for (const [key, q] of rays) {
+      const [col, al] = key.split("|");
+      ctx.globalAlpha = Number(al);
+      ctx.strokeStyle = col!;
+      ctx.beginPath();
+      for (let i = 0; i < q.length; i += 4) (ctx.moveTo(q[i]!, q[i + 1]!), ctx.lineTo(q[i + 2]!, q[i + 3]!));
+      ctx.stroke();
     }
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;

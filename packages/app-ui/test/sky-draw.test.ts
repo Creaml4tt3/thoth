@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, toScreen, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, starClass, starRadius, toScreen, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 
 const star = (path: string, x: number, y: number, degree = 0): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 0, days: 1, degree, band: 1 });
@@ -378,9 +378,9 @@ describe("paint costs and placement", () => {
     const cam = { x: 0, y: 0, s };
     const X = (x: number) => (x - cam.x) * s + f.w / 2;
     const a = st("Name", -200, 0, 12);
-    // A hub (radius about 59 px) whose centre is 60 px below where the name goes on the right, so its disc covers it.
+    // A hub (class 5, radius about 20 px) whose centre is 15 px below where the name goes on the right, so its disc covers it.
     const rA = (13 + 6 * Math.sqrt(12)) * s;
-    const hub = st("H", -200 + (rA + 6 + 14) / s, (4 + 3 + 60) / s, 300);
+    const hub = st("H", -200 + (rA + 6 + 14) / s, (4 + 3 + 15) / s, 300);
     const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [a, hub] };
     const scene = skyScene(layout, [], [], null, new Map());
     const paint = (avoid: NonNullable<SkyPaintState["avoid"]> | null) => {
@@ -635,4 +635,38 @@ it("spreads memories about one page evenly; one with no page sits outside the Mo
   for (let i = 1; i < 12; i++) expect(angles[i]! - angles[i - 1]!).toBeGreaterThan(0.05);
   const lone = markPlace("M/x.md", undefined);
   expect(Math.hypot(lone.x, lone.y)).toBeGreaterThan(MOON_R);
+});
+
+describe("page stars in classes", () => {
+  it("star sizes come in five classes", () => {
+    expect([0, 1, 2, 3, 5, 6, 9, 10, 40].map(starClass)).toEqual([1, 2, 2, 3, 3, 4, 4, 5, 5]);
+    expect(starRadius(3, 1)).toBe(starRadius(5, 1));
+    expect(starRadius(10, 1)).toBe(starRadius(40, 1));
+    expect(starRadius(2, 1)).toBeLessThan(starRadius(3, 1));
+  });
+
+  // One page edited today at screen (400, 300), alone, at the Stars zoom.
+  const today = { ...star("T.md", 2000, 0, 0), days: 0.5 };
+  const scene = skyScene({ ...skyLayout([], [], 0), stars: [today] }, [], [], null, new Map());
+  const cam = { x: 2000, y: 0, s: 0.5 };
+  const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+  const r = starRadius(0, 0.5);
+  const rays = (calls: [string, unknown[]][]) => calls.filter(([k, a]) => k === "lineTo" && Math.abs(Math.hypot((a[0] as number) - 400, (a[1] as number) - 300) - 2.6 * r) < 0.01).length;
+  const paint = (st: Partial<SkyPaintState>) => {
+    const rec = recorder();
+    paintSky(rec.ctx, scene, cam, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, ...st }, words);
+    return rec.calls;
+  };
+  it("under reduced motion, a page edited today draws its rays complete on the first frame and no breathing ring", () => {
+    const calls = paint({ time: 1000, moving: false, motion: skyMotion() });
+    expect(rays(calls)).toBe(4);
+    expect(calls.some(([k, a]) => k === "arc" && Math.abs((a[0] as number) - 400) < 0.01 && Math.abs((a[1] as number) - 300) < 0.01 && (a[2] as number) > r)).toBe(false);
+  });
+  it("with motion, its rays draw out once from the first frame it shows, then stay", () => {
+    const motion = skyMotion();
+    expect(rays(paint({ time: 1000, moving: true, motion }))).toBe(0);
+    expect(rays(paint({ time: 1300, moving: true, motion }))).toBe(0);
+    expect(rays(paint({ time: 1600, moving: true, motion }))).toBe(4);
+    expect(rays(paint({ time: 9000, moving: true, motion }))).toBe(4);
+  });
 });
