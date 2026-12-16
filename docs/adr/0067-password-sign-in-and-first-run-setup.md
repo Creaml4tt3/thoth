@@ -1,6 +1,7 @@
 # ADR-0067: Built-in username and password sign-in, and a first-run setup
 
-- **Status:** Proposed. Design only; nothing is built until the owner approves it.
+- **Status:** Accepted 2026-12-16 (the owner approved revision 4 at fa64d09e: "approve, plan and build"). The
+  implementation follows the order under Consequences.
   - Revision 4 (2026-12-16) answers the third design review:
     - a threat model for plain-HTTP proxies, with three mitigations (the Head of Development's ruling);
     - `Referrer-Policy: same-origin` on the credential forms, and the external authority compared behind TLS;
