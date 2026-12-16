@@ -14,7 +14,7 @@ import { EMPTY_SUGGESTER, type LinkSuggester } from "./link-suggest.ts";
 import { registerEditorActions } from "../keyboard/editor-actions.ts";
 import { usePageSession } from "./usePageSession.ts";
 import { usePageHost } from "./host.ts";
-import type { PageDates, PageStore, SaveStatus } from "./page-session.ts";
+import { canType, type PageDates, type PageStore, type SaveStatus } from "./page-session.ts";
 import type { EditorStrings } from "../strings/en.ts";
 import { EDITOR_MODES, pageEditorMode, rememberPageEditorMode, type EditorMode } from "./mode.ts";
 import { loadPlainEditor, plainEditorNow } from "./plain/load.ts";
@@ -247,6 +247,8 @@ function PageFrameReady(props: PageFrameProps) {
   const [mode, setMode] = useState<EditorMode>(() => (pageEditorMode(modeKey.space, modeKey.page) === "plain" && plainEditorNow() ? "plain" : "blocks"));
   /** The text carried from the editor being replaced into the one being mounted, unsaved edits included, and its caret. */
   const carried = useRef<{ text: string; caret: Caret } | null>(null);
+  /** A task offset Blocks could not place: revealed by the Plain editor the page switches to. */
+  const revealAfterSwitch = useRef<number | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const lookup = useRef<LinkLookup>(EMPTY_LOOKUP);
   const suggester = useRef<LinkSuggester>(EMPTY_SUGGESTER);
@@ -351,11 +353,18 @@ function PageFrameReady(props: PageFrameProps) {
     [key],
   );
 
-  // A page opened with a caret request (the Board's "Turn into a page") takes it once its text is in.
+  // A page opened with a caret request (the Board's "Turn into a page", a task in the Tasks view) takes it once its text is in.
   useEffect(() => {
     if (state.phase !== "ready") return;
-    const heading = takeCaretRequest(modeKey.page);
-    if (heading !== null) handle.current?.focusUnder?.(heading);
+    const request = takeCaretRequest(modeKey.page);
+    if (request === null) return;
+    if ("heading" in request) handle.current?.focusUnder?.(request.heading);
+    // Blocks could not place it exactly: Plain shows the page's own Markdown, where the offset is exact.
+    else if (handle.current?.revealAt?.(request.offset) === false) {
+      revealAfterSwitch.current = request.offset;
+      switchMode("plain");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page and phase; switchMode is read as it is then
   }, [state.phase, modeKey.page]);
 
   // "Saved" is spoken only after a failure or a save the person asked for (Mod+S, Retry), never after an autosave.
@@ -401,9 +410,12 @@ function PageFrameReady(props: PageFrameProps) {
     carried.current = null;
     if (from === null || !handle.current) return;
     handle.current.load(from.text);
-    handle.current.setEditable(state.editable && !state.conflict);
+    handle.current.setEditable(canType(session?.getState() ?? state));
     handle.current.restore(from.caret, false);
     handle.current.focus();
+    const reveal = revealAfterSwitch.current;
+    revealAfterSwitch.current = null;
+    if (reveal !== null) handle.current.revealAt?.(reveal);
     // Only a mode change carries text; `state` is read at that moment.
   }, [mode]);
 
@@ -561,6 +573,9 @@ function PageFrameReady(props: PageFrameProps) {
 }
 
 /** "Created 20 Nov 2026 · Edited today, 10:14 by Mali": the parts the store knew. */
+/** The date formats of each language, made once: the tree asks for every page's line on each render. */
+const pageInfoFormats = new Map<string, { day: Intl.DateTimeFormat; time: Intl.DateTimeFormat; relative: Intl.RelativeTimeFormat }>();
+
 export function pageInfoText(
   dates: PageDates,
   t: EditorStrings["pageInfo"],
@@ -568,14 +583,18 @@ export function pageInfoText(
   nameOf?: (id: string) => string | null,
   now: Date = new Date(),
 ): string | null {
-  const day = new Intl.DateTimeFormat(lang, { dateStyle: "medium" });
-  const time = new Intl.DateTimeFormat(lang, { timeStyle: "short" });
+  let formats = pageInfoFormats.get(lang);
+  if (!formats) {
+    formats = { day: new Intl.DateTimeFormat(lang, { dateStyle: "medium" }), time: new Intl.DateTimeFormat(lang, { timeStyle: "short" }), relative: new Intl.RelativeTimeFormat(lang, { numeric: "auto" }) };
+    pageInfoFormats.set(lang, formats);
+  }
+  const { day, time, relative } = formats;
   const valid = (ms: number | null | undefined): ms is number => typeof ms === "number" && Number.isFinite(ms) && ms > 0;
   const when = (ms: number): string => {
     const date = new Date(ms);
     // Today and yesterday by their names; other days by their date. Only today's has the time.
     const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86_400_000);
-    if (days === 0 || days === 1) return `${new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(-days, "day")}, ${time.format(date)}`;
+    if (days === 0 || days === 1) return `${relative.format(-days, "day")}, ${time.format(date)}`;
     return day.format(date);
   };
   const parts: string[] = [];

@@ -76,6 +76,9 @@ interface Props {
   /** Opens the Board's Overview (ADR-0056), and whether the current tab shows a board. */
   onBoard(): void;
   boardOpen: boolean;
+  /** Opens Tasks (0.18.0), and whether the current tab shows it. */
+  onTasks(): void;
+  tasksOpen: boolean;
 }
 
 /** Moves whose originals were kept: the result stays visible until dismissed (ADR-0006: never reported as finished). */
@@ -121,7 +124,7 @@ interface View {
 }
 
 /**
- * Home, Timeline and Board as one switch (spec 5.2): toggle buttons with `aria-pressed`, and the current one a raised
+ * Home, Timeline, Board and Tasks as one switch (spec 5.2): toggle buttons with `aria-pressed`, and the current one a raised
  * pill. The pill slides only after a pointer click on the switch; a key, ⌘K or a shortcut moves it at once (motion rule 1).
  */
 function ViewSwitch({ label, views }: { label: string; views: readonly View[] }) {
@@ -156,7 +159,7 @@ function ViewSwitch({ label, views }: { label: string; views: readonly View[] })
  * the Private Space's page tree under "Pages" with its Local badge and New page button, and one section per server.
  * With a workspace on screen (O5) the tree is that workspace's alone.
  */
-export function Sidebar({ hidden, favorites, pages, current, currentRemote = null, currentRun = null, onSearch, onNewPage, onPageFromPdf, onTransfer, notificationsOpen, onNotificationsOpen, onHome, onSwitch, onSpace, onHomeView, homeOpen, onTimeline, timelineOpen, onBoard, boardOpen }: Props) {
+export function Sidebar({ hidden, favorites, pages, current, currentRemote = null, currentRun = null, onSearch, onNewPage, onPageFromPdf, onTransfer, notificationsOpen, onNotificationsOpen, onHome, onSwitch, onSpace, onHomeView, homeOpen, onTimeline, timelineOpen, onBoard, boardOpen, onTasks, tasksOpen }: Props) {
   const { connection, reveal, openSettings, vault, agents, askAssistant, notifications, openNotification, servers, space } = useSession();
   const t = useDesktopStrings().shell;
   const ttree = useStrings().tree;
@@ -185,6 +188,7 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
   const homeLabel = useStrings().home.title;
   const timelineLabel = useStrings().timeline.title;
   const boardLabel = useStrings().board.title;
+  const tasksLabel = useStrings().tasks.title;
   // The order people gave (`.thoth/order.json`) and the folders that hold no page; A–Z when there is none.
   const [order, setOrder] = useState<OrderRecord>(() => emptyOrder());
   const [emptyFolders, setEmptyFolders] = useState<string[]>([]);
@@ -399,6 +403,7 @@ export function Sidebar({ hidden, favorites, pages, current, currentRemote = nul
           { id: "home", label: homeLabel, icon: <Mark size={15} />, current: homeOpen, open: onHomeView },
           { id: "timeline", label: timelineLabel, icon: <Icon name="calendar" />, current: timelineOpen, open: onTimeline },
           { id: "board", label: boardLabel, icon: <Icon name="board" />, current: boardOpen, open: onBoard },
+          { id: "tasks", label: tasksLabel, icon: <Icon name="check-circle" />, current: tasksOpen, open: onTasks },
         ]}
       />
       <nav aria-label={t.pages} className="tree-wrap">

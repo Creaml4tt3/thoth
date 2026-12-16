@@ -835,6 +835,10 @@ impl Inner {
             if let Some(folder) = folders.get(i) {
                 args["folder"] = json!(folder);
             }
+            // Tasks leave out the memory folder the user recorded; none recorded leaves nothing more out (spec 5.5).
+            if matches!(call, Call::ListTasks { .. }) {
+                args["memoryFolder"] = json!(self.state().settings.memory_folders.get(&target.root));
+            }
             match self.ask_window(target, call.window_tool(), args) {
                 Ok(waiting) => asked.push(waiting),
                 Err(error) => {

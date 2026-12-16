@@ -680,6 +680,7 @@ export const en = {
     tools: {
       search: "Search",
       list_pages: "List of pages",
+      list_tasks: "List of tasks",
       read_page: "Read a page",
       backlinks: "Links to a page",
       propose_create_page: "Propose a new page",
@@ -1624,6 +1625,38 @@ export const en = {
     starterNote: "Thoth adds it to your Templates folder the first time you use it.",
     example: "Example",
     exampleNote: "How it looks after a week of use. You start with the empty outline.",
+  },
+
+  /** The Tasks view (0.18.0, spec 5.3): open checkboxes across the Private Space, grouped by due date. */
+  tasks: {
+    title: "Tasks",
+    open: (n: number) => `${n.toLocaleString()} open`,
+    groups: { overdue: "Overdue", today: "Today", upcoming: "Upcoming", none: "No date" },
+    /** A group's list, as a screen reader hears it: "Overdue, 2 tasks". */
+    groupLabel: (name: string, n: number) => `${name}, ${n.toLocaleString()} ${n === 1 ? "task" : "tasks"}`,
+    empty: { before: "No open tasks. Type ", code: "- [ ]", after: " in any page to add one." },
+    allDone: "All done.",
+    noMatch: "No tasks match",
+    filter: "Filter tasks",
+    showMore: "Show more",
+    addDate: "+ date",
+    repeats: "repeats",
+    todayChip: "Today",
+    /** Ticking and dates from the view (spec 5.4). */
+    ticked: (text: string) => `Ticked “${text}”`,
+    undo: "Undo",
+    undoChanged: "This task changed since",
+    changed: "This task changed. The list is up to date now.",
+    unsaved: "Save the open page first",
+    openPage: "Open page",
+    notEditable: "Thoth can't edit this page: it isn't UTF-8 text.",
+    repeatHint: "Repeating tasks are ticked in their page",
+    dueSet: (text: string, date: string) => `${text}: due ${date}`,
+    dueRemoved: (text: string) => `${text}: no date`,
+    pick: { label: "Choose a date", today: "Today", tomorrow: "Tomorrow", nextWeek: "Next week", remove: "Remove date", previousMonth: "Previous month", nextMonth: "Next month" },
+    chipLabel: (date: string) => `Due ${date}. Change the date`,
+    addDateLabel: "Add a date",
+    checkLabel: (text: string) => `Done: ${text}`,
   },
 
   /** Home's "New page in [place]" (spec 5.5, owner 2026-12-08): the cards that start a page, and where it goes. */

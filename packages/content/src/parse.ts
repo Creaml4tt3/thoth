@@ -116,6 +116,11 @@ function splitFragment(raw: string): { path: string; fragment?: string } {
 
 /** Parses a Markdown file into the canonical PageDocument (ADR-002). */
 export function parsePage(path: string, source: string): PageDocument {
+  return parsePageTree(path, source).doc;
+}
+
+/** parsePage, also giving the body's Markdown tree, so the index reads tasks from it without parsing the page again. */
+export function parsePageTree(path: string, source: string): { doc: PageDocument; tree: Root } {
   const fm = parseFrontmatter(source);
   const base = fm.split.bodyOffset;
   const body = source.slice(base);
@@ -217,7 +222,7 @@ export function parsePage(path: string, source: string): PageDocument {
   const thothId = typeof data["thoth_id"] === "string" && isStableId(data["thoth_id"]) ? data["thoth_id"] : undefined;
   const date = pageDateOf(data["date"]);
 
-  return {
+  const doc: PageDocument = {
     schemaVersion: CONTENT_SCHEMA_VERSION,
     path,
     title: fmTitle || stripExtension(basename(path)),
@@ -234,6 +239,7 @@ export function parsePage(path: string, source: string): PageDocument {
     ...(date !== undefined ? { date } : {}),
     plainText: blockText(tree),
   };
+  return { doc, tree };
 }
 
 /** The page's text for search: each block's text on its own line (mdast's toString joins blocks with no space). */

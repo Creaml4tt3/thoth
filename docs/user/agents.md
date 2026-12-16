@@ -86,6 +86,8 @@ is empty until something is saved.
   again), and `list_memories` lists them.
 - **Skills:** `list_skills`, then `get_skill` when one fits the task. A skill is `Skills/<name>/SKILL.md` in the
   Private Space. Change a skill only by proposing its page; the person reviews it.
+- **Tasks:** `list_tasks` gives the open tasks (`- [ ]` lines), overdue first; `due`, `folder` and `limit` narrow
+  it. It is read-only: to tick or add a task, propose an edit of its page, and skip tasks that repeat.
 
 Each app may save up to 100 memories a day without review. The person sees what was saved under **Show memories**
 in Settings → Connected apps, and can undo any change from the last 30 days.

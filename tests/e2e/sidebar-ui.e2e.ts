@@ -190,7 +190,7 @@ test("the sidebar's layout (spec 5.2): the space button, 32px Search, the view s
   await expect(side.getByRole("button", { name: /, Private Space: switch spaces$/ })).toHaveText("Vault Private Space");
   expect(Math.round((await box(side.locator(".search-trigger"))).height)).toBe(32);
   const views = side.getByRole("group", { name: "Views" });
-  await expect(views.getByRole("button")).toHaveText(["Home", "Timeline", "Board"]);
+  await expect(views.getByRole("button")).toHaveText(["Home", "Timeline", "Board", "Tasks"]);
   await expect(side.getByRole("button", { name: "New page", exact: true })).toHaveCount(1);
   await expect(side.getByRole("button", { name: "New folder", exact: true })).toHaveCount(0);
   // The bell, the gear and the Assistant (spec 5.11).
