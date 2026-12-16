@@ -27,7 +27,7 @@ import { KIND_COLOR, track, type BoardActions, type MemoryLayerProps } from "./B
 import type { MemoryCard } from "./memory-model.ts";
 import { folderColor, type GraphLink } from "./model.ts";
 import { editedAgo, levelOf, levelScale, nearestInDirection, skyLayout, skySearch, SKY, type SkyDirection, type SkyLevel, type SkyStar } from "./sky-model.ts";
-import { fitScale, FOLDER_REACH, markPlace, paintSky, pickAt, rankStars, readSkyTheme, ringAt, scrollBox, scrollsAlpha, skyMotion, skyScene, starRadius, starsInView, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
+import { fitScale, FOLDER_REACH, paintSky, pickAt, placeMarks, rankStars, readSkyTheme, releaseSkySprites, ringAt, scrollBox, scrollsAlpha, skyMotion, skyScene, starRadius, starsInView, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
 
 export interface SkyPage { path: string; title: string; tags: readonly string[]; excerpt: string; modifiedMs: number }
 
@@ -241,11 +241,15 @@ export function SkyView({
     const crowd = new Map<string, string[]>();
     for (const m of about) if (m.near) (crowd.get(m.near.path) ?? crowd.set(m.near.path, []).get(m.near.path)!).push(m.c.path);
     for (const paths of crowd.values()) paths.sort();
-    return about.map(({ c, linked, dotted, near }) => {
-      const group = near ? crowd.get(near.path)! : null;
-      const at = markPlace(c.path, near, group ? { i: group.indexOf(c.path), n: group.length } : undefined);
-      return { path: c.path, ...at, color: KIND_COLOR[c.kind], fresh: !!memories.fresh?.has(c.path), fading: !!memories.fading?.has(c.path), stale: c.stale || !!c.past, links: linked.map((p) => all.get(p)!), dotted: dotted.map((p) => all.get(p)!) };
-    });
+    // Each nudged clear of the stars shown and of other pages' marks, so a ring never sits on a star.
+    const places = placeMarks(
+      about.map(({ c, near }) => {
+        const group = near ? crowd.get(near.path)! : null;
+        return { path: c.path, near, ...(group ? { slot: { i: group.indexOf(c.path), n: group.length } } : {}) };
+      }),
+      [...all.values()].filter((p) => visible(p.path)),
+    );
+    return about.map(({ c, linked, dotted, near }, i) => ({ path: c.path, ...places[i]!, near, color: KIND_COLOR[c.kind], fresh: !!memories.fresh?.has(c.path), fading: !!memories.fading?.has(c.path), stale: c.stale || !!c.past, links: linked.map((p) => all.get(p)!), dotted: dotted.map((p) => all.get(p)!) }));
   }, [memories, all, shown]);
   const scene = useMemo(() => {
     const folderColors = new Map(layout.folders.map((f) => [f.name, f.name ? folderColor(`${f.name}/x`, colors) : null]));
@@ -632,6 +636,7 @@ export function SkyView({
       pending.current = 0;
       clearTimeout(statusTimer.current);
       clearTimeout(grace.current);
+      releaseSkySprites();
     };
   }, []);
   const local = (e: { clientX: number; clientY: number }) => {

@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { depthShift, DRIFT, ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { depthShift, DRIFT, ellipsize, FLARE_MS, fontsLoaded, hubGroups, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { SKY, skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 import { en } from "../src/strings/en.ts";
 import { th as thai } from "../src/strings/th.ts";
@@ -623,7 +623,8 @@ describe("shen-ring memory marks", () => {
     expect(orange(paint(mk("M/pl.md", {})))).toBe(false);
   });
   it("a ring round a dot: one stroked arc of the ring's radius, its knot a bar facing the page", () => {
-    const calls = paint(mk("M/r.md", {}));
+    // Linked to a page on its left, but placed beside the page on its right: the knot faces the page it sits by.
+    const calls = paint(mk("M/r.md", { near: page, links: [{ x: page.x - 400, y: 0 }] }));
     // The mark at screen (346, 300), its page at (436, 300): the knot's bar is on its right.
     const ring = calls.filter(([k, a]) => k === "arc" && Math.abs((a[0] as number) - 346) < 0.01 && (a[2] as number) > 2);
     expect(ring.length).toBeGreaterThan(0);
@@ -884,11 +885,11 @@ describe("layers and light", () => {
     expect(starRadius(12, cam.s) + 5).toBeLessThan(12);
     expect(pickAt(scene, cam, f, 392, 300, null, drift)).toBeNull();
     expect(pickAt(scene, cam, f, 392, 300)).toEqual({ kind: "star", path: "Hub.md" });
-    // And it is painted there: its points centred on (404, 300).
+    // And it is painted there: its points centred on (404, 300). The pointer at the right edge holds the drift at 1.
     const motion = skyMotion();
     motion.drift = { ...drift };
     const rec = recorder();
-    paintSky(rec.ctx, scene, cam, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0, moving: true, ambient: false, motion }, words);
+    paintSky(rec.ctx, scene, cam, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0, moving: true, ambient: true, pointer: { x: 800, y: 300 }, motion }, words);
     const r = starRadius(12, cam.s);
     const tips = rec.calls.filter(([k, a]) => k === "lineTo" && Math.abs(Math.hypot((a[0] as number) - 404, (a[1] as number) - 300) - r) < 0.01);
     expect(tips.length).toBeGreaterThanOrEqual(4);
@@ -922,5 +923,66 @@ describe("layers and light", () => {
     expect(fills(false).some((c) => c.startsWith("rgba(61,56,48,"))).toBe(true);
     expect(fills(false).some((c) => c.startsWith("rgba(0,0,0,.5"))).toBe(false);
     expect(fills(true).some((c) => c.startsWith("rgba(0,0,0,.5"))).toBe(true);
+  });
+});
+
+describe("the second review's fixes", () => {
+  const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+  const mk = (path: string, x: number, y: number): SkyMark => ({ path, x, y, color: "purple", fresh: false, fading: false, stale: false, links: [], dotted: [] });
+
+  it("a click on a memory's centre opens that memory, not a neighbour within reach", () => {
+    // At scale 0.05, 129.4 world units are 6.47 px: inside each other's 10 px reach.
+    const scene = skyScene({ ...skyLayout([], [], 0), stars: [] }, [], [], null, new Map(), [mk("M/a.md", 2000, 0), mk("M/b.md", 2129.4, 0)]);
+    const cam = { x: 2000, y: 0, s: 0.05 };
+    expect(pickAt(scene, cam, f, 406.47, 300)).toEqual({ kind: "memory", path: "M/b.md" });
+    expect(pickAt(scene, cam, f, 400, 300)).toEqual({ kind: "memory", path: "M/a.md" });
+  });
+
+  it("a click on the current star's painted point opens it, not the nearer-centred neighbour", () => {
+    const a = star("A.md", 0, 0, 12);
+    const b = star("B.md", 37.5, 0, 0);
+    const scene = skyScene({ ...skyLayout([], [], 0), stars: [a, b] }, [], [], null, new Map());
+    // A at (400, 300), B at (430, 300): (416, 300) is 16 px from A, inside its painted point, and 14 px from B.
+    expect(pickAt(scene, { x: 0, y: 0, s: 0.8 }, f, 416, 300, "A.md")).toEqual({ kind: "star", path: "A.md" });
+  });
+
+  it("a scroll fading in is clickable on its paper", () => {
+    const p = star("P.md", 0, 0, 0);
+    const scene = skyScene({ ...skyLayout([], [], 0), stars: [p] }, [], [], null, new Map());
+    const s = 0.94;
+    const b = scrollBox(0, 400, 300, s);
+    expect(pickAt(scene, { x: 0, y: 0, s }, f, b.x0 + 3, b.y0 + 3)).toEqual({ kind: "star", path: "P.md" });
+  });
+
+  it("a draw-on cut short by a blur shows complete and never replays, even after a filter hides its page", () => {
+    const today = { ...star("T.md", 0, 0, 4), days: 0.5 };
+    const shown = skyScene({ ...skyLayout([], [], 0), stars: [today] }, [], [], null, new Map());
+    const hidden = skyScene({ ...skyLayout([], [], 0), stars: [] }, [], [], null, new Map());
+    const motion = skyMotion();
+    const now = Date.UTC(2026, 11, 16, 12);
+    const frame = (scene: typeof shown, time: number, ambient: boolean) =>
+      paintSky(recorder().ctx, scene, { x: 0, y: 0, s: 0.5 }, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now, time, moving: true, ambient, motion }, words);
+    frame(shown, 100, true);
+    const key = [...motion.since.keys()].find((k) => k.startsWith("ray:T.md"))!;
+    expect(motion.since.get(key)!.at).toBe(100);
+    frame(shown, 200, false);
+    expect(motion.since.get(key)!.at).toBe(-Infinity);
+    frame(hidden, 300, true);
+    frame(shown, 400, true);
+    expect(motion.since.get(key)!.at).toBe(-Infinity);
+  });
+
+  it("English never names a day the 29-tick dial does not have", () => {
+    expect(en.board.sky.moonDay(29.5, false)).toBe("day 29");
+    expect(en.board.sky.moonDay(0, true)).toBe("day 1");
+  });
+
+  it("a memory is nudged off a star that sits where it would go, the same way every time", () => {
+    const p = star("P.md", 0, 0, 3);
+    const spot = markPlace("M/a.md", p);
+    const q = star("Q.md", spot.x, spot.y, 0);
+    const placed = placeMarks([{ path: "M/a.md", near: p }], [p, q]);
+    expect(Math.hypot(placed[0]!.x - q.x, placed[0]!.y - q.y)).toBeGreaterThanOrEqual(starRadius(0, 1) * 1.5 + MARK_CLEAR);
+    expect(placeMarks([{ path: "M/a.md", near: p }], [p, q])).toEqual(placed);
   });
 });

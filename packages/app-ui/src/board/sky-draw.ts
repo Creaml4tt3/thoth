@@ -137,6 +137,8 @@ export interface SkyMark {
   fading: boolean;
   /** Its memory is stale, replaced or past its `until`: the ring is drawn dashed. */
   stale: boolean;
+  /** The page it sits beside (its knot faces it); absent: it sits outside the Moon and faces that. */
+  near?: { x: number; y: number } | undefined;
   links: { x: number; y: number }[];
   dotted: { x: number; y: number }[];
 }
@@ -346,14 +348,37 @@ export function scrollsOnScreen<S extends SkyStar>(stars: readonly S[], cam: Sky
 /** A constellation's hit area reaches this far past the band (world units); its card sits within it. */
 export const FOLDER_REACH = 200;
 
-/** What is under the screen point: a scroll, else the nearest star or memory mark within reach, else a constellation. */
+/** How visible a layer must be for a click to land on it: a scroll as it fades in over the stars, the stars as they fade out. */
+const PICKABLE = 0.3;
+
+/**
+ * What is under the screen point, by what is painted there, topmost first: a memory mark whose ring holds the point;
+ * else a scroll shown at more than PICKABLE (the one drawn last); else, of the stars shown at more than PICKABLE and the
+ * marks, one whose painted shape holds the point (the nearest to its own centre, for its size), else the nearest within
+ * reach; else a constellation. A star's size is as painted: the current page's at 1.5×.
+ */
 export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number, py: number, current: string | null = null, drift: { x: number; y: number } = NO_DRIFT): SkyHit | null {
   const s = cam.s;
   const X = (x: number) => (x - cam.x) * s + f.w / 2;
   const Y = (y: number) => (y - cam.y) * s + f.h / 2;
+  // The best so far: `inside` (the point is on what is painted) beats reach; then the smaller score wins (the distance
+  // over the painted radius inside, the distance in reach).
+  let best: SkyHit | null = null;
+  let bestIn = false;
+  let bestScore = Infinity;
+  const offer = (hit: SkyHit, d: number, painted: number, reach: number) => {
+    if (d >= reach) return;
+    const inside = d <= painted;
+    const score = inside ? d / painted : d;
+    if ((inside && !bestIn) || (inside === bestIn && score < bestScore)) (best = hit), (bestIn = inside), (bestScore = score);
+  };
   const [mdx, mdy] = depthShift(Z_MEMORY, drift);
-  for (const m of scene.marks) if (Math.hypot(X(m.x) + mdx - px, Y(m.y) + mdy - py) < markRadius(s) + 5) return { kind: "memory", path: m.path };
-  if (scrollsAlpha(s) > 0.5) {
+  // A mark's ring, its knot and a little ink round them.
+  const markIn = 0.6 * markRadius(s) + 2.5;
+  for (const m of scene.marks) offer({ kind: "memory", path: m.path }, Math.hypot(X(m.x) + mdx - px, Y(m.y) + mdy - py), markIn, markRadius(s) + 5);
+  if (bestIn) return best;
+  const cardsA = scrollsAlpha(s);
+  if (cardsA > PICKABLE) {
     // Only the scrolls painted, and the one drawn last is on top.
     let top: SkyStar | null = null;
     for (const st of scrollsOnScreen(scene.stars, cam, f, current)) {
@@ -361,16 +386,14 @@ export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number,
       if (px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1) top = st;
     }
     if (top) return { kind: "star", path: top.path };
-  } else {
-    let best: SkyStar | null = null;
-    let bd = Infinity;
+  }
+  if (1 - cardsA > PICKABLE)
     for (const st of scene.stars) {
       const [dx, dy] = depthShift(starDepth(starClass(st.degree)), drift);
-      const d = Math.hypot(X(st.x) + dx - px, Y(st.y) + dy - py);
-      if (d < Math.max(9, starRadius(st.degree, s) + 5) && d < bd) (bd = d), (best = st);
+      const r = starRadius(st.degree, s) * (st.path === current ? 1.5 : 1);
+      offer({ kind: "star", path: st.path }, Math.hypot(X(st.x) + dx - px, Y(st.y) + dy - py), r, Math.max(9, r + 5));
     }
-    if (best) return { kind: "star", path: best.path };
-  }
+  if (best) return best;
   if (s < f.fit * 2.6) {
     const dx = px - X(0);
     const dy = py - Y(0);
@@ -392,18 +415,71 @@ const inSlice = (a: number, f: SkyFolder) => {
 /**
  * Where a memory mark goes: beside the page it is about, on the arc left of it (never the right, where its name is), or
  * just outside the Moon when it has none. `slot`: this mark is the i-th of n about the same page (in path order), so a
- * crowd is spread evenly along the arc; without it, a hashed place on the arc.
+ * crowd is spread evenly along the arc; without it, a hashed place on the arc. As a centre, a distance and an angle.
  */
-export function markPlace(path: string, near: SkyStar | undefined, slot?: { i: number; n: number }): { x: number; y: number } {
+function markSpot(path: string, near: SkyStar | undefined, slot?: { i: number; n: number }): { cx: number; cy: number; d: number; a: number } {
   const a = hash01(path) * 2 * Math.PI;
-  if (!near) {
-    const r = MOON_R + 90 + hash01(path, 0x9e3779b9) * 120;
-    return { x: Math.cos(a) * r, y: Math.sin(a) * r };
-  }
+  if (!near) return { cx: 0, cy: 0, d: MOON_R + 90 + hash01(path, 0x9e3779b9) * 120, a };
   const left = Math.PI * (0.6 + 0.8 * (slot ? (slot.i + 0.5) / slot.n : hash01(path, 0x85ebca6b)));
   // A crowd stands farther off, so its rings keep apart along the longer arc.
-  const d = 110 * Math.max(1, Math.sqrt((slot?.n ?? 1) / 3));
-  return { x: near.x + Math.cos(left) * d, y: near.y + Math.sin(left) * d };
+  return { cx: near.x, cy: near.y, d: 110 * Math.max(1, Math.sqrt((slot?.n ?? 1) / 3)), a: left };
+}
+export function markPlace(path: string, near: SkyStar | undefined, slot?: { i: number; n: number }): { x: number; y: number } {
+  const { cx, cy, d, a } = markSpot(path, near, slot);
+  return { x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d };
+}
+/** World units a mark keeps between its centre and a star's drawn edge (its ring at the Stars zoom and a gap), and another crowd's mark. */
+export const MARK_CLEAR = 34;
+const MARK_APART = 40;
+/**
+ * Every memory mark's place (markPlace), each nudged along its arc, then farther out, until it clears every star in
+ * `stars` (at its size as the current page) and the marks of other pages placed before it. A crowd about one page keeps
+ * its own even spread. Deterministic: the same marks and stars give the same places. With nowhere clear, the first place.
+ */
+export function placeMarks(items: readonly { path: string; near: SkyStar | undefined; slot?: { i: number; n: number } }[], stars: readonly SkyStar[]): { x: number; y: number }[] {
+  const CELL = 256;
+  const grid = new Map<number, number[]>();
+  const cellOf = (x: number, y: number) => (Math.floor(x / CELL) + 32768) * 65536 + (Math.floor(y / CELL) + 32768);
+  /** [x, y, clearance, owner] four at a time; owner -1 for a star, else whose mark it is (see `owner` below). */
+  const put = (x: number, y: number, r: number, owner: number) => {
+    const k = cellOf(x, y);
+    (grid.get(k) ?? grid.set(k, []).get(k)!).push(x, y, r, owner);
+  };
+  let reach = MARK_APART;
+  for (const p of stars) {
+    const r = starRadius(p.degree, 1) * 1.5 + MARK_CLEAR;
+    reach = Math.max(reach, r);
+    put(p.x, p.y, r, -1);
+  }
+  const blocked = (x: number, y: number, owner: number) => {
+    for (let gx = Math.floor((x - reach) / CELL); gx <= Math.floor((x + reach) / CELL); gx++)
+      for (let gy = Math.floor((y - reach) / CELL); gy <= Math.floor((y + reach) / CELL); gy++) {
+        const q = grid.get((gx + 32768) * 65536 + (gy + 32768));
+        if (q) for (let i = 0; i < q.length; i += 4) if (q[i + 3] !== owner && Math.hypot(q[i]! - x, q[i + 1]! - y) < q[i + 2]!) return true;
+      }
+    return false;
+  };
+  const owners = new Map<string, number>();
+  return items.map(({ path, near, slot }, n) => {
+    // A crowd shares its page as owner; a mark about no page is its own.
+    const owner = near ? (owners.get(near.path) ?? owners.set(near.path, owners.size).get(near.path)!) : -2 - n;
+    const { cx, cy, d, a } = markSpot(path, near, slot);
+    // Steps of about 36 world units along the arc, and less than a third of the way to a crowd's next mark.
+    const spread = slot && slot.n > 1 ? (0.8 * Math.PI) / slot.n / 3 : Infinity;
+    let at = { x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d };
+    search: for (const out of [1, 1.3, 1.6, 2])
+      for (const k of [0, 1, -1, 2, -2, 3, -3]) {
+        const da = d * out;
+        const b = a + k * Math.min(36 / da, spread);
+        const [x, y] = [cx + Math.cos(b) * da, cy + Math.sin(b) * da];
+        if (!blocked(x, y, owner)) {
+          at = { x, y };
+          break search;
+        }
+      }
+    put(at.x, at.y, MARK_APART, owner);
+    return at;
+  });
 }
 
 // ---------------------------------------------------------------- tonight's Moon
@@ -632,11 +708,17 @@ const widthOf = (ctx: CanvasRenderingContext2D, text: string) => {
   return w;
 };
 
+/** Thai is never letterspaced: whatever tracking a caller asks for, a line with Thai in it is set solid. */
+const trackOf = (text: string, track: number) => (THAI.test(text) ? 0 : track);
 /** The length `arcText` lays `text` along its circle. */
-const arcLength = (ctx: CanvasRenderingContext2D, text: string, track: number) => splitGraphemes(text).reduce((t, ch) => t + widthOf(ctx, ch) + track, 0) - track;
+const arcLength = (ctx: CanvasRenderingContext2D, text: string, track: number) => {
+  const tr = trackOf(text, track);
+  return splitGraphemes(text).reduce((t, ch) => t + widthOf(ctx, ch) + tr, 0) - tr;
+};
 
 /** Text set along a circle, upright and left to right on both the top and the bottom of the sky. */
-function arcText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, r: number, mid: number, track: number, halo: string | null, upto = 1, along?: 1 | -1) {
+function arcText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, r: number, mid: number, tracking: number, halo: string | null, upto = 1, along?: 1 | -1) {
+  const track = trackOf(text, tracking);
   const glyphs = splitGraphemes(text).map((ch) => ({ ch, w: widthOf(ctx, ch) + track }));
   const L = glyphs.reduce((t, g) => t + g.w, 0) - track;
   // Upright on the bottom of the sky, unless `along` says which way (text that continues another's line).
@@ -780,19 +862,34 @@ export interface SkyMotion {
   focusAt: number;
   ripple: { path: string; at: number } | null;
   /**
-   * When a draw-on started (the frame's clock), keyed `mem:<path>` (a fresh memory's ring closing) or `ray:<path>` (a
-   * page edited today, its rays drawing out); -Infinity for one shown complete. Kept while it is fresh or today, so it
-   * never draws on again; dropped with the scene once it is not.
+   * The draw-ons seen, keyed `mem:<path>` (a fresh memory's ring closing) or `ray:<path>@<day>` (a page edited on that
+   * day, its rays drawing out): `at`, when it started on the frame's clock, -Infinity once it is shown complete; `day`, the
+   * day it was first seen. Kept by day, not by what is shown, so a filter that hides a page and shows it again does not
+   * draw it on again; dropped two days after it was first seen.
    */
-  since: Map<string, number>;
+  since: Map<string, { at: number; day: number }>;
   /** The pointer's drift (−1 to 1 on each axis), eased each frame of the sky's own loop; what pickAt must be given. */
   drift: { x: number; y: number };
 }
 export const skyMotion = (): SkyMotion => ({ meteor: null, nextMeteor: 3500, flares: new Map(), focus: null, focusAt: -1e9, ripple: null, since: new Map(), drift: { x: 0, y: 0 } });
 /** How long a fresh memory's ring and a today page's rays take to draw on (ms). */
 const DRAW_ON_MS = 600;
-/** The scene each motion last pruned `since` for: entries are dropped only when the scene changes. */
-const sincePruned = new WeakMap<SkyMotion, SkyScene>();
+/** The day each motion last pruned `since` on. */
+const sincePruned = new WeakMap<SkyMotion, number>();
+const DAY_MS = 864e5;
+/**
+ * A draw-on's progress (0 to 1) for `key`, from its entry in `since`, starting it now when there is none. With no motion
+ * or no ambient clock it is shown complete and marked done, so it never plays again, nor partly when motion comes back.
+ */
+function drawOn(motion: SkyMotion, key: string, live: boolean, t: number, day: number): number {
+  const e = motion.since.get(key);
+  if (!live) {
+    if (e?.at !== -Infinity) motion.since.set(key, { at: -Infinity, day: e?.day ?? day });
+    return 1;
+  }
+  if (!e) return motion.since.set(key, { at: t, day }), 0;
+  return clamp((t - e.at) / DRAW_ON_MS, 0, 1);
+}
 /** How long a flare lasts, and how many may be alight at once (the oldest go first). */
 export const FLARE_MS = 900;
 export const MAX_FLARES = 32;
@@ -880,19 +977,30 @@ const SPRITE_R = [4, 5.66, 8, 11.3, 16, 22.6, 32];
 /** Hairlines in a sprite are this much heavier, so scaled by 1/√2 to 1 they stay within about ±20 % of their width. */
 const SPRITE_LINE = 1.19;
 const sprites = new Map<string, { img: HTMLCanvasElement; half: number; R: number } | null>();
+/** The theme and pixel ratio the sprites were painted for: another drops them all. */
+let spritesFor = "";
+/** Sprites kept at most: one zoom's set is about 9 colours × 5 classes × 2 rotations × 2 steps; the oldest go first. */
+const MAX_SPRITES = 400;
+/** Drops every cached star sprite (SkyView calls it when the Sky unmounts). */
+export const releaseSkySprites = () => void (sprites.clear(), (spritesFor = ""));
 /**
  * A page star with its shadow, lit facets, ink outline, short rays (class 4–5) and a hub's second contour, painted once
  * per class, colour, rotation, theme, pixel ratio and size step, so a frame draws each star as one image. Null without
- * offscreen canvases (tests) or for a star larger than the largest step: it is then drawn as paths.
+ * offscreen canvases (tests) or for a star larger than the largest step: it is then drawn as paths. `half`: half the
+ * image's width in CSS px, the star at its centre.
  */
 function starSprite(cls: number, color: string, rot: number, night: boolean, dpr: number, rd: number) {
   const R = SPRITE_R.find((l) => l >= rd);
   if (R === undefined) return null;
-  const key = `${cls}|${color}|${rot}|${night}|${dpr}|${R}`;
+  const set = `${night}|${dpr}`;
+  if (set !== spritesFor) (sprites.clear(), (spritesFor = set));
+  const key = `${cls}|${color}|${rot}|${R}`;
   const hit = sprites.get(key);
   if (hit !== undefined) return hit;
-  const half = R + 7;
-  const o = offscreen(Math.ceil(2 * half * dpr), Math.ceil(2 * half * dpr));
+  // A whole number of device pixels, with the star drawn at the image's true centre.
+  const px = Math.ceil(2 * (R + 7) * dpr);
+  const half = px / 2 / dpr;
+  const o = offscreen(px, px);
   let out: { img: HTMLCanvasElement; half: number; R: number } | null = null;
   if (o) {
     const [c, g] = o;
@@ -900,7 +1008,7 @@ function starSprite(cls: number, color: string, rot: number, night: boolean, dpr
     drawStar(g, half, half, R, rot, cls, color, night, SPRITE_LINE);
     out = { img: c, half, R };
   }
-  // shortcut: sprites are never evicted; a session sees a few hundred at most (colours × classes × 2 rotations × 7 steps per theme).
+  if (sprites.size >= MAX_SPRITES) sprites.delete(sprites.keys().next().value!);
   sprites.set(key, out);
   return out;
 }
@@ -1036,20 +1144,21 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   const t = st.time ?? 0;
   const motion = st.moving && st.motion ? st.motion : null;
   const ambient = st.ambient ?? !!st.moving;
-  if (st.motion && sincePruned.get(st.motion) !== scene) {
-    sincePruned.set(st.motion, scene);
-    const fresh = new Set(scene.marks.filter((m) => m.fresh).map((m) => m.path));
-    for (const k of st.motion.since.keys()) {
-      const path = k.slice(4);
-      if (k.startsWith("mem:") ? !fresh.has(path) : !((scene.byPath.get(path)?.days ?? 1) < 1)) st.motion.since.delete(k);
-    }
+  const today = Math.floor(st.now / DAY_MS);
+  if (st.motion && sincePruned.get(st.motion) !== today) {
+    sincePruned.set(st.motion, today);
+    for (const [k, e] of st.motion.since) if (e.day < today - 1) st.motion.since.delete(k);
   }
+  /** Draw-ons play: motion is allowed and the sky's own clock runs. */
+  const live = !!st.moving && ambient;
   // The depth drift: eased toward the pointer on each frame of the sky's own loop, back to 0 when it leaves, fading out
   // toward the Scrolls, and none at all without motion.
   if (st.motion) {
     const d = st.motion.drift;
-    if (!st.moving) (d.x = 0), (d.y = 0);
-    else if (ambient) {
+    // Without the sky's own clock (a frame for the camera alone, after a blur) it is put back to 0, so a click lands where
+    // this frame draws: pickAt is given this same drift.
+    if (!live) (d.x = 0), (d.y = 0);
+    else {
       const k = 1 - scrollsAlpha(s);
       const [tx, ty] = st.pointer ? [clamp((st.pointer.x - W / 2) / (W / 2), -1, 1) * k, clamp((st.pointer.y - H / 2) / (H / 2), -1, 1) * k] : [0, 0];
       d.x += (tx - d.x) * 0.08;
@@ -1451,15 +1560,17 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.arc(mx, my, ring, 0, 2 * Math.PI);
+    // Today's tick: day 1 to 29, as the caption names it (a month is 29.53 days, so its last half day is day 29 too).
+    const todayTick = Math.min(28, Math.floor(phase.age));
     for (let i = 0; i < 29; i++) {
-      if (i === Math.floor(phase.age)) continue;
+      if (i === todayTick) continue;
       const a = -Math.PI / 2 + (i * 2 * Math.PI) / 29;
       ctx.moveTo(mx + Math.cos(a) * ring, my + Math.sin(a) * ring);
       ctx.lineTo(mx + Math.cos(a) * (ring + 2.5), my + Math.sin(a) * (ring + 2.5));
     }
     ctx.stroke();
     {
-      const a = -Math.PI / 2 + (Math.min(28, Math.floor(phase.age)) * 2 * Math.PI) / 29;
+      const a = -Math.PI / 2 + (todayTick * 2 * Math.PI) / 29;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(mx + Math.cos(a) * ring, my + Math.sin(a) * ring);
@@ -1513,7 +1624,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     const fs = Math.round(clamp(14 * Math.sqrt(s / fit), 12, 20));
     const thai = THAI.test(w.today);
     const today = thai ? w.today : w.today.toLocaleUpperCase();
-    const todayTrack = thai ? 0.2 : fs * 0.14;
+    const todayTrack = thai ? 0 : fs * 0.14;
     const [todayFs, phaseFs] = [Math.round(fs * 0.78), Math.round(fs * 0.8)];
     ctx.font = font(700, todayFs);
     const todayLen = arcLength(ctx, today, todayTrack);
@@ -1608,7 +1719,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const r = starRadius(p.degree, s) * (1 + 0.8 * crest);
       // A star under the lettering round the Moon fades with it: the caption stays readable.
       const under = cap && roomFromCaption(x, y, r) < r ? 1 - cap.ma : 1;
-      const a = (1 - cardsA) * (dim(p) ? 0.2 : 1) * under;
+      // By day a dimmed star needs more ink to stay readable on papyrus; still clearly behind the current page's.
+      const a = (1 - cardsA) * (dim(p) ? (th.night ? 0.2 : 0.38) : 1) * under;
       const tone = th.star[scene.color.get(p.path) ?? "cream"]!;
       const color = p === current ? th.accent : tone;
       const rot = (Math.PI / 4) * (hash01(p.path) < 0.5 ? 0 : 1);
@@ -1624,7 +1736,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       } else {
         const ak = a.toFixed(2);
         const gl = th.night ? glow(tone) : null;
-        if (gl) glows.push([gl, x - r * 2.4, y - r * 2.4, r * 4.8, Math.min(1, a * (0.6 + crest + flare)) * (2 / 3)]);
+        if (gl) glows.push([gl, x - r * 2.4, y - r * 2.4, r * 4.8, Math.min(1, a * (0.6 + crest + flare)) * 0.4]);
         // A flare brightens the star a moment (no bloom).
         const sp = p === current ? null : starSprite(cls, color, rot, th.night, dpr, rd);
         if (sp) {
@@ -1648,14 +1760,10 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       // A page edited today: four hairline rays carry each point on out, drawn out once (at once without motion).
       // shortcut: at most MAX_RAYS pages a frame get rays, so a sky of same-day pages stays smooth; batch them on the GPU if more must show.
       if (p.days < 1 && a > 0.3 && r >= 3 && rayed < MAX_RAYS) {
-        let u = 1;
-        if (motion) {
-          const key = `ray:${p.path}`;
-          if (!motion.since.has(key)) motion.since.set(key, ambient ? t : -Infinity);
-          u = easeOut(clamp((t - motion.since.get(key)!) / DRAW_ON_MS, 0, 1));
-        }
+        // It counts toward the cap from the frame its draw-on starts.
+        rayed++;
+        const u = st.motion ? easeOut(drawOn(st.motion, `ray:${p.path}@${Math.floor(Math.round(st.now - p.days * DAY_MS) / DAY_MS)}`, live, t, today)) : 1;
         if (u > 0) {
-          rayed++;
           const [r0, r1] = [rd + 2, rd + 2 + (2.6 * rd - rd - 2) * u];
           const q = add(rays, `${tone}|${(a * 0.7).toFixed(2)}`);
           for (let k = 0; k < 4; k++) {
@@ -1869,40 +1977,48 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       painted = [];
       for (const [n, it] of cand.entries()) {
         // A hub's name is engraved: tracked capitals, a step smaller. Thai is never capitalised or tracked.
+        // Engraved capitals are wider: with no place for them a hub's name is tried once more in its own case, untracked.
         const thai = THAI.test(it.p.title);
-        const engraved = it.big && !thai;
-        const big = it.big ? (thai ? 14 : 13) : 12;
-        const title = engraved ? it.p.title.toLocaleUpperCase() : it.p.title;
-        const [nameFont, track] = [font(it.big ? 600 : 500, big), engraved ? "1.5px" : "0px"];
-        ctx.font = nameFont;
-        ctx.letterSpacing = track;
-        const tw = widthOf(ctx, title);
-        ctx.letterSpacing = "0px";
-        // Right, left, above and below the star (x, baseline), `g` px off its disc.
-        const spots = (g: number): [number, number][] => [
-          [it.x + it.r + g, it.y + 4],
-          [it.x - it.r - g - tw, it.y + 4],
-          [it.x - tw / 2, it.y - it.r - g],
-          [it.x - tw / 2, it.y + it.r + g - 2 + big * 0.8],
-        ];
-        const sure = n < SURE_NAMES || it.big;
-        const own = drawn[it.i + 2]!;
-        let at: { x: number; y: number; pad: number[]; box: number[] } | null = null;
-        // A sure name with no clear place: across a smaller star's halo, then farther off; only then left out.
-        for (const [under, g] of sure ? [[0, 6], [own, 6], [own, 22], [own, 40]] : [[0, 6]]) {
-          for (const [x, y] of spots(g!)) {
-            const text = [x, y - big * 0.8, x + tw, y + 3];
-            if (text[0]! < 0 || text[2]! > W || text[1]! < 0 || text[3]! > H) continue;
-            if (av && text[0]! < av.x1 + PILL_CLEAR && text[2]! > av.x0 - PILL_CLEAR && text[1]! < av.y1 + PILL_CLEAR && text[3]! > av.y0 - PILL_CLEAR) continue;
-            const pad = [x - 6, y - big - 2, x + tw + 6, y + 5];
-            if (placed.some((q) => pad[0]! < q[2]! && pad[2]! > q[0]! && pad[1]! < q[3]! && pad[3]! > q[1]!)) continue;
-            if (onStar(text, it.i, under)) continue;
-            at = { x, y, pad, box: text };
+        let found: { title: string; nameFont: string; track: string; at: { x: number; y: number; pad: number[]; box: number[] } } | null = null;
+        for (const engraved of it.big && !thai ? [true, false] : [false]) {
+          const big = it.big ? (thai || !engraved ? 14 : 13) : 12;
+          const title = engraved ? it.p.title.toLocaleUpperCase() : it.p.title;
+          const [nameFont, track] = [font(it.big ? 600 : 500, big), engraved ? "1px" : "0px"];
+          ctx.font = nameFont;
+          ctx.letterSpacing = track;
+          const tw = widthOf(ctx, title);
+          ctx.letterSpacing = "0px";
+          // Right, left, above and below the star (x, baseline), `g` px off its disc.
+          const spots = (g: number): [number, number][] => [
+            [it.x + it.r + g, it.y + 4],
+            [it.x - it.r - g - tw, it.y + 4],
+            [it.x - tw / 2, it.y - it.r - g],
+            [it.x - tw / 2, it.y + it.r + g - 2 + big * 0.8],
+          ];
+          const sure = n < SURE_NAMES || it.big;
+          const own = drawn[it.i + 2]!;
+          let at: { x: number; y: number; pad: number[]; box: number[] } | null = null;
+          // A sure name with no clear place: across a smaller star's halo, then farther off; only then left out.
+          for (const [under, g] of sure ? [[0, 6], [own, 6], [own, 22], [own, 40]] : [[0, 6]]) {
+            for (const [x, y] of spots(g!)) {
+              const text = [x, y - big * 0.8, x + tw, y + 3];
+              if (text[0]! < 0 || text[2]! > W || text[1]! < 0 || text[3]! > H) continue;
+              if (av && text[0]! < av.x1 + PILL_CLEAR && text[2]! > av.x0 - PILL_CLEAR && text[1]! < av.y1 + PILL_CLEAR && text[3]! > av.y0 - PILL_CLEAR) continue;
+              const pad = [x - 6, y - big - 2, x + tw + 6, y + 5];
+              if (placed.some((q) => pad[0]! < q[2]! && pad[2]! > q[0]! && pad[1]! < q[3]! && pad[3]! > q[1]!)) continue;
+              if (onStar(text, it.i, under)) continue;
+              at = { x, y, pad, box: text };
+              break;
+            }
+            if (at) break;
+          }
+          if (at) {
+            found = { title, nameFont, track, at };
             break;
           }
-          if (at) break;
         }
-        if (!at) continue;
+        if (!found) continue;
+        const { title, nameFont, track, at } = found;
         placed.push(at.pad);
         painted.push({ path: it.p.path, title, x: at.x, y: at.y, z: starDepth(starClass(it.p.degree)), font: nameFont, track, a: it.a, box: at.box });
       }
@@ -2046,17 +2162,13 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     const [x, y] = [X(m.x) + DX(Z_MEMORY), Y(m.y) + DY(Z_MEMORY)];
     if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
     const r = 0.6 * markRadius(s);
-    const to = m.links[0] ?? m.dotted[0] ?? { x: 0, y: 0 };
+    const to = m.near ?? { x: 0, y: 0 };
     const th0 = Math.atan2(Y(to.y) - Y(m.y), X(to.x) - X(m.x));
     const tone = th.star[m.color] ?? th.ink;
     const lit = m.path === st.current || m.path === st.hover;
     const col = lit ? th.accent : tone;
     let grow = 1;
-    if (m.fresh && motion) {
-      const key = `mem:${m.path}`;
-      if (!motion.since.has(key)) motion.since.set(key, ambient ? t : -Infinity);
-      grow = clamp((t - motion.since.get(key)!) / DRAW_ON_MS, 0, 1);
-    }
+    if (m.fresh && st.motion) grow = drawOn(st.motion, `mem:${m.path}`, live, t, today);
     const base = m.fading ? 0.35 : 1;
     if (th.night) {
       const gl = glow(tone);
@@ -2145,18 +2257,24 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const gap = fs * 0.6;
       // Reading on: increasing angle at the top, decreasing at the bottom (arcText's direction).
       const dir = bottom ? -1 : 1;
-      // Inside only if the cartouche, its count and cap stay clear of the gap star ahead.
+      // The cartouche: two hairlines along the band either side of the lettering, joined by a half circle (radius rc) at
+      // each end. Each end, its cap included, stays clear of the gap star on its side (its tips and 3 px): the room each
+      // way is the angle from the name's middle to where an end may go.
       const g2 = gaps.get(fo.name);
-      const ahead = g2 ? angTo(fo.am, dir > 0 ? g2.after : g2.before, dir) * BANDM * s : Infinity;
-      const inside = !!label && nameLen + gap + countLen <= span * 0.9 && nameLen / 2 + gap + countLen + 1.5 * 0.75 * fs + bandPx * 0.16 + 3 <= ahead;
-      if (label) {
-        // The cartouche: two hairlines along the band either side of the lettering, joined by a half circle at each end.
-        const rc = 0.75 * fs;
-        const Rm = BANDM * s;
-        const half = nameLen / 2 / rText;
-        const pad = (0.5 * rc) / Rm;
-        const far = inside ? (gap + countLen) / rText : 0;
-        const [e0, e1] = dir > 0 ? [fo.am - half - pad, fo.am + half + far + pad] : [fo.am - half - far - pad, fo.am + half + pad];
+      const rc = 0.75 * fs;
+      const Rm = BANDM * s;
+      const room = (way: 1 | -1) => (g2 ? angTo(fo.am, way > 0 ? g2.after : g2.before, way) - (rc + bandPx * 0.16 + 3) / Rm : Infinity);
+      const [ahead, behind] = [room(dir), room(dir > 0 ? -1 : 1)];
+      const half = nameLen / 2 / rText;
+      const far = (gap + countLen) / rText;
+      // Room round the lettering, less where the gap stars are close; none left, no frame (the name stays).
+      const pad = Math.min((0.5 * rc) / Rm, ahead - half, behind - half);
+      const framed = !!label && pad >= 0;
+      // The count inside only if the frame keeps its whole pad and still clears the gap star ahead.
+      const inside = framed && nameLen + gap + countLen <= span * 0.9 && pad >= (0.5 * rc) / Rm && half + far + pad <= ahead;
+      if (framed) {
+        const along = inside ? far : 0;
+        const [e0, e1] = dir > 0 ? [fo.am - half - pad, fo.am + half + along + pad] : [fo.am - half - along - pad, fo.am + half + pad];
         // It comes in as the name's last letters are written.
         ctx.globalAlpha = nameA * smooth(0.7, 1, writeIn) * 0.5;
         ctx.strokeStyle = th.ink;
