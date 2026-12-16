@@ -43,13 +43,13 @@ export async function editTaskLine(vault: Vault, task: { path: string; hash: str
     throw error;
   }
   if (!page.editable) return "not-editable";
-  if (page.hash !== task.hash) return "changed";
+  if (page.hash !== task.hash || !(await vault.spelledExactly(task.path))) return "changed";
   const next = applyTaskChange(page.source, task.check, change);
   if (next === null) return "refused";
   try {
     return { hash: await vault.writeFileAtomic(task.path, encodeText(next), { expectedHash: task.hash }) };
   } catch (error) {
-    if (error instanceof ConflictError) return "changed";
+    if (error instanceof ConflictError || (error as { code?: unknown }).code === "ENOENT") return "changed";
     throw error;
   }
 }

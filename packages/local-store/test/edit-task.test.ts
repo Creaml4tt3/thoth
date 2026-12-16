@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "@thoth/domain";
 import { decodeText, encodeText, parseTasks } from "@thoth/content";
 import { applyTaskChange, editTaskLine, type TaskChange, type Vault } from "../src/index.ts";
@@ -93,6 +93,7 @@ describe("editTaskLine", () => {
     ({ vault } = await openNodeVault(root));
   });
   afterEach(async () => {
+    vi.restoreAllMocks();
     await vault.close();
     await rm(root, { recursive: true, force: true });
   });
@@ -139,6 +140,33 @@ describe("editTaskLine", () => {
     const row = await rowOf("Pay");
     await unlink(join(root, "Tasks.md"));
     expect(await editTaskLine(vault, row, { done: true })).toBe("changed");
+  });
+
+  it("a file that goes between the write's stat and its read says changed, and does not throw", async () => {
+    const row = await rowOf("Pay");
+    const read = vault.fs.readFile.bind(vault.fs);
+    let reads = 0;
+    vi.spyOn(vault.fs, "readFile").mockImplementation(async (path: string) => {
+      // The first read is the page; the next is the write's compare, after its stat found the file.
+      if (path === "Tasks.md" && ++reads === 2) throw Object.assign(new Error("gone"), { code: "ENOENT" });
+      return read(path);
+    });
+    expect(await editTaskLine(vault, row, { done: true })).toBe("changed");
+  });
+
+  it("a page renamed in case only (a case-insensitive volume still finds the old spelling) says changed, and is not written", async () => {
+    const row = await rowOf("Pay");
+    const before = await readFile(join(root, "Tasks.md"), "utf8");
+    await rename(join(root, "Tasks.md"), join(root, "tasks.tmp"));
+    await rename(join(root, "tasks.tmp"), join(root, "tasks.md"));
+    // As on APFS or NTFS: any spelling opens the file; listing the folder gives the name as it is now.
+    const real = (path: string) => (path.toLowerCase() === "tasks.md" ? "tasks.md" : path);
+    for (const name of ["stat", "readFile"] as const) {
+      const original = (vault.fs[name] as (p: string, ...rest: unknown[]) => Promise<unknown>).bind(vault.fs);
+      vi.spyOn(vault.fs, name).mockImplementation(((path: string, ...rest: unknown[]) => original(real(path), ...rest)) as never);
+    }
+    expect(await editTaskLine(vault, row, { done: true })).toBe("changed");
+    expect(await readFile(join(root, "tasks.md"), "utf8")).toBe(before);
   });
 
   it("a page that is not UTF-8 is never written (Review Focus 2)", async () => {

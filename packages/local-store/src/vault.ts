@@ -1402,6 +1402,19 @@ export class Vault {
     });
   }
 
+  /**
+   * True when each folder on the way lists `path`'s next name spelled exactly so: a case-insensitive volume opens
+   * `Plan.md` after it was renamed `plan.md`, and a write must not take the old spelling back.
+   */
+  async spelledExactly(path: string): Promise<boolean> {
+    let dir = "";
+    for (const name of normalizeVaultPath(path).split("/")) {
+      if (!(await this.fs.list(dir)).some((e) => e.name === name)) return false;
+      dir = dir ? `${dir}/${name}` : name;
+    }
+    return true;
+  }
+
   /** True when the parent folder lists exactly this name (case-sensitive), whatever the volume's case rules. */
   private async existsExactly(path: string): Promise<boolean> {
     const dir = dirname(path);
@@ -1521,7 +1534,13 @@ export class Vault {
     const stat = await this.fs.stat(path);
     if (!stat) return null;
     if (stat.kind !== "file") throw new Error(`"${path}" is not a regular file`);
-    return sha256Hex(await this.fs.readFile(path));
+    try {
+      return sha256Hex(await this.fs.readFile(path));
+    } catch (error) {
+      // Moved or deleted between the stat and the read: gone, so a compare-and-swap on it is a conflict.
+      if ((error as { code?: unknown }).code === "ENOENT") return null;
+      throw error;
+    }
   }
 
   async writePage(path: string, source: string, options: WriteOptions): Promise<string> {
