@@ -107,9 +107,20 @@ describe("SkyView", () => {
     it("a kept selection that no longer exists is dropped; the camera stays", () => {
       const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Old/Archive.md")!;
       const keep: BoardKeep = { sky: { x: at.x, y: at.y, s: 1.3, selected: "Gone.md" } };
-      render(ui(keep));
+      const memories: MemoryLayerProps = { cards: [], links: [], dotted: [], badges: [], areas: [], agent: null, onAgent: vi.fn(), onLink: vi.fn(), onTurnIntoPage: vi.fn() };
+      render(<SkyView label="Overview" pages={pages} links={links} colors={{}} actions={{ open: vi.fn() }} now={NOW} keep={keep} memories={memories} />);
       expect(document.querySelector(".board-sky-card")).toBeNull();
+      expect(keep.sky?.selected).toBeNull();
       expect(centre("Old/Archive.md").x).toBeCloseTo(600, 0);
+    });
+
+    it("a kept selection survives a remount whose pages arrive a moment later", () => {
+      const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Old/Archive.md")!;
+      const keep: BoardKeep = { sky: { x: at.x, y: at.y, s: 1.3, selected: "Old/Archive.md" } };
+      const view = (ps: SkyPage[]) => <SkyView label="Overview" pages={ps} links={links} colors={{}} actions={{ open: vi.fn() }} now={NOW} keep={keep} />;
+      const { rerender } = render(view([]));
+      rerender(view(pages));
+      expect(screen.getByRole("group", { name: "Archive" })).toBeTruthy();
     });
 
     it("a resize after coming back keeps the kept camera (RF 3)", async () => {

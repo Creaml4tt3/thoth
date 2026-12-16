@@ -322,7 +322,11 @@ export function SkyView({
   const [hover, setHover] = useState<SkyHit | null>(null);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   /** The page or memory last focused, clicked or found: its card shows while nothing is hovered. */
-  const [selected, setSelected] = useState<string | null>(() => (kept?.selected && (info.has(kept.selected) || cardOf.has(kept.selected)) ? kept.selected : null));
+  // A kept selection gone from the data is dropped; before the pages or memories load (a remount), it is kept.
+  const [selected, setSelected] = useState<string | null>(() => {
+    const k = kept?.selected ?? null;
+    return k && (pages.length === 0 || !memories || info.has(k) || cardOf.has(k)) ? k : null;
+  });
   /** The page or memory keyboard focus is on (its button, or inside its card): it wins over the pointer's hover. */
   const [focusPath, setFocusPath] = useState<string | null>(null);
   /** Escape closed the preview; the next focus move, hover or selection shows it again. Focus stays where it was. */
