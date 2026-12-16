@@ -41,7 +41,11 @@ ADR-0056's own alternatives noted that a canvas is not accessible without a para
    region is `role="application"` with instructions. The layer holds at most 400 buttons (most linked first) and says
    so when there are more in view; the pointer is the stage's, which hit-tests the layout without a 2D context.
 5. **Direct open.** A search combobox opens any page with Enter, and the List view lists every page and its links,
-   so no page needs a pan or zoom to reach.
+   so no page needs a pan or zoom to reach. *Amended 2026-12-16 (spec `2026-12-16-sky-click-and-ostraca-design.md`):
+   look before you open. A click, Space or a search result selects a page or memory and flies there; its card stays at
+   the top right with Open; a second click, a slow double-click (500 ms, 8 px), Enter on a focused star or Open opens
+   it; Cmd/Ctrl opens a new tab at once. Flights no longer open anything, so the flight-open rules in 6 are gone. Coming
+   back to the Board shows the Sky where it was left (camera and selection, no intro).*
 6. **Motion only while it is seen** (amended 2026-12-16; it was "redraw on demand"). The sky moves on its own, as
    the approved prototype does (a meteor now and then along a real link between constellations, today's pages
    breathing, the far sky turning slowly, light running along the current page's links), but only while the Sky is
@@ -51,11 +55,7 @@ ADR-0056's own alternatives noted that a canvas is not accessible without a para
    size or font changes, and while a flight, a glide or the intro runs. Frames stay cheap: the far sky, the dust and
    the constellation glows are painted offscreen once per theme, size or scene, with gradients rather than
    `ctx.filter` (older WKWebView has none). A
-   drag, the wheel or + / - during a flight stops it where it is, and the page it was flying to still opens; a press
-   holds that open until it ends, so a click on another star opens that one instead. Escape (also while a press is
-   down), a press cut short by a blur or by leaving the Board, a new-tab open from any input (Cmd/Ctrl click or
-   Cmd/Ctrl+Enter, on the sky, a star or search), or a flight elsewhere (a constellation, a zoom level, Whole
-   sky or the `0` key) drops the open and the status says so. The clock is read
+   drag, the wheel or + / - during a flight stops it where it is (see 5: a flight opens nothing). The clock is read
    again at each local midnight and when the window comes back (timers do not count time asleep), so "Today" and the
    "Edited today" filter follow the day.
 7. **Notes and List stay.** The Overview's bar switches between Sky (default), Notes (ADR-0056's desk, unchanged) and

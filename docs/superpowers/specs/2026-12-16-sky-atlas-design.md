@@ -147,6 +147,7 @@ Sketches (throwaway): `/tmp/sky-polish/memory-marks.html` and `/tmp/sky-polish/s
 - **Reduced motion and `motionOff()`:** no meteors, no flares, no ripple, no draw-on. Rays and ticks appear at once.
 
 ### 9. Scrolls
+- **Replaced by `2026-12-16-sky-click-and-ostraca-design.md`, part 2** (scrolls drawn as ostraca). The rest of this section is history.
 - **Keep:** the rods, the paper, the papyrus texture and the content.
 - **Add:**
   - A double hairline rule under the title.

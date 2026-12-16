@@ -87,7 +87,7 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.up();
 }
 
-test("the Overview opens in the Sky (ADR-0066): stars are real buttons, the canvas draws, search and Enter open a page, axe light and dark", async ({ page }) => {
+test("the Overview opens in the Sky (ADR-0066): stars are real buttons, the canvas draws, search selects and Enter opens, a second click opens, axe light and dark", async ({ page }) => {
   await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Board", exact: true }).click();
   const sky = page.getByRole("application", { name: "Overview" });
   await expect(sky.getByRole("button", { name: "Plan, See [[Notes]]., #work, 2 links, edited today" })).toBeAttached();
@@ -103,8 +103,40 @@ test("the Overview opens in the Sky (ADR-0066): stars are real buttons, the canv
   const search = page.getByRole("combobox", { name: "Find a page" });
   await search.fill("tri");
   await expect(page.getByRole("listbox", { name: "Pages found" }).getByRole("option")).toHaveCount(1);
+  // Enter selects the page and puts focus on its card's Open; Enter there opens it.
   await search.press("Enter");
+  const open = page.getByRole("group", { name: "Trip" }).getByRole("button", { name: "Open" });
+  await expect(open).toBeFocused();
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Overview");
+  await open.press("Enter");
   await expect(page.getByRole("tab", { selected: true })).toHaveText("Trip");
+
+  // Back on the Board: a click selects a star and flies there; a second click on it, once it has landed, opens it.
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Board", exact: true }).click();
+  // The Sky is where it was left (on Trip); the whole sky first, so Ideas is in view.
+  await page.getByRole("group", { name: "Zoom level" }).getByRole("button", { name: "Whole sky" }).click();
+  const ideas = sky.getByRole("button", { name: /^Ideas,/ });
+  const centre = async () => {
+    const b = (await ideas.boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  let at = await centre();
+  await page.mouse.click(at.x, at.y);
+  // The pointer still on it shows its hover card; the status says it is selected.
+  await expect(page.locator(".board-sky .board-status")).toHaveText("Ideas selected. Press Enter or click again to open.");
+  await expect(page.getByRole("tab", { selected: true })).not.toHaveText("Ideas");
+  await expect
+    .poll(async () => {
+      const a = await centre();
+      await page.waitForTimeout(200);
+      const c = await centre();
+      return Math.hypot(a.x - c.x, a.y - c.y);
+    })
+    .toBeLessThan(0.5);
+  await page.waitForTimeout(550); // past a slow double-click: this is a second click on the selected star
+  at = await centre();
+  await page.mouse.click(at.x, at.y);
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Ideas");
 });
 
 test("the Board shows the Overview, builds a board, draws string into a link, and keeps a board's places after a reload", async ({ page }) => {
