@@ -1,7 +1,6 @@
 import type { Nodes, Root } from "mdast";
 import { toString } from "mdast-util-to-string";
 import { parseFrontmatter } from "./frontmatter.ts";
-import { LineIndex } from "./lines.ts";
 import { isCalendarDay, parseMarkdownTree } from "./parse.ts";
 
 /** One checkbox list item of a page, with what the Tasks view and its edits need (spec 5.1, 5.4). */
@@ -58,13 +57,14 @@ export function parseTasks(source: string, parsed?: { tree: Root; bodyOffset: nu
   if (!ANY_TASK.test(source)) return [];
   const base = parsed?.bodyOffset ?? parseFrontmatter(source).split.bodyOffset;
   const tree = parsed?.tree ?? parseMarkdownTree(source.slice(base));
-  const lines = new LineIndex(source);
+  // The tree counts lines from the body; a lone CR ends a line there as LF and CRLF do.
+  const linesBefore = source.slice(0, base).split(/\r\n|\r|\n/).length - 1;
   const tasks: ParsedTask[] = [];
   let heading: string | null = null;
   const walk = (node: Nodes) => {
     if (node.type === "heading") heading = toString(node).trim() || null;
     if (node.type === "listItem" && typeof node.checked === "boolean" && node.position?.start.offset !== undefined) {
-      const task = readTask(source, base, node, lines, heading);
+      const task = readTask(source, base, node, linesBefore, heading);
       if (task) tasks.push(task);
     }
     if ("children" in node) for (const child of node.children) walk(child);
@@ -73,7 +73,7 @@ export function parseTasks(source: string, parsed?: { tree: Root; bodyOffset: nu
   return tasks;
 }
 
-function readTask(source: string, base: number, item: Extract<Nodes, { type: "listItem" }>, lines: LineIndex, heading: string | null): ParsedTask | null {
+function readTask(source: string, base: number, item: Extract<Nodes, { type: "listItem" }>, linesBefore: number, heading: string | null): ParsedTask | null {
   BOX.lastIndex = item.position!.start.offset! + base;
   const box = BOX.exec(source);
   if (!box) return null;
@@ -113,7 +113,7 @@ function readTask(source: string, base: number, item: Extract<Nodes, { type: "li
     .trim();
   if (text === "") return null;
   return {
-    line: lines.lineOf(check),
+    line: linesBefore + item.position!.start.line,
     check,
     done: box[1] !== " ",
     text,
@@ -126,10 +126,11 @@ function readTask(source: string, base: number, item: Extract<Nodes, { type: "li
   };
 }
 
+/** Where `from`'s line ends: at its CR or LF (a CRLF is one break). */
 function endOfLine(source: string, from: number): number {
-  const nl = source.indexOf("\n", from);
-  const end = nl === -1 ? source.length : nl;
-  return source[end - 1] === "\r" ? end - 1 : end;
+  const re = /[\r\n]/g;
+  re.lastIndex = from;
+  return re.exec(source)?.index ?? source.length;
 }
 
 /** Source spans of the first paragraph's plain text on the check's line, minus wikilinks and %% comments. */

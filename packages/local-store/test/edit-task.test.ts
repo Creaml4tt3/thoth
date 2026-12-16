@@ -72,6 +72,16 @@ describe("applyTaskChange", () => {
     }
   });
 
+  it("CR-only line endings: each task has its own line, and a date goes on its own line", () => {
+    const src = "- [ ] First\r- [ ] Second\r";
+    expect(parseTasks(src).map((t) => [t.line, t.text])).toEqual([
+      [1, "First"],
+      [2, "Second"],
+    ]);
+    expect(change(src, "First", { due: "2026-12-24" })).toBe("- [ ] First 📅 2026-12-24\r- [ ] Second\r");
+    expect(parseTasks("---\nt: 1\n---\r\n- [ ] A\r\n\r\n- [ ] B\n").map((t) => t.line)).toEqual([4, 6]);
+  });
+
   it("removes a date and the one space before it", () => {
     expect(change("- [ ] Pay 📅 2026-12-20 ✅ 2026-12-21\n", "Pay ✅ 2026-12-21", { due: null })).toBe("- [ ] Pay ✅ 2026-12-21\n");
     expect(change("- [ ] Pay [due:: 2026-12-20]\n", "Pay", { due: null })).toBe("- [ ] Pay\n");
