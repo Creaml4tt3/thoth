@@ -614,6 +614,7 @@ export const th: DesktopStrings = {
     tools: {
       search: "ค้นหา",
       list_pages: "รายการหน้า",
+      list_tasks: "รายการงาน", // REVIEW
       read_page: "อ่านหน้า",
       backlinks: "ลิงก์มายังหน้า",
       propose_create_page: "เสนอหน้าใหม่", // REVIEW

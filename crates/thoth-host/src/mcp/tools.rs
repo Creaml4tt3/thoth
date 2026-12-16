@@ -17,6 +17,9 @@ const MAX_SPACE: usize = 256;
 pub const SEARCH_LIMIT: Limit = Limit { default: 10, max: 50 };
 pub const LIST_LIMIT: Limit = Limit { default: 200, max: 500 };
 pub const BACKLINK_LIMIT: Limit = Limit { default: 50, max: 200 };
+pub const TASK_LIMIT: Limit = Limit { default: 100, max: 500 };
+/// The due groups of `list_tasks` (spec 5.5), as the Tasks view has them.
+pub const DUES: &[&str] = &["overdue", "today", "upcoming", "none", "all"];
 /// The most page paths one log entry keeps.
 pub const LOGGED_PATHS: usize = 50;
 
@@ -55,6 +58,7 @@ pub enum Edit {
 pub enum Call {
     Search { query: String, limit: u64, space: Option<String> },
     ListPages { folder: String, limit: u64, space: Option<String> },
+    ListTasks { due: String, folder: String, limit: u64, space: Option<String> },
     ReadPage { page: PageRef, space: Option<String> },
     Backlinks { page: PageRef, limit: u64, space: Option<String> },
     ProposeCreate { path: String, markdown: String, space: Option<String> },
@@ -126,6 +130,7 @@ const MAX_SKILL_NAME: usize = 64;
 pub const TOOLS: &[&str] = &[
     "search",
     "list_pages",
+    "list_tasks",
     "read_page",
     "backlinks",
     "propose_create_page",
@@ -172,6 +177,14 @@ impl Call {
             "list_pages" => {
                 let folder = optional_text(args, "folder", MAX_PATH)?.map(|f| folder(&f)).transpose()?.unwrap_or_default();
                 Ok(Call::ListPages { folder, limit: limit(args, LIST_LIMIT)?, space })
+            }
+            "list_tasks" => {
+                let due = optional_text(args, "due", 16)?.unwrap_or_else(|| "all".to_owned());
+                if !DUES.contains(&due.as_str()) {
+                    return Err(HostError::bad_argument("due must be overdue, today, upcoming, none or all"));
+                }
+                let folder = optional_text(args, "folder", MAX_PATH)?.map(|f| folder(&f)).transpose()?.unwrap_or_default();
+                Ok(Call::ListTasks { due, folder, limit: limit(args, TASK_LIMIT)?, space })
             }
             "read_page" => Ok(Call::ReadPage { page: page_ref(args)?, space }),
             "backlinks" => Ok(Call::Backlinks { page: page_ref(args)?, limit: limit(args, BACKLINK_LIMIT)?, space }),
@@ -300,6 +313,7 @@ impl Call {
         match self {
             Call::Search { .. } => "search",
             Call::ListPages { .. } => "list_pages",
+            Call::ListTasks { .. } => "list_tasks",
             Call::ReadPage { .. } => "read_page",
             Call::Backlinks { .. } => "backlinks",
             Call::ProposeCreate { .. } => "propose_create_page",
@@ -333,6 +347,7 @@ impl Call {
         match self {
             Call::Search { space, .. }
             | Call::ListPages { space, .. }
+            | Call::ListTasks { space, .. }
             | Call::ReadPage { space, .. }
             | Call::Backlinks { space, .. }
             | Call::ProposeCreate { space, .. }
@@ -385,6 +400,8 @@ impl Call {
         match self {
             Call::Search { query, limit, .. } => json!({ "query": query, "limit": limit }),
             Call::ListPages { folder, limit, .. } => json!({ "folder": folder, "limit": limit }),
+            // The host adds `memoryFolder`, the folder it recorded for that Space (left out like Templates).
+            Call::ListTasks { due, folder, limit, .. } => json!({ "due": due, "folder": folder, "limit": limit }),
             Call::ReadPage { page: p, .. } | Call::ProposeEdit { page: p, .. } | Call::ProposeAppend { page: p, .. } => page(p),
             Call::ProposeCreate { path, .. } => json!({ "path": path }),
             Call::Backlinks { page: p, limit, .. } => {
@@ -477,7 +494,7 @@ impl Call {
     /// The paths a log entry keeps for this call when it fails (when it succeeds, `Answer::paths`).
     pub fn asked_paths(&self) -> Vec<String> {
         match self {
-            Call::ListPages { folder, .. } => vec![format!("{folder}/")],
+            Call::ListPages { folder, .. } | Call::ListTasks { folder, .. } => vec![format!("{folder}/")],
             Call::ReadPage { page: PageRef::Path(path), .. }
             | Call::Backlinks { page: PageRef::Path(path), .. }
             | Call::ProposeEdit { page: PageRef::Path(path), .. }
@@ -662,6 +679,7 @@ pub fn answer(call: &Call, found: &[Found<'_>]) -> HostResult<Answer> {
             let truncated = (pages.len() as u64) < total;
             Ok(as_json(json!({ "pages": pages, "total": total, "truncated": truncated }), vec![format!("{folder}/")]))
         }
+        Call::ListTasks { limit, .. } => tasks_answer(*limit, found),
         Call::ReadPage { .. } => {
             let f = found.first().ok_or_else(malformed)?;
             let page = f.value.get("page").ok_or_else(malformed)?;
@@ -1264,6 +1282,65 @@ fn no_secret<'a>(texts: impl IntoIterator<Item = &'a str>) -> HostResult<()> {
     Ok(())
 }
 
+/// `list_tasks` over the Spaces asked: dated tasks first, by date, then Space, path and line; then the undated ones.
+fn tasks_answer(limit: u64, found: &[Found<'_>]) -> HostResult<Answer> {
+    let optional = |task: &Value, key: &str| match task.get(key) {
+        None | Some(Value::Null) => Ok(Value::Null),
+        Some(Value::String(s)) => Ok(json!(s)),
+        Some(_) => Err(malformed()),
+    };
+    let mut tasks = Vec::new();
+    let mut total = 0u64;
+    for f in found {
+        total += f.value.get("total").and_then(Value::as_u64).ok_or_else(malformed)?;
+        for task in list(f.value, "tasks")? {
+            let page = task.get("page").ok_or_else(malformed)?;
+            tasks.push(json!({
+                "space": f.space,
+                "text": text(task, "text")?,
+                "due": optional(task, "due")?,
+                "repeats": task.get("repeats").and_then(Value::as_bool).ok_or_else(malformed)?,
+                "page": { "id": text(page, "id")?, "path": text(page, "path")?, "title": text(page, "title")? },
+                "line": task.get("line").and_then(Value::as_u64).ok_or_else(malformed)?,
+                "heading": optional(task, "heading")?,
+            }));
+        }
+    }
+    let key = |t: &Value| {
+        (
+            t["due"].is_null(),
+            t["due"].as_str().unwrap_or_default().to_owned(),
+            t["space"].as_str().unwrap_or_default().to_owned(),
+            t["page"]["path"].as_str().unwrap_or_default().to_owned(),
+            t["line"].as_u64().unwrap_or_default(),
+        )
+    };
+    tasks.sort_by_key(key);
+    tasks.truncate(limit as usize);
+    let truncated = (tasks.len() as u64) < total;
+    let several = found.len() > 1;
+    let mut lines: Vec<String> = tasks
+        .iter()
+        .map(|t| {
+            let due = t["due"].as_str().map(|d| format!("  📅 {d}")).unwrap_or_default();
+            let space = if several { format!(" ({})", t["space"].as_str().unwrap_or_default()) } else { String::new() };
+            format!("☐ {}{due}  {}:{}{space}", t["text"].as_str().unwrap_or_default(), t["page"]["path"].as_str().unwrap_or_default(), t["line"])
+        })
+        .collect();
+    if truncated {
+        lines.push(format!("Showing {} of {total}.", tasks.len()));
+    }
+    let text = if tasks.is_empty() { "No open tasks.".to_owned() } else { lines.join("\n") };
+    let mut paths: Vec<String> = Vec::new();
+    for t in &tasks {
+        let path = t["page"]["path"].as_str().unwrap_or_default();
+        if !paths.iter().any(|p| p == path) && paths.len() < LOGGED_PATHS {
+            paths.push(path.to_owned());
+        }
+    }
+    Ok(Answer { text, structured: json!({ "tasks": tasks, "total": total, "truncated": truncated }), paths })
+}
+
 fn as_json(structured: Value, mut paths: Vec<String>) -> Answer {
     paths.truncate(LOGGED_PATHS);
     let text = serde_json::to_string_pretty(&structured).unwrap_or_default();
@@ -1605,6 +1682,64 @@ mod tests {
     fn recall(args: Value, spaces: &[(&str, Value)]) -> Answer {
         let found: Vec<Found<'_>> = spaces.iter().map(|(space, value)| Found { space, value }).collect();
         super::answer(&Call::parse("recall", &args).unwrap(), &found).unwrap()
+    }
+
+    #[test]
+    fn list_tasks_checks_its_arguments() {
+        assert_eq!(Call::parse("list_tasks", &json!({})).unwrap(), Call::ListTasks { due: "all".into(), folder: String::new(), limit: 100, space: None });
+        let call = Call::parse("list_tasks", &json!({ "due": "overdue", "folder": "/Projects/", "limit": 9999, "space": "Notes" })).unwrap();
+        assert_eq!(call, Call::ListTasks { due: "overdue".into(), folder: "Projects".into(), limit: 500, space: Some("Notes".into()) });
+        assert_eq!(call.window_args(), json!({ "due": "overdue", "folder": "Projects", "limit": 500 }));
+        assert_eq!(call.tool(), "list_tasks");
+        assert!(!call.is_proposal() && !call.is_memory() && !call.one_space(), "read-only, in every shared Space");
+        assert!(TOOLS.contains(&"list_tasks"));
+        let refused = |args: Value| Call::parse("list_tasks", &args).unwrap_err().code;
+        assert_eq!(refused(json!({ "due": "someday" })), "BAD_ARGUMENT");
+        assert_eq!(refused(json!({ "due": 3 })), "BAD_ARGUMENT");
+        assert_eq!(refused(json!({ "folder": ".." })), "BAD_ARGUMENT");
+        assert_eq!(refused(json!({ "limit": 0 })), "BAD_ARGUMENT");
+    }
+
+    fn task(text: &str, due: Option<&str>, path: &str, line: u64) -> Value {
+        json!({ "text": text, "due": due, "repeats": false, "page": { "id": format!("id-{path}"), "path": path, "title": path.trim_end_matches(".md") }, "line": line, "heading": null, "secret": "never shown" })
+    }
+
+    #[test]
+    fn list_tasks_orders_overdue_first_across_spaces_by_date_then_space_path_line_and_undated_last() {
+        let call = Call::parse("list_tasks", &json!({ "limit": 5 })).unwrap();
+        let notes = json!({ "tasks": [task("Undated B", None, "B.md", 2), task("Later", Some("2026-12-20"), "A.md", 9), task("Undated A", None, "A.md", 1)], "total": 3 });
+        let work = json!({ "tasks": [task("Old", Some("2026-12-01"), "Z.md", 4), task("Later too", Some("2026-12-20"), "A.md", 1), task("Undated W", None, "A.md", 1)], "total": 4 });
+        let answer = answer(&call, &[Found { space: "Work", value: &work }, Found { space: "Notes", value: &notes }]).unwrap();
+        let texts: Vec<&str> = answer.structured["tasks"].as_array().unwrap().iter().map(|t| t["text"].as_str().unwrap()).collect();
+        assert_eq!(texts, ["Old", "Later", "Later too", "Undated A", "Undated B"]);
+        assert_eq!(answer.structured["total"], 7);
+        assert_eq!(answer.structured["truncated"], true);
+        let first = &answer.structured["tasks"][0];
+        assert_eq!(
+            *first,
+            json!({ "space": "Work", "text": "Old", "due": "2026-12-01", "repeats": false, "page": { "id": "id-Z.md", "path": "Z.md", "title": "Z" }, "line": 4, "heading": null })
+        );
+        assert!(answer.paths.contains(&"Z.md".to_owned()));
+    }
+
+    #[test]
+    fn list_tasks_text_is_one_line_per_task() {
+        let call = Call::parse("list_tasks", &json!({ "limit": 1 })).unwrap();
+        let one = json!({ "tasks": [task("Call the bank", Some("2026-12-16"), "Daily/today.md", 2), task("Read", None, "A.md", 1)], "total": 2 });
+        let answer = answer(&call, &[Found { space: "Notes", value: &one }]).unwrap();
+        assert_eq!(answer.text, "☐ Call the bank  📅 2026-12-16  Daily/today.md:2\nShowing 1 of 2.");
+        let all = Call::parse("list_tasks", &json!({})).unwrap();
+        let two = answer_of(&all, &[("Notes", json!({ "tasks": [task("Read", None, "A.md", 1)], "total": 1 })), ("Work", json!({ "tasks": [], "total": 0 }))]);
+        assert_eq!(two.text, "☐ Read  A.md:1 (Notes)");
+        let none = answer_of(&all, &[("Notes", json!({ "tasks": [], "total": 0 }))]);
+        assert_eq!(none.text, "No open tasks.");
+        assert_eq!(none.structured["tasks"], json!([]));
+        assert_eq!(answer_of(&all, &[("Notes", json!({ "tasks": [{ "text": 1 }], "total": 1 }))]).text, "INTERNAL");
+    }
+
+    fn answer_of(call: &Call, spaces: &[(&str, Value)]) -> Answer {
+        let found: Vec<Found<'_>> = spaces.iter().map(|(space, value)| Found { space, value }).collect();
+        super::answer(call, &found).unwrap_or_else(|e| Answer { text: e.code.to_string(), structured: Value::Null, paths: Vec::new() })
     }
 
     #[test]

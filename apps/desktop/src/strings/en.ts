@@ -680,6 +680,7 @@ export const en = {
     tools: {
       search: "Search",
       list_pages: "List of pages",
+      list_tasks: "List of tasks",
       read_page: "Read a page",
       backlinks: "Links to a page",
       propose_create_page: "Propose a new page",

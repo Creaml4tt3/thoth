@@ -23,6 +23,9 @@ fn window_answer(tool: &str, args: &Value) -> Value {
         "list_pages" => {
             json!({ "result": { "pages": [{ "id": "p1", "path": "Plan.md", "title": "Plan" }, { "id": "p2", "path": "Log.md", "title": "Log" }], "total": 2 } })
         }
+        "list_tasks" => json!({ "result": { "tasks": [
+            { "text": "Call the bank", "due": "2026-12-16", "repeats": false, "page": { "id": "p1", "path": "Plan.md", "title": "Plan" }, "line": 7, "heading": "Next", "hash": "never shown" }
+        ], "total": 1 } }),
         "read_page" if args["path"] == "Plan.md" || args["id"] == "p1" => {
             json!({ "result": { "page": { "id": "p1", "path": "Plan.md", "title": "Plan", "markdown": PLAN, "attachments": ["chart.png"], "hash": PLAN_HASH } } })
         }
@@ -421,6 +424,30 @@ fn private_spaces_not_shared_are_invisible() {
     assert_eq!(error_code(&ask(&socket, "Claude", "read_page", json!({ "path": "Plan.md" }))), "BAD_ARGUMENT");
     let read = ask(&socket, "Claude", "read_page", json!({ "path": "Plan.md", "space": "Work" }));
     assert_eq!(read["result"]["structured"]["space"], "Work");
+}
+
+#[test]
+fn list_tasks_asks_every_shared_space_and_passes_the_recorded_memory_folder_or_null() {
+    let f = fixture(fast());
+    f.open.lock().unwrap().push(OpenSpace { root: WORK.into(), owner: "space-abc".into() });
+    ready(&f, "Claude");
+    f.relay.configure(&json!({ "spaces": [NOTES, WORK] }), &[NOTES.to_owned(), WORK.to_owned()]).unwrap();
+    f.relay.memory_folder("main", NOTES, "AI/Memory").unwrap();
+    let socket = socket(&f);
+    f.requests.lock().unwrap().clear();
+    let answer = ask(&socket, "Claude", "list_tasks", json!({ "due": "today", "limit": 3 }));
+    let requests = f.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert_eq!(request["tool"], "list_tasks");
+        let folder = if request["root"] == NOTES { json!("AI/Memory") } else { Value::Null };
+        assert_eq!(request["args"], json!({ "due": "today", "folder": "", "limit": 3, "memoryFolder": folder }));
+    }
+    let structured = &answer["result"]["structured"];
+    assert_eq!(structured["total"], 2);
+    assert_eq!(structured["tasks"][0]["heading"], "Next");
+    assert!(structured["tasks"][0].get("hash").is_none(), "only the fields the host knows");
+    assert!(answer["result"]["text"].as_str().unwrap().starts_with("☐ Call the bank  📅 2026-12-16  Plan.md:7 ("));
 }
 
 #[test]

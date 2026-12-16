@@ -758,6 +758,9 @@ export type McpRequest = {
 } & (
   | { tool: "search"; args: { query: string; limit: number } }
   | { tool: "list_pages"; args: { folder: string; limit: number } }
+  // Open tasks (0.18.0): `memoryFolder` is the one the host recorded for this Space, left out like Templates; null leaves
+  // nothing more out. Written out here: this package does not import local-store's TaskQuery.
+  | { tool: "list_tasks"; args: { due: "overdue" | "today" | "upcoming" | "none" | "all"; folder: string; limit: number; memoryFolder: string | null } }
   // `today`: the daily note for today (ADR-0051), for `propose_append` (ADR-0052). When it does not exist yet the answer
   // is `{ page: null, today: { path, markdown } }`: where it would go and how it would start.
   | { tool: "read_page"; args: { path: string } | { id: string } | { today: true } }
