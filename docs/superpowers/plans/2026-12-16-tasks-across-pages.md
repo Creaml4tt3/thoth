@@ -39,7 +39,7 @@
   - the first-launch rebuild gets ≤ 10 % slower;
   - Tasks opens in < 150 ms;
   - a tick reaches the file in < 100 ms.
-- **Strings:** English and Thai, with Thai lines marked `// REVIEW`. The Thai word for "tasks" is "งาน" until the owner or Codex picks between "งาน" and "สิ่งที่ต้องทำ".
+- **Strings:** English and Thai, with Thai lines marked `// REVIEW`. The Thai word for "tasks" is "งาน" (owner, 2026-12-16), so the Thai `tasks.title` line carries no `// REVIEW`.
 - **Look:** Papyrus Black tokens (ADR-0053).
   - Moon orange only on the Today date chip.
   - Overdue uses the existing danger text tone, not a badge.
@@ -563,7 +563,7 @@ export function DatePicker(props: { value: string | null; today: string; onPick(
 
 ## Notes for the executor (rulings already made while planning)
 
-1. **Repeating tasks' dates.** Spec 5.1, the owner's decision, says a repeating task's date "can still be changed from the list"; 5.4 lists recurrence among the cases that turn date edits off. This plan follows 5.1: the tick is refused and the date is editable. It is one line in `applyTaskChange` if the owner says otherwise.
+1. **Repeating tasks' dates.** Spec 5.1, the owner's decision, says a repeating task's date "can still be changed from the list"; 5.4 lists recurrence among the cases that turn date edits off. This plan follows 5.1: the tick is refused and the date is editable. Owner, 2026-12-16: "Yes on repeating task dates". Settled.
 2. **No hash column.** The row's hash is `pages.content_hash`, joined, not a separate column: both are written in the same `upsertPage`.
 3. **`PageDocument` is unchanged.** It is the v1 protocol schema (`protocol/schemas/page-document.v1`). Tasks travel beside it in the vault's internal `ParsedPage`.
 4. **No fallback memory folder.** The memory folder is excluded only when recorded, as spec 5.2 says. The Board falls back to `Memory`; Tasks does not.
