@@ -110,7 +110,7 @@ With `compose.yaml` or `compose.pglite.yaml` and no other settings, on the machi
    `-f compose.pglite.yaml` for that file). The line reads
    `admin setup code (single use, 1 hour): <code>. Open http://127.0.0.1:8080/admin/setup and enter it.`
 2. Open `http://127.0.0.1:8080/admin/setup` in a browser on the same machine, enter the code, and create a username
-   and password (or sign in with a provider, or paste an access token). That account is the server admin. The log
+   and password (or sign in with a provider, or paste a personal access token). That account is the server admin. The log
    always says port 8080, the port inside the container: if you set `THOTH_PORT` in `.env`, use that port instead.
 3. In the desktop app on the same machine: **Settings → Servers → Add server**, `http://127.0.0.1:8080` (or your
    `THOTH_PORT`), then **Sign in** with that username and password.
@@ -300,7 +300,7 @@ after the upgrade writes a setup code to the log, and anyone who can read that l
 admin within the hour. Before you upgrade, make your own account the admin with `make-admin` (above), or set
 `ADMIN_PAGE=off` first and turn it on once you have.
 
-Sign in at `https://<your server>/admin` with a username and password, a sign-in provider or a pasted access token. The admin session lasts
+Sign in at `https://<your server>/admin` with a username and password, a sign-in provider or a pasted personal access token (a sign-in session's token is refused). The admin session lasts
 an hour and stays in the browser only as a cookie.
 
 ## Maintenance

@@ -4,7 +4,7 @@ import { DELETED_WORKSPACE_RESTORE_DAYS } from "@thoth/workspace-protocol";
 import { AdminError, createUser, createWorkspaceIn, makeAdmin, removeAdmin, revokeToken, setDisabled, storeToken } from "../admin.ts";
 import { ADMIN_HEADERS, backupPage, type Referrer, type ShownPassword, feedbackPage, limitsPage, maintenancePage, messagePage, notFoundPage, overviewPage, signInPage, signedInPage, tokensPage, usersPage, workspacesPage, type Errors, type Flash } from "../admin-page/html.ts";
 import { limitRows } from "../admin-page/limits.ts";
-import { generateToken } from "../auth.ts";
+import { generateToken, personalTokenPrincipal } from "../auth.ts";
 import { BackupBusy, BackupError, startBackup } from "../backup.ts";
 import { ConfigError, STORED_SETTINGS, type StoredSetting } from "../config.ts";
 import { isPglite } from "../db.ts";
@@ -233,11 +233,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
     const csrf = form?.getAll("csrf");
     if (pre === undefined || csrf?.length !== 1 || !safeEqual(csrf[0]!, adminCsrfFor(pre))) return forbidden(reply);
     const token = form ? one(form, "token") : "";
-    // The same lookup as an API request with this token (live, unrevoked, unexpired, account not disabled). Never stored.
-    const found = token === "" ? null : await deps.authenticator.authenticate({ headers: { authorization: `Bearer ${token}` } });
-    // Personal access tokens only, as the form says. A sign-in access token dies with its session (a password reset ends
-    // it), but an admin session opened from it would outlive it (review I1).
-    const principal = found?.credentialId !== undefined && (await db.query("SELECT 1 FROM access_tokens WHERE id = $1 AND session_id IS NULL", [found.credentialId])).rowCount ? found : null;
+    const principal = await personalTokenPrincipal(deps.authenticator, db, token);
     if (principal === null) return signInForm(request, reply, 401, { token: "This token does not work: it may be mistyped, revoked or expired, or its account disabled." });
     // A fixed place to come back to, never one from the form: only the backup page asks for a fresh sign-in.
     const next = form && one(form, "next") === "/admin/backup" ? "/admin/backup" : "/admin";

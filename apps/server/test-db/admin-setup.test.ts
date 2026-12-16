@@ -222,6 +222,17 @@ describe("the setup page (ADMIN_PAGE=on)", () => {
     expect(logs()).not.toContain(ada.token);
   });
 
+  it("token setup takes only personal access tokens: a sign-in session's access token is refused (review N4)", async () => {
+    const code = await freshCode();
+    const ivy = await env.user("Ivy");
+    // Ivy's token, bound to a live sign-in session: what the token endpoint issues to the desktop app.
+    await env.db.query("INSERT INTO sessions (id, user_id, client_id, provider, expires_at) VALUES ('ses_n4', $1, 'thoth-desktop', 'password', now() + interval '1 day')", [ivy.userId]);
+    await env.db.query("UPDATE access_tokens SET session_id = 'ses_n4' WHERE user_id = $1", [ivy.userId]);
+    expect((await env.api(ivy, "GET", "/me")).status).toBe(200);
+    expect((await browser().post("/admin/setup", { code, method: "token", token: ivy.token })).text).toContain(REFUSED);
+    expect(await adminsOf(env)).toEqual([]);
+  });
+
   it("a wrong or used code gets one answer", async () => {
     const code = await freshCode();
     const eve = await env.user("Eve");

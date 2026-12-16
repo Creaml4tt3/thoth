@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { AdminError, bootstrapAdmin, liveSetupLink, NO_ADMIN } from "../admin.ts";
+import { personalTokenPrincipal } from "../auth.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../errors.ts";
 import { bodyOf, headerOf } from "../http.ts";
@@ -139,8 +140,7 @@ ${field("token", "Personal access token", "password", "off", undefined, "From no
     if (setupId === null) return refused(reply);
 
     if (method === "token") {
-      // The same lookup as an API request with this token (live, unrevoked, unexpired, account not disabled). Never stored.
-      const principal = await deps.authenticator.authenticate({ headers: { authorization: `Bearer ${(one("token") ?? "").trim()}` } });
+      const principal = await personalTokenPrincipal(deps.authenticator, db, (one("token") ?? "").trim());
       if (principal === null) return refused(reply);
       const result = await bootstrapAdmin(db, { setupId, via: "setup-code", create: async () => principal.id });
       return result.ok ? granted(reply, false) : refused(reply);
