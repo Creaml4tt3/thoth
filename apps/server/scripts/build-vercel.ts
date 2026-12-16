@@ -8,18 +8,24 @@
  * node_modules, so the function is one bundled file instead of the workspace layout. Deploy it with
  * `vercel deploy --prebuilt --prod` from apps/server. The function region is `sin1`, next to the Neon database.
  */
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { copyFile, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { build } from "rolldown";
 import { BLOCKLIST_LICENSE, inlineBlocklistModule } from "../src/password-blocklist.ts";
 import { inlineShareAssetsModule } from "../src/share/assets.ts";
 
 const SERVER = join(import.meta.dirname, "..");
-// An output folder as the first argument builds elsewhere (test-db/vercel-artifact.test.ts).
-const OUTPUT = process.argv[2] ?? join(SERVER, ".vercel", "output");
+const DEFAULT_OUTPUT = join(SERVER, ".vercel", "output");
+// An output folder as the first argument builds elsewhere (test-db/vercel-artifact.test.ts). Only the fixed default is
+// ever cleaned: another folder must be new or empty, so a mistyped path never erases a real directory (review N3).
+const OUTPUT = process.argv[2] === undefined ? DEFAULT_OUTPUT : resolve(process.argv[2]);
 const FUNCTION = join(OUTPUT, "functions", "index.func");
 
-await rm(OUTPUT, { recursive: true, force: true });
+if (OUTPUT === DEFAULT_OUTPUT) await rm(OUTPUT, { recursive: true, force: true });
+else if ((await readdir(OUTPUT).catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? [] : Promise.reject(error)))).length > 0) {
+  console.error(`build-vercel: ${OUTPUT} must be new or empty; nothing was changed`);
+  process.exit(1);
+}
 await mkdir(FUNCTION, { recursive: true });
 await build({
   input: join(SERVER, "src", "vercel.ts"),
