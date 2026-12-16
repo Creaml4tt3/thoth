@@ -7,6 +7,8 @@
   Enter, and a readable preview card. The desk-style Overview stays reachable as a view for now; removing it is a
   later decision.
 - **Status:** written with the build; ADR-0066 records the decisions that change ADR-0056.
+- **Look, since 2026-12-16:** the marks are drawn as an engraved atlas (`2026-12-16-sky-atlas-design.md`); where this
+  spec describes glows, dotted rings, breathing rings or memory diamonds, that spec wins.
 - **Background:** the prototypes live in the main checkout's untracked `.tmp/0170/board-proto` (Sky: `thoth.html`,
   `src/moon.js`, `src/engine2d.js`, `src/groups.js`, `SKY-STYLE.md`) and `.tmp/0170/board-astra` (Stacks). They are
   scratch and never committed. Codex's review set five release gates (§6 to §8).

@@ -66,6 +66,28 @@ ADR-0056's own alternatives noted that a canvas is not accessible without a para
 8. **Look:** Papyrus Black (ADR-0053): warm ink-black night, papyrus paper by day, cream ink, folder colours from
    ADR-0037, Moon orange only for what is current. Inter and Noto Sans Thai only, no serif, no italics.
 
+## Atlas look (2026-12-16)
+
+Spec: `docs/superpowers/specs/2026-12-16-sky-atlas-design.md`. The Sky is drawn as an engraved star atlas in a
+scribe's two inks.
+
+- **Shape grammar.** Each shape means one thing: four-point stars are pages, in five size classes by links (0, 1–2,
+  3–5, 6–9, 10+; class 3+ outlined in ink, 4+ with short rays, 10+ a second contour and tracked capitals); shen rings
+  (a ring, a knot facing its page, a dot) are memories; graduated circles are time; cartouches frame folder names.
+  Nothing else may look like a small ring around a dot.
+- **Two inks.** Ink (paper at night, warm black by day) carries structure; Moon orange only for today (the Moon and
+  its ring of lunar days), the current page (with its reticle) and live events. Folder colours stay as tints. No
+  always-on folder glows; the Milky Way is stipple. No `ctx.filter`.
+- **Depth.** Layers sit at depths (far stipple −0.6, dust −0.3, rings and band 0, the Moon 0.5, stars 0.2–1 by class,
+  memories 1.2) and drift by z × 4 px with the smoothed pointer, only on frames of the sky's own loop, easing back to 0
+  when the pointer leaves, fading out toward the Scrolls, and never under reduced motion or `motionOff()`. Panning
+  moves everything together. One light from the upper left: class 3+ stars and memory rings cast warm (day) or black
+  (night) shadows down and right.
+- **Pick shares `depthShift`.** `paintSky` and `pickAt` shift by the same `depthShift(z, drift)`, so what is drawn is
+  what is clicked; names are placed unshifted and drawn at their star's shift; the DOM button layer ignores the ≤ 4 px.
+- **Speed.** Stars of each class, colour, rotation, theme and size step are drawn from cached sprites (shadow, facet,
+  outline and rays painted once), so the 10,000-page budget holds.
+
 ## Consequences
 
 - Positive: recent work is where the eye lands first, and folders keep places people learn.
