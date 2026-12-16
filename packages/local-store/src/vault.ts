@@ -1,4 +1,4 @@
-import { decodeText, encodeText, LinkResolver, NotEditableError, parsePage, parseTasks, rewriteTargets, stringList, updateFrontmatter, type PageDocument, type ParsedTask, type ParsedReference, type TargetEdit } from "@thoth/content";
+import { decodeText, encodeText, LinkResolver, NotEditableError, parsePage, parsePageTree, parseTasks, rewriteTargets, stringList, updateFrontmatter, type PageDocument, type ParsedTask, type ParsedReference, type TargetEdit } from "@thoth/content";
 import {
   collisionKey,
   isMarkdownPath,
@@ -576,7 +576,8 @@ export class Vault {
             continue;
           }
           const text = decodeText(bytes).text;
-          parsed.push({ path, prevId: prev?.id, doc: parsePage(path, text), tasks: parseTasks(text), hash, size: stat.size, mtimeMs: stat.mtimeMs });
+          const { doc, tree } = parsePageTree(path, text);
+          parsed.push({ path, prevId: prev?.id, doc, tasks: parseTasks(text, { tree, bodyOffset: doc.bodyOffset }), hash, size: stat.size, mtimeMs: stat.mtimeMs });
           structureChanged = true;
         } catch (error) {
           unreadable(path, error);

@@ -1,4 +1,4 @@
-import type { Nodes } from "mdast";
+import type { Nodes, Root } from "mdast";
 import { toString } from "mdast-util-to-string";
 import { parseFrontmatter } from "./frontmatter.ts";
 import { LineIndex } from "./lines.ts";
@@ -47,11 +47,14 @@ interface Marker extends Span {
 
 const realDate = (y: string, m: string, d: string) => (isCalendarDay(Number(y), Number(m), Number(d)) ? `${y}-${m}-${d}` : null);
 
-/** Finds every checkbox in `source` by walking its Markdown tree, so code, HTML and front matter never count. */
-export function parseTasks(source: string): ParsedTask[] {
+/**
+ * Finds every checkbox in `source` by walking its Markdown tree, so code, HTML and front matter never count. `parsed`:
+ * the body tree and offset parsePageTree already made for this same source, so it is not parsed twice.
+ */
+export function parseTasks(source: string, parsed?: { tree: Root; bodyOffset: number }): ParsedTask[] {
   if (!ANY_TASK.test(source)) return [];
-  const base = parseFrontmatter(source).split.bodyOffset;
-  const tree = parseMarkdownTree(source.slice(base));
+  const base = parsed?.bodyOffset ?? parseFrontmatter(source).split.bodyOffset;
+  const tree = parsed?.tree ?? parseMarkdownTree(source.slice(base));
   const lines = new LineIndex(source);
   const tasks: ParsedTask[] = [];
   let heading: string | null = null;

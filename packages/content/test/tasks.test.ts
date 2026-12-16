@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseTasks } from "../src/index.ts";
+import { parsePage, parsePageTree, parseTasks } from "../src/index.ts";
 
 const at = (s: string, sub: string) => s.indexOf(sub);
 
@@ -113,5 +113,15 @@ describe("parseTasks", () => {
 
   it("leaves out tasks with no text (Review Focus 5)", () => {
     expect(parseTasks("- [ ]\n- [ ] 📅 2026-12-20\n- [ ]   \n")).toEqual([]);
+  });
+});
+
+describe("parseTasks with the page's tree", () => {
+  it("reads the same tasks from the tree parsePageTree gives, which gives parsePage's document", () => {
+    const source = "\uFEFF---\ntitle: Plan\n---\n# Week\n\n- [ ] Call the bank 📅 2026-12-16\n  - [x] Nested\n\n```\n- [ ] not a task\n```\n";
+    const { doc, tree } = parsePageTree("Plan.md", source);
+    expect(doc).toEqual(parsePage("Plan.md", source));
+    expect(parseTasks(source, { tree, bodyOffset: doc.bodyOffset })).toEqual(parseTasks(source));
+    expect(parseTasks(source).map((t) => t.text)).toEqual(["Call the bank", "Nested"]);
   });
 });
