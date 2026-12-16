@@ -1,4 +1,4 @@
-import { decodeText, encodeText, LinkResolver, NotEditableError, parsePage, rewriteTargets, stringList, updateFrontmatter, type PageDocument, type ParsedReference, type TargetEdit } from "@thoth/content";
+import { decodeText, encodeText, LinkResolver, NotEditableError, parsePage, parseTasks, rewriteTargets, stringList, updateFrontmatter, type PageDocument, type ParsedTask, type ParsedReference, type TargetEdit } from "@thoth/content";
 import {
   collisionKey,
   isMarkdownPath,
@@ -89,6 +89,7 @@ interface ParsedPage {
   /** The page's current index row, or undefined for a new page. */
   prevId: string | undefined;
   doc: PageDocument;
+  tasks: ParsedTask[];
   hash: string;
   size: number;
   mtimeMs: number;
@@ -574,7 +575,8 @@ export class Vault {
             report.unchanged++;
             continue;
           }
-          parsed.push({ path, prevId: prev?.id, doc: parsePage(path, decodeText(bytes).text), hash, size: stat.size, mtimeMs: stat.mtimeMs });
+          const text = decodeText(bytes).text;
+          parsed.push({ path, prevId: prev?.id, doc: parsePage(path, text), tasks: parseTasks(text), hash, size: stat.size, mtimeMs: stat.mtimeMs });
           structureChanged = true;
         } catch (error) {
           unreadable(path, error);
@@ -636,7 +638,7 @@ export class Vault {
   async rebuildIndex(): Promise<ReconcileReport> {
     return this.exclusive(() =>
       this.inIndexTransaction(async () => {
-        for (const table of ["pages", "page_aliases", "page_tags", "blocks", "refs", "attachments", "search_content", "search_trigram", "index_warnings"])
+        for (const table of ["pages", "page_aliases", "page_tags", "blocks", "tasks", "refs", "attachments", "search_content", "search_trigram", "index_warnings"])
           await this.sql.exec(`DELETE FROM ${table}`);
         return this.reconcileFiles(await this.scanNow(), { full: true });
       }),
@@ -677,14 +679,14 @@ export class Vault {
   private async reassignPageId(path: string, newId: string): Promise<void> {
     const row = await this.sql.get<{ id: string }>("SELECT id FROM pages WHERE path = ?", [path]);
     if (!row || row.id === newId) return;
-    for (const table of ["page_aliases", "page_tags", "blocks", "search_content", "search_trigram"])
+    for (const table of ["page_aliases", "page_tags", "blocks", "tasks", "search_content", "search_trigram"])
       await this.sql.run(`UPDATE ${table} SET page_id = ? WHERE page_id = ?`, [newId, row.id]);
     await this.sql.run("UPDATE refs SET source_page_id = ? WHERE source_page_id = ?", [newId, row.id]);
     await this.sql.run("UPDATE pages SET id = ?, stable_id = ? WHERE path = ?", [newId, isStableId(newId) ? 1 : 0, path]);
   }
 
   private async deletePageRows(id: string, writes: Writes): Promise<void> {
-    for (const table of ["page_aliases", "page_tags", "blocks"]) await writes.run(`DELETE FROM ${table} WHERE page_id = ?`, [id]);
+    for (const table of ["page_aliases", "page_tags", "blocks", "tasks"]) await writes.run(`DELETE FROM ${table} WHERE page_id = ?`, [id]);
     await writes.run("DELETE FROM refs WHERE source_page_id = ?", [id]);
     await writes.run("DELETE FROM search_content WHERE page_id = ?", [id]);
     await writes.run("DELETE FROM search_trigram WHERE page_id = ?", [id]);
@@ -692,7 +694,7 @@ export class Vault {
   }
 
   /** `prevId`: the page's row as `reconcileFiles` read it under the write lock, replaced here. */
-  private async upsertPage({ path, prevId, doc, hash, size, mtimeMs }: ParsedPage, writes: Writes): Promise<void> {
+  private async upsertPage({ path, prevId, doc, tasks, hash, size, mtimeMs }: ParsedPage, writes: Writes): Promise<void> {
     if (prevId !== undefined) await this.deletePageRows(prevId, writes);
     await writes.run("DELETE FROM index_warnings WHERE path = ?", [path]);
     const claimed = this.pageIdFor(doc);
@@ -714,6 +716,11 @@ export class Vault {
       writes,
       "refs (source_page_id, ord, syntax, target, fragment, external, resolution, target_path, line)",
       doc.references.map((ref, ord) => [id, ord, ref.syntax, ref.target, ref.fragment ?? null, ref.external ? 1 : 0, ref.external ? "external" : "unresolved", null, ref.range.startLine]),
+    );
+    await this.insertRows(
+      writes,
+      "tasks (page_id, ord, line, check_at, done, text, due, due_fixed, repeats, heading)",
+      tasks.map((t, ord) => [id, ord, t.line, t.check, t.done ? 1 : 0, t.text, t.due, t.dueFixed ? 1 : 0, t.repeats ? 1 : 0, t.heading]),
     );
     // graph() relies on this layout: `title \n aliases \n asks \n plainText`. Change both together.
     // `asks` (agents' memory, ADR-0061) are searched like aliases but never resolve links: they are not in page_aliases.
@@ -825,6 +832,31 @@ export class Vault {
       tags: tagsOf.get(r.id) ?? [],
       ...(r.page_date ? { date: r.page_date } : {}),
     }));
+  }
+
+  /** Open tasks (tasks across pages), dated first by date, then by path and line; `total` counts before limit/offset. */
+  async listTasks(query: TaskQuery): Promise<{ rows: TaskRow[]; total: number }> {
+    const { where, params } = taskFilter(query, query.due ?? "all");
+    const from = `FROM tasks t JOIN pages p ON p.id = t.page_id WHERE ${where}`;
+    const total = (await this.sql.get<{ n: number }>(`SELECT COUNT(*) AS n ${from}`, params))?.n ?? 0;
+    const rows = await this.sql.all<{ page_id: string; path: string; title: string; content_hash: string; line: number; check_at: number; text: string; due: string | null; due_fixed: number; repeats: number; heading: string | null }>(
+      `SELECT t.page_id, p.path, p.title, p.content_hash, t.line, t.check_at, t.text, t.due, t.due_fixed, t.repeats, t.heading ${from} ORDER BY t.due IS NULL, t.due, p.path, t.line LIMIT ? OFFSET ?`,
+      [...params, query.limit, query.offset ?? 0],
+    );
+    return {
+      total,
+      rows: rows.map((r) => ({ pageId: r.page_id, path: r.path, title: r.title, hash: r.content_hash, line: r.line, check: r.check_at, text: r.text, due: r.due, dueFixed: r.due_fixed === 1, repeats: r.repeats === 1, heading: r.heading })),
+    };
+  }
+
+  /** How many open tasks each due group has, after the same filters as `listTasks`. */
+  async taskCounts(query: Omit<TaskQuery, "due" | "limit" | "offset">): Promise<{ overdue: number; today: number; upcoming: number; none: number }> {
+    const { where, params } = taskFilter(query, "all");
+    const row = await this.sql.get<{ overdue: number | null; today: number | null; upcoming: number | null; none: number | null }>(
+      `SELECT SUM(t.due < ?) AS overdue, SUM(t.due = ?) AS today, SUM(t.due > ?) AS upcoming, SUM(t.due IS NULL) AS none FROM tasks t JOIN pages p ON p.id = t.page_id WHERE ${where}`,
+      [query.today, query.today, query.today, ...params],
+    );
+    return { overdue: row?.overdue ?? 0, today: row?.today ?? 0, upcoming: row?.upcoming ?? 0, none: row?.none ?? 0 };
   }
 
   /** One page's summary, as `listPages` gives it, without listing them all. */
@@ -1555,4 +1587,58 @@ function newLinkTarget(resolver: LinkResolver, from: string, reference: ParsedRe
   }
   const relative = relativeLink(from, want);
   return reaches(relative) ? relative : undefined;
+}
+
+export type TaskDue = "overdue" | "today" | "upcoming" | "none" | "all";
+export interface TaskQuery {
+  /** The caller's local day, YYYY-MM-DD. */
+  today: string;
+  /** Default "all". */
+  due?: TaskDue;
+  /** Only under this folder: whole segments, letter case as written. */
+  folder?: string;
+  /** Every whitespace-separated word must be in the task's text or its page's title. */
+  words?: string;
+  /** Top-level folders left out, matched like `collisionKey` (Templates, the memory folder). */
+  exclude?: readonly string[];
+  limit: number;
+  offset?: number;
+}
+export interface TaskRow {
+  pageId: string;
+  path: string;
+  title: string;
+  /** The page's content hash when the row was indexed: edits are bound to it. */
+  hash: string;
+  line: number;
+  check: number;
+  text: string;
+  due: string | null;
+  dueFixed: boolean;
+  repeats: boolean;
+  heading: string | null;
+}
+
+const trimSlashes = (folder: string) => folder.replace(/^\/+|\/+$/g, "");
+
+/** WHERE clause for open tasks: folders by whole segments with substr, never LIKE, so `%` and `_` are plain letters. */
+function taskFilter(query: Omit<TaskQuery, "limit" | "offset">, due: TaskDue): { where: string; params: SqlValue[] } {
+  const clauses = ["t.done = 0"];
+  const params: SqlValue[] = [];
+  if (due === "overdue") clauses.push("t.due < ?"), params.push(query.today);
+  else if (due === "today") clauses.push("t.due = ?"), params.push(query.today);
+  else if (due === "upcoming") clauses.push("t.due > ?"), params.push(query.today);
+  else if (due === "none") clauses.push("t.due IS NULL");
+  for (const folder of query.exclude ?? []) {
+    const prefix = `${collisionKey(trimSlashes(folder))}/`;
+    if (prefix === "/") continue;
+    clauses.push("substr(p.path_key, 1, length(?)) <> ?"), params.push(prefix, prefix);
+  }
+  const folder = trimSlashes(query.folder ?? "");
+  if (folder) clauses.push("substr(p.path, 1, length(?)) = ?"), params.push(`${folder}/`, `${folder}/`);
+  // shortcut: SQLite lower() is ASCII-only, so non-ASCII capitals match only as typed; add a folded column if users ask
+  for (const word of (query.words ?? "").toLowerCase().split(/\s+/).filter(Boolean)) {
+    clauses.push("(instr(lower(t.text), ?) > 0 OR instr(lower(p.title), ?) > 0)"), params.push(word, word);
+  }
+  return { where: clauses.join(" AND "), params };
 }
