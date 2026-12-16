@@ -350,6 +350,28 @@ function openPgliteInstance(dir: string, closing?: Promise<void>): PgliteDatabas
   };
 }
 
+/**
+ * The deadlock net (Codex review, round 3): runs `attempt` again when PostgreSQL aborted it with SQLSTATE 40P01
+ * (deadlock_detected), up to 3 tries with a short jittered pause, then lets the error through (a 503, `isUnavailable`).
+ * No transaction here runs SERIALIZABLE, so 40001 never happens and is not retried. Only for an `attempt` that is one
+ * `db.tx(...)` whose callback does nothing outside the transaction: no response, no log line, no secret shown, no
+ * audit written elsewhere. The lock order (docs in each path) is what prevents cycles; this only catches what slips
+ * through. On PGlite (one connection, one transaction at a time) there is never a deadlock: one attempt, as before.
+ */
+export async function retryOnDeadlock<T>(attempt: () => Promise<T>, tries = 3): Promise<T> {
+  for (let n = 1; ; n++) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== "40P01" || n >= tries) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 10 * n + Math.random() * 40));
+    }
+  }
+}
+
+/** `db.tx(fn)` under `retryOnDeadlock`: `fn` may run more than once and must touch nothing but the transaction. */
+export const txRetry = <T>(db: Database, fn: (tx: Tx) => Promise<T>): Promise<T> => retryOnDeadlock(() => db.tx(fn));
+
 /** True for failures that mean "the database cannot serve this right now" (503), not a bug. */
 export function isUnavailable(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
