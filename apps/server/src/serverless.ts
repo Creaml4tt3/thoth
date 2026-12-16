@@ -7,6 +7,7 @@ import { ConfigError, loadConfig, type ServerConfig } from "./config.ts";
 import { createDatabase } from "./db.ts";
 import type { Deps } from "./deps.ts";
 import { Settings } from "./settings.ts";
+import { adminFromEnv } from "./password-accounts.ts";
 import { ApiError, problemReply } from "./errors.ts";
 
 /**
@@ -42,7 +43,10 @@ export function createHandler(env: NodeJS.ProcessEnv = process.env): (req: Incom
     };
     const app = buildApp(deps);
     log = app.log;
-    // Never an admin setup link here (ADR-0065 rule 4): every cold start would replace it; use `make-admin` instead.
+    // Never an admin setup code here (ADR-0065 rule 4): every cold start would replace it. ADMIN_PASSWORD works (ADR-0067
+    // rule 19), and so do `create-user` and `make-admin`.
+    const firstAdmin = await adminFromEnv(db, config);
+    if (firstAdmin !== undefined) app.log.warn(firstAdmin);
     await app.ready();
     return app;
   };

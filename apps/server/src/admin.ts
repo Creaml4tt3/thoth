@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, link, open, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { generateToken, hashToken } from "./auth.ts";
-import type { Database, Queryable } from "./db.ts";
+import type { Database, Queryable, Tx } from "./db.ts";
 import { assertCanAddMember, assertCanCreateAccount, assertCanOwnAnotherWorkspace, type Quotas } from "./quota.ts";
 import { opaqueId } from "./ids.ts";
 
@@ -277,22 +277,39 @@ export async function liveSetupLink(db: Queryable, token: string): Promise<strin
   return rows[0]?.id ?? null;
 }
 
+/** A bootstrap that found the code dead or an admin already there; thrown inside the transaction to roll it back. */
+class BootstrapRefused extends Error {
+  readonly reason: "admin_exists" | "code_invalid";
+  constructor(reason: "admin_exists" | "code_invalid") {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
 /**
- * Makes `userId` the first server admin with the setup link `setupId`, and burns the link; false, with nothing changed,
- * when the link is used or expired, an admin exists, or the account is gone. One transaction under a table lock, so two
- * uses at once make one admin. The event names the new admin as its own actor (rule 7).
+ * ADR-0067 rule 18: the first admin, in one transaction under the grant lock. With `setupId` (the setup page) the code
+ * must be unused and live by `clock_timestamp()`; then no active admin may exist (`NO_ADMIN`); then `create(tx)` makes or
+ * finds the account, which becomes the admin, the code is burned and `admin.bootstrapped` written. Any refusal rolls all
+ * of it back, so of two bootstraps at once exactly one wins and the other leaves nothing behind.
  */
-export async function grantAdminWithSetupLink(db: Database, setupId: string, userId: string): Promise<boolean> {
-  return db.tx(async (tx) => {
-    await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
-    const live = await tx.query(`SELECT 1 FROM admin_setup_tokens WHERE id = $1 AND used_at IS NULL AND expires_at > now() AND ${NO_ADMIN}`, [setupId]);
-    if (live.rowCount === 0) return false;
-    const granted = await tx.query("UPDATE users SET is_server_admin = true WHERE id = $1 AND deleted_at IS NULL AND disabled_at IS NULL", [userId]);
-    if (granted.rowCount === 0) return false;
-    await tx.query("UPDATE admin_setup_tokens SET used_at = now(), used_by = $2 WHERE id = $1", [setupId, userId]);
-    await tx.query("INSERT INTO audit_events (actor_id, action, detail) VALUES ($1, 'admin.granted', $2)", [userId, JSON.stringify({ userId, via: "setup-link" })]);
-    return true;
-  });
+export async function bootstrapAdmin(db: Database, input: { setupId?: string; via: "env" | "setup-code"; create: (tx: Tx) => Promise<string> }): Promise<{ ok: true; userId: string } | { ok: false; reason: "admin_exists" | "code_invalid" }> {
+  try {
+    const userId = await db.tx(async (tx) => {
+      await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
+      if (input.setupId !== undefined && (await tx.query("SELECT 1 FROM admin_setup_tokens WHERE id = $1 AND used_at IS NULL AND expires_at > clock_timestamp()", [input.setupId])).rowCount === 0) throw new BootstrapRefused("code_invalid");
+      if ((await tx.query(`SELECT 1 WHERE ${NO_ADMIN}`)).rowCount === 0) throw new BootstrapRefused("admin_exists");
+      const id = await input.create(tx);
+      const granted = await tx.query("UPDATE users SET is_server_admin = true WHERE id = $1 AND deleted_at IS NULL AND disabled_at IS NULL", [id]);
+      if (granted.rowCount === 0) throw new BootstrapRefused("code_invalid");
+      if (input.setupId !== undefined) await tx.query("UPDATE admin_setup_tokens SET used_at = now(), used_by = $2 WHERE id = $1", [input.setupId, id]);
+      await tx.query("INSERT INTO audit_events (actor_id, action, detail) VALUES ($1, 'admin.bootstrapped', $2)", [id, JSON.stringify({ userId: id, via: input.via })]);
+      return id;
+    });
+    return { ok: true, userId };
+  } catch (error) {
+    if (error instanceof BootstrapRefused) return { ok: false, reason: error.reason };
+    throw error;
+  }
 }
 
 /** Maintenance: setup links used or expired more than a day ago. */

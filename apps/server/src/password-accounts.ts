@@ -1,8 +1,9 @@
-import { AdminError, createWorkspaceIn, firstWorkspaceName } from "./admin.ts";
+import { AdminError, bootstrapAdmin, createWorkspaceIn, firstWorkspaceName, NO_ADMIN } from "./admin.ts";
+import { ConfigError, type ServerConfig } from "./config.ts";
 import type { Database, Queryable } from "./db.ts";
 import { audit } from "./http.ts";
 import { opaqueId } from "./ids.ts";
-import { hashPassword, normalizeUsername, temporaryPassword } from "./password.ts";
+import { hashPassword, normalizeUsername, passwordProblem, temporaryPassword } from "./password.ts";
 import { assertCanCreateAccount, type Quotas } from "./quota.ts";
 import { forgetPasswordListing } from "./signin/origin.ts";
 import { revokeSession } from "./signin/sessions.ts";
@@ -28,35 +29,44 @@ export async function endAccountSessions(tx: Queryable, userId: string, reason: 
 }
 
 /**
+ * Inside the caller's transaction: an account with a username and a password hash, and its first workspace (rule 7, and
+ * the first admin of rules 19 and 20). The account quota applies; a taken username is an AdminError.
+ */
+export async function insertPasswordAccount(tx: Queryable, input: { username: string; displayName: string; email?: string; hash: string; mustChange: boolean; temporary: boolean; actorId: string | null }, quotas: Quotas = {}): Promise<string> {
+  const username = normalizeUsername(input.username) ?? fail(USERNAME_RULE);
+  const displayName = input.displayName.trim();
+  if (displayName.length < 1 || [...displayName].length > 200) fail("name must be 1 to 200 characters");
+  await assertCanCreateAccount(tx, quotas);
+  if ((await tx.query("SELECT 1 FROM password_credentials WHERE username = $1", [username])).rowCount !== 0) fail("this username is taken");
+  const userId = opaqueId("usr");
+  await tx.query("INSERT INTO users (id, display_name, email) VALUES ($1, $2, $3)", [userId, displayName, input.email ?? null]);
+  try {
+    // A temporary password lives 72 hours; ADMIN_PASSWORD's and one the person chose have no deadline.
+    await tx.query(
+      `INSERT INTO password_credentials (user_id, username, hash, must_change, temp_expires_at, updated_by)
+       VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN clock_timestamp() + make_interval(hours => $6) END, $7)`,
+      [userId, username, input.hash, input.mustChange, input.temporary, TEMP_HOURS, input.actorId],
+    );
+  } catch (error) {
+    // Two creates of one username at once: the unique index decides.
+    if ((error as { code?: string }).code === "23505") fail("this username is taken");
+    throw error;
+  }
+  await createWorkspaceIn(tx, { name: firstWorkspaceName(displayName), exportRestricted: false, ownerId: userId }, quotas, input.actorId === null ? {} : { actorId: input.actorId });
+  await audit(tx, { actorId: input.actorId, action: "password.created", detail: { userId } });
+  return userId;
+}
+
+/**
  * Rule 7: an account with a username and a temporary password (must be changed, 72 hours), and its first workspace, in
  * one transaction. The password is returned once; only its hash is stored.
  */
 export async function createPasswordAccount(db: Database, input: { username: string; displayName: string; email?: string; actorId: string | null }, quotas: Quotas = {}, options: BeforeCommit = {}): Promise<{ userId: string; temporaryPassword: string }> {
-  const username = normalizeUsername(input.username) ?? fail(USERNAME_RULE);
-  const displayName = input.displayName.trim();
-  if (displayName.length < 1 || [...displayName].length > 200) fail("name must be 1 to 200 characters");
+  if (normalizeUsername(input.username) === null) fail(USERNAME_RULE);
   const password = temporaryPassword();
   const hash = await hashPassword(password);
   await options.beforeCommit?.(password);
-  const userId = opaqueId("usr");
-  await db.tx(async (tx) => {
-    await assertCanCreateAccount(tx, quotas);
-    if ((await tx.query("SELECT 1 FROM password_credentials WHERE username = $1", [username])).rowCount !== 0) fail("this username is taken");
-    await tx.query("INSERT INTO users (id, display_name, email) VALUES ($1, $2, $3)", [userId, displayName, input.email ?? null]);
-    try {
-      await tx.query(
-        `INSERT INTO password_credentials (user_id, username, hash, must_change, temp_expires_at, updated_by)
-         VALUES ($1, $2, $3, true, clock_timestamp() + make_interval(hours => $4), $5)`,
-        [userId, username, hash, TEMP_HOURS, input.actorId],
-      );
-    } catch (error) {
-      // Two creates of one username at once: the unique index decides.
-      if ((error as { code?: string }).code === "23505") fail("this username is taken");
-      throw error;
-    }
-    await createWorkspaceIn(tx, { name: firstWorkspaceName(displayName), exportRestricted: false, ownerId: userId }, quotas, input.actorId === null ? {} : { actorId: input.actorId });
-    await audit(tx, { actorId: input.actorId, action: "password.created", detail: { userId } });
-  });
+  const userId = await db.tx((tx) => insertPasswordAccount(tx, { ...input, hash, mustChange: true, temporary: true }, quotas));
   forgetPasswordListing(db);
   return { userId, temporaryPassword: password };
 }
@@ -94,6 +104,38 @@ export async function resetPassword(db: Database, input: { userId?: string; user
     await audit(tx, { actorId: input.actorId, action: "password.reset", detail: { userId } });
     return { ok: true, userId, username: row.username, temporaryPassword: password } as const;
   });
+}
+
+/**
+ * ADR-0067 rules 19 and 21, before the server listens: `ADMIN_PASSWORD` makes the password account `ADMIN_USERNAME` the
+ * first admin (must change, no deadline). Returns the start log line, or undefined when the variable is unset. A bad value
+ * fails the start with an error that names the variable, never its value.
+ */
+export async function adminFromEnv(db: Database, config: Pick<ServerConfig, "adminBootstrap" | "profile" | "passwordSignIn" | "publicUrl"> & Quotas): Promise<string | undefined> {
+  const env = config.adminBootstrap;
+  if (env === undefined) return undefined;
+  if (config.profile === "trial") return "ADMIN_PASSWORD and ADMIN_USERNAME are ignored on the trial.";
+  const ignored = "ADMIN_PASSWORD is ignored: an admin exists. Remove it.";
+  if ((await db.query(`SELECT 1 WHERE ${NO_ADMIN}`)).rowCount === 0) return ignored;
+  if (!config.passwordSignIn) throw new ConfigError("ADMIN_PASSWORD needs password sign-in: remove PASSWORD_SIGNIN=off, or remove ADMIN_PASSWORD");
+  const username = normalizeUsername(env.username);
+  if (username === null) throw new ConfigError(`ADMIN_USERNAME is not a valid username: ${USERNAME_RULE}`);
+  const problem = passwordProblem(env.password, { username, ...(config.publicUrl ? { host: new URL(config.publicUrl).hostname } : {}) });
+  if (problem !== null) throw new ConfigError(`ADMIN_PASSWORD does not meet the password rules: ${problem}`);
+  const taken = new ConfigError("ADMIN_USERNAME names an existing account; choose another username, or remove ADMIN_PASSWORD");
+  if ((await db.query("SELECT 1 FROM password_credentials WHERE username = $1", [username])).rowCount !== 0) throw taken;
+  const hash = await hashPassword(env.password);
+  let result: Awaited<ReturnType<typeof bootstrapAdmin>>;
+  try {
+    result = await bootstrapAdmin(db, { via: "env", create: (tx) => insertPasswordAccount(tx, { username, displayName: username, hash, mustChange: true, temporary: false, actorId: null }, config) });
+  } catch (error) {
+    if (error instanceof AdminError && error.message.includes("username is taken")) throw taken;
+    throw error;
+  }
+  // Another instance made an admin first.
+  if (!result.ok) return ignored;
+  forgetPasswordListing(db);
+  return `Created the admin account "${username}" from ADMIN_PASSWORD. Sign in to set its password, then remove ADMIN_PASSWORD from your env file and run "docker compose up -d".`;
 }
 
 /** Rule 10: an operator who forgot their username. A display name that looks like an email address is not printed. */

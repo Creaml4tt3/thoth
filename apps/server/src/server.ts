@@ -6,6 +6,7 @@ import { ChangeHub } from "./changes.ts";
 import type { ServerConfig } from "./config.ts";
 import { createDatabase, isPglite, type Database } from "./db.ts";
 import { issueSetupLink } from "./admin.ts";
+import { adminFromEnv } from "./password-accounts.ts";
 import type { Deps } from "./deps.ts";
 import { Settings } from "./settings.ts";
 import { migrate } from "./migrate.ts";
@@ -56,7 +57,10 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
   };
   const app = buildApp(deps, options);
   log = app.log;
+  let firstAdmin: string | undefined;
   try {
+    // ADR-0067 rule 19: ADMIN_PASSWORD is resolved before the server listens, and before any setup code is issued.
+    firstAdmin = await adminFromEnv(db, config);
     await app.listen({ host: config.host, port: config.port });
   } catch (error) {
     await app.close().catch(() => undefined);
@@ -81,9 +85,10 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
   const port = typeof address === "object" && address ? address.port : config.port;
   const host = config.host === "0.0.0.0" || config.host === "::" ? "127.0.0.1" : config.host;
   const url = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
-  // The token is in this message only: never in a structured field, the database or a response.
+  // ADR-0067 rule 21. The code is in this message only: never in a structured field, the database or a response.
   // Warn, so LOG_LEVEL=warn still shows it: no admin yet is something the operator acts on.
-  if (setup !== null) app.log.warn(`server admin setup link (single use, expires in 1 hour): ${config.publicUrl ?? url}/admin/setup/${setup}`);
+  if (firstAdmin !== undefined) app.log.warn(firstAdmin);
+  if (setup !== null) app.log.warn(`admin setup code (single use, 1 hour): ${setup}. Open ${config.publicUrl ?? url}/admin/setup and enter it.`);
   return {
     app,
     deps,

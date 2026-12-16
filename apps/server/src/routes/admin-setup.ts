@@ -1,112 +1,220 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { grantAdminWithSetupLink, liveSetupLink } from "../admin.ts";
+import { AdminError, bootstrapAdmin, liveSetupLink, NO_ADMIN } from "../admin.ts";
 import type { Deps } from "../deps.ts";
+import { ApiError } from "../errors.ts";
 import { adminTransportAllowed, bodyOf, headerOf, sameOrigin } from "../http.ts";
 import { INVITE_HEADERS } from "../invite/html.ts";
 import { MARK } from "../mark.ts";
+import { insertPasswordAccount } from "../password-accounts.ts";
+import { admitSetup, hashPassword, normalizeUsername, passwordProblem, ServerBusy } from "../password.ts";
+import { clientIp } from "../ratelimit.ts";
 import { escapeHtml as esc } from "../signin/html.ts";
-import type { SignInBroker } from "../signin/routes.ts";
+import { brokerOrigin, forgetPasswordListing, PASSWORD_PROVIDER, passwordTransportOk } from "../signin/origin.ts";
+import { AccountDisabled, SignUpRefused, type SignInBroker, type SignInHooks } from "../signin/routes.ts";
 
-const FORM_LIMIT = 4096;
+/** ADR-0067 rule 20: two passwords at rule 14's limit, percent-encoded, fit; anything larger is 413 before parsing. */
+const FORM_LIMIT = 16_384;
 
 export interface AdminSetupPages {
   /** The sign-in broker, once it is registered (absent on a server without sign-in providers). */
   useBroker(broker: SignInBroker | undefined): void;
-  /** The broker's callback for a sign-in started here: make that account the admin. */
-  signedIn(request: FastifyRequest, reply: FastifyReply, account: { userId: string; setupId: string }): Promise<FastifyReply>;
+  /** The broker's provider callback for a sign-in started here: the bootstrap transaction (ADR-0067 rule 18). */
+  providerSignedIn: NonNullable<SignInHooks["adminSetupProvider"]>;
+}
+
+interface SetupView {
+  code?: string;
+  displayName?: string;
+  username?: string;
+  errors?: Record<string, string>;
 }
 
 /**
- * ADR-0065 rules 4 and 5: the one-time setup link a server writes to its log while it has no admin. Registered only with
- * the admin page (on unless `ADMIN_PAGE=off`); otherwise these addresses are 404 like any unknown route.
+ * ADR-0067 rules 18 and 20 (after ADR-0065 rules 4 and 5): the first admin, made with the one-time setup code the server
+ * writes to its log while it has no admin. Registered only with the admin page (on unless `ADMIN_PAGE=off`).
  *
- * - `GET /admin/setup/<token>`: "Sign in with …" (when the broker has providers) and a form to paste a personal access token.
- * - `GET /admin/setup/<token>/sign-in?provider=<id>`: starts a sign-in through the broker that comes back here.
- * - `POST /admin/setup`: the setup token and a personal access token, from this origin. The setup token is the form's
- *   CSRF value: a page on another site cannot know it. The pasted token is never stored or logged.
+ * - `GET /admin/setup`: one form, always asking for the code (on loopback too): the code, then "Create a username and
+ *   password" (password sign-in on, rule 4's transport), "Sign in with <provider>" or "Paste a token".
+ * - `POST /admin/setup`: this origin, at most 16 KiB, then the setup budget (rule 11) before the code is looked up. The
+ *   password and token paths make the admin in one transaction under the grant lock (`bootstrapAdmin`); a provider starts
+ *   a sign-in with the code's ID kept server-side (`auth_requests.admin_setup_id`), never in a URL.
  *
- * Every failure is the same 404 page.
+ * A wrong or used code, an admin already there, a dead token or a stale form all get one answer.
  */
 export function registerAdminSetupPages(app: FastifyInstance, deps: Deps): AdminSetupPages {
   const { db, config } = deps;
   let broker: SignInBroker | undefined;
 
-  function html(reply: FastifyReply, status: number, title: string, body: string): FastifyReply {
+  /** The page holds credential forms, so the browser must send `Origin` (rule 4): `same-origin`, header and meta. */
+  function html(reply: FastifyReply, status: number, title: string, body: string, extraHead = ""): FastifyReply {
     reply.code(status);
     for (const [name, value] of Object.entries(INVITE_HEADERS)) reply.header(name, value);
-    return reply.header("content-type", "text/html; charset=utf-8").send(shell(title, body));
+    return reply.header("referrer-policy", "same-origin").header("content-type", "text/html; charset=utf-8").send(shell(title, body, extraHead));
   }
-  const notFound = (reply: FastifyReply) => html(reply, 404, "This setup link is not available", "<p>The link may be mistyped, may have expired or been used, or this server already has an admin. Restart the server for a new link, or use <code>node src/cli.ts make-admin</code>.</p>");
+  const refused = (reply: FastifyReply) =>
+    html(reply, 404, "This setup code does not work", "<p>The code may be mistyped, used or expired, or this server already has an admin. Restart the server for a new code (it is in the server log), or use <code>node src/cli.ts make-admin</code>.</p>");
   /** ADR-0065 rule 5, as on the admin page: https, or plain http on this machine only. */
   const needsHttps = (request: FastifyRequest, reply: FastifyReply) =>
     adminTransportAllowed(request, config)
       ? null
-      : html(reply, 403, "The setup page needs HTTPS here", "<p>Open the setup link over HTTPS (set PUBLIC_URL to the https address, or TRUST_PROXY=true behind your TLS proxy), or from this machine at http://127.0.0.1.</p>");
-  const granted = (reply: FastifyReply) => html(reply, 200, "You are now this server's admin", '<p class="invite-lede" role="status">This account is the server admin. The setup link no longer works.</p>');
+      : html(reply, 403, "The setup page needs HTTPS here", "<p>Open it over HTTPS (set PUBLIC_URL to the https address, or TRUST_PROXY=true behind your TLS proxy), or from this machine at http://127.0.0.1.</p>");
+  const granted = (reply: FastifyReply, password: boolean) =>
+    html(reply, 200, "You are now this server's admin", `<p class="invite-lede" role="status">This account is the server admin. The setup code no longer works.</p>
+<p><a class="button primary" href="/admin">${password ? "Sign in to the admin page" : "Open the admin page"}</a></p>`);
+  const busy = (reply: FastifyReply) => html(reply, 503, "The server is busy", "<p>Too many passwords are being checked at once. Go back and try again in a moment.</p>");
 
-  app.get<{ Params: { token: string } }>("/admin/setup/:token", async (request, reply) => {
-    const refused = needsHttps(request, reply);
-    if (refused) return refused;
-    if ((await liveSetupLink(db, request.params.token)) === null) return notFound(reply);
-    const token = esc(request.params.token);
-    const providers = broker?.providers ?? [];
-    const signIn = providers.length === 0 ? "" : `<div class="invite-actions">${providers.map((p) => `<a class="button primary" href="/admin/setup/${esc(encodeURIComponent(request.params.token))}/sign-in?provider=${esc(encodeURIComponent(p.id))}">Sign in with ${esc(p.name)}</a>`).join("")}</div>
-<p class="invite-note">Or paste a personal access token (from <code>node src/cli.ts create-token</code>):</p>
-`;
-    return html(reply, 200, "Set up this server's admin", `<p class="invite-lede">The account you use here becomes this server's admin. This link works once and for an hour.</p>
-${signIn}<form method="post" action="/admin/setup"><input type="hidden" name="setup" value="${token}">
-<p><label for="token">Personal access token</label></p>
-<p><input id="token" name="token" type="password" autocomplete="off" spellcheck="false" required></p>
-<button type="submit" class="button${providers.length === 0 ? " primary" : ""}">Make this account the admin</button></form>`);
+  /** Rule 4: the password form only with password sign-in on, at a broker origin, off plain HTTP on a network. */
+  const passwordOrigin = (request: FastifyRequest, post: boolean) => {
+    const origin = config.passwordSignIn ? brokerOrigin(request, config) : undefined;
+    return origin !== undefined && passwordTransportOk(request, config, origin, post) ? origin : undefined;
+  };
+  /** Upstream providers served at this request's origin (they need PUBLIC_URL's). */
+  const upstream = async (request: FastifyRequest) => ((await broker?.served(request))?.providers ?? []).filter((p) => p.id !== PASSWORD_PROVIDER.id);
+  const noAdmin = async () => (await db.query(`SELECT 1 WHERE ${NO_ADMIN}`)).rowCount !== 0;
+
+  async function setupPage(request: FastifyRequest, reply: FastifyReply, status: number, view: SetupView = {}): Promise<FastifyReply> {
+    const providers = await upstream(request);
+    const password = passwordOrigin(request, false) !== undefined;
+    const e = view.errors ?? {};
+    const field = (id: string, label: string, type: string, autocomplete: string, value?: string, hint?: string) => {
+      const described = [e[id] ? `${id}-error` : "", hint ? `${id}-hint` : ""].filter(Boolean).join(" ");
+      return `<p><label for="${id}">${esc(label)}</label></p>${hint ? `<p class="invite-note" id="${id}-hint">${esc(hint)}</p>` : ""}
+<p><input id="${id}" name="${id}" type="${type}" autocomplete="${autocomplete}" spellcheck="false"${value ? ` value="${esc(value)}"` : ""}${described ? ` aria-describedby="${described}"` : ""}${e[id] ? ' aria-invalid="true"' : ""}></p>${e[id] ? `<p class="field-error" id="${id}-error">${esc(e[id])}</p>` : ""}`;
+    };
+    const passwordPart = password
+      ? `<fieldset><legend>Create a username and password</legend>
+${field("displayName", "Display name", "text", "name", view.displayName)}
+${field("username", "Username", "text", "username", view.username, "3 to 64 characters: a-z, 0-9, dot, underscore and hyphen.")}
+${field("password", "Password", "password", "new-password", undefined, "At least 15 characters. A few unrelated words work well.")}
+${field("password2", "Password again", "password", "new-password")}
+<button type="submit" class="button primary" name="method" value="password">Create the admin account</button></fieldset>`
+      : "";
+    const providerPart = providers.length === 0 ? "" : `<div class="invite-actions">${providers.map((p) => `<button type="submit" class="button${password ? "" : " primary"}" name="method" value="provider:${esc(p.id)}">Sign in with ${esc(p.name)}</button>`).join("")}</div>`;
+    const alert = e.alert ? `<p class="field-error" role="alert">${esc(e.alert)}</p>` : "";
+    return html(
+      reply,
+      status,
+      "Set up this server's admin",
+      `<p class="invite-lede">The account you make or use here becomes this server's admin. Enter the setup code from the server log first; it works once and for an hour.</p>
+${alert}<form method="post" action="/admin/setup">
+${field("code", "Setup code", "text", "off", view.code, "In the server log, on the line that starts with “admin setup code”.")}
+${passwordPart}
+${providerPart}
+<fieldset><legend>Or paste a personal access token</legend>
+${field("token", "Personal access token", "password", "off", undefined, "From node src/cli.ts create-token. It is checked once and never stored.")}
+<button type="submit" class="button" name="method" value="token">Make this account the admin</button></fieldset>
+</form>`,
+    );
+  }
+
+  app.get("/admin/setup", async (request, reply) => {
+    const refusedTransport = needsHttps(request, reply);
+    if (refusedTransport) return refusedTransport;
+    if (!(await noAdmin())) return html(reply, 404, "This server already has an admin", '<p>Sign in on the <a href="/admin">admin page</a>. Lost access? Run <code>node src/cli.ts list-admins</code> and <code>reset-password</code> on the host.</p>');
+    return setupPage(request, reply, 200);
   });
 
-  app.get<{ Params: { token: string }; Querystring: Record<string, string | string[] | undefined> }>("/admin/setup/:token/sign-in", async (request, reply) => {
-    const refused = needsHttps(request, reply);
-    if (refused) return refused;
-    const provider = request.query.provider;
-    if (broker === undefined || typeof provider !== "string") return notFound(reply);
-    const setupId = await liveSetupLink(db, request.params.token);
-    if (setupId === null || !(await broker.startAdminSetup(reply, provider, setupId))) return notFound(reply);
-    return reply;
-  });
-
-  app.post("/admin/setup", async (request, reply) => {
-    const refused = needsHttps(request, reply);
-    if (refused) return refused;
-    if (!sameOrigin(request, config)) return notFound(reply);
+  app.post("/admin/setup", { bodyLimit: FORM_LIMIT }, async (request, reply) => {
+    const refusedTransport = needsHttps(request, reply);
+    if (refusedTransport) return refusedTransport;
+    if (!sameOrigin(request, config)) return refused(reply);
+    // Rule 11: every setup POST passes the budget before the code is looked up or any lock taken.
+    const admitted = await admitSetup(db, clientIp(request.headers, request.socket.remoteAddress, config.trustProxy));
+    if (!admitted.ok) return html(reply.header("retry-after", String(admitted.minutes * 60)), 429, "Too many tries", `<p>Too many setup attempts came from your network. Wait ${admitted.minutes} minute${admitted.minutes === 1 ? "" : "s"} and try again.</p>`);
     const type = (headerOf(request, "content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-    const body = bodyOf(request);
-    if (type !== "application/x-www-form-urlencoded" || body.length > FORM_LIMIT) return notFound(reply);
-    const form = new URLSearchParams(body.toString("utf8"));
-    const [setup, token] = [form.getAll("setup"), form.getAll("token")];
-    if (setup.length !== 1 || token.length !== 1) return notFound(reply);
-    const setupId = await liveSetupLink(db, setup[0]!);
-    if (setupId === null) return notFound(reply);
-    // The same lookup as an API request with this token (live, unrevoked, unexpired).
-    const principal = await deps.authenticator.authenticate({ headers: { authorization: `Bearer ${token[0]!.trim()}` } });
-    if (principal === null || !(await grantAdminWithSetupLink(db, setupId, principal.id))) return notFound(reply);
-    return granted(reply);
+    if (type !== "application/x-www-form-urlencoded") return refused(reply);
+    const form = new URLSearchParams(bodyOf(request).toString("utf8"));
+    const one = (name: string) => {
+      const values = form.getAll(name);
+      return values.length === 1 ? values[0]! : undefined;
+    };
+    const code = one("code")?.trim();
+    const method = one("method");
+    if (code === undefined || method === undefined) return refused(reply);
+    const setupId = await liveSetupLink(db, code);
+    if (setupId === null) return refused(reply);
+
+    if (method === "token") {
+      // The same lookup as an API request with this token (live, unrevoked, unexpired, account not disabled). Never stored.
+      const principal = await deps.authenticator.authenticate({ headers: { authorization: `Bearer ${(one("token") ?? "").trim()}` } });
+      if (principal === null) return refused(reply);
+      const result = await bootstrapAdmin(db, { setupId, via: "setup-code", create: async () => principal.id });
+      return result.ok ? granted(reply, false) : refused(reply);
+    }
+
+    if (method === "password") {
+      const origin = passwordOrigin(request, true);
+      if (origin === undefined) return refused(reply);
+      // Passwords as typed (never trimmed); the other fields trimmed.
+      const view: SetupView = { code, displayName: (one("displayName") ?? "").trim(), username: (one("username") ?? "").trim() };
+      const [password, password2] = [one("password") ?? "", one("password2") ?? ""];
+      const username = normalizeUsername(view.username!);
+      const errors: Record<string, string> = {};
+      if (view.displayName === "" || [...view.displayName!].length > 200) errors.displayName = "Enter a display name of 1 to 200 characters.";
+      if (username === null) errors.username = "Use 3 to 64 characters of a-z, 0-9, dot, underscore and hyphen, starting with a letter or digit.";
+      const problem = passwordProblem(password, { ...(username ? { username } : {}), displayName: view.displayName!, host: new URL(origin).hostname });
+      if (problem !== null) errors.password = problem;
+      else if (password !== password2) errors.password2 = "The two passwords are not the same.";
+      if (Object.keys(errors).length > 0) return setupPage(request, reply, 422, { ...view, errors });
+      let hash: string;
+      try {
+        hash = await hashPassword(password);
+      } catch (error) {
+        if (error instanceof ServerBusy) return busy(reply);
+        throw error;
+      }
+      try {
+        const result = await bootstrapAdmin(db, { setupId, via: "setup-code", create: (tx) => insertPasswordAccount(tx, { username: username!, displayName: view.displayName!, hash, mustChange: false, temporary: false, actorId: null }, config) });
+        if (!result.ok) return refused(reply);
+      } catch (error) {
+        if (error instanceof AdminError && error.message.includes("username is taken")) return setupPage(request, reply, 422, { ...view, errors: { username: "This username is taken." } });
+        if (error instanceof ApiError && error.code === "quota_exceeded") return setupPage(request, reply, 409, { ...view, errors: { alert: `No more accounts can be made: ${error.message}.` } });
+        throw error;
+      }
+      forgetPasswordListing(db);
+      return granted(reply, true);
+    }
+
+    if (method.startsWith("provider:")) {
+      const providerId = method.slice("provider:".length);
+      if (broker === undefined || !(await upstream(request)).some((p) => p.id === providerId)) return refused(reply);
+      // A form POST may not redirect to the provider (CSP form-action 'self'): this page moves on by itself.
+      const started = await broker.startAdminSetup(reply, providerId, setupId, (location) =>
+        html(reply, 200, "Continuing to sign in", `<p><a class="button primary" href="${esc(location)}">Continue to sign in</a></p>`, `<meta http-equiv="refresh" content="0; url=${esc(location)}">\n`),
+      );
+      return started ? reply : refused(reply);
+    }
+    return refused(reply);
   });
 
   return {
     useBroker(next) {
       broker = next;
     },
-    async signedIn(_request, reply, account) {
-      return (await grantAdminWithSetupLink(db, account.setupId, account.userId)) ? granted(reply) : notFound(reply);
+    async providerSignedIn(_request, reply, input) {
+      if (broker === undefined) return refused(reply);
+      const signIn = broker;
+      try {
+        const result = await bootstrapAdmin(db, { setupId: input.setupId, via: "setup-code", create: (tx) => signIn.findOrCreateAccountIn(tx, input.providerId, input.identity, input.ip) });
+        return result.ok ? granted(reply, false) : refused(reply);
+      } catch (error) {
+        if (error instanceof AccountDisabled) return html(reply, 403, "This account is disabled", "<p>This account is disabled on this server, so it cannot become the admin.</p>");
+        if (error instanceof SignUpRefused) return html(reply, 403, "This server is not accepting new accounts", "<p>This server cannot make a new account right now, so this sign-in cannot become the admin.</p>");
+        throw error;
+      }
     },
   };
 }
 
-function shell(title: string, body: string): string {
+function shell(title: string, body: string, extraHead: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta name="referrer" content="no-referrer">
-<title>${esc(title)} · Thoth</title>
+<meta name="referrer" content="same-origin">
+${extraHead}<title>${esc(title)} · Thoth</title>
 <link rel="stylesheet" href="/assets/share/share.css">
 </head>
 <body>

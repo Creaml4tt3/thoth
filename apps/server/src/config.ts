@@ -64,6 +64,11 @@ export interface ServerConfig {
   adminPage: boolean;
   /** ADR-0067 rule 2: `PASSWORD_SIGNIN` on (default) | off; always off with `THOTH_PROFILE=trial`. */
   passwordSignIn: boolean;
+  /**
+   * ADR-0067 rule 19: `ADMIN_PASSWORD` (and `ADMIN_USERNAME`, default `admin`) makes the first admin before the server
+   * listens. Checked at start, never logged (`LOG_REDACT_PATHS`); ignored with a warning on the trial.
+   */
+  adminBootstrap?: { username: string; password: string };
   /** The environment's values of the stored settings (ADR-0065 rule 10), what a saved value falls back to. No secrets. */
   storedEnv: Partial<Record<StoredSetting, string>>;
 }
@@ -490,6 +495,8 @@ export type Limits = ReturnType<typeof limitsFrom>;
  *   FEEDBACK      on (default) | off: POST /api/v1/feedback from the apps and the website (ADR-0033, capability feedback)
  *   ADMIN_PAGE    on (default) | off: the server admin pages at /admin and their one-time setup link (ADR-0065)
  *   PASSWORD_SIGNIN on (default) | off: username and password sign-in (ADR-0067); always off on the trial
+ *   ADMIN_PASSWORD  the first admin's password, used once at start while no admin exists (ADR-0067 rule 19)
+ *   ADMIN_USERNAME  that admin's username (default admin)
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const databaseUrl = env.DATABASE_URL;
@@ -504,6 +511,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const eventsEnabled = oneOf(env, "EVENTS", ["on", "off"], trial?.events ?? "on") === "on";
   // ADR-0067 rule 2: validated everywhere, forced off on the trial.
   const passwordSignIn = oneOf(env, "PASSWORD_SIGNIN", ["on", "off"], "on") === "on" && profile !== "trial";
+  const adminPassword = present(env, "ADMIN_PASSWORD");
 
   return {
     databaseUrl,
@@ -525,6 +533,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     publicUrl: publicUrlFrom(env, { strict: false }),
     adminPage: oneOf(env, "ADMIN_PAGE", ["on", "off"], "on") === "on",
     passwordSignIn,
+    ...(adminPassword === undefined ? {} : { adminBootstrap: { username: present(env, "ADMIN_USERNAME") ?? "admin", password: adminPassword } }),
     storedEnv,
   };
 }

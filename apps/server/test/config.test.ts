@@ -178,6 +178,16 @@ describe("sign-in configuration", () => {
     expect(failure({ PASSWORD_SIGNIN: "maybe" })).toContain("PASSWORD_SIGNIN");
   });
 
+  it("ADR-0067 rule 19: ADMIN_PASSWORD with ADMIN_USERNAME (default admin); empty counts as unset; redacted from logs", async () => {
+    expect(loadConfig(env()).adminBootstrap).toBeUndefined();
+    expect(loadConfig(env({ ADMIN_PASSWORD: "", ADMIN_USERNAME: "root" })).adminBootstrap).toBeUndefined();
+    expect(loadConfig(env({ ADMIN_PASSWORD: "a long and unusual passphrase" })).adminBootstrap).toEqual({ username: "admin", password: "a long and unusual passphrase" });
+    expect(loadConfig(env({ ADMIN_PASSWORD: "a long and unusual passphrase", ADMIN_USERNAME: "" })).adminBootstrap?.username).toBe("admin");
+    expect(loadConfig(env({ ADMIN_PASSWORD: "a long and unusual passphrase", ADMIN_USERNAME: "Root" })).adminBootstrap?.username).toBe("Root");
+    const { LOG_REDACT_PATHS } = await import("../src/app.ts");
+    expect(LOG_REDACT_PATHS).toEqual(expect.arrayContaining(["adminBootstrap.password", "*.adminBootstrap.password"]));
+  });
+
   it("ADR-0067 rule 3: password alone needs no PUBLIC_URL; an invalid one is ignored as before, never a startup error", () => {
     const s = loadConfig(env()).signIn!;
     expect(s).toMatchObject({ publicUrl: undefined, providers: [], webRedirectUris: [] });

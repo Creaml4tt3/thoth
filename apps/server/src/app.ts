@@ -44,6 +44,8 @@ export const LOG_REDACT_PATHS = [
   "connectionString",
   "cronSecret",
   "*.cronSecret",
+  "adminBootstrap.password",
+  "*.adminBootstrap.password",
   // Sign-in: OAuth parameters and provider credentials, wherever a handler might put them.
   // `code` and `state` are common words (an error's `code`), so only where OAuth parameters would sit.
   "code",
@@ -257,7 +259,7 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
   // ADR-0065: on by default; with ADMIN_PAGE=off, /admin/* is 404 like any unknown route.
   const adminSetup = config.adminPage ? registerAdminSetupPages(app, deps) : undefined;
   const adminPages = config.adminPage ? registerAdminPages(app, deps) : undefined;
-  const broker = registerSignInRoutes(app, deps, { inviteSignedIn: invitePages.signedIn, ...(adminSetup ? { adminSetupSignedIn: adminSetup.signedIn } : {}), ...(adminPages ? { adminSignedIn: adminPages.signedIn } : {}) });
+  const broker = registerSignInRoutes(app, deps, { inviteSignedIn: invitePages.signedIn, ...(adminSetup ? { adminSetupProvider: adminSetup.providerSignedIn } : {}), ...(adminPages ? { adminSignedIn: adminPages.signedIn } : {}) });
   invitePages.useBroker(broker);
   adminSetup?.useBroker(broker);
   adminPages?.useBroker(broker);
