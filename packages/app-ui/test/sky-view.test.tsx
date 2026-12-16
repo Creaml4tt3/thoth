@@ -123,6 +123,35 @@ describe("SkyView", () => {
       expect(screen.getByRole("group", { name: "Archive" })).toBeTruthy();
     });
 
+    it("the camera as it is when the Sky goes, not as it was at the last rest (review I3)", () => {
+      const keep: BoardKeep = {};
+      render(ui(keep));
+      const region = screen.getByRole("application", { name: "Overview" });
+      fireEvent.click(star("Archive")!);
+      const before = keep.sky!.x;
+      // A drag, then the Sky goes before a frame marks the rest.
+      fireEvent.pointerDown(region, { button: 0, clientX: 600, clientY: 400 });
+      fireEvent.pointerMove(window, { clientX: 700, clientY: 400 });
+      fireEvent.pointerUp(window, { button: 0, clientX: 700, clientY: 400 });
+      cleanup();
+      expect(keep.sky!.x).toBeCloseTo(before - 100 / 1.3, 3);
+    });
+
+    it("a zoom kept in a small window comes back as it was, not raised to this size's fit (review I3)", () => {
+      const fit = fitScale(1200, 800);
+      const keep: BoardKeep = { sky: { x: 0, y: 0, s: fit * 0.3, selected: null } };
+      render(ui(keep));
+      expect(keep.sky!.s).toBeCloseTo(fit * 0.3, 9);
+    });
+
+    it("a kept selection missing from the data once it loads is dropped (review I4)", () => {
+      const keep: BoardKeep = { sky: { x: 0, y: 0, s: 1.3, selected: "Gone.md" } };
+      const view = (ps: SkyPage[]) => <SkyView label="Overview" pages={ps} links={links} colors={{}} actions={{ open: vi.fn() }} now={NOW} keep={keep} />;
+      const { rerender } = render(view([]));
+      rerender(view(pages));
+      expect(keep.sky!.selected).toBeNull();
+    });
+
     it("a resize after coming back keeps the kept camera (RF 3)", async () => {
       let resized: (() => void) | undefined;
       vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { resized = cb; } observe() {} disconnect() {} });
@@ -398,6 +427,65 @@ describe("SkyView", () => {
       act(() => openButton(region)!.focus());
       fireEvent.keyDown(openButton(region)!, { key: "Escape" });
       expect(document.activeElement).toBe(star("Notes"));
+    });
+
+    it("Escape forgets the selecting click: a click on the old spot right after it does not open (review C1)", () => {
+      const { open, region } = setup();
+      const p = spot("Old/Archive.md");
+      click(region, p.x, p.y);
+      fireEvent.keyDown(region, { key: "Escape" });
+      click(region, p.x + 2, p.y);
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("a drag forgets the selecting click too", () => {
+      const { open, region } = setup();
+      const p = spot("Old/Archive.md");
+      click(region, p.x, p.y);
+      fireEvent.pointerDown(region, { button: 0, clientX: 300, clientY: 300 });
+      fireEvent.pointerMove(window, { clientX: 340, clientY: 300 });
+      fireEvent.pointerUp(window, { button: 0, clientX: 340, clientY: 300 });
+      click(region, p.x + 2, p.y);
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("a selected page deleted while its card holds focus: the selection clears, the status says so, focus goes back to search (review I1)", async () => {
+      const open = vi.fn();
+      const ui = (ps: SkyPage[]) => <SkyView label="Overview" pages={ps} links={links} colors={{}} actions={{ open }} now={NOW} />;
+      const { rerender } = render(ui(pages));
+      const region = screen.getByRole("application", { name: "Overview" });
+      const box = screen.getByRole("combobox", { name: "Find a page" });
+      act(() => box.focus());
+      fireEvent.change(box, { target: { value: "arch" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(document.activeElement?.textContent).toBe("Open");
+      rerender(ui(pages.filter((q) => q.path !== "Old/Archive.md")));
+      await waitFor(() => expect(status()).toBe("Archive is no longer here, not opened"));
+      expect(cardTitle(region)).toBeNull();
+      expect(document.activeElement).toBe(box);
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("the pointer still on the star it just selected: the card is the fixed one, with Open (review I2)", () => {
+      const { region } = setup();
+      const p = spot("Old/Archive.md");
+      fireEvent.pointerMove(region, { clientX: p.x, clientY: p.y });
+      click(region, p.x, p.y);
+      // Reduced motion: the camera is on it now; the pointer moves onto it where it is drawn.
+      fireEvent.pointerMove(region, { clientX: 600, clientY: 400 });
+      const group = screen.getByRole("group", { name: "Archive" });
+      expect(group.style.right).toBe("16px");
+      expect(within(group).getByRole("button", { name: "Open" })).toBeTruthy();
+    });
+
+    it("Enter on the sky opens the page a click selected, as the status says (review minor)", () => {
+      const { open, region } = setup();
+      const p = spot("Old/Archive.md");
+      click(region, p.x, p.y);
+      fireEvent.keyDown(region, { key: "Enter" });
+      expect(open).toHaveBeenCalledWith("Old/Archive.md");
+      fireEvent.keyDown(region, { key: "Enter", metaKey: true });
+      expect(open).toHaveBeenLastCalledWith("Old/Archive.md", { newTab: true });
     });
 
     it("axe: no violations with a selected card open", async () => {

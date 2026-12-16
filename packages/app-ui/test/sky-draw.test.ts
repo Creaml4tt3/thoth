@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { agedFace, agedInk, depthShift, DRIFT, ellipsize, FLAKE_TEXT, flakeOf, type Flake, inFlake, FLARE_MS, fontsLoaded, hubGroups, MARK_APART, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, settleMotion, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { agedInk, grainedFace, depthShift, DRIFT, ellipsize, FLAKE_TEXT, flakeOf, type Flake, inFlake, FLARE_MS, fontsLoaded, hubGroups, MARK_APART, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, settleMotion, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { daysSince, SKY, skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 import { en } from "../src/strings/en.ts";
 import { th as thai } from "../src/strings/th.ts";
@@ -968,6 +968,26 @@ describe("ostraca in two inks", () => {
     const [x0, y0] = fl.pts[0]!;
     expect(at("moveTo", x0 + 0.8, y0 + 1.1) || at("moveTo", x0 + 1.6, y0 + 2.2)).toBe(false);
   });
+  it("an overlong Thai word on the title's first line breaks between graphemes, inside the text area (review I5)", () => {
+    const long = { ...star("G/Long.md", 0, 0, 3), title: "ฅ".repeat(60) };
+    const sc = skyScene({ ...skyLayout([], [], 0), stars: [long] }, [], [], null, new Map());
+    const rec = recorder();
+    paintSky(rec.ctx, sc, { x: 0, y: 0, s: 1.3 }, { w: 1200, h: 800, fit: 0.05 }, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0 }, words);
+    const lines = rec.texts.filter((t) => t.startsWith("ฅ"));
+    expect(lines.length).toBe(2);
+    // The recorder measures 7 px a character; the title's measure is FLAKE_TEXT less the tick's 16.
+    for (const l of lines) expect(7 * l.length).toBeLessThanOrEqual(FLAKE_TEXT.x1 - FLAKE_TEXT.x0 - 16);
+  });
+
+  it("the excerpt keeps to two lines, even on the biggest flake, so it never runs into the foot", () => {
+    const big = { ...star("G/Big.md", 0, 0, 40), title: "A title long enough to take two lines here" };
+    const excerpt = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
+    const sc = skyScene({ ...skyLayout([], [], 0), stars: [big] }, [{ path: big.path, excerpt, tags: [], color: null }], [], null, new Map());
+    const rec = recorder();
+    paintSky(rec.ctx, sc, { x: 0, y: 0, s: 1.3 }, { w: 1200, h: 800, fit: 0.05 }, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0 }, words);
+    expect(rec.texts.filter((t) => t.startsWith("word")).length).toBe(2);
+  });
+
   it("old ink stays readable: at least 4.5:1 on its aged face, title and excerpt alike", () => {
     const rgbaOf = (c: string) => {
       const m = /rgba?\(([\d.]+),([\d.]+),([\d.]+)(?:,([\d.]+))?\)/.exec(c.replace(/\s/g, ""));
@@ -988,8 +1008,9 @@ describe("ostraca in two inks", () => {
     };
     for (let tint = 0; tint < 7; tint++)
       for (const wear of [0, 0.5, 1]) {
-        expect(contrast(agedInk(wear), agedFace(tint, wear))).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(agedInk(wear, true), agedFace(tint, wear))).toBeGreaterThanOrEqual(4.5);
+        // Against the face as the grain's soft mottles darken it at their densest, not the flat tint (review I6).
+        expect(contrast(agedInk(wear), grainedFace(tint, wear))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(agedInk(wear, true), grainedFace(tint, wear))).toBeGreaterThanOrEqual(4.5);
       }
   });
 });

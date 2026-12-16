@@ -276,7 +276,8 @@ export function SkyView({
   const reduced = useRef(motionOff());
   // Coming back: the camera where it was left, with no intro and no fit to the whole sky.
   const [kept] = useState(() => keep?.sky);
-  const cam = useRef<SkyCamera>(kept ? { x: kept.x, y: kept.y, s: clamp(kept.s, fit * 0.5, MAX_ZOOM) } : { x: 0, y: 0, s: reduced.current ? fit : fit * 0.55 });
+  // The kept zoom as it was: this first size is a guess, so its fit is no floor for a zoom kept in a smaller window.
+  const cam = useRef<SkyCamera>(kept ? { x: kept.x, y: kept.y, s: Math.min(kept.s, MAX_ZOOM) } : { x: 0, y: 0, s: reduced.current ? fit : fit * 0.55 });
   const [view, setView] = useState<SkyCamera>(() => ({ ...cam.current }));
   const fly = useRef<Fly | null>(null);
   const zoom = useRef<{ s: number; sx: number; sy: number } | null>(null);
@@ -323,10 +324,10 @@ export function SkyView({
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   /** The page or memory last focused, clicked or found: its card shows while nothing is hovered. */
   // A kept selection gone from the data is dropped; before the pages or memories load (a remount), it is kept.
-  const [selected, setSelected] = useState<string | null>(() => {
-    const k = kept?.selected ?? null;
-    return k && (pages.length === 0 || !memories || info.has(k) || cardOf.has(k)) ? k : null;
-  });
+  // A kept selection comes back as it was; once the data is there, one gone from it is dropped (see the effect below).
+  const [selected, setSelected] = useState<string | null>(() => kept?.selected ?? null);
+  const selectedNow = useRef(selected);
+  selectedNow.current = selected;
   /** The page or memory keyboard focus is on (its button, or inside its card): it wins over the pointer's hover. */
   const [focusPath, setFocusPath] = useState<string | null>(null);
   /** Escape closed the preview; the next focus move, hover or selection shows it again. Focus stays where it was. */
@@ -604,6 +605,21 @@ export function SkyView({
   exists.current = (path) => info.has(path) || cardOf.has(path);
   /** Search chose the selected page: its card's Open takes focus once drawn, and Escape there goes back to the field. */
   const fromSearch = useRef(false);
+  /** The selected page's title as it was selected, to name it once it is gone; null for a selection kept from before. */
+  const selectedTitle = useRef<string | null>(null);
+  // The selection gone from the data (deleted, renamed, or kept from before and not there once loaded): it clears. One
+  // made here says so, and focus lost with its card goes back to the search field or the sky.
+  useEffect(() => {
+    if (selected === null || pages.length === 0 || exists.current(selected)) return;
+    setSelected(null);
+    lastSelect.current = null;
+    if (selectedTitle.current !== null) announce(ts.gone(selectedTitle.current));
+    selectedTitle.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    if (fromSearch.current) search.current?.focus();
+    else region.current?.focus();
+    fromSearch.current = false;
+  }, [selected, info, cardOf]); // eslint-disable-line react-hooks/exhaustive-deps
   const focusOpen = useRef(false);
   /** The click that last selected: a second one soon and near it opens what it selected. */
   const lastSelect = useRef<{ path: string; title: string; x: number; y: number; t: number } | null>(null);
@@ -621,6 +637,7 @@ export function SkyView({
   /** Selects a page or memory and flies there; it does not open. */
   const select = (path: string) => {
     fromSearch.current = false;
+    selectedTitle.current = titleOf(path);
     const at = placeOf(path);
     motion.current.ripple = { path, at: clock.current };
     setSelected(path);
@@ -637,6 +654,8 @@ export function SkyView({
     return () => {
       torn.current = true;
       endPress.current?.();
+      // Where the Sky is left, as it is now: a drag or a flight since the last rest counts.
+      if (keep && intro.current.p >= 1) keep.sky = { x: cam.current.x, y: cam.current.y, s: cam.current.s, selected: selectedNow.current };
       if (pending.current) unraf(pending.current);
       pending.current = 0;
       clearTimeout(statusTimer.current);
@@ -678,6 +697,7 @@ export function SkyView({
       (moved, released, up) => {
         dragging.current = false;
         wasMoving.current = moved; // the next frame is where it comes to rest, even if none ran during the drag
+        if (moved) lastSelect.current = null; // a drag between two clicks makes them no double-click
         requestDraw();
         if (moved && released && !reduced.current && performance.now() - vel.t < 80 && Math.hypot(vel.x, vel.y) * cam.current.s > 0.05) (glide.current = { vx: vel.x, vy: vel.y }), requestDraw();
         // Picked at release, from the scene as it is then: a star deleted during the press is not there to open.
@@ -945,11 +965,14 @@ export function SkyView({
 
   // ---------------------------------------------------------------- keys on the sky
   const onRegionKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Enter on the sky itself (after a click selected) opens the selection, as the status says; a button's Enter is its own.
+    if (e.key === "Enter" && e.target === e.currentTarget && !e.defaultPrevented && !e.altKey && !e.shiftKey && selected !== null) return void (e.preventDefault(), openChecked(selected, e.metaKey || e.ctrlKey));
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "+" || e.key === "=") zoomBy(1.5);
     else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.5);
     else if (e.key === "0") fitAll();
-    else if (e.key === "Escape" && !dismissed && (selected !== null || hover !== null || focusPath !== null || previewDue())) (keepHover(), setSelected(null), setDismissed(true));
+    // Escape clears the selection: its flight stops, and the click that made it can no longer open it.
+    else if (e.key === "Escape" && !dismissed && (selected !== null || hover !== null || focusPath !== null || previewDue())) (keepHover(), setSelected(null), setDismissed(true), (lastSelect.current = null), stopFlight(fly));
     else return;
     e.preventDefault();
   };
@@ -996,7 +1019,8 @@ export function SkyView({
   const shownFolder = !dismissed && hover?.kind === "folder" ? layout.folders.find((f) => f.name === hover.name) : undefined;
   const cardPath = dismissed ? null : (focusPath ?? hoverPath ?? (hover ? null : selected));
   /** The card follows the pointer only while keyboard focus is not on an item or in the card. */
-  const following = hover !== null && focusPath === null;
+  // Hovering the selected star itself shows its fixed card, with Open, not a preview.
+  const following = hover !== null && focusPath === null && hoverPath !== selected;
   const cardStar = cardPath ? scene.byPath.get(cardPath) : undefined;
   // Another card (or none) is not the one the pointer was on.
   const cardFor = cardPath ?? (shownFolder ? `folder:${shownFolder.name}` : null);

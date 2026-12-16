@@ -106,8 +106,14 @@ const STONES: readonly RGB[] = ["#F3ECE0", "#EFE6D4", "#ECE2CC", "#F1E9DC", "#EA
 const BUFF: RGB = [0xd9, 0xc3, 0x9a];
 const STONE_INK: RGB = [0x1c, 0x16, 0x10];
 const agedRGB = (tint: number, wear: number) => mix(STONES[tint] ?? STONES[0]!, BUFF, 0.55 * wear);
-/** A flake's face: its tint turned buff with age (wear 0 to 1). */
-export const agedFace = (tint: number, wear: number) => rgba(agedRGB(tint, wear), 1);
+/** The grain's soft mottles (multiplied over the face) where two overlap at their strongest: the darkest a face gets under its text, 1 px specks aside. */
+const MOTTLE: RGB = [150, 125, 90];
+const MOTTLE_PEAK = 0.2;
+/** A flake's face as its grain darkens it at worst (wear 0 to 1): what the ink's 4.5:1 is measured against. */
+export const grainedFace = (tint: number, wear: number) => {
+  const k = MOTTLE_PEAK * (0.55 + 0.35 * wear);
+  return rgba(agedRGB(tint, wear).map((c, i) => Math.round(c * (1 - k * (1 - MOTTLE[i]! / 255)))) as RGB, 1);
+};
 /** A flake's ink, faded with age but never under 4.5:1 on its face; `muted` for the excerpt and the count. */
 export const agedInk = (wear: number, muted = false) => rgba(STONE_INK, muted ? 0.86 - 0.14 * wear : 0.94 - 0.22 * wear);
 
@@ -900,7 +906,8 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLine
   const key = `${ctx.font}|${maxW}|${maxLines}|${text}`;
   const hit = wraps.get(key);
   if (hit) return hit;
-  const parts = words ? [...words.segment(text)].map((s) => s.segment) : text.split(/(?<=\s)/);
+  // A word too long for a whole line (a long Thai run with no break) is cut between graphemes, on any line.
+  const parts = (words ? [...words.segment(text)].map((s) => s.segment) : text.split(/(?<=\s)/)).flatMap((p) => (ctx.measureText(p.trim()).width > maxW ? splitGraphemes(p) : [p]));
   const lines: string[] = [];
   let cur = "";
   let over = false;
@@ -2304,7 +2311,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         iy += 4;
         ctx.font = font(400, 12);
         ctx.fillStyle = muted;
-        for (const l of wrap(ctx, info?.excerpt ?? "", x1 - x0, sz > 1.2 ? 3 : 2)) (ctx.fillText(l, x0, iy), (iy += 16));
+        for (const l of wrap(ctx, info?.excerpt ?? "", x1 - x0, 2)) (ctx.fillText(l, x0, iy), (iy += 16));
         ctx.font = font(500, 11);
         const count = w.links(p.degree);
         const room = x1 - widthOf(ctx, count) - 13;
