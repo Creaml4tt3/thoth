@@ -1,326 +1,396 @@
 # ADR-0067: Built-in username and password sign-in, and a first-run setup
 
-- **Status:** Proposed. Design only, waiting for the owner's approval; nothing is built until then. Revision 2
-  (2026-12-16) answers the design review of revision 1: no tokenless window open to the network, one lock for every way
-  to the first admin, credential versions, and admission before hashing.
+- **Status:** Proposed. Design only; nothing is built until the owner approves it.
+  - Revision 3 (2026-12-16) writes in the owner's four decisions of 2026-12-16 and answers the second design review:
+    - one origin rule for a server without `PUBLIC_URL`;
+    - a transport rule based on the browser's view, which works behind a Docker or Podman bridge;
+    - the zero-admin check only for bootstrap;
+    - credential versions serialized on the account row;
+    - NIST blocklist rules;
+    - exact state transitions;
+    - the completion redirect under `form-action`.
+  - Revision 2 answered the first review.
 - **Date:** 2026-12-16
-- **Deciders:** owner (2026-12-16: a self-hoster signs in the first time without Google, GitHub or OIDC; password is one
-  more method on the server's own sign-in page; `PASSWORD_SIGNIN=off`, always off on the trial; `ADMIN_PASSWORD` for
-  the first admin, or a first-visit setup page); the details are this ADR's. Four choices are marked **proposed, pending
-  owner** with the Head of Development's proposed default: (a) rule 19, (b) rule 4, (c) rule 9, (d) rule 22.
-- **Amends:** ADR-0014 (the broker exists without an upstream provider; a second kind of identity), ADR-0024 (invite
-  pages offer the password form too), ADR-0065 rule 4 (the setup link also creates a password admin, and takes a code)
-  and rule 6.2 (the admin page creates password users and resets passwords).
+- **Deciders:** owner.
+  - 2026-12-16, first: a self-hoster signs in the first time without Google, GitHub or OIDC. Password is one more
+    method on the server's own sign-in page. `PASSWORD_SIGNIN=off` turns it off, and it is always off on the trial.
+    `ADMIN_PASSWORD` sets up the first admin.
+  - 2026-12-16, later:
+    - **(A)** with `ADMIN_PASSWORD`, sign in with it; without it, the setup page always asks for the one-time code from
+      the server log, with no tokenless setup on any listener;
+    - **(B)** plain-HTTP password sign-in only on the same machine, HTTPS for other devices;
+    - **(C)** sole-admin recovery with `reset-password` on the host, and the web resets non-admin accounts only;
+    - **(D)** no account linking for now.
+  - The details are this ADR's.
+- **Amends:**
+  - ADR-0014: the broker can exist without `PUBLIC_URL` or an upstream provider, and there is a second kind of
+    identity.
+  - ADR-0024: invite pages offer the password form too.
+  - ADR-0065 rule 4: the setup link becomes a setup code typed into the page, and it can also create a password admin.
+  - ADR-0065 rule 6.2: the admin page creates password users and resets passwords.
 
 ## Context
 
-A new self-hoster today gets a server that only takes pasted personal access tokens: the published compose files set
+Today a new self-hoster gets a server that only takes pasted personal access tokens. The published compose files set
 no sign-in provider, and setting one up (an OAuth app at Google or GitHub, or an OIDC server) is the hardest step of
 self-hosting. The desktop app's "Sign in" needs `capabilities.signIn`, which a server has only when a provider and
 `PUBLIC_URL` are set. The first admin comes from a setup link in the log or from `make-admin` on the command line.
 
-How sign-in works now (ADR-0014, `docs/protocol/sign-in.md`): the server is an OAuth 2.0 authorization server for its
-own clients (`thoth-desktop`, `thoth-web`) and a client of upstream providers. `/auth/authorize?provider=<id>` stores an
-auth request (state, a browser-binding cookie, PKCE) and sends the browser upstream; the callback consumes the auth
-request on arrival, finds or creates the account by `(provider, subject)` in `identities`, never by email, and returns a
-code. Server pages (invite pages, the admin page and its setup link) start the same sign-in with their own client IDs
-and get the account back through a hook instead of a code. The desktop app reads `capabilities.signIn.providers`,
-shows one button per entry, sends `provider=<id>` and checks `iss` against the origin the user typed
-(`crates/thoth-host/src/remote/mod.rs`). It accepts only `https`, or `http` on `127.0.0.1`, `[::1]` or `localhost`, and
-refuses `http://192.168.x.x` before it fetches anything (`crates/thoth-host/src/remote/address.rs`).
+How sign-in works now (ADR-0014, `docs/protocol/sign-in.md`):
+
+- The server is an OAuth 2.0 authorization server for its own clients (`thoth-desktop`, `thoth-web`), and a client of
+  upstream providers.
+- `/auth/authorize?provider=<id>` stores an auth request (state, a browser-binding cookie, PKCE) and sends the browser
+  upstream.
+- The callback consumes the auth request on arrival. It finds or creates the account by `(provider, subject)` in
+  `identities`, never by email, and returns a code.
+- Server pages (invite pages, the admin page and its setup link) start the same sign-in through `startPageSignIn()`
+  with their own client IDs. They get the account back through a hook instead of a code.
+- The desktop app reads `capabilities.signIn.providers`, shows one button per entry, and sends `provider=<id>`.
+  - It accepts only `https`, or `http` on `127.0.0.1`, `[::1]` or `localhost`, and refuses `http://192.168.x.x` before
+    it fetches anything (`crates/thoth-host/src/remote/address.rs`).
+  - It compares `iss` exactly with the origin it saved (`remote/loopback.rs`, `check`).
+  - Its loopback listener waits 5 minutes.
+
+The published compose files publish the server on `127.0.0.1:${THOTH_PORT}` only. With Docker or Podman, a browser on
+the host reaches the container from a bridge peer address, not from loopback. So a check on the socket address
+refuses the server's own operator.
 
 ## Decision
 
 ### Password is a provider of the broker
 
-1. **One more provider, `password`, served by the server itself.** `capabilities.signIn.providers` lists
-   `{ "id": "password", "name": "Username and password" }` next to any upstream provider. `/auth/authorize` with
-   `provider=password` stores the auth request as today and, instead of redirecting upstream, answers with the server's
-   own form. Rule 11 has the steps. When the form succeeds, the server continues exactly where the upstream callback
-   continues today: a code for `thoth-desktop` and `thoth-web`, the hook for the invite page, the admin page and the
-   setup link. Codes, sessions, refresh, revocation and disabled accounts work as before, plus the credential version
-   check (rule 12).
-   - *Why a provider and not a new endpoint:* the desktop app (including every released version), the web client, the
-     invite pages and the admin page already list providers and need no change. The protocol member is already an
-     open list, so this is additive (`protocolVersion` stays 1.x).
-2. **When `password` is listed.** `PASSWORD_SIGNIN` is `on` by default and `off` turns it off. With
-   `THOTH_PROFILE=trial` it is always off, whatever the variable says (the demo keeps Google and GitHub). While it is
-   on, `password` is listed only when at least one password account exists or no admin exists yet. So a server
-   upgraded from 0.17 shows no button nobody can use: the button appears with the first password account an admin
-   creates. One indexed query, cached for 60 seconds.
-3. **`PUBLIC_URL` is not needed on the same machine.** With `PUBLIC_URL` set, the broker works as today (`iss`,
-   endpoints and redirect URIs from it). Without it, which is what the published compose files do, the broker serves
-   only `password`, and only to a request whose `Host` is loopback (`127.0.0.1`, `[::1]` or `localhost` with a port).
-   For that request, `iss` and the endpoints are built from the request's own `Host`, so a desktop app that typed
-   `http://127.0.0.1:8080` gets back `iss` `http://127.0.0.1:8080`. A request with any other `Host` gets today's
-   answer: no `capabilities.signIn`, tokens only.
-   - Revision 1 defaulted `PUBLIC_URL` to a loopback address in compose. That is dropped. Share links and invite links
-     use `PUBLIC_URL` when set and the request's host otherwise (`routes/shares.ts`, `routes/members.ts`), so a
-     loopback default would have broken them on every deployment that reaches the server through a proxy and never
-     set `PUBLIC_URL`. The compose files keep `PUBLIC_URL: ${THOTH_PUBLIC_URL:-}`.
-4. **Password pages only over HTTPS or on the same machine (proposed, pending owner: decision b).** The promise is
-   same-machine setup, plus HTTPS for every other device. A household laptop or phone on the LAN uses the documented
-   HTTPS proxy, because released desktop apps refuse plain `http` to a LAN address anyway (Context). Every password
-   form and every password POST checks the transport of the request itself. That covers the sign-in form, the change
-   form, both setup paths, the admin page's create and reset, and the invite page's form. A request is accepted when
-   either:
-   - it is **local**: the socket address is loopback, the `Host` is loopback, and `TRUST_PROXY` is off; or
-   - it is **proxied HTTPS**: `TRUST_PROXY` is on and the last `X-Forwarded-Proto` is `https`.
+1. **One more provider, `password`, served by the server itself.**
+   - `capabilities.signIn.providers` lists `{ "id": "password", "name": "Username and password" }` next to any
+     upstream provider.
+   - `/auth/authorize` with `provider=password` stores the auth request as today. Instead of redirecting upstream, it
+     answers with the server's own form (rule 12).
+   - When the form succeeds, the server continues exactly where the upstream callback continues today: a code for
+     `thoth-desktop` and `thoth-web`, the hook for the invite page, the admin page and the setup page.
+   - *Why a provider:* the desktop app (every released version), the web client and the server pages already list
+     providers and need no change. The protocol member is an open list, so `protocolVersion` stays 1.x.
+2. **When `password` is listed.**
+   - `PASSWORD_SIGNIN` is `on` by default; `off` turns it off. With `THOTH_PROFILE=trial` it is always off.
+   - While it is on, `password` is listed only when at least one password account exists or no admin exists yet. So a
+     server upgraded from 0.17 shows no button that nobody can use. One indexed query, cached for 60 seconds.
+3. **One origin rule.** One function, `brokerOrigin(request)`, decides whether the broker serves a request and at
+   which origin. Every caller uses it: capabilities, `/auth/*`, the password form and its POSTs, `startPageSignIn()`,
+   the token endpoint, and the invite and admin pages' cookies and links.
+   - **With `PUBLIC_URL`:** its origin, for every request (today's behavior).
+   - **Without `PUBLIC_URL`** (the published compose files), the origin comes from the request:
+     - **Conditions:** only when `TRUST_PROXY` is off, and only for a `Host` that parses as an authority with no
+       userinfo or path whose host is exactly `127.0.0.1`, `[::1]` or `localhost`.
+     - **Canonical form:** `new URL("http://" + host).origin`. That lower-cases the host, drops a default port and
+       brackets IPv6. The desktop's `server_origin` uses the same WHATWG serialization, so `iss` matches what the app
+       saved byte for byte.
+     - **Scheme:** always `http`. The server terminates no TLS itself, and with `TRUST_PROXY` off no proxy is trusted
+       to say otherwise.
+     - **Providers:** only `password` is served; upstream providers need a fixed redirect URI, so they need
+       `PUBLIC_URL`.
+   - **Any other request:** no broker. No `capabilities.signIn`, `/auth/*` answers 404, and the server pages offer no
+     sign-in, as on a server without providers today.
+   - **Bound to the flow:** the origin is stored on the auth request (`auth_requests.origin`) and copied to the code
+     (`auth_codes.origin`) and the session (`sessions.origin`). After that:
+     - the form's POSTs must arrive with that canonical `Host`, and an `Origin` header equal to that origin;
+     - the redirect carries `iss` = that origin;
+     - `/auth/token` refuses a code or a refresh token whose origin differs from its own `brokerOrigin`.
 
-   Anything else gets "Password sign-in needs HTTPS here". An `https` `PUBLIC_URL` alone is **not** proof: the backend
-   might also be reachable directly over plain http. Today the admin page treats an https `PUBLIC_URL` as proof (its
-   `secureFor`, ADR-0065 rule 5); the follow-up applies this stricter check there too.
-   - *Proxies:* the guide's proxy section keeps the backend private: the compose files already publish on
-     `127.0.0.1:${THOTH_PORT}` only, and the guide says not to change that. It shows Caddy and nginx snippets that set
-     `X-Forwarded-Proto` and **overwrite** `X-Real-IP` with the peer address, because `clientIp()` takes `X-Real-IP` as
-     is once `TRUST_PROXY` is on. The snippets also drop the setup link's path from the access log (a `log` filter in
-     Caddy, a `map` plus `access_log ... if=` in nginx), since that path holds the token.
+     `http://localhost:8080` and `http://127.0.0.1:8080` are two origins; each flow works for the one the user typed.
+   - **With `PUBLIC_URL` unset, what works:**
+     - **The desktop app** on the same machine at `http://127.0.0.1:<port>` or `http://localhost:<port>`.
+     - **The admin page and the setup page** on the same machine.
+     - **Invite pages:** only when opened at a loopback origin. Elsewhere they show today's text without sign-in.
+       Today `registerInvitePages` reads `signIn.publicUrl` and the web redirect once, at registration
+       (`invite-pages.ts`); the follow-up makes it take the origin, and the ticket cookie's `Secure` flag, from
+       `brokerOrigin` per request.
+     - **Not available:** the web client and its "open the web app" link, which still need `PUBLIC_URL` and a web
+       redirect URI.
+     - **Share links** are unaffected.
+4. **Password traffic stays off plain HTTP on a network (decision B).** Every password form and every password POST
+   checks the browser's view of the request: the sign-in form, the change step, the change page, the setup page, the
+   admin page's create and reset, and the invite page's form. A request is accepted when either:
+   - **proxied HTTPS:** `TRUST_PROXY` is on and the last `X-Forwarded-Proto` is `https`. An `https` `PUBLIC_URL` alone
+     is not proof, because the backend may also be reached directly over plain http. The guide therefore says:
+     behind a TLS proxy, set `TRUST_PROXY=true`; or
+   - **same machine:** `TRUST_PROXY` is off, the `Host` is a loopback authority (rule 3), and on a POST the `Origin`
+     header is present and equals that canonical origin.
+
+   The socket's peer address is **not** checked. Rule 4's only job is to keep a password from crossing a network in
+   plain text, and the peer address is the wrong evidence for that: a host browser behind a Docker or Podman bridge
+   arrives from a bridge address. Proving that the operator is present is not this rule's job; decision A does that
+   with the setup code. Why nothing worse gets through:
+   - A browser on another device that opened the server by its LAN address sends that address as `Host`, and is
+     refused. The desktop app refuses such an address before it even asks.
+   - A client that forges a loopback `Host` over the network exposes only its own traffic.
+   - DNS rebinding puts the attacker's host name in `Host`, and is refused.
+   - A same-host proxy with no TLS that rewrites `Host` to `127.0.0.1` (nginx's bare `proxy_pass`) passes the remote
+     browser's `Origin` through unchanged. That `Origin` is not loopback, so every password POST from outside is
+     refused.
+
+   The admin page's existing transport check (`adminTransportAllowed`, PR #164) gets the same `Origin` rule on POSTs
+   in the follow-up.
+5. **Proxies.** The guide keeps the backend private: the compose files publish on `127.0.0.1:${THOTH_PORT}` only, and
+   the guide says not to change that. Its Caddy and nginx snippets set `X-Forwarded-Proto` and **overwrite**
+   `X-Real-IP` with the peer address, because `clientIp()` takes `X-Real-IP` as is once `TRUST_PROXY` is on. No setup
+   token appears in any URL any more (rule 21), so access logs need no filtering.
 
 ### Accounts and passwords
 
-5. **A password account is an ordinary account** (`users` row, display name, optional email) with one row in a new
-   table `password_credentials`, holding:
+6. **A password account is an ordinary account** (`users` row, display name, optional email) with one row in
+   `password_credentials`. That row holds:
    - a unique username;
    - the hash;
    - `version`, raised at every set, change and reset;
    - `must_change`;
    - `temp_expires_at`, the end of a temporary password's life;
-   - when and by whom the password was last set.
+   - when the password was last set, and by whom.
 
    Usernames are 3 to 64 characters of `a-z 0-9 . _ -`, start with a letter or digit, and are compared in lower case.
-   There is no self sign-up: only an admin creates password accounts, or the first-run setup creates the first one.
-6. **Admins create users with a temporary password.** The admin page's "Create a user" gets an optional username.
-   - The temporary password is 20 random characters from a 32-character alphabet. It is valid for 72 hours
-     (`temp_expires_at`) and must be changed at first sign-in.
-   - The new account gets its first workspace in the same transaction, as a first sign-in through a provider does.
-   - The page shows the temporary password once, in the answer to the POST itself with `cache-control: no-store`.
-     That is the existing one-time answer used for a new token (`routes/admin-pages.ts`, "the token is in this answer
-     only"). It is never put in the session's `flash` column, which the database keeps.
-   - The CLI has the same command, `create-user --username <name> --out <file>`, which follows rule 8's order for the
-     file.
-7. **Changing a password.**
-   - **After a temporary password:** the change step of rule 11.
+   There is no self sign-up.
+7. **Admins create users with a temporary password.**
+   - The admin page's "Create a user" gets an optional username. With one, the server makes a temporary password of 20
+     random characters from a 32-character alphabet, valid for 72 hours, with `must_change` set.
+   - The account's first workspace is made in the same transaction.
+   - The temporary password is shown once, in the POST's own answer with `cache-control: no-store`: the existing
+     one-time answer for a new token. It never goes in the session's `flash`, which the database keeps.
+   - The CLI has the same: `create-user --username <name> --out <file>`, written in rule 9's order.
+8. **Changing a password.**
+   - **After a temporary password:** the change step of rule 12.
    - **Signed-in users:** "Change password" on the sign-in form opens `/auth/password/change`. This is a sign-in of its
-     own and needs no session. Identity is proved by username plus current password. It counts toward the same limits,
-     goes through the same hashing queue, and carries a double-submit CSRF cookie like the admin page's pre-session
-     form.
-   - **Either way:** the new password must differ from the current one (checked against the stored hash). The change
-     raises `version`, which ends the account's sign-in sessions and admin sessions. Its personal access tokens keep
-     working; the confirmation says so and links to where they are revoked.
-8. **Resetting a password.** A reset sets a new temporary password (rule 6) and `must_change`, and raises `version`.
-   That one step invalidates everything in flight for the old password (rule 12). It also:
-   - ends the account's sign-in sessions and admin sessions;
-   - clears the account's per-username throttle counter (rule 10), so the owner can sign in at once. The per-IP
-     counter is not cleared.
-
-   The reset form says, before and after, "Personal access tokens of this account keep working (N active); revoke
-   them on the Tokens page", with a link. `node src/cli.ts reset-password --user <id> --out <file>` does the same, in
-   this order:
-   1. Generate and hash the password.
-   2. Open the file with `wx` and mode 0600; if it cannot be written, stop with nothing changed.
-   3. Write and `fsync` the file.
-   4. Commit the reset.
-   5. If the commit fails, delete the file.
-
-   So a reset never commits a password that nobody has.
-9. **Who may reset whom (proposed, pending owner: decision c).**
-   - On the admin page, an admin resets the passwords of **accounts that are not admins**.
-   - Another admin's password, and the sole admin's own, are reset only with `reset-password` on the host. Reading the
-     log or running the CLI already means owning the server, so a stolen admin session cannot take over the other
-     admins.
-   - Sole-admin recovery is that CLI command. On PGlite the server must be stopped first, because only one process can
-     open the database. The guide's steps:
-     1. `docker compose stop server`.
-     2. `docker compose run --rm server node src/cli.ts reset-password --user <id> --out /data/reset.txt`.
-     3. Read the file and delete it.
-     4. `docker compose start server`.
-
-     On PostgreSQL, the server can keep running.
-10. **Admission before hashing; limits always on.** The server has no limits by default (ADR-0065 rule 12), but these
-    are not stored settings and cannot be turned off. Every POST that would hash passes these steps first, in order:
+     own and needs no session.
+     - Identity is proved by username plus current password.
+     - It counts toward the same admission (rule 11) and goes through the same hashing queue.
+     - Its CSRF protection is a double-submit cookie like the admin page's pre-session form.
+     - A temporary password whose `temp_expires_at` has passed does not work here either: the same "wrong" answer.
+   - **Either way:** the new password must not verify against the current hash, and the change runs under rule 13's
+     lock and raises `version`. It ends the account's sign-in and admin sessions. Its personal access tokens keep
+     working, and the confirmation says so and links to where they are revoked.
+9. **Resetting a password.**
+   - Under rule 13's lock, a reset sets a new temporary password (rule 7) and `must_change`, and raises `version`, which
+     invalidates everything in flight (rule 13). It also ends the account's sign-in and admin sessions, and clears its
+     per-username throttle counter (rule 11) but not the per-IP one.
+   - The reset form says, before and after: "Personal access tokens of this account keep working (N active); revoke
+     them on the Tokens page", with the link.
+   - `node src/cli.ts reset-password (--user <id> | --username <name>) --out <file>` does the same, in this order:
+     1. Generate and hash the new password.
+     2. Open the file with `wx` and mode 0600. If it cannot be written, stop with nothing changed.
+     3. Write the file and `fsync` it.
+     4. Commit the reset.
+     5. If the commit fails, delete the file.
+10. **Who may reset whom (decision C).**
+    - On the admin page, an admin resets only accounts that are not admins.
+    - Another admin's password, and the sole admin's own, are reset only on the host:
+      `reset-password --username <name>`.
+    - An operator who forgot their username runs `node src/cli.ts list-admins`, which prints each admin's ID, display
+      name and username, never an email.
+    - The guide's recovery steps:
+      - **PGlite** (only one process can open the folder):
+        1. `docker compose stop server`
+        2. `docker compose run --rm server node src/cli.ts list-admins`
+        3. `docker compose run --rm server node src/cli.ts reset-password --username <name> --out /data/reset.txt`
+        4. Read the file, then delete it.
+        5. `docker compose start server`
+      - **PostgreSQL:** the same commands with `exec` while the server runs.
+11. **Admission before hashing; limits always on.** These limits are not stored settings and cannot be turned off.
+    Every POST that would hash passes these steps first, in order:
     1. **Per-IP admission:** an atomic `hit()` on `pw-ip:<sha256(client IP)>`, 20 per 15 minutes. It counts attempts,
-       not failures, so two requests can never both read "19".
-    2. **Per-username admission:** `hit()` on `pw-name:<sha256(lower-cased submitted username)>`, 10 per 15 minutes.
-       It is keyed by what was typed, whether or not the account exists, so the answer to the 11th attempt is the same
-       for a real username, an unknown one and a disabled account. No per-account 429 reveals a username.
-    3. **A bounded hash queue:** at most 2 hashes run at once and at most 16 wait. Past that, the answer is 503 "The
-       server is busy, try again in a minute", for everyone alike, before any database write.
+       not failures.
+    2. **Per-username admission:** `hit()` on `pw-name:<sha256(lower-cased typed username)>`, 10 per 15 minutes. The
+       answer is the same for a real username, an unknown one and a disabled account.
+    3. **A bounded hash queue:** 2 running, 16 waiting. Past that, 503 "The server is busy, try again in a minute",
+       before any database write.
 
-    Either limit gives "Too many attempts, try again in N minutes" without hashing. A correct password does not refund
-    the count. Form starts (`/auth/authorize?provider=password` and the GET of the change and setup pages) are limited
-    to 60 per 15 minutes per IP, so nobody can fill `auth_requests`. The client IP is `clientIp()`: the socket address,
-    or with `TRUST_PROXY` the `X-Real-IP`, which the guide's proxy snippets overwrite (rule 4). A spoofed `X-Real-IP`
-    behind a misconfigured proxy only escapes the per-IP count; the per-username count and the queue still hold. The
-    per-username limit lets a stranger delay one account's password sign-in for 15 minutes at a time; the owner still
-    has a personal access token, another provider, an admin reset (which clears it, rule 8) or the CLI.
-11. **The sign-in flow and its lifetime.** The auth request that `/auth/authorize` stores keeps today's 10-minute life.
-    - **The form.** It carries the state, and the binding cookie must match. Only the password pages send
-      `form-action 'self'`; every other sign-in page keeps `form-action 'none'`.
-    - **A wrong password** does not consume the auth request. It counts `password_attempts` on it, so retries keep the
-      same state and binding cookie. The 5th wrong attempt consumes it, and the next GET starts a new one.
-    - **A correct password, no change needed:** the server consumes the request (as the upstream callback does on
-      arrival), records the account's credential `version`, and continues (rule 1).
-    - **A correct temporary password:** the request is not consumed. It records `password_user_id`,
-      `password_version` and `password_proof_until` (5 minutes, never past the request's own expiry), and the form
-      asks for a new password twice. `POST /auth/password/change-step` needs:
-      - the same state and binding cookie;
-      - a live proof;
-      - `UPDATE password_credentials SET ..., version = version + 1, must_change = false WHERE user_id = $1 AND version
-        = $2 AND must_change` to change exactly one row.
+    Either limit answers "Too many attempts, try again in N minutes" without hashing.
+    - Form starts are limited to 60 per 15 minutes per IP: `/auth/authorize?provider=password` and the GETs of the
+      change and setup pages.
+    - Page sign-in starts already count against the per-IP limit inside `startPageSignIn()` (PR #164).
+    - The client IP is `clientIp()`.
+    - The per-username limit lets a stranger delay one account's password sign-in, 15 minutes at a time. The owner
+      still has a token, another provider, an admin reset (which clears the counter) or the CLI.
+12. **The sign-in flow, state by state.** The auth request keeps today's 10-minute life and stores the client's OAuth
+    parameters (client, redirect URI, PKCE challenge, client state) and the origin (rule 3).
+    - **The form** carries the state, and the binding cookie must match on every POST.
+    - **A wrong password** is one atomic statement, bound to the browser:
+      ```sql
+      UPDATE auth_requests
+      SET password_attempts = password_attempts + 1,
+          consumed_at = CASE WHEN password_attempts + 1 >= 5 THEN now() END
+      WHERE state_hash = $1 AND binding_hash = $2 AND consumed_at IS NULL AND expires_at > now()
+      RETURNING password_attempts
+      ```
+      Retries keep the same state and cookie. The 5th failure consumes the request. No row back means the request is
+      expired or gone.
+    - **A correct password.**
+      1. The hash and its `version` are read first, and the hash is checked outside any transaction (rule 15).
+      2. Then one transaction locks the auth request (`FOR UPDATE`) and the account row (rule 13).
+      3. It re-checks that the request is unconsumed, live and bound to this cookie, the account is not disabled, and
+         `version` is still the one read before hashing. If anything changed, the answer is "This sign-in expired".
+      4. When no change is needed, it consumes the request and issues the code, carrying `credential_version` and the
+         origin.
+      5. For a temporary password still within `temp_expires_at`, it leaves the request open instead and records
+         `password_user_id`, `password_version`, and `password_proof_until = least(now() + 5 minutes, the request's
+         expiry, temp_expires_at)`. The form then asks for a new password twice.
+    - **The change step** (`POST /auth/password/change-step`).
+      1. Same state, cookie and origin.
+      2. The new password is hashed first.
+      3. One transaction locks the request and the account row. It requires a live proof, then runs
+         `UPDATE password_credentials SET … , version = version + 1, must_change = false WHERE user_id = $1 AND version
+         = $2 AND must_change`. That must change exactly one row.
+      4. Only then is the request consumed and the code issued, with the new version.
+      5. Zero rows means a reset or another change won: "This sign-in expired".
+    - **Starting again.** An expired, consumed or exhausted request shows "This sign-in expired" with a **Start again**
+      link. The link is `/auth/authorize` with the stored `client_id`, `redirect_uri`, `code_challenge`,
+      `code_challenge_method`, `state` and `provider=password`, so it makes a new auth request with the client's own
+      parameters.
+      - The desktop app accepts the result while its loopback listener is alive (5 minutes), and the success redirect
+        returns to the app as usual.
+      - Past that, the page says to choose Sign in again in the app.
+      - Page clients (invite, admin, setup) start again from their own page.
+    - **Completion under `form-action`.** A successful POST answers 303 to the client's redirect URI. Chromium applies
+      `form-action` to the redirects that follow a form POST. So the password pages send
+      `form-action 'self' <origin of this request's redirect URI>`, computed per request. For the desktop that is its
+      exact loopback origin, for example `http://127.0.0.1:53682`; page clients get `'self'` only. Every other sign-in
+      page keeps `form-action 'none'`.
+13. **Credential versions, serialized on the account row.** Every step that changes or relies on a password's
+    `version` locks the `users` row in the same transaction:
+    - **Reset and change** lock it `FOR UPDATE`, then raise `version`.
+    - **`redeemCode()`** already locks the row through `activeAccount()`. For `provider = 'password'` it compares
+      `password_credentials.version` with the code's `credential_version` under that lock.
+    - **The invite join** today locks only the ticket. It also locks the account row (`FOR SHARE`) and compares the
+      ticket's `credential_version`.
+    - **The page hooks** (`adminSignedIn`, `adminSetupSignedIn`, `inviteSignedIn`) receive the verified
+      `credentialVersion` from the broker for password sign-ins. The admin page's `openSession` locks the account row
+      and compares it before it creates an admin session. So after a reset, nothing can make a session from a bare
+      user ID that was checked earlier.
 
-      Zero rows means a reset or another change won: "This sign-in expired, start again". The new password must not
-      verify against the temporary hash. Only then is the request consumed and the sign-in continued.
-    - **An expired proof or request** gives the existing "This sign-in link expired" page with a "Start again" link.
-      In the browser, a must-change step left open lasts at most 5 minutes.
-12. **Credential versions close the in-flight gaps.** Three things carry the `version` they were made with:
-    - `auth_codes.credential_version` (password sign-ins only);
-    - `invite_tickets.credential_version`;
-    - the must-change proof of rule 11.
+    A reset that commits first makes each of these refuse. One that commits after finds the session or join already
+    made, and ends the sessions itself (rule 9).
+14. **Password rules: NIST SP 800-63B-4 §3.1.1.2.**
+    - **Length:** 15 to 256 characters, counted in code points after **NFC** normalization, which is also what is
+      hashed. Any printable character, spaces and Unicode included.
+    - **No composition rules and no periodic expiry.**
+    - **The blocklist compares the whole password, never a substring**, after NFC and lower-casing. Entries come from:
+      - **the bundled list** `apps/server/assets/password-blocklist.txt`:
+        - Source: SecLists (MIT), `Passwords/Common-Credentials/10-million-password-list-top-1000000.txt`, at a commit
+          pinned in the script.
+        - Filtered to 15–256 characters, NFC and lower-cased, deduplicated and sorted.
+        - `scripts/password-blocklist.sh` downloads that commit, checks its SHA-256 and regenerates the file. To
+          update, bump the pinned commit in the script, run it, and commit the list. A unit test checks the file is
+          sorted, NFC and in range.
+        - The Containerfile already copies `apps/server/assets`, and the image test checks the file is there.
+      - **context entries:** the username, the display name, the server's host name and each of its labels, `thoth`
+        and `thothnotes`. Each counts as itself, doubled, and followed by up to four digits or one of `! @ # .`.
+      - **one character repeated.**
 
-    `redeemCode()` already locks the code row and checks the account is active. For `provider = 'password'` it also
-    requires `password_credentials.version` to equal the code's, read in the same transaction. The invite page's join
-    does the same check with its ticket. So after a reset or change, a code not yet redeemed, a pending join ticket or
-    a half-finished change step fails. A session made before the reset is ended by the reset itself (rule 8).
-13. **Password rules: NIST SP 800-63B-4**, chosen over OWASP's 12-character floor because password is the only factor
-    here.
-    - 15 to 256 characters, counted in code points after NFKC normalization, which is also what is hashed.
-    - No composition rules and no periodic expiry.
-    - Refused, with the reason shown:
-      - the username or the server's host name inside the password;
-      - one repeated character;
-      - an entry of a bundled blocklist of common and breached passwords of 15 or more characters, compared in lower
-        case. The list ships as a text file in `apps/server`; nothing is fetched at run time.
+      A refused password gets the reason shown.
     - The 20-character temporary passwords and a valid `ADMIN_PASSWORD` meet these rules.
-14. **Hashing: Node's built-in `crypto.scrypt`, OWASP parameters, explicit `maxmem`.**
-    - **Parameters:** N = 2^16, r = 8, p = 2 (64 MiB per hash, one row of the OWASP Password Storage Cheat Sheet's
-      equal-cost table), 16-byte random salt, 32-byte key. Revision 1's N = 2^15, r = 8, p = 1 is dropped: it needs 32
-      MiB plus overhead and fails under Node's default `maxmem` of 32 MiB.
-    - **`maxmem`** is passed as 2 × 128 × N × r (128 MiB). With the queue of rule 10, scrypt never takes more than
-      about 128 MiB at once.
-    - **Benchmark first:** the first implementation PR benchmarks on the smallest host the guide will name (1 vCPU /
-      1 GiB VPS) and on a Raspberry Pi 4. If one hash takes over 1 second there, it drops to the table's next row
-      (N = 2^15, r = 8, p = 3) and records the numbers here.
-    - **Stored format:** `scrypt$<N>$<r>$<p>$<salt>$<key>`, compared with `timingSafeEqual`. Parameters read from a
-      stored hash are capped (N ≤ 2^17, r = 8, p ≤ 4); anything else counts as an unknown format and is refused, so a
-      bad row cannot make the server allocate gigabytes. A hash made with older parameters is rehashed after a correct
-      sign-in.
-    - **Unknown and disabled accounts** take the same path against a fixed dummy hash, so the answer takes the same
-      time.
-    - **Never inside a transaction:** the server reads the hash, releases the connection, hashes, then opens the
-      transaction that checks `version` (rules 11 and 12). PGlite has one connection, and a hash held inside a
-      transaction would stall the whole server.
-    - **One queue:** the cap of rule 10 covers every scrypt call: sign-in, the dummy verification, rehash, change,
-      reset, create-user, both setup paths and `ADMIN_PASSWORD`. No new dependency.
-15. **One public answer.** A wrong username, a wrong password, an expired temporary password and a disabled account all
-    get "The username or password is wrong", after the same work. The submitted username is never logged or audited
-    when it matches no account: people type passwords into the username field.
-16. **Audit events** (`audit_events`, no secret in any of them):
-    - `password.set`: actor the user, at a change;
-    - `password.reset`: actor the admin, or none from the CLI; detail: the account;
-    - `password.created`: with a new user;
-    - `admin.bootstrapped`: detail `via` is `env`, `setup-local` or `setup-code`;
-    - `signin.failed`: detail `method: "password"` and `reason` (`wrong-password`, `unknown-user`, `expired-temporary`,
-      `disabled`). The account ID is included only when the username matched one.
+15. **Hashing: Node's built-in `crypto.scrypt`.**
+    - **Parameters:** N = 2^16, r = 8, p = 2 (64 MiB per hash; a row of the OWASP cheat sheet's equal-cost table),
+      16-byte salt, 32-byte key.
+    - **`maxmem`** = 2 × 128 × N × r per call.
+    - **Accepted stored hashes are capped** at the same memory cost: 128 × N × r ≤ 64 MiB (so N ≤ 2^16 at r = 8), and
+      p ≤ 4. Anything else counts as an unknown format. Raising the parameters later raises the cap in the same
+      release, so the cap never allows more than the server itself uses.
+    - **Peak memory:** at most 2 hashes run at once, so 2 × 64 MiB = **128 MiB**. Accepting stored hashes up to
+      N = 2^17, as revision 2 did, would have meant 256 MiB.
+    - **Benchmark first:** the first implementation PR benchmarks on a 1 vCPU / 1 GiB VPS and a Raspberry Pi 4. If one
+      hash takes over 1 second, it drops to N = 2^15, r = 8, p = 3 (32 MiB, 64 MiB peak) and records the numbers here.
+    - **Stored format:** `scrypt$<N>$<r>$<p>$<salt>$<key>`, compared with `timingSafeEqual`.
+    - **Unknown and disabled accounts** take the same path against a fixed dummy hash.
+    - **Never inside a transaction** (PGlite has one connection).
+    - **One queue** for every scrypt call.
+    - Older parameters are rehashed after a correct sign-in.
+16. **One public answer.** A wrong username, a wrong password, an expired temporary password and a disabled account all
+    get "The username or password is wrong", after the same work. A username that matches no account is never logged
+    or audited.
+17. **Audit events** (no secret in any):
+    - `password.set`;
+    - `password.reset` (actor: the admin, or none from the CLI);
+    - `password.created`;
+    - `admin.bootstrapped` (`via`: `env` or `setup-code`);
+    - `signin.failed` (`method: "password"`, plus a reason). It is written only while that IP's admission count is
+      within its limit; past it, one `signin.limited` per key per window.
 
-    To keep a flood from filling the table, `signin.failed` is written only while that IP's admission count is within
-    its limit. Past it, one `signin.limited` per key per window records the flood instead.
+### The first admin (decision A)
 
-### The first admin
-
-17. **One lock for every way to the first admin.** Today `make-admin`, `issueSetupLink` and `grantAdminWithSetupLink`
-    take `LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE`. `lockAdmins()` does not, and it locks only existing admin
-    rows: with no admin there is nothing to lock, and two PostgreSQL transactions could both see zero admins. So every
-    bootstrap path starts with the table lock: `ADMIN_PASSWORD` (rule 18), both setup paths (rules 19 and 20) and
-    `make-admin`. Under the lock each one re-checks "no active admin" (`NO_ADMIN` in `admin.ts`), then commits, in that
-    one transaction:
-    - the `users` row;
-    - `password_credentials`;
-    - the first workspace;
-    - `is_server_admin`;
-    - the burned setup token, if any;
-    - the audit events.
-
-    The password is hashed before the transaction (rule 14). Of two requests at once exactly one wins; the other gets
-    "An admin already exists" with nothing written, not even an account.
-18. **Path A, `ADMIN_PASSWORD`, resolved before the server listens.**
-    - **At start, before `listen()`** and before the setup link is issued, while password sign-in is on and no active
-      admin exists:
-      - the server creates the password account `ADMIN_USERNAME` (default `admin`) under rule 17's lock;
-      - it makes that account the admin with `must_change`;
-      - it logs that it did, without the value.
-      Setup traffic therefore never races it.
-    - **Startup fails**, with the variable's name and never its value, when `ADMIN_PASSWORD` is set, no admin exists,
-      and any of these holds:
-      - the value breaks rule 13;
-      - `ADMIN_USERNAME` is not a valid username or is taken by an account that is not an admin;
-      - `PASSWORD_SIGNIN=off` (not on the trial, where both are ignored with a warning).
-    - **An admin already exists:** the variables are ignored and not checked, so a value left behind never blocks a
-      start. The log says so.
-    - **The value** has no 72-hour life, since the owner may sign in days later. It stops working at the first change
-      because `version` moves.
-    - **With `ADMIN_PAGE=off`**, Path A still makes the admin (an ordinary account that can sign in to the apps, and
-      the admin page works once it is turned on). The setup pages (rules 19 and 20) do not exist then, as today
-      (`app.ts` registers them only with the admin page).
-    - **Removing it afterwards:** the guide says to delete the line from `.env` or `server.env`, then run
-      `docker compose up -d`, which recreates the container. `restart` keeps the old environment. Then check with
-      `docker compose exec server printenv ADMIN_PASSWORD`, which must print nothing.
-19. **Path B1, tokenless setup on the same machine, only on an empty server (proposed, pending owner: decision a).**
-    `/admin/setup` shows "Create the admin account" (display name, username, password twice) without a code only when
-    the request is **local** in rule 4's sense (loopback socket, loopback `Host`, `TRUST_PROXY` off), none of
-    `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Proto` or `X-Real-IP` is present, and the server has **no accounts
-    at all**. On every other request the page asks for the setup code (rule 20).
-    - **No time window.** Revision 1's 15 minutes after start is dropped, so restarts, deploys and replicas reopen
-      nothing.
-    - **Upgraded servers** that have users and workspaces but no admin never get the tokenless form. An admin can mint
-      a token for any account, so there it needs the code.
-    - *The limit:* a reverse proxy on the same host that adds none of those headers and rewrites `Host` to the backend
-      looks exactly like a local browser. nginx's bare `proxy_pass` does both. Such a proxy, on a fresh server, would
-      let the first visitor create the admin. The guide's proxy snippets always set the headers, and its first-sign-in
-      section says to create the admin before putting a proxy in front, or to use the code. On container engines,
-      host connections can reach the container from the bridge gateway rather than loopback; then the form simply asks
-      for the code. The test plan finds out which engines see loopback.
-20. **Path B2, the setup code: the existing setup link, typed or opened.** At start, while no admin exists, the log
-    line gives both `<url>/admin/setup` and the one-time code: the token of today's setup link (one use, one hour,
-    replaced at every start, ADR-0065 rule 4). Opening `/admin/setup/<token>` still works, and on the page the code can
-    be pasted into a field. The field is the path the guide shows, so the token goes in a POST body, not in a proxy's
-    access log. The setup page offers:
-    - "Create a username and password" (when password sign-in is on);
-    - today's "Sign in with …";
-    - "Paste a token".
-
-    So: one setup page, one code, no window. Serverless hosts never issue a code (as today); there `make-admin`, or
-    `create-user` then `make-admin`, is the way.
-21. **The server says which path applies**, in one `warn` line at start, which replaces today's setup-link line:
-    - no admin, no `ADMIN_PASSWORD`:
-      - `No admin yet. Open <url>/admin/setup and enter the setup code <code> (single use, 1 hour).`
-      - plus, when the server has no accounts: `From this machine, http://127.0.0.1:<port>/admin/setup needs no code.`
-    - created from `ADMIN_PASSWORD`: `Created the admin account "<username>" from ADMIN_PASSWORD. Sign in to set its
-      password, then remove ADMIN_PASSWORD from your env file and run "docker compose up -d".`
-    - `ADMIN_PASSWORD` set but an admin exists: `ADMIN_PASSWORD is ignored: an admin exists. Remove it.`
-    - password sign-in off: today's line only.
-
-    The code appears in the log only, as the link does today.
+18. **One lock; the zero-admin check only for bootstrap.**
+    - **The lock:** every grant of server admin takes `LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE`, so a grant and
+      a bootstrap never interleave. `makeAdmin()` and the setup link's grant already do.
+    - **The zero-admin check:** only the bootstrap paths re-check "no active admin" (`NO_ADMIN`) under that lock:
+      `ADMIN_PASSWORD` at start (rule 19) and the setup page (rule 20). `makeAdmin()` keeps no such precondition: it
+      also backs the CLI's `make-admin` and the admin page's **Grant admin** (`routes/admin-pages.ts`, `grant-admin`),
+      which run while admins exist.
+    - **One transaction:** a bootstrap commits the `users` row, `password_credentials`, the first workspace,
+      `is_server_admin`, the burned setup token and the audit events together. The password is hashed first. Of two
+      bootstraps at once, exactly one wins; the other gets "An admin already exists" with nothing written.
+19. **Path A, `ADMIN_PASSWORD`, resolved before the server listens.**
+    - **At start**, before `listen()` and before a setup code is issued, while password sign-in is on and no active
+      admin exists: the server creates the password account `ADMIN_USERNAME` (default `admin`) as the admin, with
+      `must_change`.
+    - **Startup fails**, naming the variable and never its value, when the value breaks rule 14, or the username is
+      invalid or taken by an account that is not an admin, or `PASSWORD_SIGNIN=off`. On the trial, both variables are
+      ignored with a warning.
+    - **An admin already exists:** the variables are ignored and not checked, and the log says so.
+    - **The value** has no 72-hour life. It stops working at the first change, because `version` moves.
+    - **With `ADMIN_PAGE=off`**, Path A still makes the admin; the setup page does not exist.
+    - **Compose:**
+      - `.env` only fills `${…}` in a compose file, so both published services pass the variables through explicitly:
+        `compose.yaml` and `compose.pglite.yaml` gain `PASSWORD_SIGNIN: ${THOTH_PASSWORD_SIGNIN:-}`,
+        `ADMIN_USERNAME: ${THOTH_ADMIN_USERNAME:-}` and `ADMIN_PASSWORD: ${THOTH_ADMIN_PASSWORD:-}`.
+        `compose.external.yaml` passes everything in `server.env` already.
+      - An empty value counts as unset (`present()` in `config.ts`).
+    - **Afterwards:**
+      1. Delete the line from `.env` or `server.env`.
+      2. Run `docker compose up -d`, which recreates the container (`restart` keeps the old environment).
+      3. Check without printing the value:
+         `docker compose exec server sh -c '[ -z "${ADMIN_PASSWORD:-}" ] && echo "ADMIN_PASSWORD is not set" || echo "ADMIN_PASSWORD is still set"'`.
+    - **Docker and Podman:** with rule 4's browser-view check, the admin made this way signs in from the host browser
+      and from the desktop app on the host.
+20. **Path B, the setup code; never tokenless.** Without `ADMIN_PASSWORD` and while no admin exists, `/admin/setup`
+    always asks for the one-time setup code. It does so on every listener: loopback, LAN and proxy alike.
+    - **The code** is today's setup token: one use, one hour, replaced at every start, stored as its SHA-256 (ADR-0065
+      rule 4).
+    - **The page** is one form: the code, then one of:
+      - "Create a username and password" (display name, username, password twice), when password sign-in is on;
+      - "Sign in with <provider>" (a submit button per upstream provider);
+      - "Paste a token".
+    - **`POST /admin/setup`** checks the code first, under rule 18's lock for the password and token paths. For a
+      provider, the server starts the sign-in through `startPageSignIn()` with the setup token's ID in
+      `auth_requests.admin_setup_id`. So the code travels in server-side state, never in a URL.
+    - **The old routes go:** `GET /admin/setup/<token>` and `/admin/setup/<token>/sign-in` are removed. A code lives an
+      hour and an upgrade restarts the server, which issues a new one, so no old link outlives the change.
+    - **A wrong or used code** gets one answer, and counts toward per-IP admission (rule 11).
+    - **The page** follows rule 4 (plain HTTP only on the same machine) and needs the admin page (`ADMIN_PAGE`).
+    - **Serverless hosts** issue no code; there `create-user` and `make-admin`, or `ADMIN_PASSWORD`, are the way.
+21. **The start log.** One `warn` line replaces today's setup-link line:
+    - **No admin and no `ADMIN_PASSWORD`:**
+      `admin setup code (single use, 1 hour): <code>. Open <url>/admin/setup and enter it.`
+      - `<url>` is `PUBLIC_URL`, or `http://127.0.0.1:<PORT>`. With compose, the guide says to use `THOTH_PORT`.
+      - The guide finds the line with `docker compose logs server | grep "admin setup code"`.
+      - The code is in the message only, as the link is today.
+    - **Created from `ADMIN_PASSWORD`:**
+      `Created the admin account "<username>" from ADMIN_PASSWORD. Sign in to set its password, then remove ADMIN_PASSWORD from your env file and run "docker compose up -d".`
+    - **`ADMIN_PASSWORD` set but an admin exists:**
+      `ADMIN_PASSWORD is ignored: an admin exists. Remove it.`
+    - **Password sign-in off:** today's line, with the code.
 
 ### Where password accounts meet the rest
 
-22. **Adding Google, GitHub or OIDC later: separate accounts, no linking in this release (proposed, pending owner:
-    decision d).**
-    - An account is found by `(provider, subject)`, never by email (ADR-0014), and that stays: a first Google sign-in
-      makes a new account, even with the same email as a password account.
-    - The owner who set up `admin` by password and later adds Google can give the Google account admin from the admin
-      page. **Workspace ownership stays with the original password account's user ID:** granting admin moves no
-      workspace. The owner shares the workspaces with the new account, or keeps signing in by password for them.
-    - Linking a second sign-in method to one account is left for a later ADR.
-23. **Invite pages (ADR-0024)** list "Username and password" with the other providers.
-    - The form always shows "No account? Ask this server's admin for one", whether or not the typed username exists.
-    - A password user who signs in there, including through the must-change step, gets the existing join ticket and
-      nothing more. The ticket carries the credential version (rule 12).
-24. **The desktop app** finds the option in `capabilities.signIn.providers` and needs no change: its "Sign in" opens the
-    browser at `/auth/authorize?provider=password`, the user signs in on the server's page, and the loopback redirect
-    finishes as for any provider.
+22. **Adding Google, GitHub or OIDC later: separate accounts, no linking (decision D).**
+    - An account is found by `(provider, subject)`, never by email (ADR-0014), so a first Google sign-in makes a new
+      account.
+    - The owner can give that account admin from the admin page. **Workspace ownership stays with the original password
+      account's user ID**; the owner shares workspaces with the new account.
+    - Linking waits for a later ADR.
+23. **Invite pages (ADR-0024)** list "Username and password" wherever `brokerOrigin` serves the request (rule 3).
+    - The form always shows "No account? Ask this server's admin for one", whatever the typed username.
+    - A password user, including one who passes the change step, gets the existing join ticket and nothing more. The
+      ticket carries `credential_version` (rule 13).
+24. **The desktop app** needs no change.
+    - It opens `/auth/authorize?provider=password` at the origin the user typed, and finishes through its loopback
+      redirect (rule 12's completion path).
     - **A saved server keeps the provider list it fetched when it was added.** On a server upgraded from tokens only,
-      the user removes and re-adds the server to see "Sign in". The guide's upgrade notes say so.
-    - The app's own text can later present password sign-in differently; that is the Head of Development's call.
+      remove and re-add it to see "Sign in"; the guide's upgrade notes say so.
 
 ### Data
 
@@ -337,159 +407,166 @@ refuses `http://192.168.x.x` before it fetches anything (`crates/thoth-host/src/
       updated_at      timestamptz NOT NULL DEFAULT now(),
       updated_by      text REFERENCES users (id) ON DELETE SET NULL
     );
-    ALTER TABLE auth_requests ADD COLUMN IF NOT EXISTS password_attempts integer NOT NULL DEFAULT 0;
-    ALTER TABLE auth_requests ADD COLUMN IF NOT EXISTS password_user_id text REFERENCES users (id) ON DELETE CASCADE;
-    ALTER TABLE auth_requests ADD COLUMN IF NOT EXISTS password_version bigint;
-    ALTER TABLE auth_requests ADD COLUMN IF NOT EXISTS password_proof_until timestamptz;
-    ALTER TABLE auth_codes    ADD COLUMN IF NOT EXISTS credential_version bigint;
+    ALTER TABLE auth_requests  ADD COLUMN IF NOT EXISTS origin text;
+    ALTER TABLE auth_requests  ADD COLUMN IF NOT EXISTS password_attempts integer NOT NULL DEFAULT 0;
+    ALTER TABLE auth_requests  ADD COLUMN IF NOT EXISTS password_user_id text REFERENCES users (id) ON DELETE CASCADE;
+    ALTER TABLE auth_requests  ADD COLUMN IF NOT EXISTS password_version bigint;
+    ALTER TABLE auth_requests  ADD COLUMN IF NOT EXISTS password_proof_until timestamptz;
+    ALTER TABLE auth_codes     ADD COLUMN IF NOT EXISTS origin text;
+    ALTER TABLE auth_codes     ADD COLUMN IF NOT EXISTS credential_version bigint;
+    ALTER TABLE sessions       ADD COLUMN IF NOT EXISTS origin text;
     ALTER TABLE invite_tickets ADD COLUMN IF NOT EXISTS credential_version bigint;
     ```
 
-    - **No CHECK changes:** `identities`, `auth_requests`, `auth_codes` and `sessions` keep the provider as free text,
-      so `password` needs no change there.
-    - **Rate limits** use the existing table. No backfill.
-    - **Account deletion:** `removeAccountIn` keeps the `users` row as "Deleted account" when history still names it,
-      so `ON DELETE CASCADE` never fires. `password_credentials` is added to `ACCOUNT_ROWS` in `maintenance.ts` so a
-      deleted account's username and hash go too, and the username becomes free again.
-    - **Neon first:** the demo has password sign-in off, so the new table stays empty there. Migration 024 is still
-      applied to Neon (`scripts/prod-db.sh migrate`) before the server build that reads it is deployed, as
-      `docs/deploy/release.md` requires.
-    - **The migration test** lists migrations by name and count (`test-db/migrate.test.ts`: 23); it gains
-      `024_password_sign_in.sql` and 24.
+    - A `NULL` origin means `PUBLIC_URL`'s, which is every row written before this migration.
+    - `password_credentials` joins `ACCOUNT_ROWS` in `maintenance.ts`: a "Deleted account" row is kept, so its cascade
+      never fires.
+    - Rate limits use the existing table. No backfill.
+    - The migration test's list and count go to 24.
+    - It is applied to Neon first (`scripts/prod-db.sh migrate`), before the build that reads it, even though the demo
+      keeps password sign-in off.
 
 ### Fresh install and upgrade
 
-- **Fresh install from the published compose file**, no settings:
-  - the broker serves `password` to `http://127.0.0.1:<port>` only (rule 3);
-  - `/admin/setup` from this machine creates the admin with no code (rule 19);
-  - from anywhere else the page asks for the code in the log (rule 20);
-  - the desktop app on the same machine signs in at `http://127.0.0.1:<port>`.
-- **Fresh install with `ADMIN_PASSWORD`:** the admin exists before the first request; the first sign-in sets its
-  password.
-- **Upgrade with an admin:** nothing changes for anyone:
-  - no button until an admin creates a password account (rule 2);
-  - `ADMIN_PASSWORD` ignored with a warning.
-- **Upgrade without an admin, with users:** the log gives the code; there is no tokenless form (rule 19).
-- **Trial (`THOTH_PROFILE=trial`):** password sign-in off; `ADMIN_PASSWORD` ignored with a warning; the demo's admin is
-  unchanged.
-- **Order with PR #164:** both compose files on `main` still say `ADMIN_PAGE: ${THOTH_ADMIN_PAGE:-off}`. PR #164
-  changes that to on unless `THOTH_ADMIN_PAGE=off`, and the setup pages exist only with the admin page. So #164 lands
-  before the compose and guide part of this ADR, and this ADR's guide text assumes #164.
+- **Fresh install from the published compose file**, Docker or Podman, no settings:
+  1. Find the code: `docker compose logs server | grep "admin setup code"`.
+  2. Open `http://127.0.0.1:${THOTH_PORT}/admin/setup` in the host's browser, enter the code, and create the admin.
+  3. The desktop app on the same machine signs in at `http://127.0.0.1:${THOTH_PORT}`.
+
+  This works although the container sees a bridge address (rule 4).
+- **Fresh install with `ADMIN_PASSWORD`** (as `THOTH_ADMIN_PASSWORD` in `.env`): the admin exists before the first
+  request.
+- **Other devices** need `PUBLIC_URL` with HTTPS behind the documented proxy and `TRUST_PROXY=true`.
+- **Upgrade with an admin:** nothing changes for anyone. There is no button until an admin creates a password account
+  (rule 2), and `ADMIN_PASSWORD` is ignored with a warning.
+- **Upgrade without an admin:** the log gives a setup code, as today's link did. PR #164 already warns about that in the
+  CHANGELOG and the guide.
+- **Trial:** password sign-in off, `ADMIN_PASSWORD` ignored; the demo's admin is unchanged.
+- **Order:** this lands after PR #164, which turns `ADMIN_PAGE` on by default in the compose files, gives the setup
+  pages the admin page's transport rule, and counts page sign-in starts per IP.
 
 ## Consequences
 
-- Positive: a new self-hoster runs one compose file, opens `http://127.0.0.1:8080/admin/setup` on the same machine (or
-  types the code from the log), creates the admin, and signs in from the desktop app with a username and password. No
-  OAuth app, no token pasting.
-- Positive: no app release is needed; released desktop apps show the option once the saved server is re-added.
-- Positive: nothing is open to the network without a code: no window that restarts or replicas reopen.
-- Negative: the server now holds password hashes, which a backup contains too. scrypt makes them slow to guess; the
-  backup is already treated as holding everything (ADR-0065 rule 17).
-- Negative: other devices in a household need HTTPS (rule 4); plain-http LAN use stays tokens-only.
-- Negative: a stranger can delay one account's password sign-in for 15 minutes at a time (rule 10).
-- Negative: a same-host proxy that hides itself can make a fresh server's tokenless setup reachable from outside
-  (rule 19); the guide's snippets avoid it.
-- Follow-up, in this order, each its own pull request, after PR #164:
-  1. Migration 024, `password.ts` (rules, hash, verify, queue, admission), `ACCOUNT_ROWS`, the migration test, and the
-     scrypt benchmark.
-  2. The broker's `password` provider without `PUBLIC_URL`, the form, retries, the must-change step, and the version
-     checks in `redeemCode()` and the invite join.
-  3. The admin page: username, one-time temporary password, reset with the token notice, the stricter transport check
-     (also for the admin page itself); the CLI `create-user` and `reset-password`.
-  4. Rule 17's lock in every bootstrap path, `ADMIN_PASSWORD`, and the setup page's local form and code field.
-  5. `self-host.md` and `self-host.th.md` ("Your first sign-in", proxy snippets, recovery, removing `ADMIN_PASSWORD`),
-     CHANGELOG.
+- Positive: a new self-hoster runs one compose file, pastes the code from the log into the setup page on the same
+  machine, and signs in from the desktop app with a username and password. No OAuth app, no token pasting.
+- Positive: nothing on any listener makes an admin without the log's code or `ADMIN_PASSWORD`.
+- Positive: no app release is needed. A released desktop app shows the option once the saved server is re-added.
+- Negative: one more step on the first run (copy the code from the log), which `ADMIN_PASSWORD` skips.
+- Negative: the server holds password hashes, and backups do too. They are slow to guess, and a backup is already
+  treated as holding everything.
+- Negative: other household devices need HTTPS; plain-HTTP LAN use stays tokens-only.
+- Negative: a stranger can delay one account's password sign-in, 15 minutes at a time.
+- Follow-up, in this order, each its own pull request, after #164:
+  1. Migration 024, `password.ts` (rules, blocklist and its script, hash, verify, queue, admission), `ACCOUNT_ROWS`,
+     the migration test, and the scrypt benchmark.
+  2. `brokerOrigin` and the `password` provider without `PUBLIC_URL`: form, retries, change step, start-again,
+     per-request `form-action`, origin binding through the token endpoint, and the version checks in `redeemCode()`,
+     the invite join and the page hooks.
+  3. The admin page (username, one-time temporary password, reset for non-admins with the token notice, the transport
+     rule's `Origin` check on its own POSTs) and the CLI (`create-user --username`, `reset-password`, `list-admins`).
+  4. Rule 18's bootstrap check, `ADMIN_PASSWORD`, the setup page with the code field (old token routes removed), and
+     the start log.
+  5. The compose environment lines, `self-host.md` and `self-host.th.md` ("Your first sign-in", proxies,
+     `TRUST_PROXY`, recovery, removing `ADMIN_PASSWORD`), and the CHANGELOG.
 
 ## Test plan
 
 On PostgreSQL and on PGlite (`THOTH_TEST_DB=pglite`), test-first:
 
-- **Hashing (unit):**
-  - the format and parameters, with an explicit `maxmem` (a test that fails under the default);
-  - refusal of a wrong password, a changed salt or key, an unknown format and parameters over the cap;
-  - the dummy hash takes the same path;
-  - 2 hashes at once and 16 waiting, then 503 before any write;
-  - the NIST rules and the blocklist, with NFKC.
+- **Hashing and rules (unit):**
+  - format, parameters and explicit `maxmem` (a test that fails under the default);
+  - the cap on stored parameters;
+  - the dummy path;
+  - the queue: 2 running, 16 waiting, then 503 before any write;
+  - NFC;
+  - the blocklist matches whole passwords only (a list entry inside a longer password is accepted);
+  - context entries and their derivatives;
+  - the bundled file is sorted, NFC and within range.
 - **Admission:**
-  - per-IP and per-username limits reached and released, with no limit settings set;
-  - the same answer at the limit for a known, an unknown and a disabled username;
-  - concurrent attempts never pass the limit (parallel requests on PostgreSQL);
+  - limits reached and released with no limit settings;
+  - the same answer at the limit for known, unknown and disabled names;
+  - parallel attempts never pass a limit (PostgreSQL);
   - form starts limited;
-  - `signin.failed` rows bounded during a flood;
+  - `signin.failed` bounded during a flood;
   - `X-Real-IP` ignored without `TRUST_PROXY`.
-- **Sign-in:**
-  - desktop and web clients get a code through `provider=password`, with PKCE, state, `iss` and the binding cookie
-    checked;
-  - with no `PUBLIC_URL`, served on a loopback `Host` only, with `iss` from that `Host`, and no `capabilities.signIn`
-    on another `Host`;
-  - retries keep the state until the 5th wrong attempt;
-  - the same refusal for a wrong username, a wrong password, an expired temporary password and a disabled account;
-  - transport: plain http to a LAN `Host` refused on every password route, including both setup paths, even with an
-    https `PUBLIC_URL`; loopback and proxied HTTPS accepted;
-  - a form from another origin refused;
-  - no password, hash or unknown username in any audit row or log line.
-- **Must-change and versions:**
-  - the change step expires after 5 minutes;
-  - the temporary password is refused as the new one;
-  - a reset during the change step makes it fail;
-  - a code issued before a reset is refused by `redeemCode()`;
-  - a join ticket issued before a reset is refused;
-  - two change steps at once: one wins.
-- **Config:**
-  - `PASSWORD_SIGNIN` on by default, `off` honored, always off with `THOTH_PROFILE=trial`;
-  - `password` listed only with a password account or no admin;
-  - `ADMIN_PASSWORD` startup failures (weak value, bad or taken username, password sign-in off), each naming the
-    variable and never the value.
+- **Origin (rule 3):**
+  - without `PUBLIC_URL`, capabilities and `/auth/*` answer the same way for each `Host`: present at
+    `127.0.0.1:<port>`, `[::1]:<port>` and `localhost:<port>`; absent at a LAN address, at `127.0.0.2`, with userinfo,
+    and with `TRUST_PROXY` on;
+  - `iss` equals the canonical origin;
+  - a code made at `localhost` refused at `/auth/token` on `127.0.0.1`, and the same for refresh;
+  - invite pages served at a loopback origin only;
+  - share links unchanged.
+- **Transport (rule 4):**
+  - a POST with a loopback `Host` but a non-loopback or missing `Origin` refused, on every password route;
+  - a LAN `Host` refused, even with an https `PUBLIC_URL` and no `TRUST_PROXY`;
+  - proxied HTTPS accepted;
+  - a loopback `Host` from a non-loopback peer accepted (the bridge case).
+- **Flow (rule 12):**
+  - the 5th failure consumes the request, and parallel wrong attempts consume it exactly once;
+  - a request expired or consumed during hashing makes the success refuse;
+  - the proof expires at the earliest of its three bounds;
+  - an expired temporary password is refused on the change page too;
+  - start-again carries the client's parameters, and the app's listener receives the code;
+  - the CSP names exactly the redirect URI's origin.
+- **Versions (rule 13),** each a named race between two PostgreSQL connections, with a barrier:
+  - "reset races code redemption";
+  - "reset races invite join";
+  - "reset races admin session creation";
+  - "reset races the change step";
+  - "two change steps at once".
+
+  In each, the later step refuses or the reset ends what the earlier one made.
 - **First admin:**
-  - `ADMIN_PASSWORD` creates the admin once before `listen()`, is ignored when an admin exists, and stops working after
-    the first change;
-  - the tokenless form only for a local request with no forwarding header on a server with no accounts;
-  - the code accepted from the field and the link;
-  - the race: two server processes against one PostgreSQL database, each running a different bootstrap path at once
-    (env and code, code and code, local form and `make-admin`), make exactly one admin and no orphan account;
+  - `ADMIN_PASSWORD` creates the admin before `listen()`, fails startup for each bad case without printing the value,
+    and is ignored when an admin exists;
+  - the setup page always asks for the code, on loopback too;
+  - the code's provider path stores the setup ID server-side, and no URL carries it;
+  - the old token routes answer 404;
+  - two server processes on one PostgreSQL database bootstrap at once (env and code, code and code) and make one admin
+    with no orphan account;
+  - **Grant admin** and `make-admin` still work while admins exist (rule 18);
   - the start log names the right path.
 - **Admin page and CLI:**
-  - a created user's temporary password appears once, with `no-store`, never in `admin_sessions.flash` or a log;
-  - reset ends sessions, shows the token notice and is audited;
+  - the temporary password appears once, with `no-store`, never in `flash` or a log;
   - an admin's password cannot be reset from the page;
-  - the CLI writes the file before committing, and commits nothing when the file cannot be written;
-  - the last-admin rules still hold.
-- **Deletion:** deleting an account kept as "Deleted account" removes its `password_credentials` row.
-- **Migration:** an upgrade from a populated 023 database (accounts, workspaces, sessions, codes, invite tickets) on
-  both engines; the migration test's list and count.
-- **Invite pages:** a password user joins through an invite link, including after the change step; the "ask your admin"
-  text is the same for any username.
-- **Real browser:** the e2e suite's browser runs the form, a wrong-password retry, the change step and the CSP
-  (`form-action 'self'` on password pages only).
-- **Images and compose:** on a built image, `compose.yaml` and `compose.pglite.yaml` from their documented defaults,
-  and `compose.external.yaml` with `server.env.example`:
-  - first start, the setup log line, setup from the host (and the code when the engine shows the bridge address);
-  - desktop-style sign-in through the loopback redirect (the e2e harness's fake client);
-  - a run with `THOTH_PROFILE=trial`;
-  - which of Docker and Podman show a host request as loopback.
-- **Released app:** a released desktop build against an upgraded server that used to be token-only: the old saved
-  entry shows tokens only, and a re-added entry shows "Sign in".
+  - `reset-password --username` and `list-admins` print no email;
+  - the CLI commits nothing when the file cannot be written.
+- **Deletion:** an account kept as "Deleted account" loses its `password_credentials` row.
+- **Migration:** an upgrade from a populated 023 database on both engines; the list and count in the migration test.
+- **Invite pages:** a password user joins, including after the change step; the "ask your admin" text never depends
+  on the typed username.
+- **Real browser:** the e2e suite's Chromium runs the form, a wrong-password retry, the change step, start-again and
+  the completion redirect to a loopback listener on another port, which proves `form-action`.
+- **Acceptance on images:** the published `compose.yaml` and `compose.pglite.yaml` from their documented defaults, on
+  **Docker and on Podman**, plus `compose.external.yaml` with `server.env.example`, and a `THOTH_PROFILE=trial` run.
+  Each run checks:
+  - the setup code from the log;
+  - setup from the host's browser;
+  - `ADMIN_PASSWORD` sign-in;
+  - **a released desktop build signing in** at `http://127.0.0.1:${THOTH_PORT}`;
+  - the blocklist file present in the image;
+  - the environment variables passed through by both compose files.
+- **Released app:** against an upgraded server that used to be token-only, the old saved entry shows tokens only, and a
+  re-added entry shows "Sign in".
 
 ## Alternatives considered
 
-- **A separate password endpoint for the desktop app** (no broker). Needs an app release and a second code path for
-  every server page; the provider shape needs neither.
-- **Open self sign-up with a password.** Anyone who finds the server gets an account; this server has no email
-  verification or abuse handling for that. Admin-created accounts only.
-- **Linking accounts by email.** Rejected in ADR-0014: an upstream provider may not verify the email, and an admin can
-  type any email into a password account, so linking by email would hand accounts over.
-- **A tokenless setup window open to the network** (revision 1: 15 minutes after start). The first visitor can own the
-  server, including an upgraded server full of other people's notes. Every restart, deploy or replica reopens it.
-  Dropped for rules 19 and 20.
-- **A loopback `PUBLIC_URL` default in compose** (revision 1). Breaks share and invite links on deployments that
-  relied on the request's host. Dropped for rule 3.
-- **OWASP's 12-character minimum.** Fine with a second factor; password is the only factor here, so NIST's 15 applies.
-- **argon2id.** Better against GPUs, but needs a native dependency; scrypt is built into Node and the hash format leaves
-  room to change later.
+- **A separate password endpoint for the desktop app.** It would need an app release and a second code path for every
+  server page.
+- **Open self sign-up.** There is no email verification or abuse handling for it.
+- **Linking accounts by email.** Rejected in ADR-0014.
+- **Tokenless setup** (revision 1: 15 minutes after start; revision 2: loopback on an empty server). Rejected by the
+  owner (decision A). The server cannot tell its operator from a stranger arriving through a same-host proxy.
+- **A socket-address transport check** (revision 2). It refuses the operator behind a Docker or Podman bridge, while
+  the `Origin` rule already stops a remote browser.
+- **A loopback `PUBLIC_URL` default in compose** (revision 1). It breaks share and invite links on deployments that
+  used the request's host.
+- **OWASP's 12-character minimum.** Password is the only factor here, so NIST's 15 applies.
+- **argon2id.** It needs a native dependency; the hash format leaves room to change later.
 
 ## Open questions
 
-- The four **proposed, pending owner** choices: (a) rule 19, (b) rule 4, (c) rule 9, (d) rule 22.
 - **Changing a username.** Not in this ADR; an admin can create a new account instead.
-- **Desktop text.** Whether the app should show password sign-in differently from the provider buttons (Head of
-  Development's call; works unchanged).
+- **Desktop text.** Whether the app should present password sign-in differently (the Head of Development's call; it
+  works unchanged).
