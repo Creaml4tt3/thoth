@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, starClass, starRadius, toScreen, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 import { en } from "../src/strings/en.ts";
 import { th as thai } from "../src/strings/th.ts";
@@ -295,9 +295,9 @@ describe("ellipsize without Intl.Segmenter", () => {
   });
 });
 
-/** A 2D context that draws nothing and records what a frame asks for: fills, ring strokes, and text with its place. */
+/** A 2D context that draws nothing and records what a frame asks for: fills, ring strokes (0.7 px, by colour), and text with its place. */
 function counter() {
-  const out = { fills: 0, dottedRim: [] as string[], texts: [] as { text: string; x: number; y: number; font: string }[], points: [] as [number, number][] };
+  const out = { fills: 0, ringStrokes: [] as string[], dashes: [] as string[], texts: [] as { text: string; x: number; y: number; font: string }[], points: [] as [number, number][] };
   let dash: number[] = [];
   const noop = () => undefined;
   const t: Record<string | symbol, unknown> = {};
@@ -306,8 +306,8 @@ function counter() {
       if (k in t) return t[k];
       if (k === "fill") return () => void out.fills++;
       if (k === "lineTo") return (x: number, y: number) => void out.points.push([x, y]);
-      if (k === "setLineDash") return (d: number[]) => void (dash = d);
-      if (k === "stroke") return () => void (dash.join() === "1,5" && out.dottedRim.push(String(t.strokeStyle)));
+      if (k === "setLineDash") return (d: number[]) => void ((dash = d), out.dashes.push(d.join()));
+      if (k === "stroke") return () => void (dash.length === 0 && t.lineWidth === 0.7 && out.ringStrokes.push(String(t.strokeStyle)));
       if (k === "fillText") return (text: string, x: number, y: number) => void out.texts.push({ text, x, y, font: String(t.font) });
       if (k === "measureText") return (text: string) => ({ width: 7 * text.length });
       if (k === "createRadialGradient" || k === "createLinearGradient") return () => ({ addColorStop: noop });
@@ -366,7 +366,7 @@ describe("paint costs and placement", () => {
       const { ctx, out } = counter();
       const pointer = { x: f.w / 2 + (week.radius + dr) * cam.s, y: f.h / 2 };
       paintSky(ctx, scene, cam, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now, time: 0, pointer }, words2);
-      return { brighter: out.dottedRim.filter((c) => c === th.rim).length, asks: ringAt(layout, cam, f, pointer.x, pointer.y) };
+      return { brighter: out.ringStrokes.filter((c) => c === th.rim).length, asks: ringAt(layout, cam, f, pointer.x, pointer.y) };
     };
     expect(lit(0)).toEqual({ brighter: 1, asks: layout.rings.indexOf(week) });
     // About 330 units off the ring: its light would fall to a fifth, but no frame is asked there, so it is not lit at all.
@@ -724,5 +724,22 @@ describe("the Moon's lunar days", () => {
     paintSky(rec.ctx, skyScene({ ...skyLayout([], [], 0), stars: [] }, [], [], null, new Map()), { x: 0, y: 0, s: f.fit }, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: new2000 + 8.5 * 864e5 }, words);
     expect(rec.texts.join("")).toContain("Moon · day 9");
     expect(rec.texts.join("")).not.toContain("%");
+  });
+});
+
+describe("graduated time rings", () => {
+  it("ticks a ring by its unit: days of a week, days of a month, weeks of a quarter, months of a year", () => {
+    expect((["today", "week", "month", "quarter", "year", "older"] as const).map(ringTicks)).toEqual([0, 7, 30, 13, 12, 0]);
+  });
+  it("draws the rings solid at the whole-Sky zoom, never dotted", () => {
+    const DAY = 86_400_000;
+    const now = 400 * DAY;
+    const pages = Array.from({ length: 40 }, (_, i) => ({ path: `F/${i}.md`, title: `${i}`, tags: [], excerpt: "", modifiedMs: now - i * 10 * DAY }));
+    const layout = skyLayout(pages, [], now);
+    const f: SkyFrame = { w: 1200, h: 800, fit: 0.05 };
+    const { ctx, out } = counter();
+    paintSky(ctx, skyScene(layout, [], [], null, new Map()), { x: 0, y: 0, s: f.fit }, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now, time: 0 }, words);
+    expect(out.dashes).not.toContain("1,5");
+    expect(out.ringStrokes.length).toBeGreaterThan(0);
   });
 });

@@ -883,6 +883,8 @@ const bez = (a: { x: number; y: number }, c: { x: number; y: number }, b: { x: n
 });
 /** How close the pointer is to a ring, 0 to 1, in world units; the brightening falls off over about a ring's spacing. */
 const nearRing = (pr: number, rr: number) => (pr > 0 ? Math.exp(-(((pr - rr) / 260) ** 2)) : 0);
+/** A time ring's graduation: days of a week, days of a month, weeks of a quarter, months of a year; none on the others. */
+export const ringTicks = (key: SkyRingKey): number => ({ today: 0, week: 7, month: 30, quarter: 13, year: 12, older: 0 })[key];
 /** The ring the pointer is on (an index into the layout's rings), or -1: SkyView asks for a frame only when it changes. */
 export function ringAt(layout: SkyLayout, cam: SkyCamera, f: SkyFrame, px: number, py: number): number {
   if (1 - smooth(0.6, 1, cam.s) < 0.01) return -1;
@@ -1031,19 +1033,57 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     ctx.globalCompositeOperation = "source-over";
   }
 
-  // Time rings, dotted; the one under the pointer, or the one the intro's light is passing, brightens.
+  // Time rings: solid hairlines graduated inward in their unit, each broken where its name is lettered; the one under
+  // the pointer, or the one the intro's light is passing, brightens, and its ticks near the pointer most of all.
   const rings = scene.layout.rings;
   const ringsA = 1 - smooth(0.6, 1, s);
   const passing = (rr: number) => (g < 1 ? Math.exp(-(((wave - rr) / 500) ** 2)) * 1.4 : 0);
+  // Where each ring's name goes (its middle and half its angle) and how strongly: worked out before the rings are
+  // stroked, so a ring leaves a gap for it; lettered after the stars.
+  const ringNames: ({ mid: number; half: number; a: number; ink: boolean } | null)[] = [];
+  const ringFs = Math.round(clamp(11 * Math.sqrt(s / fit), 11, 14));
   if (ringsA > 0.01) {
-    ctx.lineWidth = 1;
-    ctx.setLineDash([1, 5]);
+    ctx.font = font(500, ringFs);
+    for (const [i, ring] of rings.entries()) {
+      ringNames.push(null);
+      if (ring.key === "today") continue;
+      const rr = ring.radius * s;
+      const half = widthOf(ctx, w.rings[ring.key]) / 2 / rr;
+      const fits = smooth(0.9, 0.6, (2 * half * rr) / (0.16 * rr));
+      // On or off near the pointer: a half-faded name is unreadable.
+      const close = i === litRing ? 1 : 0;
+      const a = Math.min(1, Math.max(fits, passing(ring.radius), close));
+      if (a < 0.02) continue;
+      const mid = close > fits && st.pointer ? ringLabelAt(scene, i, rr, Math.atan2(st.pointer.y - cy, st.pointer.x - cx), half, ringFs, X, Y, cx, cy, W, H) : -Math.PI / 2;
+      ringNames[i] = { mid, half, a, ink: close > fits };
+    }
+  }
+  /** A ring's path: its circle less the gap under its name, and its ticks (all, or those within `near` of angle `at`). */
+  const ringPath = (i: number, rr: number, ticks: number, circle: boolean, at = 0, near = Infinity) => {
+    const nm = ringNames[i];
+    const pad = 6 / rr;
+    const [g0, g1] = nm && nm.a > 0.3 ? [nm.mid - nm.half - pad, nm.mid + nm.half + pad] : [0, 0];
+    const inGap = (a: number) => g1 > g0 && Math.abs(((a - (g0 + g1) / 2 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) < (g1 - g0) / 2;
+    if (circle) {
+      ctx.moveTo(cx + Math.cos(g1) * rr, cy + Math.sin(g1) * rr);
+      ctx.arc(cx, cy, rr, g1, g1 > g0 ? g0 + 2 * Math.PI : g1 + 2 * Math.PI);
+    }
+    for (let k = 0; k < ticks; k++) {
+      const a = -Math.PI / 2 + (k * 2 * Math.PI) / ticks;
+      if (inGap(a) || Math.abs(((a - at + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) > near) continue;
+      const len = k % 5 === 0 ? 5 : 2.5;
+      ctx.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+      ctx.lineTo(cx + Math.cos(a) * (rr - len), cy + Math.sin(a) * (rr - len));
+    }
+  };
+  if (ringsA > 0.01) {
+    ctx.lineWidth = 0.7;
     ctx.strokeStyle = th.rimSoft;
     ctx.globalAlpha = ringsA * (g < 1 ? ph(0.35, 0.8) : 1);
-    for (const ring of rings) {
+    for (const [i, ring] of rings.entries()) {
       if (ring.key === "today" || ring.key === "older" || ring.radius > wave) continue;
       ctx.beginPath();
-      ctx.arc(cx, cy, ring.radius * s, 0, 7);
+      ringPath(i, ring.radius * s, ringTicks(ring.key), true);
       ctx.stroke();
     }
     ctx.strokeStyle = th.rim;
@@ -1051,12 +1091,19 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       if (ring.key === "today") continue;
       const k = Math.max(i === litRing ? 1 : 0, passing(ring.radius)) * 0.8;
       if (k < 0.02) continue;
+      ctx.lineWidth = 0.7;
       ctx.globalAlpha = Math.min(1, ringsA * k);
       ctx.beginPath();
-      ctx.arc(cx, cy, ring.radius * s, 0, 7);
+      ringPath(i, ring.radius * s, ringTicks(ring.key), true);
       ctx.stroke();
+      if (i === litRing && st.pointer) {
+        ctx.lineWidth = 0.9;
+        ctx.globalAlpha = ringsA;
+        ctx.beginPath();
+        ringPath(i, ring.radius * s, ringTicks(ring.key), false, Math.atan2(st.pointer.y - cy, st.pointer.x - cx), (20 * Math.PI) / 180);
+        ctx.stroke();
+      }
     }
-    ctx.setLineDash([]);
     ctx.globalAlpha = 1;
   }
 
@@ -1078,6 +1125,19 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       if (sweep >= 1) (ctx.arc(cx, cy, r1, 0, 2 * Math.PI), ctx.moveTo(cx + r0, cy), ctx.arc(cx, cy, r0, 2 * Math.PI, 0, true));
       else (ctx.arc(cx, cy, r1, top, end), ctx.arc(cx, cy, r0, end, top, true));
       ctx.fill();
+      // Each rule engraved: a darker line 1 px down and right under it, a faint highlight 1 px up and left over it.
+      const engrave = (dx: number, col: string, lw: number) => {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = lw;
+        for (const rr of [r0, r1]) {
+          ctx.beginPath();
+          if (sweep >= 1) ctx.arc(cx + dx, cy + dx, rr, 0, 2 * Math.PI);
+          else ctx.arc(cx + dx, cy + dx, rr, top, end);
+          ctx.stroke();
+        }
+      };
+      engrave(1, th.night ? "rgba(0,0,0,.35)" : "rgba(61,56,48,.18)", 1);
+      engrave(-1, th.night ? "rgba(255,255,255,.08)" : "rgba(255,255,255,.5)", 0.5);
       ctx.strokeStyle = th.rim;
       ctx.globalAlpha = 0.7;
       ctx.lineWidth = 1.2;
@@ -1535,20 +1595,13 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   // Ring names along each ring in the free arc at the top (or beside the pointer on the ring it is on), then Today and
   // the phase round the Moon.
   if (ringsA > 0.01) {
-    const fs = Math.round(clamp(11 * Math.sqrt(s / fit), 11, 14));
-    ctx.font = font(500, fs);
+    ctx.font = font(500, ringFs);
     for (const [i, ring] of rings.entries()) {
-      if (ring.key === "today") continue;
-      const rr = ring.radius * s;
-      const fits = smooth(0.9, 0.6, widthOf(ctx, w.rings[ring.key]) / (0.16 * rr));
-      // On or off near the pointer: a half-faded name is unreadable.
-      const close = i === litRing ? 1 : 0;
-      const a = Math.min(1, Math.max(fits, passing(ring.radius), close));
-      if (a < 0.02) continue;
-      ctx.globalAlpha = ringsA * a;
-      ctx.fillStyle = close > fits ? th.ink : th.muted;
-      const mid = close > fits && st.pointer ? ringLabelAt(scene, i, rr, Math.atan2(st.pointer.y - cy, st.pointer.x - cx), widthOf(ctx, w.rings[ring.key]) / 2 / rr, fs, X, Y, cx, cy, W, H) : -Math.PI / 2;
-      arcText(ctx, w.rings[ring.key], cx, cy, rr + (ring.key === "older" ? 0 : -5), mid, 0.2, th.halo);
+      const nm = ringNames[i];
+      if (!nm || ring.key === "today") continue;
+      ctx.globalAlpha = ringsA * nm.a;
+      ctx.fillStyle = nm.ink ? th.ink : th.muted;
+      arcText(ctx, w.rings[ring.key], cx, cy, ring.radius * s + (ring.key === "older" ? 0 : -5), nm.mid, 0.2, th.halo);
     }
     ctx.globalAlpha = 1;
   }
