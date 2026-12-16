@@ -9,6 +9,7 @@ import { canFormat, formatSelection } from "./format.ts";
 import { createEditorExtensions } from "./extensions.ts";
 import type { EditorContext } from "./context.ts";
 import { docPosition, markdownOffset, type Caret } from "./caret.ts";
+import { taskChecks } from "@thoth/content";
 
 export interface PageEditorHandle extends EditorBridge {
   focus(): void;
@@ -19,7 +20,8 @@ export interface PageEditorHandle extends EditorBridge {
   /** Focuses the line under the first heading that reads `heading` (an empty one when there is none); false when no heading does. */
   focusUnder?(heading: string): boolean;
   /** Puts the caret at `offset` in `markdown()`'s text, scrolls it into view and takes focus. */
-  revealAt?(offset: number): void;
+  /** Puts the caret on the task whose check is at `offset`, in view; false when this editor cannot place it exactly. */
+  revealAt?(offset: number): boolean;
   /** Blocks mode only: text is selected that can be styled. */
   canFormat?(): boolean;
   /** Blocks mode only: styles the selection (the command palette). */
@@ -138,11 +140,18 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         if (focus) editor.view.focus();
       },
       revealAt(offset) {
-        if (!editor) return;
+        if (!editor) return false;
         const { doc } = editor.state;
-        const at = docPosition(doc, offset, markdown(), frontmatter.current);
-        editor.view.dispatch(editor.state.tr.setSelection(Selection.near(doc.resolve(at))).scrollIntoView());
+        // By the task's place among the page's checkboxes: offsets mapped through Blocks' own Markdown drift where it
+        // writes a block differently (`*` bullets as `-`). When Blocks does not hold them all as task items, it cannot say.
+        const checks = taskChecks(markdown());
+        const items: number[] = [];
+        doc.descendants((node, pos) => void (node.type.name === "taskItem" && items.push(pos)));
+        const at = checks.indexOf(offset);
+        if (at < 0 || items.length !== checks.length) return false;
+        editor.view.dispatch(editor.state.tr.setSelection(Selection.near(doc.resolve(items[at]! + 2))).scrollIntoView());
         editor.view.focus();
+        return true;
       },
       focusUnder(heading) {
         if (!editor) return false;

@@ -81,6 +81,34 @@ describe("a caret request at an offset", () => {
     });
   }
 
+  // Blocks writes `*` bullets as `-`; the third task of such a list, and a task in a callout, were where every row landed.
+  const STARS = "# Plan\n\n* [ ] First\n* [ ] Second\n* [ ] Third\n\n> [!note]\n> - [ ] Before\n> - [ ] In the callout\n\n- [ ] After\n";
+  for (const task of ["First", "Second", "In the callout"]) {
+    it(`blocks: "${task}" opens on that task, whatever Blocks writes differently`, async () => {
+      await seed(root, { "thoth.md": STARS });
+      requestCaretAt("thoth.md", STARS.indexOf(`[ ] ${task}`) + 1);
+      const app = await openApp(root, { autosaveMs: 0 });
+      const box = await editorBox();
+      await waitFor(() => expect(caretItem()).toContain(task));
+      for (const other of ["First", "Second", "Third", "Before", "In the callout", "After"].filter((t) => t !== task)) expect(caretItem()).not.toContain(other);
+      await waitFor(() => expect(document.querySelector("[data-editor-mode]")?.contains(document.activeElement)).toBe(true));
+      expect(box).toBeTruthy();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(await app.read("thoth.md")).toBe(STARS);
+    });
+  }
+
+  it("blocks: an offset that is not a checkbox (the page changed since the list) opens in Plain, at that exact place", async () => {
+    const MOVED = "# Plan\n\n- [ ] First\n\nA line that was a task\n";
+    await seed(root, { "thoth.md": MOVED });
+    requestCaretAt("thoth.md", MOVED.indexOf("was a task"));
+    const app = await openApp(root, { autosaveMs: 0 });
+    await waitFor(() => expect(document.querySelector("[data-editor-mode]")?.getAttribute("data-editor-mode")).toBe("plain"));
+    await waitFor(() => expect(caretItem()).toBe("A line that was a task"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await app.read("thoth.md")).toBe(MOVED);
+  });
+
   it("is taken once, and a heading request still reads as one", () => {
     requestCaretAt("p.md", 12);
     expect(takeCaretRequest("p.md")).toEqual({ offset: 12 });

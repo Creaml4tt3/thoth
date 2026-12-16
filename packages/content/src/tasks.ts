@@ -73,6 +73,23 @@ export function parseTasks(source: string, parsed?: { tree: Root; bodyOffset: nu
   return tasks;
 }
 
+/** The check offsets of every checkbox list item of `source`, empty ones too, in order: the editor's task items, one for one. */
+export function taskChecks(source: string): number[] {
+  if (!ANY_TASK.test(source)) return [];
+  const base = parseFrontmatter(source).split.bodyOffset;
+  const checks: number[] = [];
+  const walk = (node: Nodes) => {
+    if (node.type === "listItem" && typeof node.checked === "boolean" && node.position?.start.offset !== undefined) {
+      BOX.lastIndex = node.position.start.offset + base;
+      const box = BOX.exec(source);
+      if (box) checks.push(box.index + box[0].length - 2);
+    }
+    if ("children" in node) for (const child of node.children) walk(child);
+  };
+  walk(parseMarkdownTree(source.slice(base)));
+  return checks;
+}
+
 function readTask(source: string, base: number, item: Extract<Nodes, { type: "listItem" }>, linesBefore: number, heading: string | null): ParsedTask | null {
   BOX.lastIndex = item.position!.start.offset! + base;
   const box = BOX.exec(source);

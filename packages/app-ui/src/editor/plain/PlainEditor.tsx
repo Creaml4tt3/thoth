@@ -146,9 +146,10 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         },
         revealAt(offset) {
           const current = view.current;
-          if (!current) return;
+          if (!current) return false;
           handle.restore({ anchor: offset, head: offset }, true);
           current.dispatch({ effects: EditorView.scrollIntoView(current.state.selection.main.head, { y: "center" }) });
+          return true;
         },
         focusUnder(heading) {
           const current = view.current;

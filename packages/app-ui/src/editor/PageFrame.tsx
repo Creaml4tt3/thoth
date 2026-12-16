@@ -247,6 +247,8 @@ function PageFrameReady(props: PageFrameProps) {
   const [mode, setMode] = useState<EditorMode>(() => (pageEditorMode(modeKey.space, modeKey.page) === "plain" && plainEditorNow() ? "plain" : "blocks"));
   /** The text carried from the editor being replaced into the one being mounted, unsaved edits included, and its caret. */
   const carried = useRef<{ text: string; caret: Caret } | null>(null);
+  /** A task offset Blocks could not place: revealed by the Plain editor the page switches to. */
+  const revealAfterSwitch = useRef<number | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const lookup = useRef<LinkLookup>(EMPTY_LOOKUP);
   const suggester = useRef<LinkSuggester>(EMPTY_SUGGESTER);
@@ -357,7 +359,12 @@ function PageFrameReady(props: PageFrameProps) {
     const request = takeCaretRequest(modeKey.page);
     if (request === null) return;
     if ("heading" in request) handle.current?.focusUnder?.(request.heading);
-    else handle.current?.revealAt?.(request.offset);
+    // Blocks could not place it exactly: Plain shows the page's own Markdown, where the offset is exact.
+    else if (handle.current?.revealAt?.(request.offset) === false) {
+      revealAfterSwitch.current = request.offset;
+      switchMode("plain");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page and phase; switchMode is read as it is then
   }, [state.phase, modeKey.page]);
 
   // "Saved" is spoken only after a failure or a save the person asked for (Mod+S, Retry), never after an autosave.
@@ -406,6 +413,9 @@ function PageFrameReady(props: PageFrameProps) {
     handle.current.setEditable(canType(session?.getState() ?? state));
     handle.current.restore(from.caret, false);
     handle.current.focus();
+    const reveal = revealAfterSwitch.current;
+    revealAfterSwitch.current = null;
+    if (reveal !== null) handle.current.revealAt?.(reveal);
     // Only a mode change carries text; `state` is read at that moment.
   }, [mode]);
 
