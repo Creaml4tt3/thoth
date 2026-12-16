@@ -201,10 +201,12 @@ const via = (options: ActorOptions) => (options.actorId === undefined ? "cli" : 
 /**
  * Locks every admin row, in id order, and returns the admins that can still sign in (not disabled). Removing, disabling
  * and deleting an admin all start here: a concurrent one waits, then counts what this one left, so the last usable admin
- * always stays.
+ * always stays. FOR NO KEY UPDATE, not FOR UPDATE: it serializes these paths the same, but leaves alone the key lock a
+ * foreign key check takes, so an admin's own workspace writes (deleted_by, created_by, ...) never wait on an admin's
+ * reset (review round 4). A deletion takes its target FOR UPDATE after this.
  */
 export async function lockAdmins(tx: Queryable): Promise<string[]> {
-  return (await tx.query<{ id: string; active: boolean }>("SELECT id, disabled_at IS NULL AS active FROM users WHERE is_server_admin ORDER BY id FOR UPDATE")).rows.filter((r) => r.active).map((r) => r.id);
+  return (await tx.query<{ id: string; active: boolean }>("SELECT id, disabled_at IS NULL AS active FROM users WHERE is_server_admin ORDER BY id FOR NO KEY UPDATE")).rows.filter((r) => r.active).map((r) => r.id);
 }
 
 /** True when `userId` is one of `active` and the only one: removing, disabling or deleting it would leave no admin. */

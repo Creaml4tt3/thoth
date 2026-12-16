@@ -186,26 +186,29 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
     expect(deadlockRetries.count, "deadlock retries").toBe(0);
   });
 
-  it.runIf(pg)("an admin owner soft-deletes a workspace while resetting a joiner who is joining it: no deadlock, no retry; all three finish (review round 4, item 1)", async () => {
-    const ada = await env.user("Admin owner R4");
+  /**
+   * Review round 4, item 1: an admin owner's workspace write (`write`, which locks the workspace and names the admin in a
+   * foreign key) while the admin resets a joiner who is joining that workspace. Ada's row held: the reset queues on it
+   * first, then the write, then the join (Jo's row, then the workspace). The old order closed a circle: the reset held Ada
+   * and waited for Jo, the join held Jo and waited for the workspace, the write held the workspace and waited for Ada.
+   */
+  async function adminWriteDuringReset(tag: string, write: (ada: Awaited<ReturnType<TestEnv["user"]>>, workspace: string) => Promise<number>) {
+    const ada = await env.user(`Admin owner ${tag}`);
     await env.db.query("UPDATE users SET is_server_admin = true WHERE id = $1", [ada.userId]);
-    const shared = await env.workspace("Shared R4", { members: { [ada.userId]: "owner" } });
-    const jo = await passwordUser(env, "joan");
+    const shared = await env.workspace(`Shared ${tag}`, { members: { [ada.userId]: "owner" } });
+    const jo = await passwordUser(env, `joan${tag}`);
     const { flow } = await inviteFlow(ada, shared);
-    const { ticket, csrf } = await toJoinForm(flow, "joan", GOOD);
+    const { ticket, csrf } = await toJoinForm(flow, `joan${tag}`, GOOD);
     deadlockRetries.count = 0;
-    // Ada's row held: the reset queues on it first, then the soft-delete (by Ada), then the join (Jo's row, then the
-    // workspace). The old order closed a circle: reset holds Ada and waits for Jo, the join holds Jo and waits for the
-    // workspace, the soft-delete holds the workspace and waits for Ada through workspaces.deleted_by.
     const held = await holdRow(env, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [ada.userId]);
     let reset: Promise<unknown> | undefined;
-    let removed: Promise<number> | undefined;
+    let written: Promise<number> | undefined;
     let joined: Promise<number> | undefined;
     let joinDone = false;
     try {
       reset = resetPassword(env.server.deps.db, { userId: jo.userId, actorId: ada.userId, allowAdmin: false }).then((r) => r, (error: unknown) => (error as Error).message);
       await waitForLockWaiters(env, 1);
-      removed = env.api(ada, "DELETE", `/workspaces/${shared}`).then((r) => r.status);
+      written = write(ada, shared);
       await waitForLockWaiters(env, 2);
       joined = join(ticket, csrf).then((r) => ((joinDone = true), r.status));
       // With the fixed order the join waits for nothing.
@@ -213,8 +216,17 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
     } finally {
       await held.release();
     }
-    // The join commits first, then the reset (Jo's row), then the soft-delete (Ada's row).
-    expect({ reset: await reset, removed: await removed, joined: await joined, retries: deadlockRetries.count }).toMatchObject({ reset: { ok: true, userId: jo.userId }, removed: 204, joined: 200, retries: 0 });
+    return { reset: await reset, written: await written, joined: await joined, retries: deadlockRetries.count, joUserId: jo.userId };
+  }
+
+  it.runIf(pg)("an admin owner soft-deletes a workspace while resetting a joiner who is joining it: no deadlock, no retry; all three finish (review round 4, item 1)", async () => {
+    const r = await adminWriteDuringReset("r4", (ada, ws) => env.api(ada, "DELETE", `/workspaces/${ws}`).then((res) => res.status));
+    expect(r).toMatchObject({ reset: { ok: true, userId: r.joUserId }, written: 204, joined: 200, retries: 0 });
+  });
+
+  it.runIf(pg)("the same with an invite link made instead: the admins' lock leaves foreign-key checks alone (review round 4, item 1, the class)", async () => {
+    const r = await adminWriteDuringReset("r4i", (ada, ws) => env.api(ada, "POST", `/workspaces/${ws}/invite-links`, { json: { role: "viewer" } }).then((res) => res.status));
+    expect(r).toMatchObject({ reset: { ok: true, userId: r.joUserId }, written: 201, joined: 200, retries: 0 });
   });
 
   it.runIf(pg)("a sole owner signs in through their own invite while the account is deleted: no deadlock; the deletion wins, the sign-in gets 404 and no ticket (review round 4, item 2)", async () => {
