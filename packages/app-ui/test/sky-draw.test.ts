@@ -30,6 +30,21 @@ describe("overlapping scrolls", () => {
   });
 });
 
+describe("memory marks", () => {
+  const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [] };
+  const mark = { path: "Memory/M.md", x: 0, y: 0, color: "cream", fresh: false, fading: false, links: [], dotted: [] };
+  const scene = skyScene(layout, [], [], null, new Map(), [mark]);
+  const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+
+  it("stay small when zoomed in: only a point on the mark picks it, not one 30 px away", () => {
+    for (const s of [0.9, 1.3, 3]) {
+      const cam = { x: 0, y: 0, s };
+      expect(pickAt(scene, cam, f, 404, 300)).toEqual({ kind: "memory", path: "Memory/M.md" });
+      expect(pickAt(scene, cam, f, 430, 300)).toBeNull();
+    }
+  });
+});
+
 /** A 2D context that draws nothing and records the text it is asked to fill. */
 function recorder() {
   const texts: string[] = [];

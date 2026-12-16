@@ -263,6 +263,8 @@ export function fitScale(w: number, h: number): number {
 export const scrollsAlpha = (s: number) => smooth(0.85, 1.05, s);
 /** A star's radius on screen. */
 export const starRadius = (degree: number, s: number) => Math.max(2.2, (13 + 6 * Math.sqrt(degree)) * s);
+/** A memory mark's half height on screen: it stays a small mark at every zoom, never as big as a star or a scroll. */
+export const markRadius = (s: number) => Math.min(9, Math.max(5, 40 * s));
 const cardScale = (degree: number) => 1 + Math.min(0.4, degree / 40);
 /** A scroll's box on screen, rods included, centred on (sx, sy). */
 export function scrollBox(degree: number, sx: number, sy: number, s: number): { x0: number; y0: number; x1: number; y1: number } {
@@ -322,7 +324,7 @@ export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number,
   const s = cam.s;
   const X = (x: number) => (x - cam.x) * s + f.w / 2;
   const Y = (y: number) => (y - cam.y) * s + f.h / 2;
-  for (const m of scene.marks) if (Math.hypot(X(m.x) - px, Y(m.y) - py) < Math.max(10, 40 * s)) return { kind: "memory", path: m.path };
+  for (const m of scene.marks) if (Math.hypot(X(m.x) - px, Y(m.y) - py) < markRadius(s) + 5) return { kind: "memory", path: m.path };
   if (scrollsAlpha(s) > 0.5) {
     // Only the scrolls painted, and the one drawn last is on top.
     let top: SkyStar | null = null;
@@ -1629,7 +1631,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   for (const m of scene.marks) {
     const [x, y] = [X(m.x), Y(m.y)];
     if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
-    const r = Math.max(5, 40 * s);
+    const r = markRadius(s);
     ctx.globalAlpha = m.fading ? 0.3 : 1;
     ctx.fillStyle = th.star[m.color] ?? th.ink;
     ctx.beginPath();
