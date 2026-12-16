@@ -182,11 +182,16 @@ HTTPS) ผ่าน HTTP ธรรมดา หน้านี้ใช้ได
 
 - **ลิงก์ตั้งค่า** ระหว่างที่ยังไม่มีบัญชีไหนเป็นผู้ดูแล เซิร์ฟเวอร์จะเขียนลิงก์ใช้ครั้งเดียวลงล็อกตอนเริ่ม ที่ระดับ `warn`:
   `docker compose -f compose.pglite.yaml logs server | grep "admin setup link"` (หรือไฟล์ compose ของคุณ) เปิดลิงก์ภายในหนึ่งชั่วโมงแล้วลงชื่อเข้าใช้ หรือวางโทเคนของบัญชีที่จะให้เป็น
-  ผู้ดูแล ลิงก์ใช้ได้ครั้งเดียว และถ้ารีสตาร์ตระหว่างที่ยังไม่มีผู้ดูแล จะได้ลิงก์ใหม่
+  ผู้ดูแล ลิงก์ใช้ได้ครั้งเดียว และถ้ารีสตาร์ตระหว่างที่ยังไม่มีผู้ดูแล จะได้ลิงก์ใหม่ ลิงก์นี้ใช้ได้ผ่าน HTTPS หรือผ่าน HTTP ธรรมดาเฉพาะที่
+  `127.0.0.1` หรือ `localhost` เหมือนหน้าผู้ดูแล ใครที่อ่านล็อกของเซิร์ฟเวอร์ได้ก็ใช้ลิงก์นี้ได้ ระหว่างที่ยังไม่มีผู้ดูแลจึงต้องเก็บล็อกไว้เป็นความลับ <!-- REVIEW -->
 - **CLI** ถ้าใช้ PostgreSQL: `docker compose exec server node src/cli.ts make-admin --user <user-id>` ถ้าใช้ PGlite
   ให้หยุดเซิร์ฟเวอร์ก่อน แล้วรัน `docker compose -f compose.pglite.yaml run --rm server node src/cli.ts make-admin --user <user-id>`
   และ `up -d` <!-- REVIEW -->
   `remove-admin` ใช้ถอนสิทธิ์ ผู้ดูแลคนสุดท้ายถอนไม่ได้ บนโฮสต์แบบ serverless ไม่มีลิงก์ตั้งค่า จึงต้องใช้ CLI เท่านั้น <!-- REVIEW -->
+
+**อัปเกรดเซิร์ฟเวอร์ที่ยังไม่มีผู้ดูแล:** ตั้งแต่รุ่นนี้หน้าผู้ดูแลเปิดเป็นค่าเริ่มต้น ครั้งแรกที่เริ่มหลังอัปเกรด เซิร์ฟเวอร์จะเขียนลิงก์ตั้งค่าลงล็อก
+และใครที่อ่านล็อกนั้นได้ก็ตั้งบัญชีไหนเป็นผู้ดูแลเซิร์ฟเวอร์ได้ภายในหนึ่งชั่วโมง ก่อนอัปเกรด ให้ตั้งบัญชีของคุณเป็นผู้ดูแลด้วย `make-admin` (ด้านบน)
+หรือตั้ง `ADMIN_PAGE=off` ไว้ก่อน แล้วค่อยเปิดหลังจากนั้น <!-- REVIEW -->
 
 ลงชื่อเข้าใช้ที่ `https://<เซิร์ฟเวอร์ของคุณ>/admin` ด้วยผู้ให้บริการลงชื่อเข้าใช้ หรือวางโทเคน เซสชันผู้ดูแลอยู่ได้หนึ่งชั่วโมง
 และเก็บในเบราว์เซอร์เป็นคุกกี้เท่านั้น
@@ -232,7 +237,10 @@ docker compose exec -T server tar -C /data -xz < "$b/blobs.tar.gz"
 
 **ถ้าใช้ PGlite** (`compose.pglite.yaml`) ไฟล์สำรองคือไฟล์ `.tar.gz` ไฟล์เดียวที่มีทั้งฐานข้อมูลและไฟล์แนบทุกไฟล์ วิธีที่ง่ายที่สุดคือกด
 **Backup → Download backup** ในหน้าผู้ดูแลระหว่างที่เซิร์ฟเวอร์รันอยู่ ถ้าเซสชันผู้ดูแลเปิดมาเกิน 5 นาที หน้าจะขอให้ลงชื่อเข้าใช้อีกครั้ง
-และระหว่างที่เขียนส่วนฐานข้อมูล การแก้ไขบนเซิร์ฟเวอร์จะรอสักไม่กี่วินาที ถ้าจะใช้กับสคริปต์หรือ cron ให้ใช้ CLI ซึ่งเขียนไฟล์แบบเดียวกัน
+และระหว่างที่เขียนส่วนฐานข้อมูล การแก้ไขบนเซิร์ฟเวอร์จะรอสักไม่กี่วินาที เซิร์ฟเวอร์ถือส่วนฐานข้อมูลไว้ในหน่วยความจำจนดาวน์โหลดเสร็จ
+จึงต้องมีหน่วยความจำว่างประมาณขนาดโฟลเดอร์ข้อมูล (`docker compose -f compose.pglite.yaml exec server du -sh /data/db`) และสำรองได้ทีละครั้ง
+ครั้งที่สองจะถูกปฏิเสธจนกว่าครั้งแรกจะเสร็จ การกู้คืนก็ต้องใช้หน่วยความจำเท่ากัน ถ้าไฟล์แนบที่ฐานข้อมูลอ้างถึงหายไปจากโฟลเดอร์ไฟล์แนบ
+การสำรองจะล้มเหลว แทนที่จะได้ไฟล์ที่ขาดบางส่วน ถ้าจะใช้กับสคริปต์หรือ cron ให้ใช้ CLI ซึ่งเขียนไฟล์แบบเดียวกัน
 ต้องหยุดเซิร์ฟเวอร์ก่อน เพราะโฟลเดอร์ถูกล็อกระหว่างที่เซิร์ฟเวอร์รัน ไฟล์ถูกเขียนในคอนเทนเนอร์ชั่วคราวแล้วส่งออกมา จึงไม่มีอะไรค้างใน volume: <!-- REVIEW -->
 
 ```sh
@@ -244,8 +252,8 @@ docker compose -f compose.pglite.yaml up -d
 ```
 
 ดูให้แน่ว่ามี `$f` (ไม่ใช่ `$f.partial`) ก่อนจะนับว่าสำรองแล้ว การกู้คืนให้ส่งไฟล์เข้าคอนเทนเนอร์ชั่วคราว ซึ่งจะแตกฐานข้อมูลและไฟล์แนบ
-ไว้ข้างของเดิม ตรวจแล้ว จึงสลับเข้าไปเมื่อครบทั้งสองอย่างเท่านั้น ใช้กับเครื่องที่ติดตั้งใหม่ได้ด้วย: สร้าง volume ด้วย `up -d` หนึ่งครั้ง
-แล้วหยุดก่อน <!-- REVIEW -->
+ลงโฟลเดอร์ใหม่ ตรวจ (ไฟล์แนบทุกไฟล์ที่ฐานข้อมูลอ้างถึงต้องอยู่ในไฟล์สำรอง) แล้วจึงสลับเข้าไป ใช้กับเครื่องที่ติดตั้งใหม่ได้ด้วย: สร้าง volume
+ด้วย `up -d` หนึ่งครั้ง แล้วหยุดก่อน <!-- REVIEW -->
 
 ```sh
 f=thoth-2026-12-16-031500.tar.gz        # ไฟล์สำรอง
@@ -254,18 +262,38 @@ docker compose -f compose.pglite.yaml run --rm -T server sh -ec '
   if [ -e /data/db-old ] || [ -e /data/blobs-old ]; then echo "delete /data/db-old and /data/blobs-old first" >&2; exit 1; fi
   cat > /tmp/backup.tar.gz
   node src/cli.ts restore --from /tmp/backup.tar.gz --into /data/db-new --blobs-into /data/blobs-new
-  if [ -e /data/db ]; then mv /data/db /data/db-old; fi
-  if [ -e /data/blobs ]; then mv /data/blobs /data/blobs-old; fi
-  mv /data/db-new /data/db && mv /data/blobs-new /data/blobs' < "$f"
+  mkdir -p /data/db /data/blobs
+  # The swap: the old folders aside, then the new ones in. A failed step puts back what it moved.
+  mv /data/db /data/db-old
+  mv /data/blobs /data/blobs-old || { mv /data/db-old /data/db; exit 1; }
+  mv /data/db-new /data/db || { mv /data/db-old /data/db; mv /data/blobs-old /data/blobs; exit 1; }
+  mv /data/blobs-new /data/blobs || { mv /data/db /data/db-new; mv /data/db-old /data/db; mv /data/blobs-old /data/blobs; exit 1; }' < "$f" &&
 docker compose -f compose.pglite.yaml up -d
 ```
 
-`restore` ไม่รับไฟล์สำรองที่เสีย และไม่เขียนลงโฟลเดอร์ที่มีของอยู่แล้ว ถ้าล้มเหลวจะไม่ทิ้งอะไรค้างไว้ และจะหยุดถ้ายังมี `db-old` หรือ
-`blobs-old` จากการกู้คืนครั้งก่อน เมื่อเซิร์ฟเวอร์ที่กู้คืนแล้วใช้งานได้ ค่อยลบทิ้ง:
-`docker compose -f compose.pglite.yaml exec server sh -c 'rm -r /data/db-old /data/blobs-old'` <!-- REVIEW -->
+`restore` ไม่รับไฟล์สำรองที่เสียหรือไม่ครบ และไม่เขียนลงโฟลเดอร์ที่มีของอยู่แล้ว ถ้าล้มเหลวจะไม่ทิ้งอะไรค้างไว้ ถ้าการกู้คืนหรือการสลับล้มเหลว
+คำสั่งจะหยุดก่อน `up -d` และโฟลเดอร์เดิมยังอยู่ที่เดิม: อ่านข้อความผิดพลาดก่อน แล้วเริ่มเซิร์ฟเวอร์อีกครั้งด้วย
+`docker compose -f compose.pglite.yaml up -d` คำสั่งจะหยุดด้วยถ้ายังมี `db-old` หรือ `blobs-old` จากการกู้คืนครั้งก่อน
+เมื่อเซิร์ฟเวอร์ที่กู้คืนแล้วใช้งานได้ ค่อยลบทิ้ง: `docker compose -f compose.pglite.yaml exec server sh -c 'rm -r /data/db-old /data/blobs-old'` <!-- REVIEW -->
 
-ไฟล์สำรองจาก 0.17.0 เป็นโฟลเดอร์ที่มีสองไฟล์ `restore` ยังอ่าน `db.tar.gz` ของมันได้ (ไม่ต้องใส่ `--blobs-into`) ส่วน `blobs.tar.gz`
-ให้แตกลง `/data/blobs-new` เองก่อนสลับ (`mkdir /data/blobs-new && tar -C /data/blobs-new -xz -f /tmp/blobs.tar.gz`) <!-- REVIEW -->
+ไฟล์สำรองจาก 0.17.0 เป็นโฟลเดอร์ที่มีสองไฟล์ คือ `db.tar.gz` และ `blobs.tar.gz` ให้ส่งทั้งสองไฟล์เข้าคอนเทนเนอร์ชั่วคราวเป็น tar เดียว
+`restore` จะอ่านฐานข้อมูล (ไม่ต้องใส่ `--blobs-into`) แล้วแตกไฟล์แนบไว้ข้างกัน: <!-- REVIEW -->
+
+```sh
+b=thoth-2026-12-01-031500                # โฟลเดอร์สำรองจาก 0.17.0
+docker compose -f compose.pglite.yaml stop server
+tar -C "$b" -c db.tar.gz blobs.tar.gz | docker compose -f compose.pglite.yaml run --rm -T server sh -ec '
+  if [ -e /data/db-old ] || [ -e /data/blobs-old ]; then echo "delete /data/db-old and /data/blobs-old first" >&2; exit 1; fi
+  mkdir /tmp/old && tar -C /tmp/old -x
+  node src/cli.ts restore --from /tmp/old/db.tar.gz --into /data/db-new
+  mkdir /data/blobs-new && tar -C /data/blobs-new -xzf /tmp/old/blobs.tar.gz
+  mkdir -p /data/db /data/blobs
+  mv /data/db /data/db-old
+  mv /data/blobs /data/blobs-old || { mv /data/db-old /data/db; exit 1; }
+  mv /data/db-new /data/db || { mv /data/db-old /data/db; mv /data/blobs-old /data/blobs; exit 1; }
+  mv /data/blobs-new /data/blobs || { mv /data/db /data/db-new; mv /data/db-old /data/db; mv /data/blobs-old /data/blobs; exit 1; }' &&
+docker compose -f compose.pglite.yaml up -d
+```
 
 ## อัปเกรด
 
