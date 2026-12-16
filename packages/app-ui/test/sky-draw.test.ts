@@ -839,3 +839,27 @@ describe("links as engraved strokes", () => {
     expect(dashes("A/2.md")).not.toContain("2,3");
   });
 });
+
+describe("scrolls in two inks", () => {
+  const a = { ...star("G/Plan.md", 0, 0, 3), folder: "G" };
+  const scene = skyScene({ ...skyLayout([], [], 0), stars: [a] }, [{ path: a.path, excerpt: "A line", tags: ["plan", "q1"], color: "green" }], [], null, new Map([["G", "green"]]));
+  const th = readSkyTheme(null);
+  const paint = (current: string | null) => {
+    const rec = recorder();
+    paintSky(rec.ctx, scene, { x: 0, y: 0, s: 1.3 }, { w: 1200, h: 800, fit: 0.05 }, th, { hover: null, current, hoverFolder: null, intro: 1, now: 0 }, words);
+    let fill = "";
+    const tagInk: string[] = [];
+    for (const [k, x] of rec.calls) {
+      if (k === "fillStyle=") fill = String(x[0]);
+      if (k === "fillText" && x[0] === "#plan") tagInk.push(fill);
+    }
+    return { tagInk, roundRects: rec.calls.filter(([k]) => k === "roundRect").length };
+  };
+  it("sets tags as rubric in the folder's colour, orange only on the current page's scroll, with no chips", () => {
+    const plain = paint(null);
+    expect(plain.tagInk).toEqual([th.star.green]);
+    expect(paint(a.path).tagInk).toEqual([th.accent]);
+    // The paper, its edge and the two rods: no chip behind a tag.
+    expect(plain.roundRects).toBe(4);
+  });
+});

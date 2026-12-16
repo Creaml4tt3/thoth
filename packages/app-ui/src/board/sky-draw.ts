@@ -39,8 +39,6 @@ export interface SkyTheme {
   paper: string;
   paperInk: string;
   paperMuted: string;
-  chip: string;
-  chipInk: string;
   edge: string;
   shadow: string;
   rods: [string, string];
@@ -106,8 +104,6 @@ export function readSkyTheme(el: Element | null): SkyTheme {
     paper,
     paperInk: "#1F1B14",
     paperMuted: "#4A443B",
-    chip: "#E6DFD3",
-    chipInk: "#3D3830",
     edge: "rgba(31,27,20,.18)",
     shadow: night ? "rgba(0,0,0,.55)" : "rgba(31,27,20,.22)",
     rods: night ? ["#2E2924", "#8A7F70"] : ["#615E57", "#C9BFAF"],
@@ -1735,9 +1731,11 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       ctx.globalAlpha = cardsA * (quiet ? 0.35 : 1);
       ctx.translate(X(p.x) - (cw * k) / 2, Y(p.y) - (ch * k) / 2);
       ctx.scale(k, k);
+      // The light comes from the upper left: the shadow falls down and to the right.
       ctx.shadowColor = th.shadow;
       ctx.shadowBlur = 18 * k;
-      ctx.shadowOffsetY = 6 * k;
+      ctx.shadowOffsetX = 2 * k;
+      ctx.shadowOffsetY = 3 * k;
       ctx.beginPath();
       ctx.roundRect(0, 0, cw, ch, 2);
       ctx.fillStyle = th.paper;
@@ -1755,11 +1753,23 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       // A dimmed scroll shows blank paper: faded text cannot be read anyway.
       if (!quiet) {
         const info = scene.info.get(p.path);
+        // The scroll's second ink: its folder's colour as it reads on paper (by day), orange on the current page's.
+        const name = scene.color.get(p.path);
+        const rubric = p === current ? th.accent : name ? (th.night ? DAY_TEXT[name] ?? th.paperInk : th.star[name]!) : th.paperInk;
         ctx.font = font(600, 14);
         ctx.fillStyle = th.paperInk;
         let iy = 27;
         for (const l of wrap(ctx, p.title, CARD_W - 26, 2)) (ctx.fillText(l, 13, iy), (iy += 18));
-        iy += 2;
+        // A double hairline rule under the title.
+        ctx.save();
+        ctx.globalAlpha *= 0.5;
+        ctx.strokeStyle = th.paperInk;
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        for (const ry of [iy - 13, iy - 11]) (ctx.moveTo(13, ry), ctx.lineTo(CARD_W - 13, ry));
+        ctx.stroke();
+        ctx.restore();
+        iy += 4;
         ctx.font = font(400, 12);
         ctx.fillStyle = th.paperMuted;
         for (const l of wrap(ctx, info?.excerpt ?? "", CARD_W - 26, sz > 1.2 ? 3 : 2)) (ctx.fillText(l, 13, iy), (iy += 16));
@@ -1768,21 +1778,22 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         const room = CARD_W - 18 - widthOf(ctx, count) - 8;
         let tx = 13;
         const ty = CARD_H - 12;
+        // Tags as rubric: set in the second ink, no chips.
+        ctx.fillStyle = rubric;
         for (const tag of (info?.tags ?? []).slice(0, 2)) {
           const tw = widthOf(ctx, `#${tag}`);
-          if (tx + tw + 12 > room) break;
-          ctx.fillStyle = th.chip;
-          ctx.beginPath();
-          ctx.roundRect(tx, ty - 11, tw + 12, 16, 8);
-          ctx.fill();
-          ctx.fillStyle = th.chipInk;
-          ctx.fillText(`#${tag}`, tx + 6, ty + 1);
-          tx += tw + 18;
+          if (tx + tw > room - 12) break;
+          ctx.fillText(`#${tag}`, tx, ty + 1);
+          tx += tw + 8;
         }
         ctx.fillStyle = th.paperMuted;
         ctx.textAlign = "right";
         ctx.fillText(count, CARD_W - 13, ty + 1);
         ctx.textAlign = "left";
+        // A small star before the link count.
+        ctx.fillStyle = rubric;
+        fourPoint(ctx, CARD_W - 13 - widthOf(ctx, count) - 7, ty - 3, 4, 0);
+        ctx.fill();
       }
       ctx.restore();
       for (const rx of [0, cw]) {
