@@ -62,6 +62,8 @@ export interface ServerConfig {
    * On by default on every server, the hosted trial included; `ADMIN_PAGE=off` turns it off.
    */
   adminPage: boolean;
+  /** ADR-0067 rule 2: `PASSWORD_SIGNIN` on (default) | off; always off with `THOTH_PROFILE=trial`. */
+  passwordSignIn: boolean;
   /** The environment's values of the stored settings (ADR-0065 rule 10), what a saved value falls back to. No secrets. */
   storedEnv: Partial<Record<StoredSetting, string>>;
 }
@@ -110,8 +112,12 @@ export interface GithubProviderConfig {
 export type ProviderConfig = OidcProviderConfig | GithubProviderConfig;
 
 export interface SignInConfig {
-  /** The server's public origin, no trailing slash. Endpoint URLs, the upstream redirect URI and `iss` derive from it. */
-  publicUrl: string;
+  /**
+   * PUBLIC_URL's origin, no trailing slash; endpoint URLs, the upstream redirect URI and `iss` derive from it. Undefined
+   * only on a server with password sign-in and no upstream provider (ADR-0067 rule 3): there the origin of each request
+   * is decided by `brokerOrigin()`.
+   */
+  publicUrl: string | undefined;
   providers: ProviderConfig[];
   /** Exact redirect URIs of `thoth-web`; empty = the web client does not exist. */
   webRedirectUris: string[];
@@ -310,8 +316,12 @@ function serverNameFrom(env: NodeJS.ProcessEnv): string {
 
 export const GOOGLE_ISSUER = "https://accounts.google.com";
 
-/** Sign-in settings (docs/protocol/sign-in.md section 9). `undefined` when no provider is configured. */
-function signInFrom(env: NodeJS.ProcessEnv, signupLimitPerIp: number | undefined): SignInConfig | undefined {
+/**
+ * Sign-in settings (docs/protocol/sign-in.md section 9). `undefined` when no upstream provider is configured and password
+ * sign-in is off. An upstream provider needs a valid PUBLIC_URL; password alone does not (ADR-0067 rule 3), and then an
+ * invalid PUBLIC_URL is ignored as on a server without sign-in.
+ */
+function signInFrom(env: NodeJS.ProcessEnv, signupLimitPerIp: number | undefined, password: boolean): SignInConfig | undefined {
   const providers: ProviderConfig[] = [];
   const google = pairFrom(env, "OIDC_GOOGLE_CLIENT_ID", "OIDC_GOOGLE_CLIENT_SECRET");
   if (google) providers.push({ kind: "oidc", id: "google", name: "Google", issuer: GOOGLE_ISSUER, ...google });
@@ -335,9 +345,9 @@ function signInFrom(env: NodeJS.ProcessEnv, signupLimitPerIp: number | undefined
   const accessTokenTtlSeconds = intFrom(env, "ACCESS_TOKEN_TTL_SECONDS", 900, 60, 3600);
   const refreshTokenTtlDays = intFrom(env, "REFRESH_TOKEN_TTL_DAYS", 30, 1, 365);
   const sessionMaxDays = intFrom(env, "SESSION_MAX_DAYS", 90, 1, 365);
-  if (providers.length === 0) return undefined;
-  const publicUrl = publicUrlFrom(env, { strict: true });
-  if (publicUrl === undefined) throw new ConfigError("PUBLIC_URL is required when a sign-in provider is configured");
+  if (providers.length === 0 && !password) return undefined;
+  const publicUrl = publicUrlFrom(env, { strict: providers.length > 0 });
+  if (publicUrl === undefined && providers.length > 0) throw new ConfigError("PUBLIC_URL is required when a sign-in provider is configured");
   return { publicUrl, providers, webRedirectUris, signupLimitPerIp, accessTokenTtlSeconds, refreshTokenTtlDays, sessionMaxDays };
 }
 
@@ -479,6 +489,7 @@ export type Limits = ReturnType<typeof limitsFrom>;
  *   MAX_WORKSPACE_CREATIONS_PER_DAY   workspaces one account may create per UTC day through the API (trial 10; unset = no limit)
  *   FEEDBACK      on (default) | off: POST /api/v1/feedback from the apps and the website (ADR-0033, capability feedback)
  *   ADMIN_PAGE    on (default) | off: the server admin pages at /admin and their one-time setup link (ADR-0065)
+ *   PASSWORD_SIGNIN on (default) | off: username and password sign-in (ADR-0067); always off on the trial
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const databaseUrl = env.DATABASE_URL;
@@ -491,6 +502,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const cronSecret = present(env, "CRON_SECRET");
   if (cronSecret !== undefined && cronSecret.length < 16) throw new ConfigError("CRON_SECRET must be at least 16 characters");
   const eventsEnabled = oneOf(env, "EVENTS", ["on", "off"], trial?.events ?? "on") === "on";
+  // ADR-0067 rule 2: validated everywhere, forced off on the trial.
+  const passwordSignIn = oneOf(env, "PASSWORD_SIGNIN", ["on", "off"], "on") === "on" && profile !== "trial";
 
   return {
     databaseUrl,
@@ -508,9 +521,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     cronSecret,
     capabilities: DEFAULT_CAPABILITIES.filter((c) => (eventsEnabled || c !== "events.sse") && switches[c] !== false),
     serverName: serverNameFrom(env),
-    signIn: signInFrom(env, signupLimitPerIp),
+    signIn: signInFrom(env, signupLimitPerIp, passwordSignIn),
     publicUrl: publicUrlFrom(env, { strict: false }),
     adminPage: oneOf(env, "ADMIN_PAGE", ["on", "off"], "on") === "on",
+    passwordSignIn,
     storedEnv,
   };
 }

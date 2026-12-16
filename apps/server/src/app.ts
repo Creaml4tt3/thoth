@@ -24,6 +24,7 @@ import { ADMIN_HEADERS } from "./admin-page/html.ts";
 import { registerTransferRoutes } from "./routes/transfers.ts";
 import { registerFeedbackRoutes } from "./routes/feedback.ts";
 import { registerPresenceRoutes } from "./routes/presence.ts";
+import { servedSignIn } from "./signin/origin.ts";
 import { authErrorReply, isAuthCorsPath, isAuthPath, registerSignInRoutes } from "./signin/routes.ts";
 import type { CapabilityId } from "@thoth/workspace-protocol";
 
@@ -166,6 +167,8 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
     if (preflight && config.corsOrigins.length > 0 && (path === API_BASE_PATH || path.startsWith(`${API_BASE_PATH}/`) || (auth && corsPath && config.signIn !== undefined))) return reply.code(204).send();
     // /auth/* is rate limited per IP like /api/v1, and needs no bearer credential (it is how one is obtained).
     if (auth) {
+      // ADR-0067 rule 3: no broker for this request (its Host, TRUST_PROXY, nothing listed): 404 like an unknown route.
+      if (config.signIn !== undefined && (await servedSignIn(request, deps)) === undefined) return send(reply, problemReply(new ApiError("not_found", "no such route"), request.id));
       if (limitedByIp && config.signIn !== undefined) await enforce(`ip:${clientIp(request.headers, request.socket.remoteAddress, config.trustProxy)}`, rateLimit.perIp!);
       return;
     }

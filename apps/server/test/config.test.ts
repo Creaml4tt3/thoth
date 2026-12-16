@@ -165,9 +165,26 @@ describe("sign-in configuration", () => {
   const SECRET = "gcs-not-a-real-secret-0123456789";
   const google = { PUBLIC_URL: "https://api.example.org", OIDC_GOOGLE_CLIENT_ID: "gid.apps.example", OIDC_GOOGLE_CLIENT_SECRET: SECRET };
 
-  it("no provider: sign-in is off, and lifetimes still validate", () => {
-    expect(loadConfig(env()).signIn).toBeUndefined();
+  it("no provider and PASSWORD_SIGNIN=off: sign-in is off, and lifetimes still validate", () => {
+    expect(loadConfig(env({ PASSWORD_SIGNIN: "off" })).signIn).toBeUndefined();
     expect(failure({ ACCESS_TOKEN_TTL_SECONDS: "30" })).toContain("ACCESS_TOKEN_TTL_SECONDS");
+  });
+
+  it("ADR-0067 rule 2: PASSWORD_SIGNIN is on by default, off turns it off, the trial forces it off", () => {
+    expect(loadConfig(env()).passwordSignIn).toBe(true);
+    expect(loadConfig(env({ PASSWORD_SIGNIN: "off" })).passwordSignIn).toBe(false);
+    expect(loadConfig(env({ THOTH_PROFILE: "trial" })).passwordSignIn).toBe(false);
+    expect(loadConfig(env({ THOTH_PROFILE: "trial", PASSWORD_SIGNIN: "on" })).passwordSignIn).toBe(false);
+    expect(failure({ PASSWORD_SIGNIN: "maybe" })).toContain("PASSWORD_SIGNIN");
+  });
+
+  it("ADR-0067 rule 3: password alone needs no PUBLIC_URL; an invalid one is ignored as before, never a startup error", () => {
+    const s = loadConfig(env()).signIn!;
+    expect(s).toMatchObject({ publicUrl: undefined, providers: [], webRedirectUris: [] });
+    expect(loadConfig(env({ PUBLIC_URL: "https://notes.example.org/" })).signIn!.publicUrl).toBe("https://notes.example.org");
+    expect(loadConfig(env({ PUBLIC_URL: "http://192.168.1.5:8080" })).signIn!.publicUrl).toBeUndefined();
+    // An upstream provider still needs a valid PUBLIC_URL.
+    expect(failure({ OIDC_GOOGLE_CLIENT_ID: "x", OIDC_GOOGLE_CLIENT_SECRET: SECRET })).toContain("PUBLIC_URL");
   });
 
   it("a provider with PUBLIC_URL: defaults per sign-in.md section 5", () => {

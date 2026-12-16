@@ -12,6 +12,7 @@ import { chooserPage, errorPage, inviteErrorPage, sendHtml } from "./html.ts";
 import { TokenRejected } from "./jwt.ts";
 import { ProviderError, createProvider, type UpstreamIdentity, type UpstreamProvider } from "./providers.ts";
 import { PKCE_SHAPE, randomSecret, s256, safeEqual, sha256Hex } from "./secrets.ts";
+import { brokerOrigin, servedSignIn, type ServedSignIn } from "./origin.ts";
 import { redeemCode, refreshSession, revokeByToken, touchUser, type GrantResult, type IssuedTokens } from "./sessions.ts";
 
 export const AUTH_PATHS = { authorize: "/auth/authorize", callback: "/auth/callback", token: "/auth/token", revoke: "/auth/revoke" } as const;
@@ -28,27 +29,27 @@ const FORM_BODY_LIMIT = 16_384;
 const EXPIRED_TITLE = "This sign-in link has expired";
 const EXPIRED_TEXT = "The sign-in link has expired or is not valid, or it was opened in a different browser from the one that started signing in.";
 
-/** The `signIn` member of /capabilities (sign-in.md section 1). */
-export function signInCapability(config: SignInConfig) {
+/** The `signIn` member of /capabilities (sign-in.md section 1), at the origin this request is served at (ADR-0067 rule 3). */
+export function signInCapability(served: ServedSignIn) {
   return {
-    authorizationEndpoint: `${config.publicUrl}${AUTH_PATHS.authorize}`,
-    tokenEndpoint: `${config.publicUrl}${AUTH_PATHS.token}`,
-    revocationEndpoint: `${config.publicUrl}${AUTH_PATHS.revoke}`,
-    providers: config.providers.map((p) => ({ id: p.id, name: p.name })),
+    authorizationEndpoint: `${served.origin}${AUTH_PATHS.authorize}`,
+    tokenEndpoint: `${served.origin}${AUTH_PATHS.token}`,
+    revocationEndpoint: `${served.origin}${AUTH_PATHS.revoke}`,
+    providers: served.providers,
   };
 }
 
-const secureOrigin = (config: SignInConfig) => config.publicUrl.startsWith("https:");
+const secureOrigin = (origin: string) => origin.startsWith("https:");
 /** The refresh cookie of `thoth-web` (sign-in.md section 5). */
-export const refreshCookieName = (config: SignInConfig) => (secureOrigin(config) ? "__Secure-thoth_refresh" : "thoth_refresh");
+export const refreshCookieName = (origin: string) => (secureOrigin(origin) ? "__Secure-thoth_refresh" : "thoth_refresh");
 /** The browser-binding cookie of an auth request: `__Host-` on https, so no subdomain can plant or read it. */
-export const bindingCookieName = (config: SignInConfig) => (secureOrigin(config) ? "__Host-thoth_signin" : "thoth_signin");
+export const bindingCookieName = (origin: string) => (secureOrigin(origin) ? "__Host-thoth_signin" : "thoth_signin");
 
-function refreshCookie(config: SignInConfig, value: string, maxAge: number): string {
-  return `${refreshCookieName(config)}=${value}; Max-Age=${maxAge}; Path=/auth; HttpOnly; Secure; SameSite=Strict`;
+function refreshCookie(origin: string, value: string, maxAge: number): string {
+  return `${refreshCookieName(origin)}=${value}; Max-Age=${maxAge}; Path=/auth; HttpOnly; Secure; SameSite=Strict`;
 }
-function bindingCookie(config: SignInConfig, value: string, maxAge: number): string {
-  return `${bindingCookieName(config)}=${value}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secureOrigin(config) ? "; Secure" : ""}`;
+function bindingCookie(origin: string, value: string, maxAge: number): string {
+  return `${bindingCookieName(origin)}=${value}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secureOrigin(origin) ? "; Secure" : ""}`;
 }
 
 /** One named cookie from the `Cookie` header; `undefined` when absent or present more than once (ambiguous). */
@@ -152,8 +153,8 @@ export interface SignInBroker {
 const INVITE_FAILED_TITLE = "Could not sign you in";
 
 /**
- * The broker (docs/protocol/sign-in.md). Registered only when a provider is configured; otherwise `/auth/*` is 404
- * like any unknown route. Provider secrets and tokens, our codes, tokens, states, verifiers and nonces are never
+ * The broker (docs/protocol/sign-in.md). Registered when an upstream provider is configured or password sign-in is on;
+ * `/auth/*` is 404 wherever `servedSignIn()` serves nothing (ADR-0067 rule 3), like any unknown route. Provider secrets and tokens, our codes, tokens, states, verifiers and nonces are never
  * logged: log lines carry the provider, the client and a fixed reason.
  */
 export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: SignInHooks = {}): SignInBroker | undefined {
@@ -162,9 +163,16 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
   const { db } = deps;
   const providers = new Map<string, UpstreamProvider>(config.providers.map((p) => [p.id, createProvider(p)]));
   const corsOrigins = deps.config.corsOrigins;
+  /** Upstream providers need PUBLIC_URL (config.ts refuses one without it), so their URLs use it. */
+  const publicUrl = config.publicUrl ?? "";
+  /** The broker origin of a request the app hook let through (it 404s requests with none). */
+  const originOf = (request: FastifyRequest) => brokerOrigin(request, deps.config)!;
 
   // ---- GET /auth/authorize -------------------------------------------------------------------------------------
   app.get(AUTH_PATHS.authorize, async (request, reply) => {
+    const served = await servedSignIn(request, deps);
+    // The app hook already 404s a request with no broker; this covers the listing changing in between.
+    if (served === undefined) return sendHtml(reply, 404, errorPage("Sign-in is unavailable", "This server offers no sign-in at this address."));
     const params = singleParams(new URL(request.url, "http://x").searchParams);
     if (params === null) return sendHtml(reply, 400, errorPage("Invalid sign-in request", "The sign-in request repeats a parameter."));
     const client = knownClient(config, params.get("client_id"));
@@ -175,14 +183,14 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     // From here the redirect URI is trusted: errors go back to the client.
     const rawState = params.get("state");
     const state = rawState !== undefined && STATE_SHAPE.test(rawState) ? rawState : undefined;
-    const fail = (error: string, description: string) => redirect(reply, clientRedirect(redirectUri, { error, error_description: description, state, iss: config.publicUrl }));
+    const fail = (error: string, description: string) => redirect(reply, clientRedirect(redirectUri, { error, error_description: description, state, iss: served.origin }));
     if (params.get("response_type") !== "code") return fail("unsupported_response_type", "response_type must be code");
     if (state === undefined) return fail("invalid_request", "state is required: 1 to 512 printable ASCII characters");
     const challenge = params.get("code_challenge");
     if (params.get("code_challenge_method") !== "S256") return fail("invalid_request", "code_challenge_method must be S256");
     if (challenge === undefined || !PKCE_SHAPE.test(challenge)) return fail("invalid_request", "code_challenge must be 43 to 128 unreserved characters");
     const providerId = params.get("provider");
-    if (providerId !== undefined && !providers.has(providerId)) return fail("invalid_request", "unknown provider");
+    if ((providerId !== undefined && !providers.has(providerId)) || (providerId === undefined && providers.size === 0)) return fail("invalid_request", "unknown provider");
 
     if (providerId === undefined && providers.size > 1) {
       const base = { response_type: "code", client_id: client, redirect_uri: redirectUri, code_challenge: challenge, code_challenge_method: "S256", state };
@@ -197,7 +205,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     const nonce = provider.usesNonce ? randomSecret() : null;
     let location: string;
     try {
-      location = await provider.authorizationUrl({ state: upstreamState, codeChallenge: s256(verifier), nonce, redirectUri: `${config.publicUrl}${AUTH_PATHS.callback}/${provider.id}` });
+      location = await provider.authorizationUrl({ state: upstreamState, codeChallenge: s256(verifier), nonce, redirectUri: `${publicUrl}${AUTH_PATHS.callback}/${provider.id}` });
     } catch (error) {
       request.log.warn({ provider: provider.id, reason: error instanceof ProviderError ? error.message : "unexpected" }, "sign-in: provider unavailable");
       return fail("server_error", "the sign-in provider could not be reached");
@@ -207,7 +215,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(secs => $10))`,
       [sha256Hex(upstreamState), sha256Hex(binding), provider.id, client, redirectUri, challenge, state, verifier, nonce, AUTH_REQUEST_TTL_SECONDS],
     );
-    reply.header("set-cookie", bindingCookie(config, binding, AUTH_REQUEST_TTL_SECONDS));
+    reply.header("set-cookie", bindingCookie(publicUrl, binding, AUTH_REQUEST_TTL_SECONDS));
     return redirect(reply, location);
   });
 
@@ -215,7 +223,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
   app.get<{ Params: { provider: string } }>(`${AUTH_PATHS.callback}/:provider`, async (request, reply) => {
     const providerId = request.params.provider;
     const provider = providers.get(providerId);
-    reply.header("set-cookie", bindingCookie(config, "", 0));
+    reply.header("set-cookie", bindingCookie(publicUrl, "", 0));
     const expired = () => sendHtml(reply, 400, errorPage(EXPIRED_TITLE, EXPIRED_TEXT));
     const params = singleParams(new URL(request.url, "http://x").searchParams);
     const upstreamState = params?.get("state");
@@ -229,7 +237,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
       [sha256Hex(upstreamState)],
     );
     const pending = rows[0];
-    const binding = cookieValue(headerOf(request, "cookie"), bindingCookieName(config));
+    const binding = cookieValue(headerOf(request, "cookie"), bindingCookieName(publicUrl));
     if (!pending || !pending.live || pending.provider !== providerId || binding === undefined || !safeEqual(sha256Hex(binding), pending.binding_hash) || pending.pkce_verifier === null) {
       request.log.info({ provider: providerId, reason: !pending ? "unknown or used state" : !pending.live ? "expired" : pending.provider !== providerId ? "provider mismatch" : "binding mismatch" }, "sign-in: callback refused");
       return expired();
@@ -250,7 +258,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     }
     const client = knownClient(config, pending.client_id);
     if (client === null || !redirectAllowed(config, client, pending.redirect_uri)) return expired();
-    const back = (params: Record<string, string>) => redirect(reply, clientRedirect(pending.redirect_uri, { ...params, state: pending.client_state, iss: config.publicUrl }));
+    const back = (params: Record<string, string>) => redirect(reply, clientRedirect(pending.redirect_uri, { ...params, state: pending.client_state, iss: publicUrl }));
 
     if (params.has("error")) {
       request.log.info({ provider: providerId, clientId: client, reason: "provider returned an error" }, "sign-in: refused upstream");
@@ -261,7 +269,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
 
     let identity: UpstreamIdentity;
     try {
-      identity = await provider.exchange({ code: upstreamCode, verifier: pending.pkce_verifier, nonce: pending.nonce, redirectUri: `${config.publicUrl}${AUTH_PATHS.callback}/${providerId}` });
+      identity = await provider.exchange({ code: upstreamCode, verifier: pending.pkce_verifier, nonce: pending.nonce, redirectUri: `${publicUrl}${AUTH_PATHS.callback}/${providerId}` });
     } catch (error) {
       if (error instanceof TokenRejected) {
         request.log.warn({ provider: providerId, clientId: client, reason: error.reason }, "sign-in: identity rejected");
@@ -302,7 +310,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     if (upstreamCode === undefined || upstreamCode.length === 0 || upstreamCode.length > 2048) return failed(502, `The sign-in provider did not answer as expected. Open ${link} again to try once more.`);
     let identity: UpstreamIdentity;
     try {
-      identity = await provider.exchange({ code: upstreamCode, verifier, nonce, redirectUri: `${config!.publicUrl}${AUTH_PATHS.callback}/${providerId}` });
+      identity = await provider.exchange({ code: upstreamCode, verifier, nonce, redirectUri: `${publicUrl}${AUTH_PATHS.callback}/${providerId}` });
     } catch (error) {
       request.log.warn({ provider: providerId, clientId, reason: error instanceof TokenRejected ? error.reason : error instanceof ProviderError ? error.message : "unexpected" }, clientId === INVITE_CLIENT ? "sign-in: invite sign-in failed" : "sign-in: page sign-in failed");
       return failed(502, `The sign-in provider's answer could not be used. Open ${link} again to try once more.`);
@@ -382,14 +390,14 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
 
   function grantReply(reply: FastifyReply, client: ClientId, tokens: IssuedTokens): FastifyReply {
     const body: Record<string, unknown> = { access_token: tokens.accessToken, token_type: "Bearer", expires_in: tokens.expiresIn };
-    if (client === WEB) reply.header("set-cookie", refreshCookie(config!, tokens.refreshToken, tokens.refreshExpiresIn));
+    if (client === WEB) reply.header("set-cookie", refreshCookie(originOf(reply.request), tokens.refreshToken, tokens.refreshExpiresIn));
     else body.refresh_token = tokens.refreshToken;
     return oauthJson(reply, 200, body);
   }
 
   function grantFailed(request: FastifyRequest, reply: FastifyReply, client: ClientId, grant: string, result: Extract<GrantResult, { ok: false }>): FastifyReply {
     request.log.info({ clientId: client, grant, reason: result.reason }, "sign-in: grant refused");
-    if (client === WEB && grant === "refresh_token") reply.header("set-cookie", refreshCookie(config!, "", 0));
+    if (client === WEB && grant === "refresh_token") reply.header("set-cookie", refreshCookie(originOf(request), "", 0));
     return oauthError(reply, 400, "invalid_grant", "the grant is invalid, expired, revoked or was already used");
   }
 
@@ -413,7 +421,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
       if (client === WEB) {
         if (form.has("refresh_token")) return oauthError(reply, 400, "invalid_request", "thoth-web sends no refresh_token; the cookie is used");
         if (!originAllowed(request)) return oauthError(reply, 400, "invalid_request", "an allowed Origin is required");
-        refreshToken = cookieValue(headerOf(request, "cookie"), refreshCookieName(config));
+        refreshToken = cookieValue(headerOf(request, "cookie"), refreshCookieName(originOf(request)));
       } else refreshToken = form.get("refresh_token");
       if (refreshToken === undefined || refreshToken.length === 0) return oauthError(reply, 400, "invalid_request", "refresh_token is required");
       if (refreshToken.length > 512) return grantFailed(request, reply, client, grant, { ok: false, reason: "malformed refresh token" });
@@ -432,10 +440,10 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     let token = form.get("token");
     if (client === WEB && token === undefined) {
       if (!originAllowed(request)) return oauthError(reply, 400, "invalid_request", "an allowed Origin is required");
-      token = cookieValue(headerOf(request, "cookie"), refreshCookieName(config));
+      token = cookieValue(headerOf(request, "cookie"), refreshCookieName(originOf(request)));
     } else if (client === DESKTOP && token === undefined) return oauthError(reply, 400, "invalid_request", "token is required");
     if (token !== undefined && token.length > 0 && token.length <= 512) await revokeByToken(db, { token, clientId: client });
-    if (client === WEB) reply.header("set-cookie", refreshCookie(config, "", 0));
+    if (client === WEB) reply.header("set-cookie", refreshCookie(originOf(request), "", 0));
     reply.header("cache-control", "no-store");
     return reply.code(200).send();
   });
@@ -467,7 +475,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     const nonce = provider.usesNonce ? randomSecret() : null;
     let location: string;
     try {
-      location = await provider.authorizationUrl({ state: upstreamState, codeChallenge: s256(verifier), nonce, redirectUri: `${config!.publicUrl}${AUTH_PATHS.callback}/${provider.id}` });
+      location = await provider.authorizationUrl({ state: upstreamState, codeChallenge: s256(verifier), nonce, redirectUri: `${publicUrl}${AUTH_PATHS.callback}/${provider.id}` });
     } catch {
       sendHtml(reply, 502, inviteErrorPage(INVITE_FAILED_TITLE, "The sign-in provider could not be reached. Try again in a moment."));
       return true;
@@ -478,7 +486,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
        VALUES ($1, $2, $3, $4, '', '', '', $5, $6, $7, $8, now() + make_interval(secs => $9))`,
       [sha256Hex(upstreamState), sha256Hex(binding), provider.id, clientId, verifier, nonce, link.inviteId ?? null, link.setupId ?? null, AUTH_REQUEST_TTL_SECONDS],
     );
-    reply.header("set-cookie", bindingCookie(config!, binding, AUTH_REQUEST_TTL_SECONDS));
+    reply.header("set-cookie", bindingCookie(publicUrl, binding, AUTH_REQUEST_TTL_SECONDS));
     redirect(reply, location);
     return true;
   }

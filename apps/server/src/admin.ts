@@ -177,7 +177,7 @@ export const SETUP_LINK_TTL_SECONDS = 3600;
 const SETUP_TOKEN_PREFIX = "thoth_setup_";
 
 /** No admin who can sign in: a disabled one does not count, like `lockAdmins`. */
-const NO_ADMIN = "NOT EXISTS (SELECT 1 FROM users WHERE is_server_admin AND disabled_at IS NULL)";
+export const NO_ADMIN = "NOT EXISTS (SELECT 1 FROM users WHERE is_server_admin AND disabled_at IS NULL)";
 
 /** `make-admin`: false when the account already is one (no second audit event). The CLI's event has no actor (rule 7). */
 export async function makeAdmin(db: Database, userId: string, options: ActorOptions = {}): Promise<boolean> {

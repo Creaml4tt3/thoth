@@ -26,7 +26,7 @@ describe("stored settings", () => {
   afterAll(() => env.close());
 
   it("with no saved row the server is exactly what its environment says", async () => {
-    const fromEnv = loadConfig({ DATABASE_URL: env.databaseUrl, BLOB_DIR: env.blobDir, HOST: "127.0.0.1", PORT: "0", LOG_LEVEL: "silent", MAX_PAGES_PER_WORKSPACE: "5", MAX_ATTACHMENT_BYTES: "2048", MAX_TRANSFER_BYTES: "33554432" });
+    const fromEnv = loadConfig({ DATABASE_URL: env.databaseUrl, BLOB_DIR: env.blobDir, HOST: "127.0.0.1", PORT: "0", LOG_LEVEL: "silent", PASSWORD_SIGNIN: "off", MAX_PAGES_PER_WORKSPACE: "5", MAX_ATTACHMENT_BYTES: "2048", MAX_TRANSFER_BYTES: "33554432" });
     await settings().load();
     expect({ ...env.config, port: 0 }).toEqual({ ...fromEnv, port: 0 });
   });

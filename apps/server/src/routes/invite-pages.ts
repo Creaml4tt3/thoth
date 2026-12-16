@@ -45,7 +45,7 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
   const signIn = config.signIn;
   // The web client lives where its sign-in returns to: `<origin><base path>callback`.
   const webClient = signIn?.webRedirectUris[0] ? new URL(".", signIn.webRedirectUris[0]).toString() : null;
-  const secure = signIn?.publicUrl.startsWith("https:") ?? false;
+  const secure = signIn?.publicUrl?.startsWith("https:") ?? false;
   const ticketCookie = secure ? "__Host-thoth_join" : "thoth_join";
   const cookie = (value: string, maxAge: number) => `${ticketCookie}=${value}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
   let broker: SignInBroker | undefined;
