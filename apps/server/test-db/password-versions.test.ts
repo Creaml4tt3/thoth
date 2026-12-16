@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { makeAdmin } from "../src/admin.ts";
-import { endAccountSessions, resetPassword } from "../src/password-accounts.ts";
+import { resetPassword } from "../src/password-accounts.ts";
 import { hashPassword } from "../src/password.ts";
 import { sha256Hex } from "../src/signin/secrets.ts";
 import { TEST_DB, startTestEnv, windowRoom, type TestEnv } from "./helpers.ts";
@@ -12,26 +12,19 @@ import { GOOD, HOST, NEW, ORIGIN, changeStep, codeFrom, passwordUser, postForm, 
 
 const pg = TEST_DB === "postgres";
 
-/** A reset holding the account row: FOR UPDATE, version raised, sessions ended; commits on `commit()`. */
-async function heldReset(env: TestEnv, userId: string): Promise<{ commit(): Promise<void> }> {
-  let go!: () => void;
-  const released = new Promise<void>((r) => (go = r));
-  let ready!: () => void;
-  const isReady = new Promise<void>((r) => (ready = r));
-  const done = env.db.tx(async (tx) => {
-    await tx.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [userId]);
-    await tx.query("UPDATE password_credentials SET version = version + 1, must_change = true WHERE user_id = $1", [userId]);
-    await endAccountSessions(tx, userId, "password_reset");
-    ready();
-    await released;
-  });
-  await isReady;
-  return {
-    async commit() {
-      go();
-      await done;
-    },
-  };
+/**
+ * The production reset (rule 13) made to commit first (review M3): it queues on the account row behind a held lock,
+ * `step` queues behind it, and the hold is released. PostgreSQL grants row locks in order, so the reset commits first.
+ */
+async function resetFirst<T>(env: TestEnv, userId: string, step: () => Promise<T>): Promise<T> {
+  const lock = await holdRow(env, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [userId]);
+  const reset = resetPassword(env.server.deps.db, { userId, actorId: null, allowAdmin: true });
+  await waitForLockWaiters(env, 1);
+  const pending = step();
+  await waitForLockWaiters(env, 2);
+  await lock.release();
+  expect((await reset).ok).toBe(true);
+  return pending;
 }
 
 const cookieFrom = (headers: Record<string, unknown>, name: string) => ([] as string[]).concat((headers["set-cookie"] as string | string[] | undefined) ?? []).find((c) => c.startsWith(`${name}=`))?.split(";")[0];
@@ -116,11 +109,7 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
     const user = await passwordUser(env, "kim");
     const flow = await startFlow(env);
     const code = codeFrom(await signIn(env, flow, "kim", GOOD));
-    const reset = await heldReset(env, user.userId);
-    const pending = redeem(env, code, flow.verifier);
-    await waitForLockWaiters(env, 1);
-    await reset.commit();
-    expect((await pending).status).toBe(400);
+    expect((await resetFirst(env, user.userId, () => redeem(env, code, flow.verifier))).status).toBe(400);
     expect((await env.db.query("SELECT 1 FROM sessions WHERE user_id = $1", [user.userId])).rowCount).toBe(0);
   });
 
@@ -129,7 +118,7 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
     const flow = await startFlow(env);
     const code = codeFrom(await signIn(env, flow, "lea", GOOD));
     expect((await redeem(env, code, flow.verifier)).status).toBe(200);
-    await (await heldReset(env, user.userId)).commit();
+    expect((await resetPassword(env.db, { userId: user.userId, actorId: null, allowAdmin: true })).ok).toBe(true);
     expect((await env.db.query("SELECT 1 FROM sessions WHERE user_id = $1 AND revoked_at IS NULL", [user.userId])).rowCount).toBe(0);
   });
 
@@ -137,30 +126,38 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
     const user = await passwordUser(env, "max");
     const { flow } = await inviteFlow();
     const { ticket, csrf } = await toJoinForm(flow, "max", GOOD);
-    const reset = await heldReset(env, user.userId);
-    const pending = join(ticket, csrf);
-    await waitForLockWaiters(env, 1);
-    await reset.commit();
-    expect((await pending).status).toBe(404);
+    expect((await resetFirst(env, user.userId, () => join(ticket, csrf))).status).toBe(404);
     expect(await member(user.userId)).toBe(0);
     // The ticket was not burnt by the refusal, but it no longer works.
     expect((await env.db.query("SELECT 1 FROM invite_tickets WHERE ticket_hash = $1 AND used_at IS NULL", [sha256Hex(ticket.split("=")[1]!)])).rowCount).toBe(1);
   });
 
-  it.runIf(pg)("reset races admin session creation: a reset that commits first refuses the admin sign-in", async () => {
+  it("reset races admin session creation: a reset that commits after the password check refuses the admin sign-in (review M3)", async () => {
     const admin = await passwordUser(env, "nora");
     await env.db.query("UPDATE users SET is_server_admin = true WHERE id = $1", [admin.userId]);
     const start = await env.server.app.inject({ method: "GET", url: "/admin/sign-in?provider=password", headers: { host: HOST }, remoteAddress: "10.88.0.1" });
     expect(start.statusCode, start.body.slice(0, 300)).toBe(200);
     const flow = { state: stateOf(start.body)!, cookie: cookieFrom(start.headers, "thoth_signin")!, verifier: "", status: 200, html: start.body, headers: start.headers };
-    const reset = await heldReset(env, admin.userId);
-    const pending = signIn(env, flow, "nora", GOOD);
-    await waitForLockWaiters(env, 1);
-    await reset.commit();
-    const res = await pending;
-    expect(cookieFrom(res.headers, "thoth_admin")).toBeUndefined();
-    expect((await env.db.query("SELECT 1 FROM admin_sessions WHERE user_id = $1", [admin.userId])).rowCount).toBe(0);
+    // The barrier: the password is verified and the request consumed; before the admin session's transaction starts, the
+    // production reset commits. Only the session's own version check stands between them.
+    const db = env.server.deps.db;
+    const tx = db.tx;
+    let reset: Awaited<ReturnType<typeof resetPassword>> | undefined;
+    db.tx = (async (fn: Parameters<typeof tx>[0]) => {
+      if (reset === undefined && new Error().stack?.includes("openSession")) reset = await resetPassword(env.db, { userId: admin.userId, actorId: null, allowAdmin: true });
+      return tx.call(db, fn);
+    }) as typeof tx;
+    try {
+      const res = await signIn(env, flow, "nora", GOOD);
+      expect(reset?.ok).toBe(true);
+      expect(res.status).toBe(403);
+      expect(cookieFrom(res.headers, "thoth_admin")).toBeUndefined();
+      expect((await env.db.query("SELECT 1 FROM admin_sessions WHERE user_id = $1", [admin.userId])).rowCount).toBe(0);
+    } finally {
+      db.tx = tx;
+    }
   });
+
   it("the admin token form takes only personal access tokens: a sign-in access token is refused (review I1)", async () => {
     // A sign-in session's access token dies with its session (a reset ends it), but an admin session opened from it would
     // not: the form documents "personal access token", and only those are accepted.

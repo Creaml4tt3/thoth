@@ -3,9 +3,10 @@
  * loopback origin without PUBLIC_URL (the published compose files). Races are PostgreSQL only and ordered with a lock
  * barrier (password-support.ts).
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeAdmin, setDisabled } from "../src/admin.ts";
 import { deleteAccount } from "../src/maintenance.ts";
+import { hashQueue } from "../src/password.ts";
 import { TEST_DB, startTestEnv, windowRoom, type TestEnv } from "./helpers.ts";
 import { GOOD, HOST, NEW, ORIGIN, REDIRECT, changeStep, codeFrom, holdHashQueue, holdRow, passwordUser, postForm, redeem, requestRow, signIn, startFlow, stateHash, stateOf, waitForLockWaiters, waitForQueue } from "./password-support.ts";
 
@@ -304,18 +305,31 @@ describe("password sign-in (ADR-0067 rule 12)", () => {
   });
 
   describe("a burst while the hash queue is full (Review Focus 4)", () => {
-    it("past 2 running and 16 waiting: 503 before any write; the queue drains and nothing deadlocks", async () => {
-      await passwordUser(env, "quinn");
-      const flows = await Promise.all([startFlow(env), startFlow(env), startFlow(env)]);
-      const hold = holdHashQueue(1); // one waiting place left
-      const posts = flows.map((flow) => signIn(env, flow, "quinn", GOOD, { remoteAddress: peer() }));
-      const busy = await Promise.race([Promise.all(posts.slice(0)), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
-      expect(busy).toBeNull(); // one is waiting for the hold
-      hold.release();
-      const results = await Promise.all(posts);
-      expect(results.filter((r) => r.status === 503 && r.html.includes("The server is busy, try again in a minute"))).toHaveLength(2);
-      expect(results.filter((r) => r.status === 303)).toHaveLength(1);
-      for (const flow of flows) expect((await requestRow(env, flow))!.password_attempts).toBe(0);
+    it("20 POSTs, each admitted on its own: 2 running and 16 waiting hash, the other 2 get 503 before any write; the queue drains (review M3)", async () => {
+      // Every real hashing job waits at a gate, so the burst fills the queue with its own work (no stand-in blockers).
+      let open!: () => void;
+      const gate = new Promise<void>((r) => (open = r));
+      const run = hashQueue.run.bind(hashQueue);
+      const held = vi.spyOn(hashQueue, "run").mockImplementation((fn) => run(() => gate.then(fn)));
+      try {
+        const failed = async () => Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM audit_events WHERE action = 'signin.failed'")).rows[0]!.n);
+        const before = await failed();
+        const flows = await Promise.all(Array.from({ length: 20 }, () => startFlow(env)));
+        // A different IP and username each: no admission counter is shared, so only the queue can refuse.
+        const posts = flows.map((flow, i) => signIn(env, flow, `burst-${i}`, GOOD, { remoteAddress: peer() }));
+        await waitForQueue(18);
+        open();
+        const results = await Promise.all(posts);
+        const busy = results.flatMap((r, i) => (r.status === 503 && r.html.includes("The server is busy, try again in a minute") ? [flows[i]!] : []));
+        expect(busy).toHaveLength(2);
+        expect(results.filter((r) => r.status === 400)).toHaveLength(18);
+        for (const flow of busy) expect((await requestRow(env, flow))!.password_attempts).toBe(0);
+        expect((await failed()) - before).toBe(18);
+        expect(hashQueue.size).toBe(0);
+      } finally {
+        held.mockRestore();
+        open();
+      }
     });
   });
 
