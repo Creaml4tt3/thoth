@@ -1,10 +1,13 @@
 import { randomBytes, randomInt, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Queryable } from "./db.ts";
+import { hit } from "./ratelimit.ts";
+import { sha256Hex } from "./signin/secrets.ts";
 
 /**
- * ADR-0067 rules 14 and 15: password rules (NIST SP 800-63B-4), the bundled blocklist, scrypt hashing and the one queue
- * every hash goes through. No database access here; admission lives with the routes that hash.
+ * ADR-0067 rules 11, 14 and 15: password rules (NIST SP 800-63B-4), the bundled blocklist, scrypt hashing, the one queue
+ * every hash goes through, and the always-on admission limits every hashing POST passes first.
  */
 
 export const SCRYPT_PARAMS = { N: 2 ** 16, r: 8, p: 2 } as const;
@@ -137,3 +140,35 @@ export function passwordProblem(password: string, context: { username?: string; 
   }
   return null;
 }
+
+/** Rule 11. Not settings: always on, whatever the rate-limit variables say. Windows in seconds. */
+export const PASSWORD_LIMITS = {
+  ip: { limit: 20, window: 900 },
+  name: { limit: 10, window: 900 },
+  starts: { limit: 60, window: 900 },
+  setup: { limit: 10, window: 900 },
+} as const;
+
+export type Admission = { ok: true } | { ok: false; minutes: number; first: boolean };
+
+async function admit(db: Queryable, key: string, rule: { limit: number; window: number }): Promise<Admission> {
+  const decision = await hit(db, key, rule.limit, rule.window);
+  return decision.allowed ? { ok: true } : { ok: false, minutes: Math.ceil(decision.retryAfterSeconds / 60), first: decision.count === rule.limit + 1 };
+}
+
+/**
+ * Admission for a POST that would hash: per IP, then per typed username (trimmed and lower-cased, so it is the same key
+ * for a real, an unknown and a disabled account). A refusal by IP does not count against the name. `first` marks the
+ * first refusal of the window (one `signin.limited` audit per key and window).
+ */
+export async function admitPassword(db: Queryable, input: { ip: string; username: string }): Promise<Admission> {
+  const byIp = await admit(db, `pw-ip:${sha256Hex(input.ip)}`, PASSWORD_LIMITS.ip);
+  if (!byIp.ok) return byIp;
+  return admit(db, `pw-name:${sha256Hex(input.username.trim().toLowerCase())}`, PASSWORD_LIMITS.name);
+}
+
+/** Form starts (`/auth/authorize?provider=password`, the change and setup page GETs): 60 per 15 minutes per IP. */
+export const admitStart = (db: Queryable, ip: string): Promise<Admission> => admit(db, `pw-start:${sha256Hex(ip)}`, PASSWORD_LIMITS.starts);
+
+/** Setup POSTs, every method: 10 per 15 minutes per IP, before the code is looked up or any lock taken. */
+export const admitSetup = (db: Queryable, ip: string): Promise<Admission> => admit(db, `setup-ip:${sha256Hex(ip)}`, PASSWORD_LIMITS.setup);

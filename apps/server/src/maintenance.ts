@@ -77,7 +77,7 @@ const ALONE_OWNS_SHARED = `EXISTS (SELECT 1 FROM memberships m WHERE m.user_id =
   AND EXISTS (SELECT 1 FROM memberships x WHERE x.workspace_id = m.workspace_id AND x.user_id <> u.id))`;
 
 /** Rows that belong to the account alone and go with it (most would cascade, but a kept anonymous row needs them gone too). */
-const ACCOUNT_ROWS = ["identities", "sessions", "auth_codes", "access_tokens", "invite_tickets", "team_members", "page_presence", "memberships", "admin_sessions"];
+const ACCOUNT_ROWS = ["identities", "sessions", "auth_codes", "access_tokens", "invite_tickets", "team_members", "page_presence", "memberships", "admin_sessions", "password_credentials"];
 
 /**
  * Deletes accounts inactive for `days` days (ADR-0014, privacy notice "Inactive accounts"), one transaction each,

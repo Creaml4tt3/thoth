@@ -125,6 +125,8 @@ describe("inactive accounts: INACTIVE_ACCOUNT_DAYS=90", () => {
     const ws = await env.workspace("Team", { members: { [owner.userId]: "owner", [writer.userId]: "editor" } });
     const page = await createPage(env, writer, ws, { title: "Notes", markdown: "# Notes\n" });
     await env.db.query("UPDATE users SET email = 'writer@example.org' WHERE id = $1", [writer.userId]);
+    // ADR-0067 rule 25: the kept row loses its password too (the cascade never fires on a kept row).
+    await env.db.query("INSERT INTO password_credentials (user_id, username, hash) VALUES ($1, 'writer', 'scrypt$x')", [writer.userId]);
     await lastActive(env, writer, 120, { usedToken: true });
     await lastActive(env, owner, 1);
 
@@ -134,7 +136,7 @@ describe("inactive accounts: INACTIVE_ACCOUNT_DAYS=90", () => {
     // The kept row frees its MAX_ACCOUNTS place: a server "full" by raw row count still takes a new account.
     expect(await count(env, "SELECT count(*) AS n FROM users WHERE id = $1 AND deleted_at IS NOT NULL", [writer.userId])).toBe(1);
     await createUser(env.db, { name: "After" }, { maxAccounts: await count(env, "SELECT count(*) AS n FROM users") });
-    for (const table of ["access_tokens", "memberships"]) expect(await count(env, `SELECT count(*) AS n FROM ${table} WHERE user_id = $1`, [writer.userId]), table).toBe(0);
+    for (const table of ["access_tokens", "memberships", "password_credentials"]) expect(await count(env, `SELECT count(*) AS n FROM ${table} WHERE user_id = $1`, [writer.userId]), table).toBe(0);
     expect((await env.api(owner, "GET", `/workspaces/${ws}/pages/${page.id}`)).status).toBe(200);
     // Not picked up again.
     expect((await maintenance()).inactiveAccountsDeleted).toBe(0);
