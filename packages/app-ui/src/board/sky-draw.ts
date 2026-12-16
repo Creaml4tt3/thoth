@@ -430,39 +430,37 @@ export function markPlace(path: string, near: SkyStar | undefined, slot?: { i: n
 }
 /** World units a mark keeps between its centre and a star's drawn edge (its ring at the Stars zoom and a gap), and another crowd's mark. */
 export const MARK_CLEAR = 34;
-const MARK_APART = 40;
+export const MARK_APART = 40;
 /**
  * Every memory mark's place (markPlace), each nudged along its arc, then farther out, until it clears every star in
- * `stars` (at its size as the current page) and the marks of other pages placed before it. A crowd about one page keeps
- * its own even spread. Deterministic: the same marks and stars give the same places. With nowhere clear, the first place.
+ * `stars` (at its size as the current page) and every mark placed before it. A crowd about one page keeps its even spread
+ * where nothing is in the way. Deterministic: the same marks and stars give the same places. With nowhere clear, the first place.
  */
 export function placeMarks(items: readonly { path: string; near: SkyStar | undefined; slot?: { i: number; n: number } }[], stars: readonly SkyStar[]): { x: number; y: number }[] {
   const CELL = 256;
   const grid = new Map<number, number[]>();
   const cellOf = (x: number, y: number) => (Math.floor(x / CELL) + 32768) * 65536 + (Math.floor(y / CELL) + 32768);
-  /** [x, y, clearance, owner] four at a time; owner -1 for a star, else whose mark it is (see `owner` below). */
-  const put = (x: number, y: number, r: number, owner: number) => {
+  /** [x, y, clearance] three at a time: the stars, then each mark as it is placed. */
+  const put = (x: number, y: number, r: number) => {
     const k = cellOf(x, y);
-    (grid.get(k) ?? grid.set(k, []).get(k)!).push(x, y, r, owner);
+    (grid.get(k) ?? grid.set(k, []).get(k)!).push(x, y, r);
   };
   let reach = MARK_APART;
   for (const p of stars) {
     const r = starRadius(p.degree, 1) * 1.5 + MARK_CLEAR;
     reach = Math.max(reach, r);
-    put(p.x, p.y, r, -1);
+    put(p.x, p.y, r);
   }
-  const blocked = (x: number, y: number, owner: number) => {
+  const blocked = (x: number, y: number) => {
     for (let gx = Math.floor((x - reach) / CELL); gx <= Math.floor((x + reach) / CELL); gx++)
       for (let gy = Math.floor((y - reach) / CELL); gy <= Math.floor((y + reach) / CELL); gy++) {
         const q = grid.get((gx + 32768) * 65536 + (gy + 32768));
-        if (q) for (let i = 0; i < q.length; i += 4) if (q[i + 3] !== owner && Math.hypot(q[i]! - x, q[i + 1]! - y) < q[i + 2]!) return true;
+        // Every star, and every mark placed before (its own crowd's too: a nudged mark must not land on a neighbour).
+        if (q) for (let i = 0; i < q.length; i += 3) if (Math.hypot(q[i]! - x, q[i + 1]! - y) < q[i + 2]!) return true;
       }
     return false;
   };
-  const owners = new Map<string, number>();
-  return items.map(({ path, near, slot }, n) => {
-    // A crowd shares its page as owner; a mark about no page is its own.
-    const owner = near ? (owners.get(near.path) ?? owners.set(near.path, owners.size).get(near.path)!) : -2 - n;
+  return items.map(({ path, near, slot }) => {
     const { cx, cy, d, a } = markSpot(path, near, slot);
     // Steps of about 36 world units along the arc, and less than a third of the way to a crowd's next mark.
     const spread = slot && slot.n > 1 ? (0.8 * Math.PI) / slot.n / 3 : Infinity;
@@ -472,12 +470,12 @@ export function placeMarks(items: readonly { path: string; near: SkyStar | undef
         const da = d * out;
         const b = a + k * Math.min(36 / da, spread);
         const [x, y] = [cx + Math.cos(b) * da, cy + Math.sin(b) * da];
-        if (!blocked(x, y, owner)) {
+        if (!blocked(x, y)) {
           at = { x, y };
           break search;
         }
       }
-    put(at.x, at.y, MARK_APART, owner);
+    put(at.x, at.y, MARK_APART);
     return at;
   });
 }
@@ -1977,13 +1975,14 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       painted = [];
       for (const [n, it] of cand.entries()) {
         // A hub's name is engraved: tracked capitals, a step smaller. Thai is never capitalised or tracked.
-        // Engraved capitals are wider: with no place for them a hub's name is tried once more in its own case, untracked.
+        // Engraved capitals are wider: with no place for them a hub's name is tried once more set solid, a step smaller.
         const thai = THAI.test(it.p.title);
         let found: { title: string; nameFont: string; track: string; at: { x: number; y: number; pad: number[]; box: number[] } } | null = null;
-        for (const engraved of it.big && !thai ? [true, false] : [false]) {
-          const big = it.big ? (thai || !engraved ? 14 : 13) : 12;
+        for (const solid of it.big && !thai ? [false, true] : [true]) {
+          const engraved = it.big && !thai;
+          const big = it.big ? (thai ? 14 : solid ? 12 : 13) : 12;
           const title = engraved ? it.p.title.toLocaleUpperCase() : it.p.title;
-          const [nameFont, track] = [font(it.big ? 600 : 500, big), engraved ? "1px" : "0px"];
+          const [nameFont, track] = [font(it.big ? 600 : 500, big), engraved && !solid ? "1px" : "0px"];
           ctx.font = nameFont;
           ctx.letterSpacing = track;
           const tw = widthOf(ctx, title);

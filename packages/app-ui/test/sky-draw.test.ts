@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { depthShift, DRIFT, ellipsize, FLARE_MS, fontsLoaded, hubGroups, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { depthShift, DRIFT, ellipsize, FLARE_MS, fontsLoaded, hubGroups, MARK_APART, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { SKY, skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 import { en } from "../src/strings/en.ts";
 import { th as thai } from "../src/strings/th.ts";
@@ -984,5 +984,14 @@ describe("the second review's fixes", () => {
     const placed = placeMarks([{ path: "M/a.md", near: p }], [p, q]);
     expect(Math.hypot(placed[0]!.x - q.x, placed[0]!.y - q.y)).toBeGreaterThanOrEqual(starRadius(0, 1) * 1.5 + MARK_CLEAR);
     expect(placeMarks([{ path: "M/a.md", near: p }], [p, q])).toEqual(placed);
+  });
+
+  it("a crowd nudged round a star never lands one ring on another", () => {
+    const p = star("P.md", 0, 0, 3);
+    const items = Array.from({ length: 5 }, (_, i) => ({ path: `M/${i}.md`, near: p, slot: { i, n: 5 } }));
+    // A small star right where the third ring would go pushes it along the arc, toward its neighbours.
+    const spot = markPlace("M/2.md", p, { i: 2, n: 5 });
+    const placed = placeMarks(items, [p, star("Q.md", spot.x, spot.y, 0)]);
+    for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) expect(Math.hypot(placed[i]!.x - placed[j]!.x, placed[i]!.y - placed[j]!.y)).toBeGreaterThanOrEqual(MARK_APART);
   });
 });
