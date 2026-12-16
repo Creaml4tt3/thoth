@@ -63,6 +63,15 @@ describe("applyTaskChange", () => {
     expect(change("- [ ] Do it❌ 2026-12-02\n", "Do it❌ 2026-12-02", { due: "2026-12-24" })).toBe("- [ ] Do it 📅 2026-12-24 ❌ 2026-12-02\n");
   });
 
+  it("a ✅ or ❌ inside a link's address or a code span, or not a done/cancelled date, is text: the date goes at the end", () => {
+    const at = (src: string) => applyTaskChange(src, parseTasks(src)[0]!.check, { due: "2026-12-24" })!;
+    for (const src of ["- [ ] [Review](https://example.org/✅)\n", "- [ ] Review `✅ ok`\n", "- [ ] Ship ✅ when green\n"]) {
+      const next = at(src);
+      expect(next).toBe(src.replace("\n", " 📅 2026-12-24\n"));
+      expect(parseTasks(next)[0]!.due).toBe("2026-12-24");
+    }
+  });
+
   it("removes a date and the one space before it", () => {
     expect(change("- [ ] Pay 📅 2026-12-20 ✅ 2026-12-21\n", "Pay ✅ 2026-12-21", { due: null })).toBe("- [ ] Pay ✅ 2026-12-21\n");
     expect(change("- [ ] Pay [due:: 2026-12-20]\n", "Pay", { due: null })).toBe("- [ ] Pay\n");

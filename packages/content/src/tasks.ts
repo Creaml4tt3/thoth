@@ -34,7 +34,10 @@ const FIELD_DUE = /([[(])due::[ \t]*([^\])\n]*?)[ \t]*([\])])/g;
 const REPEAT = /🔁|[[(]repeat::/g;
 // Wikilinks, %% comments, and link-shaped text CommonMark does not parse as a link (a space in the destination).
 const SKIPPED = /\[\[[^\]\n]*\]\]|%%.*?%%|\[[^\]\n]*\]\([^)\n]*\)/g;
-const TAIL = /(?:❌|✅)|[ \t]\^[A-Za-z0-9-]+[ \t]*$/u;
+// A done or cancelled date ends the task in Obsidian Tasks' order: only such dates or a block id may follow it.
+const DONE = /(?:❌|✅)️? \d{4}-\d{2}-\d{2}/gu;
+const AFTER_DONE = /^(?:[ \t]*(?:❌|✅)️? \d{4}-\d{2}-\d{2})*(?:[ \t]+\^[A-Za-z0-9-]+)?[ \t]*$/u;
+const BLOCK_ID = /[ \t]\^[A-Za-z0-9-]+[ \t]*$/u;
 
 interface Span {
   start: number;
@@ -95,8 +98,10 @@ function readTask(source: string, base: number, item: Extract<Nodes, { type: "li
   const repeats = matchesIn(source, REPEAT, allowed).length > 0;
 
   const line = source.slice(check + 2, contentEnd);
-  const tail = TAIL.exec(line);
-  const dateAt = tail ? check + 2 + tail.index : contentEnd;
+  // Read in the task's own text, so a ✅ in a link's address or a code span is never taken for one.
+  const done = matchesIn(source, DONE, allowed).find((m) => AFTER_DONE.test(source.slice(m.index + m[0].length, contentEnd)));
+  const blockId = BLOCK_ID.exec(line);
+  const dateAt = done ? done.index : blockId ? check + 2 + blockId.index : contentEnd;
 
   let shown = line;
   if (one) shown = source.slice(check + 2, one.start) + source.slice(one.end, contentEnd);
