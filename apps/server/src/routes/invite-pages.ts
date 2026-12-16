@@ -134,16 +134,16 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
     if (!invite) return notFound(request, reply);
     try {
       const accepted = await db.tx(async (tx) => {
-        // Single use: the ticket row is locked and burnt in the same transaction as the join (a refusal keeps it).
-        // The account is re-checked under the ticket's lock: disabled since the form was shown, it does not join.
-        // ADR-0067 rule 13: then the account row (FOR SHARE, as a reset takes it FOR UPDATE), and a password sign-in's
-        // credential version: a reset or change that committed first refuses the join.
-        const live = await tx.query("SELECT 1 FROM invite_tickets t JOIN users u ON u.id = t.user_id WHERE t.ticket_hash = $1 AND t.used_at IS NULL AND t.expires_at > now() AND u.disabled_at IS NULL FOR UPDATE OF t", [sha256Hex(ticket.value)]);
-        if (live.rowCount === 0) throw new ApiError("not_found", "no such invite");
+        // The account row first (FOR SHARE, as a reset takes it FOR UPDATE), as deleting an account takes it before its
+        // tickets: the two never wait on each other in a circle (review N1). Then the ticket: single use, locked and burnt
+        // in the same transaction as the join (a refusal keeps it). Re-read under both locks: an account disabled or
+        // deleted since the form was shown, or a password reset or change that committed first (ADR-0067 rule 13), refuses.
         await tx.query("SELECT 1 FROM users WHERE id = $1 FOR SHARE", [ticket.userId]);
+        const live = await tx.query("SELECT 1 FROM invite_tickets WHERE ticket_hash = $1 AND user_id = $2 AND used_at IS NULL AND expires_at > now() FOR UPDATE", [sha256Hex(ticket.value), ticket.userId]);
+        if (live.rowCount === 0) throw new ApiError("not_found", "no such invite");
         const current = await tx.query(
           `SELECT 1 FROM invite_tickets t JOIN users u ON u.id = t.user_id LEFT JOIN password_credentials p ON p.user_id = t.user_id
-            WHERE t.ticket_hash = $1 AND u.disabled_at IS NULL AND (t.credential_version IS NULL OR t.credential_version = p.version)`,
+            WHERE t.ticket_hash = $1 AND u.disabled_at IS NULL AND u.deleted_at IS NULL AND (t.credential_version IS NULL OR t.credential_version = p.version)`,
           [sha256Hex(ticket.value)],
         );
         if (current.rowCount === 0) throw new ApiError("not_found", "no such invite");

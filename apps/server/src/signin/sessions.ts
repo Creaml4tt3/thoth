@@ -79,6 +79,11 @@ export async function issueCode(q: Queryable, input: { userId: string; clientId:
  */
 export async function redeemCode(db: Database, config: SignInConfig, input: { code: string; clientId: ClientId; redirectUri: string; verifier: string | undefined; origin: string }): Promise<GrantResult> {
   return db.tx(async (tx) => {
+    // The account's row first, as deleting or disabling it does (user, then its codes and sessions): the two never wait on
+    // each other in a circle (review N2). Unlocked lookup of whose code it is; the code is locked and re-read below.
+    const owner = (await tx.query<{ user_id: string }>("SELECT user_id FROM auth_codes WHERE code_hash = $1", [sha256Hex(input.code)])).rows[0];
+    if (!owner) return { ok: false, reason: "unknown code" };
+    await tx.query("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", [owner.user_id]);
     const { rows } = await tx.query<{ user_id: string; client_id: string; redirect_uri: string; code_challenge: string; provider: string; used: boolean; live: boolean; session_id: string | null; origin: string | null; credential_version: number | null }>(
       "SELECT user_id, client_id, redirect_uri, code_challenge, provider, used_at IS NOT NULL AS used, expires_at > now() AS live, session_id, origin, credential_version::int AS credential_version FROM auth_codes WHERE code_hash = $1 FOR UPDATE",
       [sha256Hex(input.code)],
@@ -97,7 +102,7 @@ export async function redeemCode(db: Database, config: SignInConfig, input: { co
     if (code.client_id !== input.clientId) return { ok: false, reason: "client mismatch" };
     if (code.redirect_uri !== input.redirectUri) return { ok: false, reason: "redirect_uri mismatch" };
     if (!pkceMatches(input.verifier, code.code_challenge)) return { ok: false, reason: "PKCE mismatch" };
-    // Disabled after the code was issued (ADR-0065 rule 6.2): no session. Locked, so a disable at the same moment waits.
+    // Disabled after the code was issued (ADR-0065 rule 6.2): no session. Locked above, so a disable at the same moment waits.
     if (!(await activeAccount(tx, code.user_id))) return { ok: false, reason: "account disabled" };
     // ADR-0067 rule 13: a reset or change since the code was issued (the account row is locked above, as they lock it).
     if (code.provider === "password") {

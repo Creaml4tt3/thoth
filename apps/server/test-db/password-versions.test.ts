@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { makeAdmin } from "../src/admin.ts";
+import { deleteAccount } from "../src/maintenance.ts";
 import { resetPassword } from "../src/password-accounts.ts";
 import { hashPassword } from "../src/password.ts";
 import { sha256Hex } from "../src/signin/secrets.ts";
@@ -130,6 +131,41 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
     expect(await member(user.userId)).toBe(0);
     // The ticket was not burnt by the refusal, but it no longer works.
     expect((await env.db.query("SELECT 1 FROM invite_tickets WHERE ticket_hash = $1 AND used_at IS NULL", [sha256Hex(ticket.split("=")[1]!)])).rowCount).toBe(1);
+  });
+
+  /** The production account deletion takes the account row first; `step` arrives behind it (review N1, N2). */
+  async function deletionFirst<T>(userId: string, step: () => Promise<T>): Promise<{ deletion: string; result: T }> {
+    const actor = await env.user("Deleting admin");
+    const held = await holdRow(env, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [userId]);
+    const deletion = deleteAccount(env.server.deps.db, env.server.deps.blobs, userId, actor.userId).then(
+      () => "deleted",
+      (error: unknown) => (error as Error).message,
+    );
+    await waitForLockWaiters(env, 1);
+    const pending = step();
+    await waitForLockWaiters(env, 2);
+    await held.release();
+    return { deletion: await deletion, result: await pending };
+  }
+
+  it.runIf(pg)("invite join and an account deletion at once: no deadlock; the deletion wins, the join answers 404 (review N1)", async () => {
+    const user = await passwordUser(env, "nell");
+    const { flow } = await inviteFlow();
+    const { ticket, csrf } = await toJoinForm(flow, "nell", GOOD);
+    const { deletion, result } = await deletionFirst(user.userId, () => join(ticket, csrf));
+    expect(deletion).toBe("deleted");
+    expect(result.status).toBe(404);
+    expect(await member(user.userId)).toBe(0);
+  });
+
+  it.runIf(pg)("code redemption and an account deletion at once: no deadlock; the deletion wins, the redemption refuses (review N2)", async () => {
+    const user = await passwordUser(env, "noel");
+    const flow = await startFlow(env);
+    const code = codeFrom(await signIn(env, flow, "noel", GOOD));
+    const { deletion, result } = await deletionFirst(user.userId, () => redeem(env, code, flow.verifier));
+    expect(deletion).toBe("deleted");
+    expect(result.status).toBe(400);
+    expect((await env.db.query("SELECT 1 FROM sessions WHERE user_id = $1", [user.userId])).rowCount).toBe(0);
   });
 
   it("reset races admin session creation: a reset that commits after the password check refuses the admin sign-in (review M3)", async () => {
