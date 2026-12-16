@@ -210,7 +210,23 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
     async signedIn(request, reply, account) {
       const origin = originOf(request);
       const value = randomBytes(32).toString("base64url");
-      await db.query("INSERT INTO invite_tickets (ticket_hash, invite_id, user_id, credential_version, expires_at) VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))", [sha256Hex(value), account.inviteId, account.userId, account.credentialVersion ?? null, TICKET_TTL_SECONDS]);
+      let issued: boolean;
+      try {
+        issued = await txRetry(db, async (tx) => {
+          // The account first, as deleting it does, then the ticket, whose foreign key takes the invite link: deleting a
+          // workspace's only owner holds the account and purges the link (review round 4). Re-checked under the lock.
+          const live = await tx.query("SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL AND disabled_at IS NULL FOR SHARE", [account.userId]);
+          if (live.rowCount === 0) return false;
+          await tx.query("INSERT INTO invite_tickets (ticket_hash, invite_id, user_id, credential_version, expires_at) VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))", [sha256Hex(value), account.inviteId, account.userId, account.credentialVersion ?? null, TICKET_TTL_SECONDS]);
+          return true;
+        });
+      } catch (error) {
+        // The invite was purged meanwhile (its workspace deleted for good): the same answer as an unknown invite.
+        if ((error as { code?: unknown }).code !== "23503") throw error;
+        issued = false;
+      }
+      if (!issued) return notFound(request, reply);
+      // Only after the commit: the cookie names a ticket that exists.
       reply.header("set-cookie", cookie(origin, value, TICKET_TTL_SECONDS));
       reply.header("referrer-policy", "no-referrer");
       reply.header("location", `${origin}/i/accept`);
