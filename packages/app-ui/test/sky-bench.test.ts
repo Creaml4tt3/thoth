@@ -68,7 +68,7 @@ describe("the Sky at 10,000 pages", () => {
     const folderColor = new Map(folders.map((f, i) => [f, colors[i % colors.length]!] as const));
     const withColor = pages.map((p) => ({ path: p.path, excerpt: p.excerpt, tags: p.tags, color: folderColor.get(p.path.slice(0, p.path.indexOf("/")))! }));
     const t = en.board.sky;
-    const words: SkyWords = { rings: t.rings, today: t.rings.today, phases: t.phases, pages: t.pages, top: t.top, links: t.links };
+    const words: SkyWords = { rings: t.rings, today: t.rings.today, phases: t.phases, moonDay: t.moonDay, pages: t.pages, top: t.top, links: t.links };
     const theme = readSkyTheme(null);
 
     skyLayout(pages.slice(0, 500), links, NOW); // warm the JIT so the number is the layout's, not the compiler's

@@ -253,7 +253,7 @@ export function SkyView({
     return skyScene(layout, withColor, links, shown ? (p) => shown.has(p) : null, folderColors, marks);
   }, [layout, pages, links, colors, shown, marks]);
   const ranked = useMemo(() => rankStars(scene.stars), [scene]);
-  const words = useMemo((): SkyWords => ({ rings: ts.rings, today: ts.rings.today, phases: ts.phases, pages: ts.pages, top: ts.top, links: ts.links }), [ts]);
+  const words = useMemo((): SkyWords => ({ rings: ts.rings, today: ts.rings.today, phases: ts.phases, moonDay: ts.moonDay, pages: ts.pages, top: ts.top, links: ts.links }), [ts]);
 
   // ---------------------------------------------------------------- the camera and frames
   const root = useRef<HTMLDivElement>(null);

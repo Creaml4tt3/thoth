@@ -1370,6 +1370,8 @@ export const en = {
       /** The time rings' names, lettered along each ring. */
       rings: { today: "Today", week: "A week ago", month: "A month ago", quarter: "Three months ago", year: "A year ago", older: "Older" },
       phases: ["New Moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full Moon", "Waning gibbous", "Last quarter", "Waning crescent"],
+      /** Today's day of the lunar month (`age`: days since the new Moon), after the phase under the Moon. */
+      moonDay: (age: number, _waxing: boolean) => `day ${Math.floor(age) + 1}`,
       pages: (n: number) => plural(n, "page"),
       links: (n: number) => plural(n, "link"),
       /** The constellation of the pages at the top of the Space (in no folder). */

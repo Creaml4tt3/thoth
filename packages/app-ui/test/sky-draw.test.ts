@@ -1,8 +1,10 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, starClass, starRadius, toScreen, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, starClass, starRadius, toScreen, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
+import { en } from "../src/strings/en.ts";
+import { th as thai } from "../src/strings/th.ts";
 
 const star = (path: string, x: number, y: number, degree = 0): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 0, days: 1, degree, band: 1 });
 
@@ -71,7 +73,7 @@ function recorder() {
   }) as unknown as CanvasRenderingContext2D;
   return { ctx, texts, calls };
 }
-const words: SkyWords = { rings: { today: "Today", week: "Week", month: "Month", quarter: "Quarter", year: "Year", older: "Older" }, today: "Today", phases: Array(8).fill("Moon"), pages: (n) => `${n} pages`, top: "Top", links: (n) => `${n} links` };
+const words: SkyWords = { rings: { today: "Today", week: "Week", month: "Month", quarter: "Quarter", year: "Year", older: "Older" }, today: "Today", phases: Array(8).fill("Moon"), moonDay: (age) => `day ${Math.floor(age) + 1}`, pages: (n) => `${n} pages`, top: "Top", links: (n) => `${n} links` };
 
 describe("scrolls at maximum zoom", () => {
   // The current page sits below the screen, its big scroll's top edge just inside it, over a visible scroll.
@@ -322,7 +324,7 @@ function counter() {
 
 describe("paint costs and placement", () => {
   const DAY = 86_400_000;
-  const words2: SkyWords = { rings: { today: "Today", week: "Week", month: "Month", quarter: "Quarter", year: "Year", older: "Older" }, today: "Today", phases: Array(8).fill("Moon"), pages: (n) => `${n} pages`, top: "Top", links: (n) => `${n} links` };
+  const words2: SkyWords = { rings: { today: "Today", week: "Week", month: "Month", quarter: "Quarter", year: "Year", older: "Older" }, today: "Today", phases: Array(8).fill("Moon"), moonDay: (age) => `day ${Math.floor(age) + 1}`, pages: (n) => `${n} pages`, top: "Top", links: (n) => `${n} links` };
   const th = readSkyTheme(null);
 
   it("during the intro, only stars near the wavefront are drawn one by one; those behind it are batched again", () => {
@@ -703,5 +705,24 @@ describe("hubs and the current page", () => {
       if (k === "lineTo" && col === th.accent) ends.push([a[0] as number, a[1] as number]);
     }
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) expect(ends.some(([x, y]) => Math.abs(x - (400 + dx! * (r + 7))) < 0.01 && Math.abs(y - (300 + dy! * (r + 7))) < 0.01)).toBe(true);
+  });
+});
+
+describe("the Moon's lunar days", () => {
+  const new2000 = Date.UTC(2000, 0, 6, 18, 14);
+  it("knows the Moon's age in days", () => {
+    expect(moonPhase(new2000 + 8.5 * 864e5).age).toBeCloseTo(8.5, 6);
+  });
+  it("names the day in English and the Thai way", () => {
+    expect(en.board.sky.moonDay(8.5, true)).toBe("day 9");
+    expect(thai.board.sky.moonDay(8.5, true)).toBe("ขึ้น 9 ค่ำ");
+    expect(thai.board.sky.moonDay(17.0, false)).toBe("แรม 3 ค่ำ");
+  });
+  it("letters the phase and the day under the Moon, no longer the lit %", () => {
+    const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+    const rec = recorder();
+    paintSky(rec.ctx, skyScene({ ...skyLayout([], [], 0), stars: [] }, [], [], null, new Map()), { x: 0, y: 0, s: f.fit }, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: new2000 + 8.5 * 864e5 }, words);
+    expect(rec.texts.join("")).toContain("Moon · day 9");
+    expect(rec.texts.join("")).not.toContain("%");
   });
 });

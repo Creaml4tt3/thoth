@@ -1235,6 +1235,7 @@ export const th: Strings = {
       level: { sky: "ทั้งท้องฟ้า", stars: "ดวงดาว", scrolls: "ม้วนกระดาษ" }, // REVIEW
       rings: { today: "วันนี้", week: "สัปดาห์ก่อน", month: "เดือนก่อน", quarter: "สามเดือนก่อน", year: "ปีก่อน", older: "เก่ากว่านั้น" }, // REVIEW
       phases: ["จันทร์ดับ", "ข้างขึ้นเสี้ยว", "ข้างขึ้นครึ่งดวง", "ข้างขึ้นค่อนดวง", "จันทร์เต็มดวง", "ข้างแรมค่อนดวง", "ข้างแรมครึ่งดวง", "ข้างแรมเสี้ยว"], // REVIEW
+      moonDay: (age, waxing) => (waxing ? `ขึ้น ${Math.floor(age) + 1} ค่ำ` : `แรม ${Math.min(15, Math.floor(age - 14.765) + 1)} ค่ำ`), // REVIEW
       pages: (n) => `${count(n)} หน้า`, // REVIEW
       links: (n) => `ลิงก์ ${count(n)} รายการ`, // REVIEW
       top: "ระดับบนสุด", // REVIEW

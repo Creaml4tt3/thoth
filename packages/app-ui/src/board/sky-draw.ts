@@ -120,6 +120,8 @@ export interface SkyWords {
   today: string;
   /** New Moon, Waxing crescent, … in that order (8). */
   phases: readonly string[];
+  /** The day of the lunar month, `age` days after the new Moon: "day 9", or ขึ้น / แรม N ค่ำ in Thai. */
+  moonDay(age: number, waxing: boolean): string;
   pages(n: number): string;
   /** The constellation of pages at the top of the Space. */
   top: string;
@@ -388,9 +390,9 @@ const MONTH = 29.530588853;
  * The Moon's phase at `now`: days since a known new Moon (2000-01-06 18:14 UTC) over the mean synodic month.
  * shortcut: mean synodic month, good to about a day; use an ephemeris if it must be exact.
  */
-export function moonPhase(now: number): { lit: number; waxing: boolean; index: number } {
+export function moonPhase(now: number): { lit: number; waxing: boolean; index: number; age: number } {
   const age = ((((now - Date.UTC(2000, 0, 6, 18, 14)) / 864e5) % MONTH) + MONTH) % MONTH;
-  return { lit: (1 - Math.cos((2 * Math.PI * age) / MONTH)) / 2, waxing: age < MONTH / 2, index: Math.round((age / MONTH) * 8) % 8 };
+  return { lit: (1 - Math.cos((2 * Math.PI * age) / MONTH)) / 2, waxing: age < MONTH / 2, index: Math.round((age / MONTH) * 8) % 8, age };
 }
 
 // ---------------------------------------------------------------- painted once
@@ -1250,15 +1252,48 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   // The Moon, in tonight's real phase, its unlit side faint in earthshine and its lit side glowing at night.
   const mr = MOON_R * s * moonIn;
   const phase = moonPhase(st.now);
+  /** Past the ring of lunar days and its longest tick. */
+  const dayRing = mr * 1.3 + 8;
   if (mr > 0.5) {
     const moon = parseColor(th.accent) ?? [232, 89, 12];
-    // Strong out to about 1.6 Moon radii, then a long soft tail (stops at 0.7, 1.3, 1.6, 2.4, 3.2 and 4 radii).
-    const halo = ctx.createRadialGradient(cx, cy, mr * 0.7, cx, cy, mr * 4);
-    for (const [at, a] of [[0, 0.46], [0.18, 0.34], [0.27, 0.24], [0.52, 0.09], [0.76, 0.03], [1, 0]] as const) halo.addColorStop(at, rgba(moon, th.night ? a : a * 0.45));
-    ctx.fillStyle = halo;
+    if (th.night) {
+      // A faint glow, so the Moon still lights the night sky (stops at 0.7, 1.3, 1.6, 2.4, 3.2 and 4 radii).
+      const halo = ctx.createRadialGradient(cx, cy, mr * 0.7, cx, cy, mr * 4);
+      for (const [at, a] of [[0, 0.46], [0.18, 0.34], [0.27, 0.24], [0.52, 0.09], [0.76, 0.03], [1, 0]] as const) halo.addColorStop(at, rgba(moon, a / 3));
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy, mr * 4, 0, 7);
+      ctx.fill();
+    }
+    // The ring of lunar days: a hairline just outside the disc with 29 ticks outward, clockwise from the top; today's
+    // is longer and heavier. Below it, faint, the crescent Thoth's disc rests on.
+    const ring = mr * 1.3;
+    ctx.strokeStyle = th.accent;
+    ctx.globalAlpha = 0.8 * moonIn;
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
-    ctx.arc(cx, cy, mr * 4, 0, 7);
-    ctx.fill();
+    ctx.arc(cx, cy, ring, 0, 2 * Math.PI);
+    for (let i = 0; i < 29; i++) {
+      if (i === Math.floor(phase.age)) continue;
+      const a = -Math.PI / 2 + (i * 2 * Math.PI) / 29;
+      ctx.moveTo(cx + Math.cos(a) * ring, cy + Math.sin(a) * ring);
+      ctx.lineTo(cx + Math.cos(a) * (ring + 2.5), cy + Math.sin(a) * (ring + 2.5));
+    }
+    ctx.stroke();
+    {
+      const a = -Math.PI / 2 + (Math.min(28, Math.floor(phase.age)) * 2 * Math.PI) / 29;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * ring, cy + Math.sin(a) * ring);
+      ctx.lineTo(cx + Math.cos(a) * (ring + 6), cy + Math.sin(a) * (ring + 6));
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 0.2 * moonIn;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy + mr * 0.3, ring, 0.18 * Math.PI, 0.82 * Math.PI);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
     ctx.fillStyle = th.moonDark;
     ctx.beginPath();
     ctx.arc(cx, cy, mr, 0, 7);
@@ -1297,12 +1332,12 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     const [todayFs, phaseFs] = [Math.round(fs * 0.78), Math.round(fs * 0.8)];
     ctx.font = font(700, todayFs);
     const todayLen = arcLength(ctx, today, todayTrack);
-    const todayR = Math.max(mr + fs * 0.9, todayLen / 1.2);
-    const phaseText = `${w.phases[phase.index]} · ${Math.round(phase.lit * 100)}%`;
+    const todayR = Math.max(mr + fs * 0.9, dayRing, todayLen / 1.2);
+    const phaseText = `${w.phases[phase.index]} · ${w.moonDay(phase.age, phase.waxing)}`;
     ctx.font = font(500, phaseFs);
     const phaseLen = arcLength(ctx, phaseText, 0.8);
     // At the bottom the letters stand toward the Moon: the baseline sits a line plus a gap outside its edge.
-    const phaseR = Math.max(mr + fs * 1.6, phaseLen / 2.2 + fs * 0.6);
+    const phaseR = Math.max(mr + fs * 1.6, dayRing + phaseFs + 2, phaseLen / 2.2 + fs * 0.6);
     // Where the lettering is: the angle each side of its middle, and the radii it spans (with a few px to spare).
     const zones = [
       { mid: -Math.PI / 2, half: todayLen / 2 / todayR, r0: todayR - 3, r1: todayR + todayFs + 3 },
