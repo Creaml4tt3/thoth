@@ -59,7 +59,7 @@ class FormError extends Error {
 }
 
 /**
- * ADR-0065 rules 2 to 7: the server admin page at `/admin`. Registered only with `ADMIN_PAGE=on`; otherwise every
+ * ADR-0065 rules 2 to 7 and 17: the server admin page at `/admin`. Registered unless `ADMIN_PAGE=off`; then every
  * address under `/admin` is the plain 404 of an unknown route.
  *
  * Signing in: through the broker (client `thoth-admin`, no code, session or token issued) or by pasting a personal access

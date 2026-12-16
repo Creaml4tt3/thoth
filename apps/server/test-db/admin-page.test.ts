@@ -91,10 +91,10 @@ class Browser {
   }
 }
 
-describe("ADMIN_PAGE off (the default)", () => {
+describe("ADMIN_PAGE=off", () => {
   let env: TestEnv;
   beforeAll(async () => {
-    env = await startTestEnv();
+    env = await startTestEnv({ env: { ADMIN_PAGE: "off" } });
   });
   afterAll(() => env.close());
 

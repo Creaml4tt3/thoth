@@ -54,7 +54,7 @@ describe("migration 022 and the admin CLI helpers", () => {
   let env: TestEnv;
   const logLines: string[] = [];
   beforeAll(async () => {
-    env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, configure: (c) => void (c.logLevel = "info") });
+    env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, env: { ADMIN_PAGE: "off" }, configure: (c) => void (c.logLevel = "info") });
   });
   afterAll(() => env.close());
 
@@ -99,7 +99,7 @@ describe("migration 022 and the admin CLI helpers", () => {
     }
   });
 
-  it("ADMIN_PAGE off (the default): no setup link is made or logged, and /admin/setup is 404 like any unknown route", async () => {
+  it("ADMIN_PAGE=off: no setup link is made or logged, and /admin/setup is 404 like any unknown route", async () => {
     expect(env.config.adminPage).toBe(false);
     expect(logLines.join("\n")).not.toContain("/admin/setup");
     expect((await env.db.query("SELECT 1 FROM admin_setup_tokens")).rowCount).toBe(0);
@@ -340,7 +340,7 @@ describe("the setup link without PUBLIC_URL or sign-in providers", () => {
   let env: TestEnv;
   const logLines: string[] = [];
   beforeAll(async () => {
-    env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, env: { ADMIN_PAGE: "on" }, configure: (c) => void (c.logLevel = "info") });
+    env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, configure: (c) => void (c.logLevel = "info") }); // ADMIN_PAGE unset: on by default (rule 2)
   });
   afterAll(() => env.close());
 

@@ -18,7 +18,7 @@ export interface AdminSetupPages {
 
 /**
  * ADR-0065 rules 4 and 5: the one-time setup link a server writes to its log while it has no admin. Registered only with
- * `ADMIN_PAGE=on`; otherwise these addresses are 404 like any unknown route.
+ * the admin page (on unless `ADMIN_PAGE=off`); otherwise these addresses are 404 like any unknown route.
  *
  * - `GET /admin/setup/<token>`: "Sign in with …" (when the broker has providers) and a form to paste a personal access token.
  * - `GET /admin/setup/<token>/sign-in?provider=<id>`: starts a sign-in through the broker that comes back here.
