@@ -1366,7 +1366,7 @@ export const en = {
       noMatch: "No page matches.",
       levels: "Zoom level",
       /** Not "Sky": the view switch beside it has a "Sky" button. */
-      level: { sky: "Whole sky", stars: "Stars", scrolls: "Scrolls" },
+      level: { sky: "Whole sky", stars: "Stars", scrolls: "Tablets" },
       /** The time rings' names, lettered along each ring. */
       rings: { today: "Today", week: "A week ago", month: "A month ago", quarter: "Three months ago", year: "A year ago", older: "Older" },
       phases: ["New Moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full Moon", "Waning gibbous", "Last quarter", "Waning crescent"],

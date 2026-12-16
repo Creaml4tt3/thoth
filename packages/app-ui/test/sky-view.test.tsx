@@ -572,8 +572,8 @@ describe("SkyView", () => {
     const group = screen.getByRole("group", { name: "Zoom level" });
     const pressed = () => within(group).getAllByRole("button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
     expect(pressed()).toEqual(["Whole sky"]);
-    fireEvent.click(within(group).getByRole("button", { name: "Scrolls" }));
-    await waitFor(() => expect(pressed()).toEqual(["Scrolls"]));
+    fireEvent.click(within(group).getByRole("button", { name: "Tablets" }));
+    await waitFor(() => expect(pressed()).toEqual(["Tablets"]));
     fireEvent.click(within(group).getByRole("button", { name: "Stars" }));
     await waitFor(() => expect(pressed()).toEqual(["Stars"]));
     fireEvent.click(within(group).getByRole("button", { name: "Whole sky" }));
@@ -901,7 +901,7 @@ describe("SkyView", () => {
     // Plan (2 links, 3 days) is the hub; Notes and Ideas its spokes.
     const s1 = centre("Work/Plan.md")!;
     for (const p of ["Work/Plan.md", "Work/Notes.md", "Ideas.md"]) expect(inView(centre(p))).toBe(true);
-    fireEvent.click(levels.getByRole("button", { name: "Scrolls" }));
+    fireEvent.click(levels.getByRole("button", { name: "Tablets" }));
     await frames();
     const s2 = centre("Work/Plan.md")!;
     expect(inView(s2)).toBe(true);
@@ -910,7 +910,7 @@ describe("SkyView", () => {
     expect((s2.y - 400) * (s1.y - 400)).toBeGreaterThanOrEqual(-1);
     fireEvent.click(levels.getByRole("button", { name: "Whole sky" }));
     await frames();
-    fireEvent.click(levels.getByRole("button", { name: "Scrolls" }));
+    fireEvent.click(levels.getByRole("button", { name: "Tablets" }));
     await frames();
     expect(centre("Work/Plan.md")!.x).toBeCloseTo(s2.x, 3);
     expect(centre("Work/Plan.md")!.y).toBeCloseTo(s2.y, 3);
@@ -920,7 +920,7 @@ describe("SkyView", () => {
     const middle = async (label: string, list: SkyPage[], path: string) => {
       render(<SkyView label={label} pages={list} links={[]} colors={{}} actions={{ open: vi.fn() }} now={NOW} />);
       const region = screen.getByRole("application", { name: label });
-      for (const l of ["Stars", "Scrolls"]) {
+      for (const l of ["Stars", "Tablets"]) {
         fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: l }));
         await frames();
         const b = stars(region).find((x) => x.dataset.path === path)!;
@@ -933,7 +933,7 @@ describe("SkyView", () => {
     await middle("Unlinked", [page("Big/x.md", "X", 5), page("Big/y.md", "Y", 6), page("Small/z.md", "Z", 1)], "Small/z.md");
     await middle("One", [page("Solo.md", "Solo", 100)], "Solo.md");
     render(<SkyView label="None" pages={[]} links={[]} colors={{}} actions={{ open: vi.fn() }} now={NOW} />);
-    for (const l of ["Stars", "Scrolls", "Whole sky"]) fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: l }));
+    for (const l of ["Stars", "Tablets", "Whole sky"]) fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: l }));
     await frames();
     expect(screen.getByRole("application", { name: "None" })).toBeDefined();
   });
@@ -955,7 +955,7 @@ describe("SkyView", () => {
     const big = [page("Big/0.md", "Today page", 0), page("Big/Old.md", "Old page", 8), ...[2, 3, 4].map((i) => page(`Big/${i}.md`, `P${i}`, 30 * i)), page("Small/a.md", "A", 50)];
     render(<SkyView label="Overview" pages={big} links={[]} colors={{}} actions={{ open: vi.fn() }} now={NOW} />);
     const region = screen.getByRole("application", { name: "Overview" });
-    fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: "Scrolls" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: "Tablets" }));
     await frames();
     const b = stars(region).find((x) => x.dataset.path === "Big/0.md");
     expect(b).toBeDefined();
@@ -1000,13 +1000,13 @@ describe("SkyView", () => {
     setup({ memories });
     const status = screen.getByRole("status");
     const levels = within(screen.getByRole("group", { name: "Zoom level" }));
-    fireEvent.click(levels.getByRole("button", { name: "Scrolls" }));
+    fireEvent.click(levels.getByRole("button", { name: "Tablets" }));
     await frames(200);
     expect(status.textContent).toBe("");
     // Whole sky (capped: its message is queued), then back to the Scrolls inside the 100 ms.
     fireEvent.click(levels.getByRole("button", { name: "Whole sky" }));
     await frames(40);
-    fireEvent.click(levels.getByRole("button", { name: "Scrolls" }));
+    fireEvent.click(levels.getByRole("button", { name: "Tablets" }));
     for (let i = 0; i < 10; i++) {
       await frames(30);
       expect(status.textContent).toBe("");
