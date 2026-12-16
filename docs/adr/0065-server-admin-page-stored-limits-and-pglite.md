@@ -163,7 +163,7 @@ Apache-2.0; the unchanged reference server over the socket package):
     it), `db.tar` (the uncompressed `dumpDataDir`) and `blobs/aa/bb/<sha256>` (`apps/server/src/backup.ts`); the page
     streams it, so attachments are never held in memory. `restore --into <folder> --blobs-into <folder>` checks the
     gzip end and each attachment's SHA-256 and moves both folders in only when everything is whole. It also reads the
-    0.17.0 file (the gzipped data folder alone). The audit event is `backup.downloaded`. A blob released by
+    0.17.0 file (the gzipped data folder alone). The audit event is `backup.downloaded` when the whole file was sent, `backup.failed` when it broke off or the browser went away. While a restore moves files in, `.thoth-restore-incomplete` in the data folder keeps a server from starting on it. A blob released by
     maintenance between the dump and the copy is missing from the file (a `shortcut:` in the code).
 18. **The published compose file offers both.** The default stays PostgreSQL; a second file, `compose.pglite.yaml`,
     runs one container with one volume and no password.

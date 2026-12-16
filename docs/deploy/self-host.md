@@ -249,7 +249,7 @@ Attachments are stored by content hash, so a blobs backup taken after the databa
 The easy way: **Backup → Download backup** in the admin page, while the server runs. It asks you to sign in again
 when your admin session is more than 5 minutes old, and changes on the server wait for the few seconds the database
 part takes. The server holds the database part in memory until the download ends, so it needs free memory about
-the size of its data folder (`docker compose -f compose.pglite.yaml exec server du -sh /data/db`), and one backup
+twice the size of its data folder (`docker compose -f compose.pglite.yaml exec server du -sh /data/db`), and one backup
 runs at a time: a second is refused until the first has finished. Restoring needs the same. A backup fails, rather
 than leaving anything out, when an attachment the database names is missing from the attachments folder. For a
 script or cron, the CLI writes the same file; stop the server for it, since the folder is locked
@@ -271,42 +271,68 @@ once, then stop it.
 
 ```sh
 f=thoth-2026-12-16-031500.tar.gz        # the backup file
-docker compose -f compose.pglite.yaml stop server
+docker compose -f compose.pglite.yaml stop server &&
 docker compose -f compose.pglite.yaml run --rm -T server sh -ec '
-  if [ -e /data/db-old ] || [ -e /data/blobs-old ]; then echo "delete /data/db-old and /data/blobs-old first" >&2; exit 1; fi
+  for d in db-old blobs-old db-new blobs-new; do if [ -e /data/$d ]; then echo "/data/$d is left from an earlier restore; see the guide" >&2; exit 1; fi; done
   cat > /tmp/backup.tar.gz
   node src/cli.ts restore --from /tmp/backup.tar.gz --into /data/db-new --blobs-into /data/blobs-new
+  touch /data/db-new/.thoth-restore-incomplete
   mkdir -p /data/db /data/blobs
-  # The swap: the old folders aside, then the new ones in. A failed step puts back what it moved.
-  mv /data/db /data/db-old
-  mv /data/blobs /data/blobs-old || { mv /data/db-old /data/db; exit 1; }
-  mv /data/db-new /data/db || { mv /data/db-old /data/db; mv /data/blobs-old /data/blobs; exit 1; }
-  mv /data/blobs-new /data/blobs || { mv /data/db /data/db-new; mv /data/db-old /data/db; mv /data/blobs-old /data/blobs; exit 1; }' < "$f" &&
+  # The swap: the old folders aside, then the new ones in. If a step fails, every move done is put back.
+  if mv -T /data/db /data/db-old && mv -T /data/blobs /data/blobs-old && mv -T /data/db-new /data/db && mv -T /data/blobs-new /data/blobs; then
+    rm /data/db/.thoth-restore-incomplete
+  else
+    echo "the swap failed; putting back what it moved" >&2
+    [ -e /data/blobs-new ] || mv -T /data/blobs /data/blobs-new || echo "put back by hand: mv /data/blobs /data/blobs-new" >&2
+    [ -e /data/db-new ] || mv -T /data/db /data/db-new || echo "put back by hand: mv /data/db /data/db-new" >&2
+    [ ! -e /data/blobs-old ] || mv -T /data/blobs-old /data/blobs || echo "put back by hand: mv /data/blobs-old /data/blobs" >&2
+    [ ! -e /data/db-old ] || mv -T /data/db-old /data/db || echo "put back by hand: mv /data/db-old /data/db" >&2
+    exit 1
+  fi' < "$f" &&
 docker compose -f compose.pglite.yaml up -d
 ```
 
 `restore` refuses a damaged or incomplete backup and a folder that is not empty, and leaves nothing behind when it
-fails. When the restore or the swap fails, the command stops before `up -d` and the old folders are where they were:
-read the error, then start the server again with `docker compose -f compose.pglite.yaml up -d`. It also stops if
-`db-old` or `blobs-old` from an earlier restore are still there. Delete them once the restored server works:
-`docker compose -f compose.pglite.yaml exec server sh -c 'rm -r /data/db-old /data/blobs-old'`.
+fails. Every step stops the command before the swap when it fails, and nothing starts the server again: read the
+error, then start it with `docker compose -f compose.pglite.yaml up -d`. When the swap itself fails, it puts back each
+folder it moved, trying every one even when one fails, and prints `put back by hand: mv …` for any it could not. Do
+those moves (in a one-off container: `docker compose -f compose.pglite.yaml run --rm server sh`) before you start the
+server. Until the swap has finished, the new database folder holds the file `.thoth-restore-incomplete`, and the
+server refuses to start on a folder that holds it, with a message that says so: a restore cut short (the machine
+stopped part-way) never starts half-restored. If `/data/db` is missing, do not start the server (it would start a new,
+empty database there): move `/data/db-old` back first.
+
+The command also stops when `db-old`, `blobs-old`, `db-new` or `blobs-new` from an earlier restore are still there.
+After a restore that worked, delete the old folders once the restored server works:
+`docker compose -f compose.pglite.yaml exec server sh -c 'rm -r /data/db-old /data/blobs-old'`. After a swap that was put
+back, `db-new` and `blobs-new` hold the restored copy: delete them before you try again.
 
 A backup from 0.17.0 is a folder with two files, `db.tar.gz` and `blobs.tar.gz`. Stream both into the one-off
 container as one tar; `restore` reads the database (without `--blobs-into`) and the attachments are unpacked beside it:
 
 ```sh
 b=thoth-2026-12-01-031500                # the 0.17.0 backup folder
-docker compose -f compose.pglite.yaml stop server
+docker compose -f compose.pglite.yaml stop server &&
 tar -C "$b" -c db.tar.gz blobs.tar.gz | docker compose -f compose.pglite.yaml run --rm -T server sh -ec '
-  if [ -e /data/db-old ] || [ -e /data/blobs-old ]; then echo "delete /data/db-old and /data/blobs-old first" >&2; exit 1; fi
-  mkdir /tmp/old && tar -C /tmp/old -x
+  for d in db-old blobs-old db-new blobs-new; do if [ -e /data/$d ]; then echo "/data/$d is left from an earlier restore; see the guide" >&2; exit 1; fi; done
+  mkdir /tmp/old
+  tar -C /tmp/old -x
   node src/cli.ts restore --from /tmp/old/db.tar.gz --into /data/db-new
-  mkdir /data/blobs-new && tar -C /data/blobs-new -xzf /tmp/old/blobs.tar.gz
+  mkdir /data/blobs-new
+  tar -C /data/blobs-new -xzf /tmp/old/blobs.tar.gz
+  touch /data/db-new/.thoth-restore-incomplete
   mkdir -p /data/db /data/blobs
-  mv /data/db /data/db-old
-  mv /data/blobs /data/blobs-old || { mv /data/db-old /data/db; exit 1; }
-  mv /data/db-new /data/db || { mv /data/db-old /data/db; mv /data/blobs-old /data/blobs; exit 1; }
-  mv /data/blobs-new /data/blobs || { mv /data/db /data/db-new; mv /data/db-old /data/db; mv /data/blobs-old /data/blobs; exit 1; }' &&
+  # The swap: the old folders aside, then the new ones in. If a step fails, every move done is put back.
+  if mv -T /data/db /data/db-old && mv -T /data/blobs /data/blobs-old && mv -T /data/db-new /data/db && mv -T /data/blobs-new /data/blobs; then
+    rm /data/db/.thoth-restore-incomplete
+  else
+    echo "the swap failed; putting back what it moved" >&2
+    [ -e /data/blobs-new ] || mv -T /data/blobs /data/blobs-new || echo "put back by hand: mv /data/blobs /data/blobs-new" >&2
+    [ -e /data/db-new ] || mv -T /data/db /data/db-new || echo "put back by hand: mv /data/db /data/db-new" >&2
+    [ ! -e /data/blobs-old ] || mv -T /data/blobs-old /data/blobs || echo "put back by hand: mv /data/blobs-old /data/blobs" >&2
+    [ ! -e /data/db-old ] || mv -T /data/db-old /data/db || echo "put back by hand: mv /data/db-old /data/db" >&2
+    exit 1
+  fi' &&
 docker compose -f compose.pglite.yaml up -d
 ```
 

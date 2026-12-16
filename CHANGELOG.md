@@ -12,7 +12,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 ### Added
 
-- The server admin page at `/admin` has a **Download backup** button on a PGlite server: one `.tar.gz` file with the database and every attachment, after signing in again if your admin session is more than 5 minutes old, and recorded in the audit log. `node src/cli.ts backup` writes the same file, and `restore --blobs-into` brings back both parts. A backup fails rather than leave out an attachment the database names, one runs at a time (the server holds the database part in memory while it is sent), and restore checks the whole file before it moves anything in. A backup made with 0.17.0 still restores. On PostgreSQL, the page shows the `pg_dump` command instead.
+- The server admin page at `/admin` has a **Download backup** button on a PGlite server: one `.tar.gz` file with the database and every attachment, after signing in again if your admin session is more than 5 minutes old, and recorded in the audit log. `node src/cli.ts backup` writes the same file, and `restore --blobs-into` brings back both parts. A backup fails rather than leave out an attachment the database names, one runs at a time (the server holds the database part in memory while it is sent, so it needs free memory about twice the data folder's size), and restore checks the whole file before it moves anything in. A download is recorded as `backup.downloaded` only when the whole file was sent, and as `backup.failed` otherwise. A restore cut short leaves a marker, and the server will not start on that folder until it is dealt with. A backup made with 0.17.0 still restores. On PostgreSQL, the page shows the `pg_dump` command instead.
 
 ### Changed
 
