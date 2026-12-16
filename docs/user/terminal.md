@@ -30,6 +30,7 @@ Turning the switch off removes only what Thoth added. A `thoth` that was already
 | `thoth recall [words] [--project P] [--kind K]` | The memories that fit. |
 | `thoth remember <text> --kind K [--topic T] [--tag X]` | Saves a memory, as your switches allow. |
 | `thoth memories [--kind K]` | Lists your memories, newest first. |
+| `thoth tasks [--due overdue\|today\|upcoming\|none] [--folder F] [--limit N]` | Lists the open tasks, overdue first ([tasks.md](tasks.md)). |
 | `thoth open <file.md>` | Opens a Markdown file in Thoth. |
 
 The request limit is 2,162,688 bytes (2 MiB + 64 KiB), including arguments, JSON escaping and the line ending.

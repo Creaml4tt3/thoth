@@ -52,6 +52,11 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 ## Ideas not decided yet
 
+- **Tasks, later (0.18.0 non-goals, ADR-0067).** Not in the first Tasks view, each its own decision: quick add from
+  the list; done dates; a Done section; rolling overdue tasks to today; reminders; writing the next repeat when a
+  repeating task is ticked; priorities; start and scheduled dates; custom statuses (`[/]`, `[-]`); calendar and
+  kanban views; saved filters; tasks on Home; tasks in shared workspaces and the web app; tasks on the Board.
+
 **Writing and editing**
 - **Drop a `.md` file from Finder or File Explorer on a window to open it (S–M).** Planned for 0.12.4 (drag hints
   spec, item 3) and held back: it needs Tauri's native drag-drop (`dragDropEnabled: true`). With it on, wry 0.57 hands
