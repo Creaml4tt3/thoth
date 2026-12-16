@@ -1,7 +1,6 @@
 import { randomBytes, randomInt, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Queryable } from "./db.ts";
+import { blocklistText } from "./password-blocklist.ts";
 import { hit } from "./ratelimit.ts";
 import { sha256Hex } from "./signin/secrets.ts";
 
@@ -117,7 +116,7 @@ let list: ReadonlySet<string> | undefined;
 /** The bundled blocklist (line 1 is the pointer line, skipped by position). Read once, on first use. */
 export function blocklist(): ReadonlySet<string> {
   if (list === undefined) {
-    const lines = readFileSync(join(import.meta.dirname, "..", "assets", "password-blocklist.txt"), "utf8").split("\n");
+    const lines = blocklistText().split("\n");
     list = new Set(lines.slice(1).filter((line) => line.length > 0));
   }
   return list;

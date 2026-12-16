@@ -41,14 +41,20 @@ export function createHandler(env: NodeJS.ProcessEnv = process.env): (req: Incom
       hub: null,
       log: lazyLog,
     };
-    const app = buildApp(deps);
-    log = app.log;
-    // Never an admin setup code here (ADR-0065 rule 4): every cold start would replace it. ADMIN_PASSWORD works (ADR-0067
-    // rule 19), and so do `create-user` and `make-admin`.
-    const firstAdmin = await adminFromEnv(db, config);
-    if (firstAdmin !== undefined) app.log.warn(firstAdmin);
-    await app.ready();
-    return app;
+    try {
+      const app = buildApp(deps);
+      log = app.log;
+      // Never an admin setup code here (ADR-0065 rule 4): every cold start would replace it. ADMIN_PASSWORD works (ADR-0067
+      // rule 19), and so do `create-user` and `make-admin`.
+      const firstAdmin = await adminFromEnv(db, config);
+      if (firstAdmin !== undefined) app.log.warn(firstAdmin);
+      await app.ready();
+      return app;
+    } catch (error) {
+      // The next request boots again with a pool of its own; this one must not keep connections open (review I4).
+      await db.close().catch(() => undefined);
+      throw error;
+    }
   };
   return async (req, res) => {
     let app: FastifyInstance;

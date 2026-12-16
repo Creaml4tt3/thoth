@@ -8,13 +8,15 @@
  * node_modules, so the function is one bundled file instead of the workspace layout. Deploy it with
  * `vercel deploy --prebuilt --prod` from apps/server. The function region is `sin1`, next to the Neon database.
  */
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "rolldown";
+import { BLOCKLIST_LICENSE, inlineBlocklistModule } from "../src/password-blocklist.ts";
 import { inlineShareAssetsModule } from "../src/share/assets.ts";
 
 const SERVER = join(import.meta.dirname, "..");
-const OUTPUT = join(SERVER, ".vercel", "output");
+// An output folder as the first argument builds elsewhere (test-db/vercel-artifact.test.ts).
+const OUTPUT = process.argv[2] ?? join(SERVER, ".vercel", "output");
 const FUNCTION = join(OUTPUT, "functions", "index.func");
 
 await rm(OUTPUT, { recursive: true, force: true });
@@ -27,10 +29,15 @@ await build({
   external: ["pg-native", /^@electric-sql\/pglite/],
   // The shared pages' stylesheet and fonts (ADR-0023) are read from apps/server/assets at run time; a function has
   // no such tree, so the module that reads them is replaced by one with the bytes embedded.
-  plugins: [{ name: "inline-share-assets", load: (id: string) => (id.replaceAll("\\", "/").endsWith("/src/share/assets.ts") ? { code: inlineShareAssetsModule(), moduleType: "js" } : null) }],
+  // The password blocklist (ADR-0067 rule 14) likewise; its license travels next to the function (review I4).
+  plugins: [
+    { name: "inline-share-assets", load: (id: string) => (id.replaceAll("\\", "/").endsWith("/src/share/assets.ts") ? { code: inlineShareAssetsModule(), moduleType: "js" } : null) },
+    { name: "inline-password-blocklist", load: (id: string) => (id.replaceAll("\\", "/").endsWith("/src/password-blocklist.ts") ? { code: inlineBlocklistModule(), moduleType: "js" } : null) },
+  ],
   output: { file: join(FUNCTION, "index.cjs"), format: "cjs", exports: "default", minify: false, sourcemap: false },
   logLevel: "warn",
 });
+await copyFile(BLOCKLIST_LICENSE, join(FUNCTION, "password-blocklist.LICENSE"));
 await writeFile(
   join(FUNCTION, ".vc-config.json"),
   `${JSON.stringify({ runtime: "nodejs24.x", handler: "index.cjs", launcherType: "Nodejs", shouldAddHelpers: false, maxDuration: 30, regions: ["sin1"] }, null, 2)}\n`,
