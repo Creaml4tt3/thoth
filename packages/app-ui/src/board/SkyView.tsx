@@ -479,10 +479,12 @@ export function SkyView({
     mo?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
     const dark = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
     dark?.addEventListener?.("change", read);
-    const motion = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const reduce = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
     const onMotion = () => {
       reduced.current = motionOff();
       if (!reduced.current) return void (animates() && schedule());
+      // Now, not at the next frame: turned off and on again before one, nothing would resume half drawn.
+      settleMotion(motion.current);
       glide.current = null;
       // Mid-intro: the camera goes to where the intro ends, as when reduced motion is on from the start.
       if (intro.current.p < 1) Object.assign(cam.current, { x: 0, y: 0, s: live.current.frame.fit });
@@ -491,11 +493,11 @@ export function SkyView({
       if (f) (Object.assign(cam.current, f.to), (fly.current = null), f.done?.());
       requestDraw();
     };
-    motion?.addEventListener?.("change", onMotion);
+    reduce?.addEventListener?.("change", onMotion);
     return () => {
       mo?.disconnect();
       dark?.removeEventListener?.("change", read);
-      motion?.removeEventListener?.("change", onMotion);
+      reduce?.removeEventListener?.("change", onMotion);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
