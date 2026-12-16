@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { makeAdmin } from "../src/admin.ts";
 import { endAccountSessions, resetPassword } from "../src/password-accounts.ts";
+import { hashPassword } from "../src/password.ts";
 import { sha256Hex } from "../src/signin/secrets.ts";
 import { TEST_DB, startTestEnv, windowRoom, type TestEnv } from "./helpers.ts";
 import { GOOD, HOST, NEW, ORIGIN, changeStep, codeFrom, passwordUser, postForm, redeem, signIn, startFlow, stateOf, holdRow, waitForLockWaiters, type Flow } from "./password-support.ts";
@@ -160,6 +161,32 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
     expect(cookieFrom(res.headers, "thoth_admin")).toBeUndefined();
     expect((await env.db.query("SELECT 1 FROM admin_sessions WHERE user_id = $1", [admin.userId])).rowCount).toBe(0);
   });
+  it("the admin token form takes only personal access tokens: a sign-in access token is refused (review I1)", async () => {
+    // A sign-in session's access token dies with its session (a reset ends it), but an admin session opened from it would
+    // not: the form documents "personal access token", and only those are accepted.
+    // An account with a personal access token (env.user) and a password.
+    const admin = await env.user("Ines");
+    await env.db.query("INSERT INTO password_credentials (user_id, username, hash, must_change) VALUES ($1, 'ines', $2, false)", [admin.userId, await hashPassword(GOOD)]);
+    await env.db.query("UPDATE users SET is_server_admin = true WHERE id = $1", [admin.userId]);
+    const flow = await startFlow(env);
+    const accessToken = (await redeem(env, codeFrom(await signIn(env, flow, "ines", GOOD)), flow.verifier)).json.access_token!;
+    expect((await env.api({ ...admin, token: accessToken, headers: { authorization: `Bearer ${accessToken}` } }, "GET", "/me")).status).toBe(200);
+    const tokenSignIn = async (token: string) => {
+      const form = await get("/admin");
+      const pre = cookieFrom(form.headers, "thoth_admin_signin")!;
+      const csrf = /name="csrf" value="([^"]+)"/.exec(form.body)![1]!;
+      return postForm(env, "/admin/sign-in", { csrf, token, next: "/admin" }, { cookie: pre });
+    };
+    const refused = await tokenSignIn(accessToken);
+    expect(refused.status).toBe(401);
+    expect(cookieFrom(refused.headers, "thoth_admin")).toBeUndefined();
+    expect((await env.db.query("SELECT 1 FROM admin_sessions WHERE user_id = $1", [admin.userId])).rowCount).toBe(0);
+    // The same account's personal access token still opens the admin page.
+    const opened = await tokenSignIn(admin.token);
+    expect(opened.status).toBe(303);
+    expect(cookieFrom(opened.headers, "thoth_admin")).toBeDefined();
+  });
+
   it.runIf(pg)("web reset races Grant admin: whichever commits first decides (rule 10)", async () => {
     const race = async (username: string, first: "grant" | "reset") => {
       const user = await passwordUser(env, username);

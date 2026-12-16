@@ -234,7 +234,10 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
     if (pre === undefined || csrf?.length !== 1 || !safeEqual(csrf[0]!, adminCsrfFor(pre))) return forbidden(reply);
     const token = form ? one(form, "token") : "";
     // The same lookup as an API request with this token (live, unrevoked, unexpired, account not disabled). Never stored.
-    const principal = token === "" ? null : await deps.authenticator.authenticate({ headers: { authorization: `Bearer ${token}` } });
+    const found = token === "" ? null : await deps.authenticator.authenticate({ headers: { authorization: `Bearer ${token}` } });
+    // Personal access tokens only, as the form says. A sign-in access token dies with its session (a password reset ends
+    // it), but an admin session opened from it would outlive it (review I1).
+    const principal = found?.credentialId !== undefined && (await db.query("SELECT 1 FROM access_tokens WHERE id = $1 AND session_id IS NULL", [found.credentialId])).rowCount ? found : null;
     if (principal === null) return signInForm(request, reply, 401, { token: "This token does not work: it may be mistyped, revoked or expired, or its account disabled." });
     // A fixed place to come back to, never one from the form: only the backup page asks for a fresh sign-in.
     const next = form && one(form, "next") === "/admin/backup" ? "/admin/backup" : "/admin";
