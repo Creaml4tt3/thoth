@@ -302,7 +302,70 @@ export function scrollBox(degree: number, sx: number, sy: number, s: number): { 
   const k = s * CARD;
   const sz = cardScale(degree);
   const [w, h] = [CARD_W * sz * k, CARD_H * sz * k];
-  return { x0: sx - w / 2 - 6 * k, y0: sy - h / 2 - 9.4 * k, x1: sx + w / 2 + 6 * k, y1: sy + h / 2 + 9.4 * k };
+  // The margins grow with the card: the flake inside is the whole outline scaled.
+  return { x0: sx - w / 2 - 6 * k * sz, y0: sy - h / 2 - 9.4 * k * sz, x1: sx + w / 2 + 6 * k * sz, y1: sy + h / 2 + 9.4 * k * sz };
+}
+/** A scroll's ostracon: its outline in card units (origin at the text's top-left, before turning), turn in radians, tint 0–6, wear 0–1. */
+export interface Flake {
+  pts: readonly (readonly [number, number])[];
+  turn: number;
+  tint: number;
+  wear: number;
+}
+/** The text's area in card units: no chip or wear ever comes within 3 units of it. */
+export const FLAKE_TEXT = { x0: 13, y0: 12, x1: CARD_W - 13, y1: CARD_H - 4 } as const;
+const flakes = new Map<string, Flake>();
+/**
+ * A page's ostracon, the same every time for the same page and age: the box's rect shrunk by 4 units (so the turn stays
+ * in the box), walked clockwise from the top-left corner (3 points along the top and bottom, 4 down each side), each point
+ * pushed in up to J = 6 + 9 × wear (a corner 1.7×, one corner chipped deeper, two when worn past half), never within 3
+ * units of the text. Wear is days / 900 in steps of 0.05.
+ */
+export function flakeOf(path: string, days: number): Flake {
+  const wear = Math.round(Math.min(1, Math.max(0, days) / 900) * 20) / 20;
+  const key = `${wear}|${path}`;
+  const had = flakes.get(key);
+  if (had) return had;
+  const r = seeded(hash01(path) * 4294967296);
+  const turn = (r() - 0.5) * 0.0804;
+  const tint = Math.min(6, Math.floor(r() * 7));
+  const J = 6 + 9 * wear;
+  const [L, T, R, B] = [-6 + 4, -9.4 + 4, CARD_W + 6 - 4, CARD_H + 9.4 - 4];
+  // How far in each edge may come: 3 units short of the text.
+  const [inL, inT, inR, inB] = [FLAKE_TEXT.x0 - 3, FLAKE_TEXT.y0 - 3, FLAKE_TEXT.x1 + 3, FLAKE_TEXT.y1 + 3];
+  const deep = Math.floor(r() * 4);
+  const corner = (i: number, x: number, y: number, dx: number, dy: number) => {
+    const d = 0.7 * (r() * J * 1.7 + (i === deep || (wear > 0.5 && i === (deep + 2) % 4) ? 0.8 * J : 0));
+    return [dx > 0 ? Math.min(inL, x + d) : Math.max(inR, x - d), dy > 0 ? Math.min(inT, y + d) : Math.max(inB, y - d)] as const;
+  };
+  const along = (n: number, i: number) => (i + 1 + (r() - 0.5) * 0.5) / (n + 1);
+  const pts: (readonly [number, number])[] = [corner(0, L, T, 1, 1)];
+  for (let i = 0; i < 3; i++) pts.push([L + (R - L) * along(3, i), Math.min(inT, T + r() * J)]);
+  pts.push(corner(1, R, T, -1, 1));
+  for (let i = 0; i < 4; i++) pts.push([Math.max(inR, R - r() * J), T + (B - T) * along(4, i)]);
+  pts.push(corner(2, R, B, -1, -1));
+  for (let i = 0; i < 3; i++) pts.push([R - (R - L) * along(3, i), Math.max(inB, B - r() * J)]);
+  pts.push(corner(3, L, B, 1, -1));
+  for (let i = 0; i < 4; i++) pts.push([Math.min(inL, L + r() * J), B - (B - T) * along(4, i)]);
+  const f: Flake = { pts, turn, tint, wear };
+  if (flakes.size > 50_000) flakes.clear();
+  flakes.set(key, f);
+  return f;
+}
+/** Whether the screen point is on the flake drawn centred at (sx, sy) at zoom s: undo the place, the scale and the turn, then even-odd. */
+export function inFlake(f: Flake, degree: number, sx: number, sy: number, s: number, px: number, py: number): boolean {
+  const k = s * CARD * cardScale(degree);
+  const [c, n] = [Math.cos(f.turn), Math.sin(f.turn)];
+  const [dx, dy] = [px - sx, py - sy];
+  const x = (dx * c + dy * n) / k + CARD_W / 2;
+  const y = (-dx * n + dy * c) / k + CARD_H / 2;
+  let inside = false;
+  for (let i = 0, j = f.pts.length - 1; i < f.pts.length; j = i++) {
+    const [xi, yi] = f.pts[i]!;
+    const [xj, yj] = f.pts[j]!;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
 }
 /** A link from a to b shortened to stop 2 px short of each star (radii ra, rb); null when nothing is left. */
 export function trimSegment(ax: number, ay: number, bx: number, by: number, ra: number, rb: number): [number, number, number, number] | null {
@@ -404,8 +467,7 @@ export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number,
     // Only the scrolls painted, and the one drawn last is on top.
     let top: SkyStar | null = null;
     for (const st of scrollsOnScreen(scene.stars, cam, f, current)) {
-      const b = scrollBox(st.degree, X(st.x), Y(st.y), s);
-      if (px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1) top = st;
+      if (inFlake(flakeOf(st.path, st.days), st.degree, X(st.x), Y(st.y), s, px, py)) top = st;
     }
     if (top) return { kind: "star", path: top.path };
   }

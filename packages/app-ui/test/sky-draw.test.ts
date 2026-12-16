@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { depthShift, DRIFT, ellipsize, FLARE_MS, fontsLoaded, hubGroups, MARK_APART, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, settleMotion, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { depthShift, DRIFT, ellipsize, FLAKE_TEXT, flakeOf, type Flake, inFlake, FLARE_MS, fontsLoaded, hubGroups, MARK_APART, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, settleMotion, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { daysSince, SKY, skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 import { en } from "../src/strings/en.ts";
 import { th as thai } from "../src/strings/th.ts";
@@ -15,9 +15,9 @@ describe("overlapping scrolls", () => {
   const scene = skyScene(layout, [], [], null, new Map());
   const cam = { x: 0, y: 0, s: 1.3 };
   const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
-  // A point inside both scrolls.
+  // A point inside both scrolls, midway down their overlap (clear of any chipped edge).
   const b = scrollBox(0, 400, 300 + 40 * 1.3, 1.3);
-  const [px, py] = [400, b.y0 + 4];
+  const [px, py] = [400, (b.y0 + scrollBox(0, 400, 300, 1.3).y1) / 2];
 
   it("picks the scroll painted on top: the lower one, or the current page above all", () => {
     expect(pickAt(scene, cam, f, px, py)).toEqual({ kind: "star", path: "Lower.md" });
@@ -80,7 +80,7 @@ describe("scrolls at maximum zoom", () => {
   const cam = { x: 0, y: 0, s: 3 };
   const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
   const visible = star("Visible.md", 0, (500 - 300) / 3);
-  const below = star("Below.md", 0, (760 - 300) / 3, 40);
+  const below = star("Below.md", 0, (700 - 300) / 3, 40);
   const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [visible, below] };
   const scene = skyScene(layout, [], [], null, new Map());
 
@@ -96,6 +96,80 @@ describe("scrolls at maximum zoom", () => {
     }
     // The current scroll is drawn last, so where both are it is the one picked.
     expect(pickAt(scene, cam, f, 400, 599, "Below.md")).toEqual({ kind: "star", path: painted.at(-1) });
+  });
+});
+
+describe("ostraca geometry", () => {
+  const paths = Array.from({ length: 400 }, (_, i) => `F${i % 9}/Page ${i}.md`);
+  const [CW, CH, K] = [168, 116, 0.62];
+  const sizeOf = (degree: number) => 1 + Math.min(0.4, degree / 40);
+  // The same transform inFlake undoes: card units about the card's centre, scaled, turned, then placed at (sx, sy).
+  const screenPts = (fl: Flake, degree: number, sx: number, sy: number, s: number) => {
+    const k = K * s * sizeOf(degree);
+    const [c, n] = [Math.cos(fl.turn), Math.sin(fl.turn)];
+    return fl.pts.map(([x, y]) => {
+      const [u, v] = [(x - CW / 2) * k, (y - CH / 2) * k];
+      return [sx + u * c - v * n, sy + u * n + v * c] as const;
+    });
+  };
+  const toScreenPt = (fl: Flake, degree: number, sx: number, sy: number, s: number, x: number, y: number) => screenPts({ ...fl, pts: [[x, y]] }, degree, sx, sy, s)[0]!;
+  // Every edge, sampled finely, stays outside the rect grown by m.
+  const polygonClearOf = (pts: Flake["pts"], r: typeof FLAKE_TEXT, m: number) =>
+    pts.every(([ax, ay], i) => {
+      const [bx, by] = pts[(i + 1) % pts.length]!;
+      for (let t = 0; t <= 1; t += 1 / 40) {
+        const [x, y] = [ax + (bx - ax) * t, ay + (by - ay) * t];
+        if (x > r.x0 - m && x < r.x1 + m && y > r.y0 - m && y < r.y1 + m) return false;
+      }
+      return true;
+    });
+
+  it("the same page always gets the same flake, and pages differ", () => {
+    expect(flakeOf("A/b.md", 10)).toEqual(flakeOf("A/b.md", 10));
+    expect(flakeOf("A/b.md", 10).pts).not.toEqual(flakeOf("A/c.md", 10).pts);
+  });
+
+  it("no chip or wear ever reaches the text area, at any age (RF 2)", () => {
+    for (const p of paths) for (const days of [0, 30, 400, 2000]) expect(polygonClearOf(flakeOf(p, days).pts, FLAKE_TEXT, 3)).toBe(true);
+  });
+
+  it("turned, the flake stays inside the scroll's box", () => {
+    for (const p of paths)
+      for (const degree of [0, 5, 40]) {
+        const b = scrollBox(degree, 400, 300, 1.3);
+        for (const [x, y] of screenPts(flakeOf(p, 0), degree, 400, 300, 1.3)) expect(x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1).toBe(true);
+      }
+  });
+
+  it("turn is within ±2.3°, tint 0–6, wear 0 when new and 1 at 900 days or more", () => {
+    for (const p of paths) {
+      const fl = flakeOf(p, 0);
+      expect(Math.abs(fl.turn)).toBeLessThanOrEqual(0.0402);
+      expect(fl.tint).toBeGreaterThanOrEqual(0);
+      expect(fl.tint).toBeLessThanOrEqual(6);
+      expect(fl.wear).toBe(0);
+    }
+    expect(flakeOf("x.md", 900).wear).toBe(1);
+    expect(flakeOf("x.md", 5000).wear).toBe(1);
+    expect(new Set(paths.map((p) => flakeOf(p, 0).tint)).size).toBe(7);
+  });
+
+  it("a click in a chipped corner's gap is not the scroll; inside the face is (RF 5)", () => {
+    // The top-left corner of the outline's walk; a page whose first point (that corner) is chipped at least 4 units in.
+    const corner = [-6 + 4, -9.4 + 4] as const;
+    const p = paths.find((q) => Math.hypot(flakeOf(q, 0).pts[0]![0] - corner[0], flakeOf(q, 0).pts[0]![1] - corner[1]) >= 4)!;
+    expect(p).toBeDefined();
+    const fl = flakeOf(p, 0);
+    const st = star(p, 0, 0, 0);
+    const scene = skyScene({ ...skyLayout([], [], 0), stars: [st] }, [], [], null, new Map());
+    const cam = { x: 0, y: 0, s: 1.3 };
+    const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+    const [gx, gy] = toScreenPt(fl, 0, 400, 300, 1.3, corner[0] + 0.5, corner[1] + 0.5);
+    expect(inFlake(fl, 0, 400, 300, 1.3, gx, gy)).toBe(false);
+    expect(pickAt(scene, cam, f, gx, gy)).toBeNull();
+    const [cx, cy] = toScreenPt(fl, 0, 400, 300, 1.3, CW / 2, CH / 2);
+    expect(inFlake(fl, 0, 400, 300, 1.3, cx, cy)).toBe(true);
+    expect(pickAt(scene, cam, f, cx, cy)).toEqual({ kind: "star", path: p });
   });
 });
 
@@ -951,7 +1025,8 @@ describe("the second review's fixes", () => {
     const scene = skyScene({ ...skyLayout([], [], 0), stars: [p] }, [], [], null, new Map());
     const s = 0.94;
     const b = scrollBox(0, 400, 300, s);
-    expect(pickAt(scene, { x: 0, y: 0, s }, f, b.x0 + 3, b.y0 + 3)).toEqual({ kind: "star", path: "P.md" });
+    // On the paper near its top-left, in from any chipped corner.
+    expect(pickAt(scene, { x: 0, y: 0, s }, f, b.x0 + 0.2 * (b.x1 - b.x0), b.y0 + 0.2 * (b.y1 - b.y0))).toEqual({ kind: "star", path: "P.md" });
   });
 
   it("a draw-on cut short by a blur shows complete and never replays, even after a filter hides its page", () => {
