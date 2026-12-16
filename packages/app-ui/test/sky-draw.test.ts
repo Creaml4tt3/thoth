@@ -2,7 +2,7 @@
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
-import { skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
+import { SKY, skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 import { en } from "../src/strings/en.ts";
 import { th as thai } from "../src/strings/th.ts";
 
@@ -741,5 +741,43 @@ describe("graduated time rings", () => {
     paintSky(ctx, skyScene(layout, [], [], null, new Map()), { x: 0, y: 0, s: f.fit }, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now, time: 0 }, words);
     expect(out.dashes).not.toContain("1,5");
     expect(out.ringStrokes.length).toBeGreaterThan(0);
+  });
+});
+
+describe("folder names in cartouches", () => {
+  const DAY = 86_400_000;
+  const now = 400 * DAY;
+  const pages = Array.from({ length: 12 }, (_, i) => ({ path: `งานเขียน/${i}.md`, title: `${i}`, tags: [], excerpt: "", modifiedMs: now - i * 20 * DAY }));
+  const layout = skyLayout(pages, [], now);
+  const f: SkyFrame = { w: 1200, h: 900, fit: 0.05 };
+  const s = 0.08;
+  const rec = recorder();
+  paintSky(rec.ctx, skyScene(layout, [], [], null, new Map()), { x: 0, y: 0, s }, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now, time: 0 }, words);
+  const [cx, cy, R] = [600, 450, ((SKY.BAND0 + SKY.BAND1) / 2) * s];
+  const arcs = rec.calls.filter(([k]) => k === "arc").map(([, a]) => ({ x: a[0] as number, y: a[1] as number, r: a[2] as number, a0: a[3] as number, a1: a[4] as number }));
+
+  it("letters a Thai folder's name as written, never tracked", () => {
+    expect(rec.texts.join("")).toContain("งานเขียน");
+    let track = "0px";
+    for (const [k, a] of rec.calls) {
+      if (k === "letterSpacing=") track = String(a[0]);
+      if (k === "fillText" && /[\u0E00-\u0E7F]/.test(String(a[0]))) expect(track).toBe("0px");
+    }
+  });
+  it("frames the name with two hairlines along the band, one each side of it, joined by half-circle caps", () => {
+    const band = (SKY.BAND1 - SKY.BAND0) * s;
+    const lines = arcs.filter((a) => Math.abs(a.x - cx) < 0.01 && Math.abs(a.y - cy) < 0.01 && Math.abs(a.r - R) > 1 && Math.abs(a.r - R) < band * 0.45);
+    expect(lines.length).toBe(2);
+    const rc = Math.abs(lines[0]!.r - R);
+    expect(Math.abs(lines[1]!.r - R)).toBeCloseTo(rc, 6);
+    expect(lines[0]!.r + lines[1]!.r).toBeCloseTo(2 * R, 6);
+    // Both span the folder's middle angle.
+    const am = layout.folders[0]!.am;
+    for (const l of lines) {
+      const [lo, hi] = [Math.min(l.a0, l.a1), Math.max(l.a0, l.a1)];
+      expect([am, am + 2 * Math.PI, am - 2 * Math.PI].some((x) => x > lo && x < hi)).toBe(true);
+    }
+    const caps = arcs.filter((a) => Math.abs(a.r - rc) < 0.01 && Math.abs(Math.abs(a.a1 - a.a0) - Math.PI) < 0.01);
+    expect(caps.length).toBe(2);
   });
 });

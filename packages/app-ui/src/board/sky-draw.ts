@@ -700,7 +700,8 @@ function bandName(text: string): BandName {
   const spaced = !thai && /\S\s+\S/.test(label);
   const ok = (k: number) => (thai ? !thaiWords || ends.has(k) : !spaced || k === glyphs.length || /\s/.test(glyphs[k]!));
   for (let k = 1; k <= glyphs.length; k++) if (ok(k) && !LEADING_VOWEL.test(glyphs.slice(0, k).join("").trimEnd())) cuts.add(k);
-  n = { thai, track: thai ? 0.02 : 0.16, glyphs, cuts, w100: null, ell100: 0 };
+  // Thai is never tracked.
+  n = { thai, track: thai ? 0 : 0.16, glyphs, cuts, w100: null, ell100: 0 };
   names.set(text, n);
   return n;
 }
@@ -1896,15 +1897,53 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const bottom = Math.sin(fo.am) > 0.15;
       // Written in as the band is drawn round to it.
       const writeIn = clamp((g - 0.66 - (0.2 * ((((fo.am + Math.PI / 2) % TAU) + TAU) % TAU)) / TAU) / 0.14, 0, 1);
+      const rText = BANDM * s + (bottom ? fs * 0.33 : -fs * 0.33);
+      // The count goes inside the cartouche's end, after the name on its arc, when both fit the name's room.
+      const countText = w.pages(scene.counts.get(fo.name) ?? 0);
+      const countFont = font(500, Math.max(10, Math.round(fs * 0.62)));
+      ctx.font = countFont;
+      const countLen = arcLength(ctx, countText, 0.4);
+      ctx.font = font(600, Math.round(fs));
+      const nameLen = label ? arcLength(ctx, label, fs * n.track) : 0;
+      const gap = fs * 0.6;
+      const inside = !!label && nameLen + gap + countLen <= span * 0.9;
+      // Reading on: increasing angle at the top, decreasing at the bottom (arcText's direction).
+      const dir = bottom ? -1 : 1;
+      if (label) {
+        // The cartouche: two hairlines along the band either side of the lettering, joined by a half circle at each end.
+        const rc = 0.75 * fs;
+        const Rm = BANDM * s;
+        const half = nameLen / 2 / rText;
+        const pad = (0.5 * rc) / Rm;
+        const far = inside ? (gap + countLen) / rText : 0;
+        const [e0, e1] = dir > 0 ? [fo.am - half - pad, fo.am + half + far + pad] : [fo.am - half - far - pad, fo.am + half + pad];
+        ctx.globalAlpha = nameA * writeIn * 0.5;
+        ctx.strokeStyle = th.ink;
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Rm + rc, e0, e1);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, Rm - rc, e0, e1);
+        ctx.stroke();
+        for (const [e, from] of [[e1, e1], [e0, e0 + Math.PI]] as const) {
+          ctx.beginPath();
+          ctx.arc(cx + Math.cos(e) * Rm, cy + Math.sin(e) * Rm, rc, from, from + Math.PI);
+          ctx.stroke();
+        }
+      }
       ctx.globalAlpha = nameA * (st.hoverFolder !== null && !lit ? 0.8 : 1);
       ctx.fillStyle = lit ? th.accent : th.ink;
-      ctx.font = font(600, Math.round(fs));
-      if (label) arcText(ctx, label, cx, cy, BANDM * s + (bottom ? fs * 0.33 : -fs * 0.33), fo.am, fs * n.track, th.night ? th.halo : null, writeIn);
+      if (label) arcText(ctx, label, cx, cy, rText, fo.am, fs * n.track, th.night ? th.halo : null, writeIn);
       ctx.globalAlpha = nameA;
-      if (bandPx > 46 && writeIn >= 1) {
+      if (inside && writeIn >= 1) {
         ctx.fillStyle = th.count;
-        ctx.font = font(500, Math.max(10, Math.round(fs * 0.62)));
-        arcText(ctx, w.pages(scene.counts.get(fo.name) ?? 0), cx, cy, BANDM * s + (bottom ? -fs * 0.55 : fs * 0.6), fo.am, 0.4, null);
+        ctx.font = countFont;
+        arcText(ctx, countText, cx, cy, rText, fo.am + (dir * (nameLen / 2 + gap + countLen / 2)) / rText, 0.4, null);
+      } else if (bandPx > 46 && writeIn >= 1) {
+        ctx.fillStyle = th.count;
+        ctx.font = countFont;
+        arcText(ctx, countText, cx, cy, BANDM * s + (bottom ? -fs * 0.55 : fs * 0.6), fo.am, 0.4, null);
       }
     });
     ctx.globalAlpha = 1;
