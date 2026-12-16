@@ -5,17 +5,18 @@
  * and that no page content ever reaches an admin response.
  */
 import { request as httpRequest } from "node:http";
+import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AdminError, makeAdmin, removeAdmin, setDisabled } from "../src/admin.ts";
 import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
-import { startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
+import { startTestEnv, TEST_DB, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { createPage, uploadAttachment } from "./support.ts";
 
 const sha256Hex = (v: string) => createHash("sha256").update(v).digest("hex");
 const PUBLIC_URL = "https://api.thoth.test";
 const COOKIE = "__Secure-thoth_admin";
-const SECTIONS = ["/admin", "/admin/users", "/admin/workspaces", "/admin/tokens", "/admin/limits", "/admin/feedback", "/admin/maintenance"];
+const SECTIONS = ["/admin", "/admin/users", "/admin/workspaces", "/admin/tokens", "/admin/limits", "/admin/feedback", "/admin/maintenance", "/admin/backup"];
 const HEADERS = {
   "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   "cache-control": "no-store",
@@ -575,6 +576,58 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     const event = await lastAudit(env, "maintenance.run");
     expect(event?.actor_id).toBe(admin.userId);
     expect(event?.detail.adminSessionsDeleted).toBeGreaterThanOrEqual(1);
+  });
+
+  it("backup (rule 17): one file with the database and the attachments on PGlite, the pg_dump command on PostgreSQL; a fresh sign-in first; audited", async () => {
+    const owner = await env.user("Backup Owner");
+    const ws = await env.workspace("Backup workspace", { members: { [owner.userId]: "owner" } });
+    await uploadAttachment(env, owner, ws, Buffer.from("Backed-Up-Attachment-Bytes"));
+    const b = await signedIn();
+    const page = await b.get("/admin/backup");
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('aria-current="page">Backup');
+    const downloads = async () => (await auditOf(env, "backup.downloaded")).length;
+    const before = await downloads();
+    if (TEST_DB === "postgres") {
+      // No pg_dump in the server image: the page shows the command, and there is nothing to download.
+      expect(page.text).toContain("pg_dump");
+      expect(page.text).not.toContain('action="/admin/backup"');
+      expect((await b.post("/admin/backup")).status).toBe(404);
+      expect(await downloads()).toBe(before);
+      return;
+    }
+    expect(page.text).toContain('<form method="post" action="/admin/backup">');
+    // Without the CSRF value: refused, nothing written.
+    expect((await b.post("/admin/backup", { csrf: "0".repeat(64) })).status).toBe(403);
+    const file = await b.request("POST", "/admin/backup", { headers: { "content-type": "application/x-www-form-urlencoded", origin: PUBLIC_URL }, body: new URLSearchParams({ csrf: b.csrf }).toString() });
+    expect(file.status).toBe(200);
+    expect(file.headers.get("content-type")).toBe("application/gzip");
+    expect(file.headers.get("content-disposition")).toMatch(/^attachment; filename="thoth-backup-\d{4}-\d{2}-\d{2}-\d{6}\.tar\.gz"$/);
+    expect(file.headers.get("cache-control")).toBe("no-store");
+    const res = await fetch(env.url + "/admin/backup", { method: "POST", headers: { cookie: [...b.cookies].map(([k, v]) => `${k}=${v}`).join("; "), origin: PUBLIC_URL, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf: b.csrf }).toString() });
+    const tar = gunzipSync(Buffer.from(await res.arrayBuffer()));
+    expect(tar.subarray(0, 17).toString()).toBe("thoth-backup.json");
+    expect(tar.includes(Buffer.from("Backed-Up-Attachment-Bytes"))).toBe(true);
+    expect(await downloads()).toBe(before + 2);
+    expect(await lastAudit(env, "backup.downloaded")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { attachments: true } });
+
+    // An admin session older than 5 minutes signs in again first: the page asks, and the POST gives no file.
+    await env.db.query("UPDATE admin_sessions SET created_at = now() - interval '6 minutes' WHERE session_hash = $1", [sha256Hex(b.cookies.get(COOKIE)!)]);
+    const stale = await b.get("/admin/backup");
+    expect(stale.text).toContain("Sign in again");
+    expect(stale.text).not.toContain('action="/admin/backup"');
+    const refused = await b.post("/admin/backup");
+    expect([refused.status, refused.location]).toEqual([303, "/admin/backup"]);
+    expect(await downloads()).toBe(before + 2);
+    // The form's own CSRF value (the page also holds the sign-out form's).
+    const formCsrf = /action="\/admin\/sign-in"><input type="hidden" name="csrf" value="([0-9a-f]{64})">/.exec(stale.text)![1]!;
+    const again = await b.post("/admin/sign-in", { token: admin.token, next: "/admin/backup", csrf: formCsrf });
+    expect([again.status, again.location]).toEqual([303, "/admin/backup"]);
+    expect((await b.get("/admin/backup")).text).toContain('<form method="post" action="/admin/backup">');
+    // Only the backup page is a place to come back to.
+    await env.db.query("UPDATE admin_sessions SET created_at = now() - interval '6 minutes' WHERE session_hash = $1", [sha256Hex(b.cookies.get(COOKIE)!)]);
+    const csrf2 = /action="\/admin\/sign-in"><input type="hidden" name="csrf" value="([0-9a-f]{64})">/.exec((await b.get("/admin/backup")).text)![1]!;
+    expect((await b.post("/admin/sign-in", { token: admin.token, next: "https://evil.example/", csrf: csrf2 })).location).toBe("/admin");
   });
 
   it("no page title, text or attachment ever appears in an admin response", async () => {

@@ -28,6 +28,7 @@ export const SECTIONS = [
   { id: "limits", path: "/admin/limits", label: "Limits" },
   { id: "feedback", path: "/admin/feedback", label: "Feedback" },
   { id: "maintenance", path: "/admin/maintenance", label: "Maintenance" },
+  { id: "backup", path: "/admin/backup", label: "Backup" },
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -124,17 +125,28 @@ ${field({ id, name: "confirm", label: `Type “${name}” to delete this ${what}
 
 // ------------------------------------------------------------------ sign-in
 
-export function signInPage(input: { providers: { id: string; name: string }[]; csrf: string; errors?: Errors }): string {
+export interface SignInChoices {
+  providers: { id: string; name: string }[];
+  csrf: string;
+  errors?: Errors;
+}
+
+/** The providers and the token form; `next` is where a token sign-in comes back to (only the backup page asks). */
+function signInChoices(input: SignInChoices, next?: string): string {
   const buttons = input.providers.length === 0 ? "" : `<div class="invite-actions">${input.providers.map((p) => `<a class="button primary" href="/admin/sign-in?provider=${esc(encodeURIComponent(p.id))}">Sign in with ${esc(p.name)}</a>`).join("")}</div>
 <p class="invite-note">Or paste a personal access token:</p>`;
+  return `${buttons}<form method="post" action="/admin/sign-in">${csrfField(input.csrf)}${next ? `<input type="hidden" name="next" value="${esc(next)}">` : ""}
+${field({ id: "token", name: "token", label: "Personal access token", type: "password", errors: input.errors, required: true, hint: "Make one with node src/cli.ts create-token. It is checked once and never stored." })}
+<button type="submit" class="button${input.providers.length === 0 ? " primary" : ""}">Sign in</button></form>`;
+}
+
+export function signInPage(input: SignInChoices): string {
   return shell({
     title: "Sign in to the server admin",
     errors: input.errors?.alert ? { alert: input.errors.alert } : {},
     body: `<section class="invite-card admin-signin" aria-label="Sign in">
 <p class="invite-lede">Only server admins can open these pages.</p>
-${buttons}<form method="post" action="/admin/sign-in">${csrfField(input.csrf)}
-${field({ id: "token", name: "token", label: "Personal access token", type: "password", errors: input.errors, required: true, hint: "Make one with node src/cli.ts create-token. It is checked once and never stored." })}
-<button type="submit" class="button${input.providers.length === 0 ? " primary" : ""}">Sign in</button></form>
+${signInChoices(input)}
 </section>`,
   });
 }
@@ -368,6 +380,28 @@ export function maintenancePage(signed: Signed, flash: Flash | null): string {
     body: `<p class="admin-lede">Runs the server's periodic tasks now: purges workspaces deleted more than 30 days ago and old Trash, deletes inactive accounts when that limit is set, prunes old revisions, and removes expired sign-in, rate-limit and feedback rows. It is safe to run at any time.</p>
 <form method="post" action="/admin/maintenance">${csrfField(signed.csrf)}<button type="submit" class="button primary">Run maintenance</button></form>`,
   });
+}
+
+// ------------------------------------------------------------------ backup
+
+/**
+ * Rule 17. PGlite: one file to download, after a fresh sign-in (`signIn` set when the admin session is older than
+ * 5 minutes). PostgreSQL: the server image has no pg_dump, so the page shows the commands to run instead.
+ */
+export function backupPage(signed: Signed, flash: Flash | null, input: { database: "postgres" | "pglite"; blobDir: string | undefined; signIn?: SignInChoices }): string {
+  const docs = `Restoring is not done from this page: see <code>docs/deploy/self-host.md</code>, Backups.`;
+  const blobs = input.blobDir === undefined ? "" : `\ntar -C ${esc(input.blobDir)} -czf thoth-attachments.tar.gz .`;
+  const body = input.database === "postgres"
+    ? `<p class="admin-lede">This server uses PostgreSQL. The server image has no <code>pg_dump</code>, so back it up from a machine with the PostgreSQL client tools, with the server's direct database URL${input.blobDir === undefined ? "" : ", and copy the attachments folder on the server's host"}:</p>
+<pre><code>pg_dump --format=custom --file=thoth.dump "$DATABASE_URL"${blobs}</code></pre>
+<p>With the published <code>compose.yaml</code>, use the recipe in the guide. A managed database's own backups work too. ${docs}</p>`
+    : `<p class="admin-lede">Downloads the whole server as one file: the database and${input.blobDir === undefined ? "" : " every attachment"}. It holds every workspace's pages, so keep it as safe as the server. While the database part is written, changes on the server wait a few seconds. Each download is recorded in the audit log. ${docs}</p>
+${input.signIn
+  ? `<section aria-labelledby="reauth-title"><h2 id="reauth-title">Sign in again to download</h2>
+<p>Your admin session is more than 5 minutes old. Sign in again to download a backup${input.signIn.providers.length > 0 ? "; after signing in with a provider, open Backup again" : ""}.</p>
+${signInChoices(input.signIn, "/admin/backup")}</section>`
+  : `<form method="post" action="/admin/backup">${csrfField(signed.csrf)}<button type="submit" class="button primary">Download backup</button></form>`}`;
+  return shell({ title: "Backup", section: "backup", signed, flash, body });
 }
 
 export function notFoundPage(): string {

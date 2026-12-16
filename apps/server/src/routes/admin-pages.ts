@@ -1,10 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DELETED_WORKSPACE_RESTORE_DAYS } from "@thoth/workspace-protocol";
 import { AdminError, createUser, createWorkspaceIn, makeAdmin, removeAdmin, revokeToken, setDisabled, storeToken } from "../admin.ts";
-import { ADMIN_HEADERS, feedbackPage, limitsPage, maintenancePage, messagePage, notFoundPage, overviewPage, signInPage, signedInPage, tokensPage, usersPage, workspacesPage, type Errors, type Flash } from "../admin-page/html.ts";
+import { ADMIN_HEADERS, backupPage, feedbackPage, limitsPage, maintenancePage, messagePage, notFoundPage, overviewPage, signInPage, signedInPage, tokensPage, usersPage, workspacesPage, type Errors, type Flash } from "../admin-page/html.ts";
 import { limitRows } from "../admin-page/limits.ts";
 import { generateToken } from "../auth.ts";
+import { backupStream } from "../backup.ts";
 import { ConfigError, isLoopbackHost, STORED_SETTINGS, type StoredSetting } from "../config.ts";
+import { isPglite } from "../db.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../errors.ts";
 import { listFeedback } from "../feedback.ts";
@@ -22,6 +24,8 @@ export const ADMIN_SESSION_TTL_SECONDS = 3600;
 const FORM_LIMIT = 16_384;
 const PAGE_SIZE = 50;
 const DAY_MS = 86_400_000;
+/** ADR-0065 rule 17: a backup holds every workspace, so it needs an admin session at most 5 minutes old. */
+const BACKUP_FRESH_SECONDS = 300;
 
 /** Every form's CSRF value: derived from the session cookie, so only the browser holding the cookie can know it. */
 export const adminCsrfFor = (secret: string) => sha256Hex(`thoth-admin-csrf\n${secret}`);
@@ -39,6 +43,8 @@ interface Session {
   name: string;
   csrf: string;
   flash: Flash | null;
+  /** Opened within BACKUP_FRESH_SECONDS: rule 17 asks for a fresh sign-in before a backup. */
+  fresh: boolean;
 }
 
 /** A refusal from a form, re-rendered on the same section with the field (or the page) it is about. */
@@ -105,10 +111,10 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   async function sessionOf(request: FastifyRequest): Promise<Session | null> {
     const value = cookieValue(headerOf(request, "cookie"), nameFor(request, "thoth_admin"));
     if (value === undefined) return null;
-    const { rows } = await db.query<{ user_id: string; display_name: string; flash: string | null }>(
-      `SELECT s.user_id, u.display_name, s.flash FROM admin_sessions s JOIN users u ON u.id = s.user_id
+    const { rows } = await db.query<{ user_id: string; display_name: string; flash: string | null; fresh: boolean }>(
+      `SELECT s.user_id, u.display_name, s.flash, s.created_at > now() - make_interval(secs => $2) AS fresh FROM admin_sessions s JOIN users u ON u.id = s.user_id
         WHERE s.session_hash = $1 AND s.expires_at > now() AND u.is_server_admin AND u.disabled_at IS NULL AND u.deleted_at IS NULL`,
-      [sha256Hex(value)],
+      [sha256Hex(value), BACKUP_FRESH_SECONDS],
     );
     const row = rows[0];
     if (!row) return null;
@@ -120,7 +126,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
         flash = null;
       }
     }
-    return { value, userId: row.user_id, name: row.display_name, csrf: adminCsrfFor(value), flash };
+    return { value, userId: row.user_id, name: row.display_name, csrf: adminCsrfFor(value), flash, fresh: row.fresh };
   }
 
   /** A server admin who is not disabled gets a session; anyone else the 403 page and nothing stored. */
@@ -197,12 +203,16 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   /** The sign-in page, with a CSRF value from the pre-session cookie (kept when there is one, made otherwise). */
   function signInForm(request: FastifyRequest, reply: FastifyReply, status: number, errors?: Errors): FastifyReply {
     if (!cookiesAllowed(request)) return needsHttps(reply);
+    return html(reply, status, signInPage({ providers: providers(), csrf: preCsrf(request, reply), ...(errors ? { errors } : {}) }));
+  }
+  /** The sign-in form's CSRF value, from the pre-session cookie (kept when there is one, made otherwise). */
+  function preCsrf(request: FastifyRequest, reply: FastifyReply): string {
     let pre = cookieValue(headerOf(request, "cookie"), nameFor(request, PRE));
     if (pre === undefined || !/^[A-Za-z0-9_-]{43}$/.test(pre)) {
       pre = randomSecret();
       reply.header("set-cookie", cookieOf(request, PRE, pre, ADMIN_SESSION_TTL_SECONDS));
     }
-    return html(reply, status, signInPage({ providers: providers(), csrf: adminCsrfFor(pre), ...(errors ? { errors } : {}) }));
+    return adminCsrfFor(pre);
   }
 
   app.post("/admin/sign-in", formOptions, async (request, reply) => {
@@ -215,7 +225,9 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
     // The same lookup as an API request with this token (live, unrevoked, unexpired, account not disabled). Never stored.
     const principal = token === "" ? null : await deps.authenticator.authenticate({ headers: { authorization: `Bearer ${token}` } });
     if (principal === null) return signInForm(request, reply, 401, { token: "This token does not work: it may be mistyped, revoked or expired, or its account disabled." });
-    return openSession(request, reply, principal.id, "token", () => see(reply, "/admin"));
+    // A fixed place to come back to, never one from the form: only the backup page asks for a fresh sign-in.
+    const next = form && one(form, "next") === "/admin/backup" ? "/admin/backup" : "/admin";
+    return openSession(request, reply, principal.id, "token", () => see(reply, next));
   });
 
   change("/admin/sign-out", async (request, reply, s) => {
@@ -497,6 +509,25 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
     ];
     await setFlash(s, { message: "Maintenance finished.", counts });
     return see(reply, "/admin/maintenance");
+  });
+
+  // ------------------------------------------------------------------ backup
+
+  const blobDir = config.blobStore === "fs" ? config.blobDir : undefined;
+  section("/admin/backup", async (request, reply, s) =>
+    html(reply, 200, backupPage(signedOf(s), s.flash, { database: db.kind, blobDir, ...(isPglite(db) && !s.fresh ? { signIn: { providers: providers(), csrf: preCsrf(request, reply) } } : {}) })),
+  );
+
+  change("/admin/backup", async (_request, reply, s) => {
+    if (!isPglite(db)) return html(reply, 404, notFoundPage());
+    if (!s.fresh) return see(reply, "/admin/backup");
+    await audit(db, { actorId: s.userId, action: "backup.downloaded", detail: { attachments: blobDir !== undefined } });
+    const at = new Date().toISOString();
+    for (const [name, value] of Object.entries(ADMIN_HEADERS)) reply.header(name, value);
+    return reply
+      .header("content-type", "application/gzip")
+      .header("content-disposition", `attachment; filename="thoth-backup-${at.slice(0, 10)}-${at.slice(11, 19).replaceAll(":", "")}.tar.gz"`)
+      .send(backupStream(db, blobDir, pkg.version));
   });
 
   // Anything else under /admin is this page's 404 (the setup link's own addresses are more specific and win).
