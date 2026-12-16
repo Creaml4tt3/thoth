@@ -8,6 +8,16 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Added
+
+- Username and password sign-in on self-hosted servers. An admin creates accounts on the admin page, which shows a temporary password once (it works for 72 hours), and each person chooses their own password at first sign-in, in the desktop app or on the server's pages. It works on the server's own machine with no setup, and from other devices at `PUBLIC_URL` behind HTTPS with `TRUST_PROXY=true`. Admins reset forgotten passwords on the admin page; an admin's own is reset on the host with `node src/cli.ts reset-password`, and `list-admins` shows admins' usernames. `PASSWORD_SIGNIN=off` turns it off; the trial does not offer it.
+
+### Changed
+
+- The first admin of a self-hosted server: instead of a setup link, the log gives a one-time setup code (`docker compose logs server | grep "admin setup code"`). Enter it at `/admin/setup`, then create a username and password, sign in with a provider or paste a token. Or set `THOTH_ADMIN_PASSWORD` in `.env` to have the admin from the first start, and remove it afterwards. Setup links no longer work. A desktop app that added your server earlier shows **Sign in** once you remove the server and add it again. The guide's nginx sample now redirects HTTP to HTTPS and keeps the port in `Host`; if you copied the old one, update it.
+
 ## [0.18.0] - 2026-12-16
 
 ### Added
