@@ -1641,6 +1641,21 @@ export const en = {
     addDate: "+ date",
     repeats: "repeats",
     todayChip: "Today",
+    /** Ticking and dates from the view (spec 5.4). */
+    ticked: (text: string) => `Ticked “${text}”`,
+    undo: "Undo",
+    undoChanged: "This task changed since",
+    changed: "This task changed. The list is up to date now.",
+    unsaved: "Save the open page first",
+    openPage: "Open page",
+    notEditable: "Thoth can't edit this page: it isn't UTF-8 text.",
+    repeatHint: "Repeating tasks are ticked in their page",
+    dueSet: (text: string, date: string) => `${text}: due ${date}`,
+    dueRemoved: (text: string) => `${text}: no date`,
+    pick: { label: "Choose a date", today: "Today", tomorrow: "Tomorrow", nextWeek: "Next week", remove: "Remove date", previousMonth: "Previous month", nextMonth: "Next month" },
+    chipLabel: (date: string) => `Due ${date}. Change the date`,
+    addDateLabel: "Add a date",
+    checkLabel: (text: string) => `Done: ${text}`,
   },
 
   /** Home's "New page in [place]" (spec 5.5, owner 2026-12-08): the cards that start a page, and where it goes. */

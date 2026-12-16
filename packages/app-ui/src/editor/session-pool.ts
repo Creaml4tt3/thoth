@@ -230,4 +230,4 @@ export function editPageOnDisk<T>(host: object, key: string, write: () => Promis
 }
 
 /** The key of a page in the pool: where it lives and its mode key (Private Space folder and path; server, workspace, page). */
-export const pageKey = (store: PageStore, space: string, page: string): string => `${store.kind}\n${space}\n${page}`;
+export const pageKey = (store: Pick<PageStore, "kind">, space: string, page: string): string => `${store.kind}\n${space}\n${page}`;

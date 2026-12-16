@@ -8,7 +8,6 @@
 .tasks-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto minmax(0, 14em); align-items: start; column-gap: var(--thoth-space-3); padding: 6px var(--thoth-space-2); border-radius: var(--thoth-radius-sm); outline: none; }
 .tasks-row:hover { background: var(--thoth-bg-hover); }
 .tasks-row:focus-visible { box-shadow: inset 0 0 0 2px var(--thoth-accent); }
-.tasks-box { width: 14px; height: 14px; margin-top: 3px; border: 1.5px solid var(--thoth-ink-tertiary); border-radius: 3px; }
 .tasks-text, .tasks-page { all: unset; cursor: pointer; min-width: 0; }
 /* Two lines at most, broken at word boundaries (no overflow-wrap: anywhere, so Thai is never cut mid-word). */
 .tasks-text { color: var(--thoth-ink-primary); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: normal; overflow-wrap: break-word; }
@@ -26,3 +25,26 @@
   .tasks-row { grid-template-columns: 18px minmax(0, 1fr) auto; }
   .tasks-page { grid-column: 2 / -1; }
 }
+.tasks-check { width: 14px; height: 14px; margin: 3px 0 0; accent-color: var(--thoth-accent); cursor: pointer; }
+button.tasks-chip { all: unset; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); white-space: nowrap; padding: 0 6px; border-radius: var(--thoth-radius-xs); cursor: pointer; font-variant-numeric: tabular-nums; }
+button.tasks-chip:hover:not(:disabled) { background: var(--thoth-bg-hover); }
+button.tasks-chip:focus-visible { outline: 2px solid var(--thoth-accent); }
+button.tasks-chip:disabled { cursor: default; color: var(--thoth-ink-tertiary); }
+button.tasks-chip-today { color: var(--thoth-moon-ink); background: var(--thoth-moon-soft); }
+/* The tick: a short strike-through, then the row leaves (no wait at all with reduced motion: see TasksView). */
+.tasks-row-ticked .tasks-text { text-decoration: line-through; color: var(--thoth-ink-tertiary); transition: color var(--thoth-dur-base) var(--thoth-ease-out); }
+.tasks-row-ticked { opacity: 0.6; transition: opacity 300ms var(--thoth-ease-out); }
+@media (prefers-reduced-motion: reduce) { .tasks-row-ticked, .tasks-row-ticked .tasks-text { transition: none; } }
+.tasks-status { display: flex; gap: var(--thoth-space-2); align-items: baseline; min-height: 1.4em; }
+.tasks-status p { margin: 0; color: var(--thoth-ink-secondary); }
+.tasks-picker { position: fixed; z-index: 30; display: grid; gap: var(--thoth-space-2); width: 264px; padding: var(--thoth-space-3); border-radius: var(--thoth-radius-md); background: var(--thoth-bg); box-shadow: var(--thoth-shadow-pop); }
+.tasks-picker-quick { display: flex; flex-wrap: wrap; gap: var(--thoth-space-1); }
+.tasks-picker-month { display: flex; align-items: center; justify-content: space-between; font: var(--thoth-text-small); font-weight: 600; }
+.tasks-picker-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.tasks-picker-weekday { font: var(--thoth-text-small); color: var(--thoth-ink-tertiary); }
+.tasks-picker-day { all: unset; min-height: 28px; border-radius: var(--thoth-radius-sm); font: var(--thoth-text-small); cursor: pointer; font-variant-numeric: tabular-nums; }
+.tasks-picker-day:hover { background: var(--thoth-bg-hover); }
+.tasks-picker-day:focus-visible { outline: 2px solid var(--thoth-accent); }
+.tasks-picker-day[aria-current="date"] { color: var(--thoth-moon-ink); font-weight: 600; }
+.tasks-picker-day[aria-pressed="true"] { background: var(--thoth-accent); color: var(--thoth-on-accent); }
+.tasks-picker-remove { justify-self: start; }

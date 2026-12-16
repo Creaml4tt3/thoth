@@ -1545,6 +1545,20 @@ export const th: DesktopStrings = {
     addDate: "+ วันที่", // REVIEW
     repeats: "ทำซ้ำ", // REVIEW
     todayChip: "วันนี้", // REVIEW
+    ticked: (text: string) => `ทำ “${text}” เสร็จแล้ว`, // REVIEW
+    undo: "เลิกทำ", // REVIEW
+    undoChanged: "งานนี้เปลี่ยนไปแล้วตั้งแต่ตอนนั้น", // REVIEW
+    changed: "งานนี้เปลี่ยนไปแล้ว รายการอัปเดตแล้ว", // REVIEW
+    unsaved: "บันทึกหน้าที่เปิดอยู่ก่อน", // REVIEW
+    openPage: "เปิดหน้า", // REVIEW
+    notEditable: "Thoth แก้หน้านี้ไม่ได้ เพราะไม่ใช่ข้อความ UTF-8", // REVIEW
+    repeatHint: "งานที่ทำซ้ำต้องติ๊กในหน้าของมัน", // REVIEW
+    dueSet: (text: string, date: string) => `${text}: กำหนด ${date}`, // REVIEW
+    dueRemoved: (text: string) => `${text}: ไม่มีวันที่`, // REVIEW
+    pick: { label: "เลือกวันที่", today: "วันนี้", tomorrow: "พรุ่งนี้", nextWeek: "สัปดาห์หน้า", remove: "ลบวันที่", previousMonth: "เดือนก่อน", nextMonth: "เดือนถัดไป" }, // REVIEW
+    chipLabel: (date: string) => `กำหนด ${date} เปลี่ยนวันที่`, // REVIEW
+    addDateLabel: "เพิ่มวันที่", // REVIEW
+    checkLabel: (text: string) => `เสร็จแล้ว: ${text}`, // REVIEW
   },
   newPage: {
     heading: "หน้าใหม่ใน", // REVIEW
