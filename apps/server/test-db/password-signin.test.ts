@@ -4,7 +4,8 @@
  * barrier (password-support.ts).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { makeAdmin } from "../src/admin.ts";
+import { makeAdmin, setDisabled } from "../src/admin.ts";
+import { deleteAccount } from "../src/maintenance.ts";
 import { TEST_DB, startTestEnv, windowRoom, type TestEnv } from "./helpers.ts";
 import { GOOD, HOST, NEW, ORIGIN, REDIRECT, changeStep, codeFrom, holdHashQueue, holdRow, passwordUser, postForm, redeem, requestRow, signIn, startFlow, stateHash, stateOf, waitForLockWaiters, waitForQueue } from "./password-support.ts";
 
@@ -162,6 +163,41 @@ describe("password sign-in (ADR-0067 rule 12)", () => {
   });
 
   describe("the change step", () => {
+    const credentialOf = async (userId: string) => (await env.db.query<{ version: number; must_change: boolean }>("SELECT version::int AS version, must_change FROM password_credentials WHERE user_id = $1", [userId])).rows[0];
+
+    it("an account disabled after the password check: the change step refuses and the password stays (review I2)", async () => {
+      const user = await passwordUser(env, "xena", GOOD, { mustChange: true, tempExpiresInSeconds: 3600 });
+      const flow = await startFlow(env);
+      const ip = peer();
+      expect((await signIn(env, flow, "xena", GOOD, { remoteAddress: ip })).html).toContain("Choose a new password");
+      expect(await setDisabled(env.db, user.userId, true)).toBe(true);
+      const res = await changeStep(env, flow, NEW, NEW, { remoteAddress: ip });
+      expect([res.status, res.html.includes(EXPIRED)]).toEqual([400, true]);
+      expect(await credentialOf(user.userId)).toEqual({ version: 1, must_change: true });
+    });
+
+    it.runIf(pg)("the change step and an account deletion at once: no deadlock; the deletion wins, the step answers expired (review I5)", async () => {
+      const actor = await env.user("Deleting admin");
+      const user = await passwordUser(env, "yves", GOOD, { mustChange: true, tempExpiresInSeconds: 3600 });
+      const flow = await startFlow(env);
+      const ip = peer();
+      expect((await signIn(env, flow, "yves", GOOD, { remoteAddress: ip })).html).toContain("Choose a new password");
+      // The deletion takes the account row first (arrival order behind the barrier), then the change step arrives.
+      const held = await holdRow(env, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [user.userId]);
+      const deletion = deleteAccount(env.server.deps.db, env.server.deps.blobs, user.userId, actor.userId).then(
+        () => "deleted",
+        (error: unknown) => (error as Error).message,
+      );
+      await waitForLockWaiters(env, 1);
+      const step = changeStep(env, flow, NEW, NEW, { remoteAddress: ip });
+      await waitForLockWaiters(env, 2);
+      await held.release();
+      expect(await deletion).toBe("deleted");
+      const res = await step;
+      expect([res.status, res.html.includes(EXPIRED)]).toEqual([400, true]);
+      expect((await env.db.query("SELECT 1 FROM users WHERE id = $1", [user.userId])).rowCount).toBe(0);
+    });
+
     it("a temporary password leads to the change step; a wrong password there changes no row and shows the step again", async () => {
       await passwordUser(env, "jill", GOOD, { mustChange: true, tempExpiresInSeconds: 3600 });
       const flow = await startFlow(env);
@@ -370,6 +406,19 @@ describe("password sign-in (ADR-0067 rule 12)", () => {
       expect((await postForm(env, "/auth/password/change", { csrf: "nope", username: "vera", current: GOOD, password: NEW, password2: NEW }, { cookie: page.cookie, remoteAddress: peer() })).status).toBe(403);
       const res = await postForm(env, "/auth/password/change", { csrf: page.csrf, username: "vera", current: GOOD, password: NEW, password2: NEW }, { cookie: page.cookie, remoteAddress: peer() });
       expect([res.status, res.html.includes(WRONG)]).toEqual([400, true]);
+    });
+
+    it.runIf(pg)("a temporary password that expires while the change waits on the account lock does not become permanent (review I2)", async () => {
+      const user = await passwordUser(env, "yuri", GOOD, { mustChange: true, tempExpiresInSeconds: 3600 });
+      const page = await open();
+      const held = await holdRow(env, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [user.userId]);
+      const pending = postForm(env, "/auth/password/change", { csrf: page.csrf, username: "yuri", current: GOOD, password: NEW, password2: NEW }, { cookie: page.cookie, remoteAddress: peer() });
+      await waitForLockWaiters(env, 1);
+      await env.db.query("UPDATE password_credentials SET temp_expires_at = clock_timestamp() - interval '1 second' WHERE user_id = $1", [user.userId]);
+      await held.release();
+      const res = await pending;
+      expect([res.status, res.html.includes(WRONG)]).toEqual([400, true]);
+      expect((await env.db.query<{ version: number; must_change: boolean }>("SELECT version::int AS version, must_change FROM password_credentials WHERE user_id = $1", [user.userId])).rows[0]).toEqual({ version: 1, must_change: true });
     });
 
     it("16 KiB bodies: three 256-code-point passwords of 4-byte characters fit; 16,385 bytes is 413", async () => {

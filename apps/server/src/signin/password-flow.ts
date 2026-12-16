@@ -27,6 +27,8 @@ const MAX_ATTEMPTS = 5;
 const STATE_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 
 const WRONG = "The username or password is wrong";
+/** Inside a statement on `password_credentials`, aliased or named in full, with the user ID as $1: the account may sign in. */
+const ACTIVE_ACCOUNT = "EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND u.disabled_at IS NULL AND u.deleted_at IS NULL)";
 const NOT_FOUND = () => messagePage("Sign-in is unavailable", "This server offers no password sign-in at this address.");
 
 export interface PasswordFlowContext {
@@ -260,10 +262,11 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
 
     const account = credential!;
     const outcome = await db.tx(async (tx) => {
-      // The request row, then the account row (rule 13). Locked first and re-read after: a locking SELECT computes its
-      // columns before it waits, so a clock_timestamp() there would be the time before the wait.
-      await tx.query("SELECT 1 FROM auth_requests WHERE state_hash = $1 FOR UPDATE", [stateHash]);
+      // The account row, then the request row: the order deleting an account takes them (the users row, then the cascade
+      // into auth_requests), so the two never deadlock (review I5). Locked first and re-read after: a locking SELECT
+      // computes its columns before it waits, so a clock_timestamp() there would be the time before the wait.
       await tx.query("SELECT 1 FROM users WHERE id = $1 FOR SHARE", [account.user_id]);
+      await tx.query("SELECT 1 FROM auth_requests WHERE state_hash = $1 FOR UPDATE", [stateHash]);
       const locked = (await tx.query<{ ok: boolean }>("SELECT consumed_at IS NULL AND password_user_id IS NULL AND expires_at > clock_timestamp() AND binding_hash = $2 AS ok FROM auth_requests WHERE state_hash = $1", [stateHash, bindingHash])).rows[0];
       if (!locked?.ok) return { kind: "expired" as const };
       const now = (
@@ -337,12 +340,13 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
       throw error;
     }
     const outcome = await db.tx(async (tx) => {
-      // Both locks first, then the re-read against a fresh clock (see above).
-      await tx.query("SELECT 1 FROM auth_requests WHERE state_hash = $1 FOR UPDATE", [stateHash]);
+      // Both locks first, account then request (see above), then the re-read against a fresh clock.
       await tx.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [userId]);
+      await tx.query("SELECT 1 FROM auth_requests WHERE state_hash = $1 FOR UPDATE", [stateHash]);
       const locked = (await tx.query<{ ok: boolean; version: number }>("SELECT consumed_at IS NULL AND password_user_id = $3 AND password_proof_until > clock_timestamp() AND binding_hash = $2 AS ok, password_version::int AS version FROM auth_requests WHERE state_hash = $1", [stateHash, bindingHash, userId])).rows[0];
       if (!locked?.ok) return null;
-      const changed = (await tx.query<{ version: number }>("UPDATE password_credentials SET hash = $3, version = version + 1, must_change = false, temp_expires_at = NULL, updated_at = now(), updated_by = $1 WHERE user_id = $1 AND version = $2 AND must_change RETURNING version::int AS version", [userId, locked.version, hash])).rows[0];
+      const changed = (await tx.query<{ version: number }>(`UPDATE password_credentials SET hash = $3, version = version + 1, must_change = false, temp_expires_at = NULL, updated_at = now(), updated_by = $1
+          WHERE user_id = $1 AND version = $2 AND must_change AND ${ACTIVE_ACCOUNT} RETURNING version::int AS version`, [userId, locked.version, hash])).rows[0];
       if (changed === undefined) return null;
       await endAccountSessions(tx, userId, "password_changed");
       await audit(tx, { actorId: userId, action: "password.set", detail: { userId, via: "change-step" } });
@@ -401,13 +405,18 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: PasswordFlowCo
     }
     const changed = await db.tx(async (tx) => {
       await tx.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [account.user_id]);
-      const row = (await tx.query("UPDATE password_credentials SET hash = $3, version = version + 1, must_change = false, temp_expires_at = NULL, updated_at = now(), updated_by = $1 WHERE user_id = $1 AND version = $2 RETURNING 1", [account.user_id, account.version, hash])).rowCount;
-      if (!row) return false;
+      // Re-read under the lock against a fresh clock (review I2): a temporary password that expired while this request
+      // hashed or waited, or an account disabled meanwhile, gets the public answer; a version that moved, its own text.
+      const now = (await tx.query<{ ok: boolean; version: number }>(`SELECT ${ACTIVE_ACCOUNT} AND (p.temp_expires_at IS NULL OR p.temp_expires_at > clock_timestamp()) AS ok, p.version::int AS version FROM password_credentials p WHERE p.user_id = $1`, [account.user_id])).rows[0];
+      if (!now?.ok) return "refused" as const;
+      if (now.version !== account.version) return "moved" as const;
+      await tx.query("UPDATE password_credentials SET hash = $3, version = version + 1, must_change = false, temp_expires_at = NULL, updated_at = now(), updated_by = $1 WHERE user_id = $1 AND version = $2", [account.user_id, account.version, hash]);
       await endAccountSessions(tx, account.user_id, "password_changed");
       await audit(tx, { actorId: account.user_id, action: "password.set", detail: { userId: account.user_id, via: "change" } });
-      return true;
+      return "changed" as const;
     });
-    if (!changed) return page(400, "Your password was changed or reset elsewhere just now. Sign in again.");
+    if (changed === "refused") return page(400, WRONG);
+    if (changed === "moved") return page(400, "Your password was changed or reset elsewhere just now. Sign in again.");
     reply.header("set-cookie", changeCookie(origin, "").replace("Max-Age=900", "Max-Age=0"));
     return sendHtml(reply, 200, passwordChangedPage());
   });
