@@ -2,7 +2,7 @@ import type { Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DELETED_WORKSPACE_RESTORE_DAYS } from "@thoth/workspace-protocol";
 import { AdminError, createUser, createWorkspaceIn, makeAdmin, removeAdmin, revokeToken, setDisabled, storeToken } from "../admin.ts";
-import { ADMIN_HEADERS, backupPage, feedbackPage, limitsPage, maintenancePage, messagePage, notFoundPage, overviewPage, signInPage, signedInPage, tokensPage, usersPage, workspacesPage, type Errors, type Flash } from "../admin-page/html.ts";
+import { ADMIN_HEADERS, backupPage, type Referrer, type ShownPassword, feedbackPage, limitsPage, maintenancePage, messagePage, notFoundPage, overviewPage, signInPage, signedInPage, tokensPage, usersPage, workspacesPage, type Errors, type Flash } from "../admin-page/html.ts";
 import { limitRows } from "../admin-page/limits.ts";
 import { generateToken } from "../auth.ts";
 import { BackupBusy, BackupError, startBackup } from "../backup.ts";
@@ -18,6 +18,9 @@ import type { SignInBroker } from "../signin/routes.ts";
 import { cookieValue } from "../signin/routes.ts";
 import { randomSecret, safeEqual, sha256Hex } from "../signin/secrets.ts";
 import { markDeleted, workspaceName } from "../workspaces.ts";
+import { createPasswordAccount, resetPassword } from "../password-accounts.ts";
+import { normalizeUsername, ServerBusy } from "../password.ts";
+import { brokerOrigin, passwordTransportOk } from "../signin/origin.ts";
 import pkg from "../../package.json" with { type: "json" };
 
 /** ADR-0065 rule 5: the admin page's own session lasts an hour. */
@@ -89,14 +92,24 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   const PRE = "thoth_admin_signin";
   const formOptions = { bodyLimit: FORM_LIMIT };
 
-  function html(reply: FastifyReply, status: number, body: string): FastifyReply {
+  function html(reply: FastifyReply, status: number, body: string, referrer: Referrer = "no-referrer"): FastifyReply {
     reply.code(status);
     for (const [name, value] of Object.entries(ADMIN_HEADERS)) reply.header(name, value);
-    return reply.header("content-type", "text/html; charset=utf-8").send(body);
+    return reply.header("referrer-policy", referrer).header("content-type", "text/html; charset=utf-8").send(body);
   }
   const forbidden = (reply: FastifyReply) => html(reply, 403, messagePage("This request was refused", "The form was stale or did not come from this page. Go back, reload the page and try again."));
   const see = (reply: FastifyReply, path: string) => reply.code(303).header("location", path).send();
-  const providers = () => broker?.providers ?? [];
+  /** What the broker serves at this request's origin, `password` included (ADR-0067 rule 3). */
+  const providers = async (request: FastifyRequest) => (await broker?.served(request))?.providers ?? [];
+  /**
+   * ADR-0067 rule 4: the users page offers password forms only with password sign-in on, at a broker origin, over a
+   * transport that keeps the password off plain HTTP on a network; their POSTs also need an `Origin` equal to that origin
+   * (`exactOrigin`, never Fetch Metadata).
+   */
+  const passwordForms = (request: FastifyRequest, post: boolean) => {
+    const origin = config.passwordSignIn ? brokerOrigin(request, config) : undefined;
+    return origin !== undefined && passwordTransportOk(request, config, origin, post);
+  };
 
   // ------------------------------------------------------------------ sessions
 
@@ -199,9 +212,9 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   });
 
   /** The sign-in page, with a CSRF value from the pre-session cookie (kept when there is one, made otherwise). */
-  function signInForm(request: FastifyRequest, reply: FastifyReply, status: number, errors?: Errors): FastifyReply {
+  async function signInForm(request: FastifyRequest, reply: FastifyReply, status: number, errors?: Errors): Promise<FastifyReply> {
     if (!cookiesAllowed(request)) return needsHttps(reply);
-    return html(reply, status, signInPage({ providers: providers(), csrf: preCsrf(request, reply), ...(errors ? { errors } : {}) }));
+    return html(reply, status, signInPage({ providers: await providers(request), csrf: preCsrf(request, reply), ...(errors ? { errors } : {}) }));
   }
   /** The sign-in form's CSRF value, from the pre-session cookie (kept when there is one, made otherwise). */
   function preCsrf(request: FastifyRequest, reply: FastifyReply): string {
@@ -260,21 +273,30 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
 
   // ------------------------------------------------------------------ users
 
-  async function renderUsers(request: FastifyRequest, reply: FastifyReply, s: Session, status = 200, errors?: Errors, values?: Record<string, string>) {
+  async function renderUsers(request: FastifyRequest, reply: FastifyReply, s: Session, status = 200, errors?: Errors, values?: Record<string, string>, shown?: ShownPassword) {
     const page = pageOf(request);
-    const { rows } = await db.query<{ id: string; display_name: string; email: string | null; created_at: Date; is_server_admin: boolean; disabled: boolean }>(
-      "SELECT id, display_name, email, created_at, is_server_admin, disabled_at IS NOT NULL AS disabled FROM users WHERE deleted_at IS NULL ORDER BY created_at, id LIMIT $1 OFFSET $2",
+    const { rows } = await db.query<{ id: string; display_name: string; username: string | null; tokens: string | number; email: string | null; created_at: Date; is_server_admin: boolean; disabled: boolean }>(
+      `SELECT u.id, u.display_name, c.username, u.email, u.created_at, u.is_server_admin, u.disabled_at IS NOT NULL AS disabled,
+              (SELECT count(*) FROM access_tokens t WHERE t.user_id = u.id AND t.session_id IS NULL AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())) AS tokens
+         FROM users u LEFT JOIN password_credentials c ON c.user_id = u.id WHERE u.deleted_at IS NULL ORDER BY u.created_at, u.id LIMIT $1 OFFSET $2`,
       [PAGE_SIZE + 1, (page - 1) * PAGE_SIZE],
     );
-    const users = rows.slice(0, PAGE_SIZE).map((u) => ({ id: u.id, name: u.display_name, email: u.email, createdAt: u.created_at, admin: u.is_server_admin, disabled: u.disabled }));
-    return html(reply, status, usersPage(signedOf(s), status === 200 ? s.flash : null, { users, page, hasNext: rows.length > PAGE_SIZE, ...(errors ? { errors } : {}), ...(values ? { values } : {}) }));
+    const users = rows.slice(0, PAGE_SIZE).map((u) => ({ id: u.id, name: u.display_name, username: u.username, tokens: Number(u.tokens), email: u.email, createdAt: u.created_at, admin: u.is_server_admin, disabled: u.disabled }));
+    const password = passwordForms(request, false);
+    return html(
+      reply,
+      status,
+      usersPage(signedOf(s), status === 200 && !shown ? s.flash : null, { users, page, hasNext: rows.length > PAGE_SIZE, password, ...(shown ? { shown } : {}), ...(errors ? { errors } : {}), ...(values ? { values } : {}) }),
+      password ? "same-origin" : "no-referrer",
+    );
   }
   section("/admin/users", (request, reply, s) => renderUsers(request, reply, s));
 
   change("/admin/users", async (request, reply, s, form) => {
-    const values = { name: one(form, "name"), email: one(form, "email") };
+    const values = { name: one(form, "name"), email: one(form, "email"), username: one(form, "username") };
     if (values.name === "" || [...values.name].length > 200) return renderUsers(request, reply, s, 422, { "user-name": "Enter a display name of 1 to 200 characters." }, values);
     if (values.email !== "" && (values.email.length > 320 || !/^[^\s@]+@[^\s@]+$/.test(values.email))) return renderUsers(request, reply, s, 422, { "user-email": "Enter an email address like name@example.com, or leave it empty." }, values);
+    if (values.username !== "") return createWithPassword(request, reply, s, values);
     try {
       const { id } = await createUser(db, { name: values.name, ...(values.email ? { email: values.email } : {}) }, config, { actorId: s.userId });
       await setFlash(s, { message: `Created ${values.name} (${id}).` });
@@ -284,6 +306,39 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
       throw error;
     }
     return see(reply, "/admin/users");
+  });
+
+  /** ADR-0067 rule 7: the temporary password is in this answer only (no-store), never in the flash or anywhere else. */
+  async function createWithPassword(request: FastifyRequest, reply: FastifyReply, s: Session, values: { name: string; email: string; username: string }) {
+    if (!passwordForms(request, true)) return forbidden(reply);
+    if (normalizeUsername(values.username) === null) return renderUsers(request, reply, s, 422, { "user-username": "Use 3 to 64 characters of a-z, 0-9, dot, underscore and hyphen, starting with a letter or digit." }, values);
+    try {
+      const { userId, temporaryPassword } = await createPasswordAccount(db, { username: values.username, displayName: values.name, ...(values.email ? { email: values.email } : {}), actorId: s.userId }, config);
+      return renderUsers(request, reply, s, 201, undefined, undefined, { kind: "created", name: values.name, username: normalizeUsername(values.username)!, password: temporaryPassword, tokens: 0 });
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "quota_exceeded") return renderUsers(request, reply, s, 409, { alert: `No more accounts can be made: ${error.message}.` }, values);
+      if (error instanceof AdminError) return renderUsers(request, reply, s, 422, { [error.message.includes("username") ? "user-username" : "user-name"]: `${error.message[0]!.toUpperCase()}${error.message.slice(1)}.` }, values);
+      if (error instanceof ServerBusy) return renderUsers(request, reply, s, 503, { alert: "The server is busy. Try again in a moment." }, values);
+      throw error;
+    }
+  }
+
+  // ADR-0067 rules 9 and 10: non-admins only; the reset re-reads the admin flag under the account row lock.
+  change<{ userId: string }>("/admin/users/:userId/reset-password", async (request, reply, s) => {
+    if (!passwordForms(request, true)) return forbidden(reply);
+    let result: Awaited<ReturnType<typeof resetPassword>>;
+    try {
+      result = await resetPassword(db, { userId: request.params.userId, actorId: s.userId, allowAdmin: false });
+    } catch (error) {
+      if (error instanceof ServerBusy) return renderUsers(request, reply, s, 503, { alert: "The server is busy. Try again in a moment." });
+      throw error;
+    }
+    if (!result.ok) return renderUsers(request, reply, s, result.reason === "is_admin" ? 409 : 404, { alert: result.reason === "is_admin" ? "This account is now an admin; reset its password on the host." : "This account has no password to reset." });
+    const about = (await db.query<{ display_name: string; tokens: string | number }>(
+      "SELECT display_name, (SELECT count(*) FROM access_tokens t WHERE t.user_id = u.id AND t.session_id IS NULL AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())) AS tokens FROM users u WHERE id = $1",
+      [result.userId],
+    )).rows[0]!;
+    return renderUsers(request, reply, s, 200, undefined, undefined, { kind: "reset", name: about.display_name, username: result.username, password: result.temporaryPassword, tokens: Number(about.tokens) });
   });
 
   /** A user action: AdminError refusals (last admin, own account, unknown user) re-render the list with the reason. */
@@ -513,7 +568,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
 
   const blobDir = config.blobStore === "fs" ? config.blobDir : undefined;
   section("/admin/backup", async (request, reply, s) =>
-    html(reply, 200, backupPage(signedOf(s), s.flash, { database: db.kind, blobDir, ...(isPglite(db) && !s.fresh ? { signIn: { providers: providers(), csrf: preCsrf(request, reply) } } : {}) })),
+    html(reply, 200, backupPage(signedOf(s), s.flash, { database: db.kind, blobDir, ...(isPglite(db) && !s.fresh ? { signIn: { providers: await providers(request), csrf: preCsrf(request, reply) } } : {}) })),
   );
 
   change("/admin/backup", async (_request, reply, s) => {

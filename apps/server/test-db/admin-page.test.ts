@@ -8,7 +8,10 @@ import { request as httpRequest } from "node:http";
 import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AdminError, makeAdmin, removeAdmin, setDisabled } from "../src/admin.ts";
+import { AdminError, makeAdmin, removeAdmin, setDisabled, storeToken } from "../src/admin.ts";
+import { generateToken } from "../src/auth.ts";
+import { verifyPassword } from "../src/password.ts";
+import { hit } from "../src/ratelimit.ts";
 import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
 import { startTestEnv, TEST_DB, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { createPage, uploadAttachment } from "./support.ts";
@@ -157,7 +160,7 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     issuer = await startFakeIssuer();
     env = await startTestEnv({
       startOptions: { logStream: { write: (line: string) => void logLines.push(line) } },
-      env: { ADMIN_PAGE: "on", PUBLIC_URL, OIDC_GOOGLE_CLIENT_ID: issuer.clientId, OIDC_GOOGLE_CLIENT_SECRET: issuer.clientSecret, MAX_PAGES_PER_WORKSPACE: "50" },
+      env: { ADMIN_PAGE: "on", PASSWORD_SIGNIN: "on", PUBLIC_URL, OIDC_GOOGLE_CLIENT_ID: issuer.clientId, OIDC_GOOGLE_CLIENT_SECRET: issuer.clientSecret, MAX_PAGES_PER_WORKSPACE: "50" },
       configure: (c) => {
         c.logLevel = "info";
         for (const p of c.signIn!.providers) if (p.kind === "oidc") p.issuer = issuer.url;
@@ -324,7 +327,10 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     for (const path of SECTIONS) {
       const res = await b.get(path);
       expect(res.status, path).toBe(200);
-      for (const [name, value] of Object.entries(HEADERS)) expect(res.headers.get(name), `${path} ${name}`).toBe(value);
+      // ADR-0067 rule 4: the users page holds the create and reset credential forms, so the browser must send `Origin`.
+      const referrer = path === "/admin/users" ? "same-origin" : "no-referrer";
+      for (const [name, value] of Object.entries({ ...HEADERS, "referrer-policy": referrer })) expect(res.headers.get(name), `${path} ${name}`).toBe(value);
+      expect(res.text).toContain(`<meta name="referrer" content="${referrer}">`);
       expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
       expect(res.text.match(/<h1[ >]/g), path).toHaveLength(1);
       expect(res.text).toContain('<a class="skip" href="#main">Skip to content</a>');
@@ -509,6 +515,118 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     expect((await b.post(`/admin/tokens/${tokenId}/revoke`)).status).toBe(404);
     // An admin's own token: no warning about another account.
     expect((await b.post("/admin/tokens", { user: admin.userId, label: "own" })).text).not.toContain("This token belongs to account");
+  });
+
+  // ------------------------------------------------------------------ ADR-0067 rules 7, 9 and 10
+
+  const credentialOf = async (username: string) =>
+    (await env.db.query<{ user_id: string; hash: string; version: number; must_change: boolean; hours: number }>(
+      "SELECT user_id, hash, version::int AS version, must_change, round(extract(epoch FROM temp_expires_at - now()) / 3600)::int AS hours FROM password_credentials WHERE username = $1",
+      [username],
+    )).rows[0];
+  const shownPassword = (text: string) => /id="new-password" type="text" readonly value="([a-z2-9]{20})"/.exec(text)?.[1];
+
+  it("create a user with a username shows the temporary password once", async () => {
+    const b = await signedIn();
+    const form = await b.get("/admin/users");
+    expect(form.text).toContain('id="user-username" name="username"');
+    const res = await b.post("/admin/users", { name: "Bob Builder", username: " Bob ", email: "" });
+    expect(res.status, res.text).toBe(201);
+    expect(res.location).toBeUndefined();
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("referrer-policy")).toBe("same-origin");
+    const password = shownPassword(res.text)!;
+    expect(password).toBeDefined();
+    expect(res.text).toContain('data-copy="new-password"');
+    const row = (await credentialOf("bob"))!;
+    expect([row.version, row.must_change, row.hours]).toEqual([1, true, 72]);
+    expect((await verifyPassword(password, row.hash)).ok).toBe(true);
+    // The account's first workspace, made with it.
+    expect(await count(env, "SELECT count(*) AS n FROM memberships m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1 AND m.role = 'owner' AND w.name = 'Bob Builder''s workspace'", [row.user_id])).toBe(1);
+    expect(await lastAudit(env, "password.created")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { userId: row.user_id } });
+    // Nowhere else: no flash, audit detail or other row, no log line, not on the next page.
+    expect(await dumpAll(env)).not.toContain(password);
+    expect(logs()).not.toContain(password);
+    const reload = await b.get("/admin/users");
+    expect(reload.text).not.toContain(password);
+    expect(reload.text).toContain("username bob");
+
+    const taken = await b.post("/admin/users", { name: "Other Bob", username: "BOB" });
+    expect(taken.status).toBe(422);
+    expect(taken.text).toContain("This username is taken.");
+    expect(shownPassword(taken.text)).toBeUndefined();
+    const bad = await b.post("/admin/users", { name: "Short", username: "ab" });
+    expect(bad.status).toBe(422);
+    expect(bad.text).toContain('aria-describedby="user-username-error user-username-hint"');
+    expect(await count(env, "SELECT count(*) AS n FROM users WHERE display_name IN ('Other Bob', 'Short')")).toBe(0);
+    // The provider is listed now that a password account exists (rule 2), on the admin sign-in page too.
+    expect((await browser().get("/admin")).text).toContain('href="/admin/sign-in?provider=password"');
+  });
+
+  it("an admin's password cannot be reset from the page", async () => {
+    const b = await signedIn();
+    expect((await b.post("/admin/users", { name: "Dee Admin", username: "dee" })).status).toBe(201);
+    const dee = (await credentialOf("dee"))!;
+    const before = await b.get("/admin/users");
+    expect(before.text).toContain(`action="/admin/users/${dee.user_id}/reset-password"`);
+    // Rule 10: a Grant admin that commits first makes the reset (from the page loaded before it) refuse.
+    await makeAdmin(env.db, dee.user_id);
+    const res = await b.post(`/admin/users/${dee.user_id}/reset-password`);
+    expect(res.status).toBe(409);
+    expect(res.text).toContain("This account is now an admin; reset its password on the host");
+    expect(shownPassword(res.text)).toBeUndefined();
+    expect((await credentialOf("dee"))!.version).toBe(1);
+    expect((await b.get("/admin/users")).text).not.toContain(`action="/admin/users/${dee.user_id}/reset-password"`);
+    await removeAdmin(env.db, dee.user_id);
+  });
+
+  it("reset shows the token notice with the count", async () => {
+    const b = await signedIn();
+    expect((await b.post("/admin/users", { name: "Carl", username: "carl" })).status).toBe(201);
+    const carl = (await credentialOf("carl"))!;
+    for (const label of ["one", "two", "gone"]) await storeToken(env.db, generateToken(), { userId: carl.user_id, label });
+    await env.db.query("UPDATE access_tokens SET revoked_at = now() WHERE user_id = $1 AND label = 'gone'", [carl.user_id]);
+    const notice = "Personal access tokens of this account keep working (2 active); revoke them on the";
+    expect((await b.get("/admin/users")).text).toContain(notice);
+    // Rule 9: the reset clears this username's throttle counter, not the IP's.
+    await hit(env.db, `pw-name:${sha256Hex("carl")}`, 10, 900);
+    await hit(env.db, `pw-ip:${sha256Hex("10.1.2.3")}`, 20, 900);
+    await env.db.query("INSERT INTO admin_sessions (session_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')", [sha256Hex("carl-admin-session"), carl.user_id]);
+
+    const res = await b.post(`/admin/users/${carl.user_id}/reset-password`);
+    expect(res.status, res.text).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const password = shownPassword(res.text)!;
+    expect(password).toBeDefined();
+    expect(res.text).toContain(notice);
+    expect(res.text).toContain('href="/admin/tokens"');
+    const after = (await credentialOf("carl"))!;
+    expect([after.version, after.must_change, after.hours]).toEqual([2, true, 72]);
+    expect((await verifyPassword(password, after.hash)).ok).toBe(true);
+    expect(await count(env, "SELECT count(*) AS n FROM rate_limits WHERE key = $1", [`pw-name:${sha256Hex("carl")}`])).toBe(0);
+    expect(await count(env, "SELECT count(*) AS n FROM rate_limits WHERE key = $1", [`pw-ip:${sha256Hex("10.1.2.3")}`])).toBe(1);
+    expect(await count(env, "SELECT count(*) AS n FROM admin_sessions WHERE user_id = $1", [carl.user_id])).toBe(0);
+    expect(await count(env, "SELECT count(*) AS n FROM access_tokens WHERE user_id = $1 AND revoked_at IS NULL", [carl.user_id])).toBe(2);
+    expect(await lastAudit(env, "password.reset")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { userId: carl.user_id } });
+    expect(await dumpAll(env)).not.toContain(password);
+    expect(logs()).not.toContain(password);
+    expect((await b.get("/admin/users")).text).not.toContain(password);
+  });
+
+  it("admin POSTs need an exact Origin", async () => {
+    const b = await signedIn();
+    expect((await b.post("/admin/users", { name: "Eve", username: "eve" })).status).toBe(201);
+    const eve = (await credentialOf("eve"))!;
+    // sameOrigin() would take these; rule 4's exactOrigin never reads Fetch Metadata.
+    const loose = { origin: "null", "sec-fetch-site": "same-origin" };
+    expect((await b.post("/admin/users", { name: "Fred", username: "fred" }, loose)).status).toBe(403);
+    expect((await b.post("/admin/users", { name: "Fred", username: "fred" }, { "sec-fetch-site": "same-origin" })).status).toBe(403);
+    expect((await b.post(`/admin/users/${eve.user_id}/reset-password`, {}, loose)).status).toBe(403);
+    expect(await credentialOf("fred")).toBeUndefined();
+    expect((await credentialOf("eve"))!.version).toBe(1);
+    // Only credential form pages send same-origin; the others keep no-referrer, so their POSTs still pass sameOrigin().
+    expect((await b.get("/admin/users")).headers.get("referrer-policy")).toBe("same-origin");
+    for (const path of ["/admin", "/admin/tokens", "/admin/limits"]) expect((await b.get(path)).headers.get("referrer-policy"), path).toBe("no-referrer");
   });
 
   it("limits: every stored setting with its source; save refuses a bad value with the parser's message; save and reset apply at once", async () => {

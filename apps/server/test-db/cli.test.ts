@@ -190,4 +190,68 @@ describe.skipIf(TEST_DB === "pglite")("admin CLI", () => {
     expect((await cli(["feedback", "list", "--since", "last tuesday"])).code).toBe(2);
     expect((await cli(["maintenance", "extra"])).code).toBe(2);
   });
+  it("password accounts from the host: create-user --username, reset-password, list-admins (ADR-0067 rules 7, 9, 10)", async () => {
+    const client = (await import("pg")).default;
+    const c = new client.Client({ connectionString: database.url });
+    await c.connect();
+    const version = async () => Number((await c.query("SELECT version FROM password_credentials WHERE username = 'bob'")).rows[0].version);
+    try {
+      const out = join(dir, "bob.txt");
+      const created = await cli(["create-user", "--name", "Bob", "--username", "Bob", "--out", out]);
+      expect(created.code, created.stderr).toBe(0);
+      const bobId = created.stdout.trim();
+      expect(bobId).toMatch(/^usr_[A-Za-z0-9_-]+$/);
+      const password = (await readFile(out, "utf8")).trim();
+      expect(password).toMatch(/^[a-z2-9]{20}$/);
+      expect((await stat(out)).mode & 0o777).toBe(0o600);
+      expect(created.stdout + created.stderr).not.toContain(password);
+      expect(Number((await c.query("SELECT count(*) AS n FROM memberships WHERE user_id = $1 AND role = 'owner'", [bobId])).rows[0].n)).toBe(1);
+      // --out is required with --username, and never overwritten.
+      expect((await cli(["create-user", "--name", "No Out", "--username", "noout"])).code).toBe(2);
+      expect((await cli(["create-user", "--name", "Bob Two", "--username", "bobtwo", "--out", out])).code).toBe(2);
+      expect(await readFile(out, "utf8")).toBe(`${password}\n`);
+      // A commit that fails (the username is taken) deletes the file it wrote.
+      const takenOut = join(dir, "taken.txt");
+      const taken = await cli(["create-user", "--name", "Other", "--username", "BOB", "--out", takenOut]);
+      expect(taken.code).toBe(2);
+      expect(taken.stderr).toContain("this username is taken");
+      await expect(stat(takenOut)).rejects.toThrow();
+
+      // Rule 9: a file that cannot be written stops the reset with nothing changed.
+      const unwritable = await cli(["reset-password", "--username", "bob", "--out", join(dir, "no-such-dir", "reset.txt")]);
+      expect(unwritable.code).not.toBe(0);
+      expect(await version()).toBe(1);
+      const resetOut = join(dir, "reset.txt");
+      const reset = await cli(["reset-password", "--username", " BOB ", "--out", resetOut]);
+      expect(reset.code, reset.stderr).toBe(0);
+      const fresh = (await readFile(resetOut, "utf8")).trim();
+      expect(fresh).toMatch(/^[a-z2-9]{20}$/);
+      expect(fresh).not.toBe(password);
+      expect((await stat(resetOut)).mode & 0o777).toBe(0o600);
+      expect(reset.stdout + reset.stderr).not.toContain(fresh);
+      expect(await version()).toBe(2);
+      const audit = (await c.query("SELECT actor_id, detail FROM audit_events WHERE action = 'password.reset' ORDER BY id DESC LIMIT 1")).rows[0];
+      expect(audit).toEqual({ actor_id: null, detail: { userId: bobId } });
+      // No such account: the file it wrote is deleted.
+      const noneOut = join(dir, "none.txt");
+      const none = await cli(["reset-password", "--username", "nobody", "--out", noneOut]);
+      expect(none.code).toBe(2);
+      await expect(stat(noneOut)).rejects.toThrow();
+      expect((await cli(["reset-password", "--user", bobId, "--username", "bob", "--out", join(dir, "both.txt")])).code).toBe(2);
+
+      // Rule 10: on the host, an admin's password is reset too; list-admins never prints an email.
+      expect((await cli(["make-admin", "--user", bobId])).code).toBe(0);
+      const legacy = (await cli(["create-user", "--name", "ada@example.org", "--email", "ada@example.org"])).stdout.trim();
+      expect((await cli(["make-admin", "--user", legacy])).code).toBe(0);
+      expect((await cli(["reset-password", "--user", bobId, "--out", join(dir, "admin-reset.txt")])).code).toBe(0);
+      expect(await version()).toBe(3);
+      const admins = await cli(["list-admins"]);
+      expect(admins.code, admins.stderr).toBe(0);
+      expect(admins.stdout).toContain(`${bobId}\tBob\tbob\n`);
+      expect(admins.stdout).toContain(`${legacy}\t(hidden: looks like an email address)\t-\n`);
+      expect(admins.stdout + admins.stderr).not.toContain("ada@example.org");
+    } finally {
+      await c.end();
+    }
+  });
 });

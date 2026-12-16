@@ -4,7 +4,9 @@
  *   node src/cli.ts migrate
  *   node src/cli.ts backfill-kind [--batch <n>]
  *   node src/cli.ts backfill-tags [--batch <n>]
- *   node src/cli.ts create-user --name "Ada" [--email ada@example.org]
+ *   node src/cli.ts create-user --name "Ada" [--email ada@example.org] [--username ada --out <file>]
+ *   node src/cli.ts reset-password (--user <id> | --username <name>) --out <file>
+ *   node src/cli.ts list-admins
  *   node src/cli.ts create-workspace --name "Team" [--export-restricted]
  *   node src/cli.ts add-member --workspace <id> --user <id> --role owner|editor|viewer
  *   node src/cli.ts create-token --user <id> --out <file> [--label <text>] [--expires-days <n>]
@@ -17,12 +19,13 @@
  *   node src/cli.ts feedback list [--since <date | 7d | 12h>]
  *   node src/cli.ts feedback export --json [--since <date | 7d | 12h>]
  *
- * IDs are printed to stdout. A token is written only to the --out file (mode 0600); it is never
- * printed, logged, or accepted on the command line.
+ * IDs are printed to stdout. A token or temporary password is written only to the --out file (mode 0600); it is
+ * never printed, logged, or accepted on the command line.
  */
 import { parseArgs } from "node:util";
 import { BACKFILL_BATCH_DEFAULT, BACKFILL_BATCH_MAX, backfillPageKind, backfillPageTags } from "./backfill.ts";
-import { AdminError, addMember, createToken, createUser, createWorkspace, makeAdmin, removeAdmin, revokeToken } from "./admin.ts";
+import { AdminError, addMember, createToken, createUser, createWorkspace, makeAdmin, removeAdmin, revokeToken, writeSecretFile } from "./admin.ts";
+import { createPasswordAccount, listAdmins, resetPassword } from "./password-accounts.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { access, link, open, unlink } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
@@ -48,6 +51,12 @@ Commands:
                                                             before migration 018, for workspace Timelines; same rules as
                                                             backfill-kind
   create-user --name <name> [--email <email>]               prints the user ID
+  create-user --name <name> --username <name> --out <file>  a password account (ADR-0067): writes its temporary password
+                                                            (72 hours, changed at first sign-in) to <file> (mode 0600)
+  reset-password (--user <id> | --username <name>) --out <file>
+                                                            a new temporary password, written to <file> (mode 0600); ends the
+                                                            account's sessions; works for admins too
+  list-admins                                               each server admin's ID, display name and username (never an email)
   create-workspace --name <name> [--export-restricted] [--owner <user id>]   prints the workspace ID
   add-member --workspace <id> --user <id> --role <role>     role: owner | editor | viewer
   create-token --user <id> --out <file> [--label <text>] [--expires-days <n>]
@@ -89,6 +98,7 @@ async function main(argv: string[]): Promise<number> {
     options: {
       name: { type: "string" },
       email: { type: "string" },
+      username: { type: "string" },
       workspace: { type: "string" },
       user: { type: "string" },
       owner: { type: "string" },
@@ -157,6 +167,12 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       case "create-user": {
+        if (values.username !== undefined) {
+          const out = values.out ?? fail("--out is required with --username: the temporary password is written only to that file");
+          const { userId } = await withSecretFile(out, (beforeCommit) => createPasswordAccount(db, { username: values.username!, displayName: values.name ?? fail("--name is required"), ...(values.email ? { email: values.email } : {}), actorId: null }, config, { beforeCommit }));
+          console.log(userId);
+          return 0;
+        }
         const { id } = await createUser(db, { name: values.name ?? fail("--name is required"), ...(values.email ? { email: values.email } : {}) }, config);
         console.log(id);
         return 0;
@@ -195,6 +211,21 @@ async function main(argv: string[]): Promise<number> {
           ...(days === undefined ? {} : { expiresInDays: Number(days) }),
         });
         console.log(tokenId);
+        return 0;
+      }
+      case "reset-password": {
+        if ((values.user === undefined) === (values.username === undefined)) fail("give one of --user <id> or --username <name>");
+        const out = values.out ?? fail("--out is required: the temporary password is written only to that file");
+        await withSecretFile(out, async (beforeCommit) => {
+          const result = await resetPassword(db, { ...(values.user ? { userId: values.user } : { username: values.username! }), actorId: null, allowAdmin: true }, { beforeCommit });
+          return result.ok ? result : fail("no account with a password matches");
+        });
+        console.log(`wrote ${out}`);
+        return 0;
+      }
+      case "list-admins": {
+        const admins = await listAdmins(db);
+        console.log(admins.length === 0 ? "no server admins" : admins.map((a) => printable(`${a.id}\t${a.displayName}\t${a.username ?? "-"}`)).join("\n"));
         return 0;
       }
       case "make-admin": {
@@ -237,6 +268,23 @@ async function main(argv: string[]): Promise<number> {
     }
   } finally {
     await db.close();
+  }
+}
+
+/**
+ * ADR-0067 rule 9's order: the secret is made and hashed, then written (`wx`, 0600, synced) before the commit; a file that
+ * cannot be written stops with nothing changed, and a commit that fails deletes the file.
+ */
+async function withSecretFile<T>(out: string, run: (beforeCommit: (secret: string) => Promise<void>) => Promise<T>): Promise<T> {
+  let written = false;
+  try {
+    return await run(async (secret) => {
+      await writeSecretFile(out, `${secret}\n`);
+      written = true;
+    });
+  } catch (error) {
+    if (written) await unlink(out).catch(() => undefined);
+    throw error;
   }
 }
 

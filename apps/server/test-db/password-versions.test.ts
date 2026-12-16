@@ -3,10 +3,11 @@
  * Each race holds the account row as a reset does (FOR UPDATE, then a raised version) while the other step waits on it.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { endAccountSessions } from "../src/password-accounts.ts";
+import { makeAdmin } from "../src/admin.ts";
+import { endAccountSessions, resetPassword } from "../src/password-accounts.ts";
 import { sha256Hex } from "../src/signin/secrets.ts";
 import { TEST_DB, startTestEnv, windowRoom, type TestEnv } from "./helpers.ts";
-import { GOOD, HOST, NEW, ORIGIN, changeStep, codeFrom, passwordUser, postForm, redeem, signIn, startFlow, stateOf, waitForLockWaiters, type Flow } from "./password-support.ts";
+import { GOOD, HOST, NEW, ORIGIN, changeStep, codeFrom, passwordUser, postForm, redeem, signIn, startFlow, stateOf, holdRow, waitForLockWaiters, type Flow } from "./password-support.ts";
 
 const pg = TEST_DB === "postgres";
 
@@ -158,5 +159,29 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
     const res = await pending;
     expect(cookieFrom(res.headers, "thoth_admin")).toBeUndefined();
     expect((await env.db.query("SELECT 1 FROM admin_sessions WHERE user_id = $1", [admin.userId])).rowCount).toBe(0);
+  });
+  it.runIf(pg)("web reset races Grant admin: whichever commits first decides (rule 10)", async () => {
+    const race = async (username: string, first: "grant" | "reset") => {
+      const user = await passwordUser(env, username);
+      const held = await holdRow(env, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [user.userId]);
+      // The racers use the server's pool: the test pool (3) holds the row and polls for waiters.
+      const grantNow = () => makeAdmin(env.server.deps.db, user.userId, { actorId: owner.userId });
+      const resetNow = () => resetPassword(env.server.deps.db, { userId: user.userId, actorId: owner.userId, allowAdmin: false });
+      // PostgreSQL grants the row lock in arrival order, so `first` commits first.
+      const a = first === "grant" ? grantNow() : resetNow();
+      await waitForLockWaiters(env, 1);
+      const b = first === "grant" ? resetNow() : grantNow();
+      await waitForLockWaiters(env, 2);
+      await held.release();
+      return first === "grant" ? { grant: await a, reset: await b, user } : { reset: await a, grant: await b, user };
+    };
+    const grantFirst = await race("gina", "grant");
+    expect(grantFirst.grant).toBe(true);
+    expect(grantFirst.reset).toEqual({ ok: false, reason: "is_admin" });
+    expect((await env.db.query<{ v: number }>("SELECT version::int AS v FROM password_credentials WHERE user_id = $1", [grantFirst.user.userId])).rows[0]!.v).toBe(1);
+    const resetFirst = await race("hank", "reset");
+    expect(resetFirst.reset).toMatchObject({ ok: true, userId: resetFirst.user.userId });
+    expect(resetFirst.grant).toBe(true);
+    expect((await env.db.query<{ v: number }>("SELECT version::int AS v FROM password_credentials WHERE user_id = $1", [resetFirst.user.userId])).rows[0]!.v).toBe(2);
   });
 });
