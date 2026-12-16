@@ -8,6 +8,8 @@
     - legacy origins resolve only to `PUBLIC_URL`, and the origin is checked before any code or token changes state;
     - restart, expiry and lock-wait details of the flow; reset against Grant admin;
     - the pinned blocklist, the allowed hash parameters, `list-admins` redaction and the form body cap.
+    - After the final check: a YAML-parsing compose test, the nginx redirect to `PUBLIC_URL`'s authority, the change
+      pending state, and the digest of the whole shipped blocklist file.
   - Revision 3 (2026-12-16) writes in the owner's four decisions of 2026-12-16 and answers the second design review:
     - one origin rule for a server without `PUBLIC_URL`;
     - a transport rule based on the browser's view, which works behind a Docker or Podman bridge;
@@ -168,9 +170,12 @@ refuses the server's own operator.
    `X-Real-IP` with the peer address, because `clientIp()` takes `X-Real-IP` as is once `TRUST_PROXY` is on. No setup
    token appears in any URL any more (rule 21), so access logs need no filtering.
    - **A proxy must terminate TLS and redirect HTTP to HTTPS before it forwards anything.** Caddy does both by default.
-     The nginx sample gets a `listen 80` server that only answers `return 301 https://$host$request_uri;`, and its
-     TLS server passes `proxy_set_header Host $http_host;` (the authority the browser sent, port included) instead of
-     `$host`.
+     The nginx sample gets a `listen 80` server that only answers
+     `return 301 https://<PUBLIC_URL host and port>$request_uri;`, a placeholder the operator replaces with
+     `PUBLIC_URL`'s authority, written out (for example `https://thoth.example.org$request_uri`, or
+     `https://thoth.example.org:8443$request_uri`). It never redirects to `$host`, which drops the port and would send
+     a server on a non-default HTTPS port to 443. Its TLS server passes `proxy_set_header Host $http_host;` (the
+     authority the browser sent, port included) instead of `$host`.
 
 #### Threat model: plain-HTTP proxies
 
@@ -181,8 +186,9 @@ has arrived. **This is out of scope**, as it is for the existing OIDC flow: an o
 proxy in front of the server already exposes every bearer token, refresh cookie and page in clear text. Mitigations:
 
 - **(a) Local HTTP mode relies on loopback publishing.** The published compose files publish the server on
-  `127.0.0.1:${THOTH_PORT:-8080}` only. `apps/server/test/compose.test.ts` checks all three files and fails if any
-  publishes another address (added with revision 4).
+  `127.0.0.1:${THOTH_PORT:-8080}` only. `apps/server/test/compose.test.ts` (added with revision 4) parses all three
+  files as YAML and requires every service's published ports to be exactly that one mapping on the server, so a second
+  mapping, one on every address, or a long-syntax entry without `host_ip` fails it.
 - **(b) The guide's proxies terminate TLS and redirect HTTP to HTTPS** before forwarding (rule 5). Caddy does both by
   default; the nginx sample is changed to do both in follow-up step 5.
 - **(c) Exact `Origin`, failing closed** (rule 4): a missing or `null` `Origin` is refused, and `Sec-Fetch-Site` is
@@ -277,16 +283,24 @@ proxy in front of the server already exposes every bearer token, refresh cookie 
 12. **The sign-in flow, state by state.** The auth request keeps today's 10-minute life and stores the client's OAuth
     parameters (client, redirect URI, PKCE challenge, client state) and the origin (rule 3).
     - **The form** carries the state, and the binding cookie must match on every POST.
+    - **States of an auth request** (password provider):
+      - **awaiting password:** `consumed_at` and `password_user_id` are `NULL`. Only here does a wrong password count.
+      - **change pending:** `consumed_at` is `NULL` and `password_user_id` is set. A correct password on a
+        `must_change` account moves the request here, under the request row lock (step 5 below). Failures no longer
+        count against it, and only the change step continues it.
+      - **consumed:** `consumed_at` is set, by a code, by the 5th failure, or by the change step.
     - **A wrong password** is one atomic statement, bound to the browser:
       ```sql
       UPDATE auth_requests
       SET password_attempts = password_attempts + 1,
           consumed_at = CASE WHEN password_attempts + 1 >= 5 THEN clock_timestamp() END
-      WHERE state_hash = $1 AND binding_hash = $2 AND consumed_at IS NULL AND expires_at > clock_timestamp()
+      WHERE state_hash = $1 AND binding_hash = $2 AND consumed_at IS NULL AND password_user_id IS NULL
+        AND expires_at > clock_timestamp()
       RETURNING password_attempts
       ```
       Retries keep the same state and cookie. The 5th failure consumes the request. No row back means the request is
-      expired or gone.
+      expired, gone, consumed, or change pending; the answer re-reads the row and shows the change step for a change
+      pending request, "This sign-in expired" otherwise.
     - **A fresh clock.** Every expiry check in this flow uses `clock_timestamp()`, never `now()`: in PostgreSQL `now()`
       is the transaction's start, and a transaction that waited for a lock would judge expiry by the time before it
       waited.
@@ -297,12 +311,14 @@ proxy in front of the server already exposes every bearer token, refresh cookie 
          live and bound to this cookie; the account is not disabled; `version` is still the one read before hashing;
          and a temporary password is still within `temp_expires_at`. If anything changed, the answer is "This sign-in
          expired". The wrong-password statement takes the same request row lock, so a correct password and a 5th
-         failure at the same moment serialize: whichever commits first wins, and the other sees a consumed request.
+         failure at the same moment serialize, and whichever commits first wins: a 5th failure first leaves a consumed
+         request, which the correct password then refuses; a correct password first leaves a code issued (consumed)
+         or, on a `must_change` account, a change pending request, which the failure's `WHERE` no longer matches.
       4. When no change is needed, it consumes the request and issues the code, carrying `credential_version` and the
          origin.
-      5. For an account with `must_change`, it leaves the request open instead and records `password_user_id`,
-         `password_version`, and `password_proof_until = least(clock_timestamp() + 5 minutes, the request's expiry,
-         temp_expires_at)`. `least()` skips a `NULL`, so the `ADMIN_PASSWORD` account (`must_change`, no
+      5. For an account with `must_change`, it moves the request to **change pending** instead, in the same
+         transaction under the same lock: it records `password_user_id`, `password_version`, and
+         `password_proof_until = least(clock_timestamp() + 5 minutes, the request's expiry, temp_expires_at)`. `least()` skips a `NULL`, so the `ADMIN_PASSWORD` account (`must_change`, no
          `temp_expires_at`, rule 19) gets the earlier of the first two. The form then asks for a new password twice.
     - **The change step** (`POST /auth/password/change-step`).
       1. Same state, cookie and origin.
@@ -352,13 +368,19 @@ proxy in front of the server already exposes every bearer token, refresh cookie 
           `2d5dc7504a40962c53f932a6d9d5ece4b213dfc6` (2025-05-08). That file's SHA-256 is
           `1843265e3860a97f417b2236dfa332a0d93b38efef0fee1a0a291fdba5458478` (999,998 lines).
         - Filtered to 15–256 code points after NFC, lower-cased, deduplicated and sorted in JavaScript's default string
-          order, one per line with a final newline: **9,728 entries, 171,488 bytes (about 167 KiB)**, SHA-256
-          `c0f78ada72717e4610c451e6e59b7eac6a857b938eb9060576a49eb6b158218e` (computed for this revision).
+          order: **9,728 entries**.
+        - **The shipped file** is one pointer line, then the entries, one per line, with a final newline. The pointer
+          line is exactly
+          `# SecLists 2d5dc7504a40962c53f932a6d9d5ece4b213dfc6, Passwords/Common-Credentials/10-million-password-list-top-1000000.txt; MIT, see password-blocklist.LICENSE`.
+          The reader skips line 1 only, by position; every other line is an entry.
+        - **The pinned digest is the whole shipped file's**, pointer line included: 171,648 bytes (about 168 KiB),
+          SHA-256 `ed009713c0e43fc92e7866f61c583d0bdf2ba655ed1c844fcff264a1f669d2c7` (computed for this revision).
         - **The MIT notice ships with the list:** `apps/server/assets/password-blocklist.LICENSE` is SecLists'
-          `LICENSE` at the same commit, and the list's first line points to it.
-        - `scripts/password-blocklist.sh` downloads that commit, checks both SHA-256 values and regenerates the file. To
-          update, bump the pinned commit and hashes in the script, run it, and commit the list. A unit test checks the
-          file is sorted, NFC and in range, and that its SHA-256 is the one the script pins.
+          `LICENSE` at the same commit.
+        - `scripts/password-blocklist.sh` downloads that commit, checks the source file's SHA-256, regenerates the
+          shipped file and checks its SHA-256. To update, bump the pinned commit and both hashes in the script, run it,
+          and commit the list. A unit test hashes the whole shipped file and compares it with the pinned value, and
+          checks that the entries are sorted, NFC and in range.
         - The Containerfile already copies `apps/server/assets`, and the image test checks the file is there.
       - **context entries:** the username, the display name, the server's host name and each of its labels, `thoth`
         and `thothnotes`. Each counts as itself, doubled, and followed by up to four digits or one of `! @ # .`.
@@ -577,7 +599,7 @@ On PostgreSQL and on PGlite (`THOTH_TEST_DB=pglite`), test-first:
   - NFC;
   - the blocklist matches whole passwords only (a list entry inside a longer password is accepted);
   - context entries and their derivatives;
-  - the bundled file is sorted, NFC and within range.
+  - the bundled file is sorted, NFC and within range, and the whole shipped file's SHA-256 is the pinned one.
 - **Admission:**
   - limits reached and released with no limit settings;
   - the same answer at the limit for known, unknown and disabled names;
@@ -586,9 +608,11 @@ On PostgreSQL and on PGlite (`THOTH_TEST_DB=pglite`), test-first:
   - `signin.failed` bounded during a flood;
   - `X-Real-IP` ignored without `TRUST_PROXY`.
 - **Proxies and compose (threat model):**
-  - `apps/server/test/compose.test.ts`: each published compose file publishes the server on `127.0.0.1` only (added in
-    revision 4);
-  - the guide's nginx sample redirects port 80 and passes `$http_host` (a docs test that reads the sample).
+  - `apps/server/test/compose.test.ts` (added in revision 4): every service of each published compose file, parsed as
+    YAML, publishes exactly the server's loopback mapping; regression cases for a second mapping after a comment, one
+    on every address, and the long syntax without `host_ip`;
+  - the guide's nginx sample redirects port 80 to the `PUBLIC_URL` authority placeholder, never `$host`, and passes
+    `$http_host` (a docs test that reads the sample).
 - **Origin (rule 3):**
   - without `PUBLIC_URL`, capabilities and `/auth/*` answer the same way for each `Host`: present at
     `127.0.0.1:<port>`, `[::1]:<port>` and `localhost:<port>`; absent at a LAN address, at `127.0.0.2`, with userinfo,
@@ -618,7 +642,11 @@ On PostgreSQL and on PGlite (`THOTH_TEST_DB=pglite`), test-first:
   - an expired temporary password is refused on the change page too;
   - start-again carries `response_type=code` and the client's parameters, and the app's listener receives the code;
   - with the expired row deleted, the page shows only "go back to the app";
-  - "a correct password races the 5th failure": exactly one wins, and the other sees a consumed request;
+  - "a correct password races the 5th failure", for an account without and with `must_change`, each in both commit
+    orders: failure first leaves the request consumed and the correct password refused; correct password first issues
+    the code, or (`must_change`) leaves the request change pending, the failure counts nothing, and the change step
+    then completes;
+  - a wrong password on a change pending request changes no row and shows the change step;
   - "a lock wait crosses the expiry": a correct password whose transaction waits on the request row past
     `expires_at` is refused (the `clock_timestamp()` check);
   - the `ADMIN_PASSWORD` account (`must_change`, no `temp_expires_at`) reaches the change step, and its proof ends

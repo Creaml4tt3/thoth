@@ -21,6 +21,7 @@
   "devDependencies": {
     "@types/mdast": "4.0.4",
     "@types/pg": "8.23.1",
-    "rolldown": "1.2.16"
+    "rolldown": "1.2.16",
+    "yaml": "^2.9.1"
   }
 }
