@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { depthShift, DRIFT, ellipsize, FLAKE_TEXT, flakeOf, type Flake, inFlake, FLARE_MS, fontsLoaded, hubGroups, MARK_APART, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, settleMotion, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { agedFace, agedInk, depthShift, DRIFT, ellipsize, FLAKE_TEXT, flakeOf, type Flake, inFlake, FLARE_MS, fontsLoaded, hubGroups, MARK_APART, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, settleMotion, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { daysSince, SKY, skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 import { en } from "../src/strings/en.ts";
 import { th as thai } from "../src/strings/th.ts";
@@ -915,27 +915,70 @@ describe("links as engraved strokes", () => {
   });
 });
 
-describe("scrolls in two inks", () => {
+describe("ostraca in two inks", () => {
   const a = { ...star("G/Plan.md", 0, 0, 3), folder: "G" };
   const scene = skyScene({ ...skyLayout([], [], 0), stars: [a] }, [{ path: a.path, excerpt: "A line", tags: ["plan", "q1"], color: "green" }], [], null, new Map([["G", "green"]]));
   const th = readSkyTheme(null);
   const paint = (current: string | null) => {
     const rec = recorder();
     paintSky(rec.ctx, scene, { x: 0, y: 0, s: 1.3 }, { w: 1200, h: 800, fit: 0.05 }, th, { hover: null, current, hoverFolder: null, intro: 1, now: 0 }, words);
-    let fill = "";
+    let [fill, stroke] = ["", ""];
     const tagInk: string[] = [];
-    for (const [k, x] of rec.calls) {
+    const strokes: string[] = [];
+    const fills: string[] = [];
+    // Only the flake's own calls: from its turn to the restore after its link count (the today ring is orange too).
+    const from = rec.calls.findIndex(([k, x]) => k === "rotate" && x[0] === flakeOf(a.path, a.days).turn);
+    const count = rec.calls.findIndex(([k, x]) => k === "fillText" && x[0] === "3 links");
+    const to = rec.calls.findIndex(([k], i) => i > count && k === "restore");
+    expect(from).toBeGreaterThan(-1);
+    for (const [k, x] of rec.calls.slice(from, to)) {
       if (k === "fillStyle=") fill = String(x[0]);
+      if (k === "strokeStyle=") stroke = String(x[0]);
       if (k === "fillText" && x[0] === "#plan") tagInk.push(fill);
+      if (k === "stroke") strokes.push(stroke);
+      if (k === "fill" || k === "fillText" || k === "fillRect") fills.push(fill);
     }
-    return { tagInk, roundRects: rec.calls.filter(([k]) => k === "roundRect").length };
+    return { tagInk, strokes, fills, texts: rec.texts, roundRects: rec.calls.filter(([k]) => k === "roundRect").length };
   };
-  it("sets tags as rubric in the folder's colour, orange only on the current page's scroll, with no chips", () => {
+  it("the lit scroll's only orange is its tick; tags stay in the folder's colour, with no chips and no rods", () => {
+    const lit = paint(a.path);
+    expect(lit.strokes.filter((c) => c === th.accent)).toHaveLength(1);
+    expect(lit.fills).not.toContain(th.accent);
+    expect(lit.tagInk).toEqual([th.star.green]);
+    expect(lit.roundRects).toBe(0);
+  });
+  it("a scroll that is not lit ticks in its folder's colour and has no orange at all", () => {
     const plain = paint(null);
+    expect(plain.strokes).toContain(th.star.green);
+    expect([...plain.strokes, ...plain.fills]).not.toContain(th.accent);
     expect(plain.tagInk).toEqual([th.star.green]);
-    expect(paint(a.path).tagInk).toEqual([th.accent]);
-    // The paper, its edge and the two rods: no chip behind a tag.
-    expect(plain.roundRects).toBe(4);
+  });
+  it("shows one tag, as the spec's foot has it", () => {
+    expect(paint(null).texts).not.toContain("#q1");
+  });
+  it("old ink stays readable: at least 4.5:1 on its aged face, title and excerpt alike", () => {
+    const rgbaOf = (c: string) => {
+      const m = /rgba?\(([\d.]+),([\d.]+),([\d.]+)(?:,([\d.]+))?\)/.exec(c.replace(/\s/g, ""));
+      if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+      const h = c.replace("#", "");
+      return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)).concat(1);
+    };
+    const lum = (rgb: number[]) => {
+      const [r, g, b] = rgb.map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const contrast = (ink: string, face: string) => {
+      const [fr, fg, fb] = rgbaOf(face);
+      const [r, g, b, al] = rgbaOf(ink);
+      const over = [r! * al! + fr! * (1 - al!), g! * al! + fg! * (1 - al!), b! * al! + fb! * (1 - al!)];
+      const [x, y] = [lum(over), lum([fr!, fg!, fb!])];
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    };
+    for (let tint = 0; tint < 7; tint++)
+      for (const wear of [0, 0.5, 1]) {
+        expect(contrast(agedInk(wear), agedFace(tint, wear))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(agedInk(wear, true), agedFace(tint, wear))).toBeGreaterThanOrEqual(4.5);
+      }
   });
 });
 

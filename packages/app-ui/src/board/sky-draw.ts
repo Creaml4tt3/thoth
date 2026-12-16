@@ -38,12 +38,7 @@ export interface SkyTheme {
   star: Record<string, string>;
   /** Soft washes per folder colour (--thoth-note-<colour>), for the day's glows. */
   soft: Record<string, string>;
-  paper: string;
-  paperInk: string;
-  paperMuted: string;
-  edge: string;
   shadow: string;
-  rods: [string, string];
 }
 
 // Papyrus Black (ADR-0053) as the prototype had it, for a token that is missing.
@@ -84,7 +79,6 @@ export function readSkyTheme(el: Element | null): SkyTheme {
   star.cream = night ? rgba(ink, 1) : "#5B4A3C";
   soft.cream = night ? rgba(ink, 1) : v("--thoth-note-cream") || "#FFF4D6";
   const font = v("--thoth-font-sans") || '"Inter Variable", Inter, "Noto Sans Thai", system-ui, sans-serif';
-  const paper = night ? "#F1E9DB" : v("--thoth-bg") || "#FEFAF3";
   return {
     night,
     font,
@@ -103,14 +97,19 @@ export function readSkyTheme(el: Element | null): SkyTheme {
     moonDark: night ? "#211A16" : "#EADCC8",
     star,
     soft,
-    paper,
-    paperInk: "#1F1B14",
-    paperMuted: "#4A443B",
-    edge: "rgba(31,27,20,.18)",
     shadow: night ? "rgba(0,0,0,.55)" : "rgba(31,27,20,.22)",
-    rods: night ? ["#2E2924", "#8A7F70"] : ["#615E57", "#C9BFAF"],
   };
 }
+
+/** Limestone whites, one per flake by its seed; lit stone by night and by day alike. */
+const STONES: readonly RGB[] = ["#F3ECE0", "#EFE6D4", "#ECE2CC", "#F1E9DC", "#EADCC2", "#EFE4DC", "#E9E4D8"].map((c) => parseColor(c)!);
+const BUFF: RGB = [0xd9, 0xc3, 0x9a];
+const STONE_INK: RGB = [0x1c, 0x16, 0x10];
+const agedRGB = (tint: number, wear: number) => mix(STONES[tint] ?? STONES[0]!, BUFF, 0.55 * wear);
+/** A flake's face: its tint turned buff with age (wear 0 to 1). */
+export const agedFace = (tint: number, wear: number) => rgba(agedRGB(tint, wear), 1);
+/** A flake's ink, faded with age but never under 4.5:1 on its face; `muted` for the excerpt and the count. */
+export const agedInk = (wear: number, muted = false) => rgba(STONE_INK, muted ? 0.86 - 0.14 * wear : 0.94 - 0.22 * wear);
 
 /** Words the canvas letters: from the strings, so Thai reads Thai. */
 export interface SkyWords {
@@ -599,15 +598,39 @@ function seeded(seed: number) {
 const painted = new Map<string, HTMLCanvasElement | null>();
 const once = (key: string, paint: () => HTMLCanvasElement | null) => (painted.has(key) ? painted.get(key)! : (painted.set(key, paint()), painted.get(key)!));
 
-/** Papyrus: woven strips, laid one way then across. */
-const papyrus = () =>
-  once("papyrus", () => {
-    const o = offscreen(160, 160);
+/** Limestone grain, multiplied over a flake's face: soft mottles, speckle and a few small pits. */
+const limestone = () =>
+  once("limestone", () => {
+    const o = offscreen(256, 256);
     if (!o) return null;
     const [c, g] = o;
-    const r = seeded(3);
-    for (let i = 0; i < 160; i += 2) (g.fillStyle = `rgba(120,90,40,${0.04 + r() * 0.08})`), g.fillRect(0, i, 160, 1 + r() * 1.5);
-    for (let i = 0; i < 160; i += 3) (g.fillStyle = `rgba(120,90,40,${0.02 + r() * 0.05})`), g.fillRect(i, 0, 1 + r(), 160);
+    const r = seeded(7);
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 70; i++) {
+      const [x, y, R] = [r() * 256, r() * 256, 8 + r() * 40];
+      const m = g.createRadialGradient(x, y, 0, x, y, R);
+      m.addColorStop(0, `rgba(150,125,90,${0.05 + r() * 0.06})`);
+      m.addColorStop(1, "rgba(150,125,90,0)");
+      g.fillStyle = m;
+      g.fillRect(x - R, y - R, 2 * R, 2 * R);
+    }
+    for (let i = 0; i < 2600; i++) {
+      const v = (110 + r() * 90) | 0;
+      g.fillStyle = `rgba(${v},${v - 12},${v - 30},${0.08 + r() * 0.18})`;
+      g.fillRect(r() * 256, r() * 256, r() < 0.9 ? 1 : 2, r() < 0.9 ? 1 : 2);
+    }
+    for (let i = 0; i < 40; i++) {
+      const [x, y] = [r() * 256, r() * 256];
+      g.fillStyle = "rgba(90,70,45,.35)";
+      g.beginPath();
+      g.arc(x, y, 0.6 + r() * 1.1, 0, 7);
+      g.fill();
+      g.fillStyle = "rgba(255,255,255,.6)";
+      g.beginPath();
+      g.arc(x + 0.7, y + 0.7, 0.5, 0, 7);
+      g.fill();
+    }
     return c;
   });
 /** The Moon's face. */
@@ -1076,7 +1099,7 @@ let spritesFor = "";
 /** Sprites kept at most: one zoom's set is about 9 colours × 5 classes × 2 rotations × 2 steps; the oldest go first. */
 const MAX_SPRITES = 400;
 /** Drops every cached star sprite (SkyView calls it when the Sky unmounts). */
-export const releaseSkySprites = () => void (sprites.clear(), (spritesFor = ""));
+export const releaseSkySprites = () => void (sprites.clear(), (spritesFor = ""), painted.delete("limestone"));
 /**
  * A page star with its shadow, lit facets, ink outline, short rays (class 4–5) and a hub's second contour, painted once
  * per class, colour, rotation, theme, pixel ratio and size step, so a frame draws each star as one image. Null without
@@ -2164,93 +2187,128 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     }
   }
 
-  // Scrolls: paper between two rods, with the title, first line, two tags and the link count.
+  // Scrolls as ostraca: a flake of limestone per page, its outline from its path, lit from the upper left (a chipped rim,
+  // its thickness on the lower right, a shadow on the sky), with the scribe's tick, the title, a brushed underline, the
+  // first lines, one tag and the link count. Orange only on the lit scroll's tick.
   if (cardsA > 0.02) {
     const k = s * CARD;
     const vis = scrollsOnScreen(scene.stars, cam, f, st.current);
-    const pat = papyrus();
-    const grain = pat ? ctx.createPattern(pat, "repeat") : null;
+    const tile = limestone();
+    const grain = tile ? ctx.createPattern(tile, "repeat") : null;
+    const outline = (pts: Flake["pts"], dx = 0, dy = 0) => {
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) (i ? ctx.lineTo : ctx.moveTo).call(ctx, pts[i]![0] + dx, pts[i]![1] + dy);
+      ctx.closePath();
+    };
     for (const p of vis) {
       const sz = cardScale(p.degree);
-      const [cw, ch] = [CARD_W * sz, CARD_H * sz];
+      const fl = flakeOf(p.path, p.days);
+      const face = agedRGB(fl.tint, fl.wear);
+      const edge = mix(face, [0x6e, 0x5a, 0x3e], 0.55);
       const quiet = dim(p);
       ctx.save();
       ctx.globalAlpha = cardsA * (quiet ? 0.35 : 1);
-      ctx.translate(X(p.x) - (cw * k) / 2, Y(p.y) - (ch * k) / 2);
-      ctx.scale(k, k);
-      // The light comes from the upper left: the shadow falls down and to the right.
+      ctx.translate(X(p.x), Y(p.y));
+      ctx.rotate(fl.turn);
+      ctx.scale(k * sz, k * sz);
+      ctx.translate(-CARD_W / 2, -CARD_H / 2);
+      // The shadow on the sky, down and to the right; then the stone's thickness, darker toward its back.
       ctx.shadowColor = th.shadow;
       ctx.shadowBlur = 18 * k;
-      ctx.shadowOffsetX = 2 * k;
-      ctx.shadowOffsetY = 3 * k;
-      ctx.beginPath();
-      ctx.roundRect(0, 0, cw, ch, 2);
-      ctx.fillStyle = th.paper;
+      ctx.shadowOffsetX = 7 * k;
+      ctx.shadowOffsetY = 11 * k;
+      ctx.fillStyle = rgba(edge, 1);
+      outline(fl.pts, 3.2, 4.4);
       ctx.fill();
       ctx.shadowColor = "transparent";
+      for (let i = 4; i >= 1; i--) {
+        ctx.fillStyle = rgba(mix(edge, [0x3a, 0x2e, 0x20], (4 - i) * 0.06), 1);
+        outline(fl.pts, (3.2 * i) / 4, (4.4 * i) / 4);
+        ctx.fill();
+      }
+      // The face, lighter at the upper left.
+      const lg = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
+      lg.addColorStop(0, rgba(mix(face, [255, 255, 255], 0.35), 1));
+      lg.addColorStop(0.55, rgba(face, 1));
+      lg.addColorStop(1, rgba(mix(face, [0xa8, 0x8f, 0x66], 0.22), 1));
+      ctx.fillStyle = lg;
+      outline(fl.pts);
+      ctx.fill();
       ctx.save();
       ctx.clip();
-      if (grain) (ctx.globalAlpha *= 0.55), (ctx.fillStyle = grain), ctx.fillRect(0, 0, cw, ch), (ctx.globalAlpha /= 0.55);
-      ctx.beginPath();
-      ctx.roundRect(0, 0, cw, ch, 2);
-      ctx.lineWidth = p === current ? 2.5 / Math.max(k, 0.3) : 1;
-      ctx.strokeStyle = p === current ? th.accent : th.edge;
+      if (grain) {
+        // Each flake shows its own part of the grain.
+        const [ox, oy] = [fl.pts[1]![0] * 7, fl.pts[2]![1] * 11];
+        ctx.globalCompositeOperation = "multiply";
+        ctx.globalAlpha *= 0.55 + 0.35 * fl.wear;
+        ctx.translate(-ox, -oy);
+        ctx.fillStyle = grain;
+        ctx.fillRect(ox - 10, oy - 12, CARD_W + 20, CARD_H + 24);
+        ctx.translate(ox, oy);
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = cardsA * (quiet ? 0.35 : 1);
+      }
+      // The chipped rim: lit on the upper left, in shade on the lower right.
+      const rg = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
+      rg.addColorStop(0, "rgba(255,252,242,.85)");
+      rg.addColorStop(0.48, "rgba(255,252,242,0)");
+      rg.addColorStop(0.52, "rgba(80,60,35,0)");
+      rg.addColorStop(1, "rgba(80,60,35,.45)");
+      ctx.strokeStyle = rg;
+      ctx.lineWidth = 5;
+      outline(fl.pts);
       ctx.stroke();
-      ctx.scale(sz, sz);
-      // A dimmed scroll shows blank paper: faded text cannot be read anyway.
+      ctx.restore();
+      // A dimmed scroll shows blank stone: faded text cannot be read anyway.
       if (!quiet) {
         const info = scene.info.get(p.path);
-        // The scroll's second ink: its folder's colour as it reads on paper (by day), orange on the current page's.
+        const [ink, muted] = [agedInk(fl.wear), agedInk(fl.wear, true)];
+        // The second ink: the folder's colour as it reads on light stone.
         const name = scene.color.get(p.path);
-        const rubric = p === current ? th.accent : name ? (th.night ? DAY_TEXT[name] ?? th.paperInk : th.star[name]!) : th.paperInk;
-        ctx.font = font(600, 14);
-        ctx.fillStyle = th.paperInk;
-        let iy = 27;
-        for (const l of wrap(ctx, p.title, CARD_W - 26, 2)) (ctx.fillText(l, 13, iy), (iy += 18));
-        // A double hairline rule under the title.
-        ctx.save();
-        ctx.globalAlpha *= 0.5;
-        ctx.strokeStyle = th.paperInk;
-        ctx.lineWidth = 0.6;
+        const rubric = name ? (th.night ? DAY_TEXT[name] ?? ink : th.star[name]!) : ink;
+        const { x0, x1 } = FLAKE_TEXT;
+        // The scribe's tick before the title: orange on the lit scroll, the only orange on a scroll.
+        ctx.strokeStyle = p === current ? th.accent : rubric;
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
         ctx.beginPath();
-        for (const ry of [iy - 13, iy - 11]) (ctx.moveTo(13, ry), ctx.lineTo(CARD_W - 13, ry));
+        ctx.moveTo(x0, 21);
+        ctx.lineTo(x0 + 3.5, 25);
+        ctx.lineTo(x0 + 9.5, 15.5);
         ctx.stroke();
-        ctx.restore();
+        ctx.font = font(600, 14);
+        ctx.fillStyle = ink;
+        let iy = 27;
+        for (const l of wrap(ctx, p.title, x1 - x0 - 16, 2)) (ctx.fillText(l, x0 + 16, iy), (iy += 18));
+        // A brushed underline under the title.
+        ctx.strokeStyle = rgba(STONE_INK, 0.45 - 0.15 * fl.wear);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x0 + 16, iy - 12);
+        ctx.bezierCurveTo(x0 + 60, iy - 14, x1 - 50, iy - 10, x1 - 4, iy - 13);
+        ctx.stroke();
         iy += 4;
         ctx.font = font(400, 12);
-        ctx.fillStyle = th.paperMuted;
-        for (const l of wrap(ctx, info?.excerpt ?? "", CARD_W - 26, sz > 1.2 ? 3 : 2)) (ctx.fillText(l, 13, iy), (iy += 16));
+        ctx.fillStyle = muted;
+        for (const l of wrap(ctx, info?.excerpt ?? "", x1 - x0, sz > 1.2 ? 3 : 2)) (ctx.fillText(l, x0, iy), (iy += 16));
         ctx.font = font(500, 11);
         const count = w.links(p.degree);
-        const room = CARD_W - 18 - widthOf(ctx, count) - 8;
-        let tx = 13;
+        const room = x1 - widthOf(ctx, count) - 13;
         const ty = CARD_H - 12;
-        // Tags as rubric: set in the second ink, no chips.
-        ctx.fillStyle = rubric;
-        for (const tag of (info?.tags ?? []).slice(0, 2)) {
-          const tw = widthOf(ctx, `#${tag}`);
-          if (tx + tw > room - 12) break;
-          ctx.fillText(`#${tag}`, tx, ty + 1);
-          tx += tw + 8;
+        // One tag as rubric: italic, in the second ink, no chip.
+        const tag = info?.tags[0];
+        if (tag) {
+          ctx.font = `italic ${font(500, 11)}`;
+          if (x0 + widthOf(ctx, `#${tag}`) <= room - 12) (ctx.fillStyle = rubric), ctx.fillText(`#${tag}`, x0, ty + 1);
+          ctx.font = font(500, 11);
         }
-        ctx.fillStyle = th.paperMuted;
+        ctx.fillStyle = muted;
         ctx.textAlign = "right";
-        ctx.fillText(count, CARD_W - 13, ty + 1);
+        ctx.fillText(count, x1, ty + 1);
         ctx.textAlign = "left";
         // A small star before the link count.
         ctx.fillStyle = rubric;
-        fourPoint(ctx, CARD_W - 13 - widthOf(ctx, count) - 7, ty - 3, 4, 0);
-        ctx.fill();
-      }
-      ctx.restore();
-      for (const rx of [0, cw]) {
-        const g = ctx.createLinearGradient(rx - 6, 0, rx + 6, 0);
-        g.addColorStop(0, th.rods[0]);
-        g.addColorStop(0.45, th.rods[1]);
-        g.addColorStop(1, th.rods[0]);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.roundRect(rx - 6, -7, 12, ch + 14, 6);
+        fourPoint(ctx, x1 - widthOf(ctx, count) - 7, ty - 3, 4, 0);
         ctx.fill();
       }
       ctx.restore();
