@@ -332,6 +332,7 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
       if (error instanceof ServerBusy) return renderUsers(request, reply, s, 503, { alert: "The server is busy. Try again in a moment." });
       throw error;
     }
+    if (!result.ok && result.reason === "not_admin") return forbidden(reply);
     if (!result.ok) return renderUsers(request, reply, s, result.reason === "is_admin" ? 409 : 404, { alert: result.reason === "is_admin" ? "This account is now an admin; reset its password on the host." : "This account has no password to reset." });
     const about = (await db.query<{ display_name: string; tokens: string | number }>(
       "SELECT display_name, (SELECT count(*) FROM access_tokens t WHERE t.user_id = u.id AND t.session_id IS NULL AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())) AS tokens FROM users u WHERE id = $1",

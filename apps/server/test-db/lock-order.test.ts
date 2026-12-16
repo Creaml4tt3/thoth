@@ -2,9 +2,17 @@
  * Lock order and the deadlock retry (Codex review, round 3). PostgreSQL only: PGlite has one connection and runs one
  * transaction at a time, so it never deadlocks and `retryOnDeadlock` only ever makes one attempt there.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import pgDriver from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeAdmin } from "../src/admin.ts";
 import { retryOnDeadlock } from "../src/db.ts";
-import { startTestEnv, TEST_DB, type TestEnv } from "./helpers.ts";
+import { deleteAccount } from "../src/maintenance.ts";
+import { resetPassword } from "../src/password-accounts.ts";
+import { startServer } from "../src/server.ts";
+import { sha256Hex } from "../src/signin/secrets.ts";
+import { purgeSignIn } from "../src/signin/sessions.ts";
+import { startTestEnv, TEST_DB, windowRoom, type TestEnv } from "./helpers.ts";
+import { GOOD, HOST, codeFrom, holdRow, passwordUser, redeem, signIn, startFlow, waitForLockWaiters } from "./password-support.ts";
 
 const pg = TEST_DB === "postgres";
 
@@ -56,5 +64,113 @@ describe("the deadlock retry gives up (review A)", () => {
     const other = Object.assign(new Error("unique violation"), { code: "23505" });
     await expect(retryOnDeadlock(async () => (runs++, Promise.reject(other)))).rejects.toBe(other);
     expect(runs).toBe(1);
+  });
+});
+
+describe.runIf(pg)("lock order against the production account deletion and cleanup (review B)", () => {
+  let env: TestEnv;
+  beforeAll(async () => {
+    env = await startTestEnv({ env: { PASSWORD_SIGNIN: "on" } });
+  });
+  afterAll(() => env.close());
+  beforeEach(() => windowRoom(env.db, 900, 60));
+
+  const settle = <T>(p: Promise<T>) => p.then((v) => v, (error: unknown) => (error as Error).message);
+  /** `first` queues on the row behind a held lock, then `second` arrives behind it; then the hold is released. */
+  async function inOrder<A, B>(sql: string, id: string, first: () => Promise<A>, second: () => Promise<B>): Promise<[A | string, B | string]> {
+    const held = await holdRow(env, sql, [id]);
+    let a: Promise<A | string> | undefined;
+    let b: Promise<B | string> | undefined;
+    try {
+      a = settle(first());
+      await waitForLockWaiters(env, 1);
+      b = settle(second());
+      await waitForLockWaiters(env, 2);
+    } finally {
+      await held.release();
+    }
+    return [await a, await b];
+  }
+  const deletion = (userId: string, actorId: string) => () => deleteAccount(env.server.deps.db, env.server.deps.blobs, userId, actorId).then(() => "deleted");
+
+  it("B1: Grant admin and a deletion of that account at once: no deadlock; the deletion wins, the grant finds no user", async () => {
+    const tess = await env.user("Tess");
+    const actor = await env.user("Deleter B1");
+    const [deleted, granted] = await inOrder("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", tess.userId, deletion(tess.userId, actor.userId), () => makeAdmin(env.server.deps.db, tess.userId));
+    expect(deleted).toBe("deleted");
+    expect(granted).toBe("no such user");
+  });
+
+  async function twoAdminsAndTara(tag: string) {
+    const [ana, bo] = [await env.user(`Ana ${tag}`), await env.user(`Bo ${tag}`)];
+    await env.db.query("UPDATE users SET is_server_admin = true WHERE id = ANY($1)", [[ana.userId, bo.userId]]);
+    const tara = await passwordUser(env, `tara${tag}`);
+    return { ana, bo, tara };
+  }
+  const version = async (userId: string) => (await env.db.query<{ version: number }>("SELECT version::int AS version FROM password_credentials WHERE user_id = $1", [userId])).rows[0]!.version;
+
+  it("B3: a web reset by one admin while another admin is deleted: no deadlock; both finish", async () => {
+    const { ana, bo, tara } = await twoAdminsAndTara("b3");
+    // Ana reset Tara before: deleting Ana sets that credential's updated_by to NULL, so the deletion reaches Tara's row,
+    // while Bo's reset of Tara needs Bo's row, which the deletion holds through lockAdmins().
+    await env.db.query("UPDATE password_credentials SET updated_by = $2 WHERE user_id = $1", [tara.userId, ana.userId]);
+    const [deleted, reset] = await inOrder("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", bo.userId, deletion(ana.userId, bo.userId), () => resetPassword(env.server.deps.db, { userId: tara.userId, actorId: bo.userId, allowAdmin: false }));
+    expect(deleted).toBe("deleted");
+    expect(reset).toMatchObject({ ok: true, userId: tara.userId });
+    expect(await version(tara.userId)).toBe(2);
+  });
+
+  it("B3: a web reset by an admin who is being deleted: the deletion wins, the reset is refused and changes nothing", async () => {
+    const { ana, bo, tara } = await twoAdminsAndTara("b3x");
+    const [deleted, reset] = await inOrder("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", ana.userId, deletion(ana.userId, bo.userId), () => resetPassword(env.server.deps.db, { userId: tara.userId, actorId: ana.userId, allowAdmin: false }));
+    expect(deleted).toBe("deleted");
+    expect(reset).toEqual({ ok: false, reason: "not_admin" });
+    expect(await version(tara.userId)).toBe(1);
+  });
+
+  it("B4: a refresh and the session cleanup at once: no deadlock; the cleanup removes the revoked session, the refresh is refused", async () => {
+    await passwordUser(env, "rhea");
+    const flow = await startFlow(env);
+    const tokens = (await redeem(env, codeFrom(await signIn(env, flow, "rhea", GOOD)), flow.verifier)).json;
+    const session = (await env.db.query<{ id: string }>("SELECT session_id AS id FROM refresh_tokens WHERE token_hash = $1", [sha256Hex(tokens.refresh_token!)])).rows[0]!.id;
+    await env.db.query("UPDATE sessions SET revoked_at = now() WHERE id = $1", [session]);
+    const refresh = () =>
+      env.server.app.inject({ method: "POST", url: "/auth/token", headers: { host: HOST, "content-type": "application/x-www-form-urlencoded" }, payload: new URLSearchParams({ grant_type: "refresh_token", client_id: "thoth-desktop", refresh_token: tokens.refresh_token! }).toString() }).then((r) => r.statusCode);
+    const [cleaned, refreshed] = await inOrder("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", session, () => purgeSignIn(env.server.deps.db), refresh);
+    expect(typeof cleaned).toBe("number");
+    expect(refreshed).toBe(400);
+    expect((await env.db.query("SELECT 1 FROM sessions WHERE id = $1", [session])).rowCount).toBe(0);
+  });
+
+  it("B5: two starts with the same ADMIN_PASSWORD, the second right between its own checks: it starts normally and says an admin exists", async () => {
+    const fresh = await startTestEnv({ env: { PASSWORD_SIGNIN: "on", ADMIN_PAGE: "off" } });
+    const lines: string[] = [];
+    const config = { ...fresh.config, adminBootstrap: { username: "root", password: GOOD }, logLevel: "info" as const, port: 0 };
+    const started: { close(): Promise<void> }[] = [];
+    // The real startup path for both. The first runs whole right after the second's "no admin yet?" check returns.
+    const query = pgDriver.Pool.prototype.query;
+    let armed = true;
+    const spy = vi.spyOn(pgDriver.Pool.prototype, "query").mockImplementation(async function (this: pgDriver.Pool, ...args: unknown[]) {
+      const result = await (query as (...a: unknown[]) => Promise<unknown>).apply(this, args);
+      if (armed && typeof args[0] === "string" && args[0].startsWith("SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE is_server_admin")) {
+        armed = false;
+        started.push(await startServer(config, { logStream: { write: () => undefined } }));
+      }
+      return result;
+    } as never);
+    try {
+      const second = await startServer(config, { logStream: { write: (line: string) => void lines.push((JSON.parse(line) as { msg: string }).msg) } }).then(
+        (s) => (started.push(s), "started"),
+        (error: unknown) => (error as Error).message,
+      );
+      expect(armed).toBe(false);
+      expect(second).toBe("started");
+      expect(lines).toContain("ADMIN_PASSWORD is ignored: an admin exists. Remove it.");
+      expect((await fresh.db.query("SELECT 1 FROM users u JOIN password_credentials c ON c.user_id = u.id WHERE c.username = 'root' AND u.is_server_admin")).rowCount).toBe(1);
+    } finally {
+      spy.mockRestore();
+      for (const s of started) await s.close();
+      await fresh.close();
+    }
   });
 });

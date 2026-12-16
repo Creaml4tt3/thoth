@@ -135,6 +135,9 @@ export async function refreshSession(db: Database, config: SignInConfig, input: 
     // ADR-0067 rule 3: first, before rotation or reuse detection. A session's origin never changes, so no lock is needed.
     if (!originMatches(owner.origin, input.origin, { signIn: config })) return { ok: false, reason: "origin mismatch" };
     const active = await activeAccount(tx, owner.user_id);
+    // Then the session, then its refresh token: the order of the cleanup, whose session delete cascades to the token
+    // (review B4). The joined re-read below sees what committed while this waited.
+    await tx.query("SELECT 1 FROM sessions s JOIN refresh_tokens r ON r.session_id = s.id WHERE r.token_hash = $1 FOR UPDATE OF s", [hash]);
     const { rows } = await tx.query<{ session_id: string; user_id: string; client_id: string; used: boolean; token_live: boolean; session_live: boolean }>(
       `SELECT r.session_id, s.user_id, s.client_id, r.used_at IS NOT NULL AS used, r.expires_at > now() AS token_live,
               (s.revoked_at IS NULL AND s.expires_at > now()) AS session_live

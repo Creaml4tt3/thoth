@@ -182,10 +182,11 @@ export const NO_ADMIN = "NOT EXISTS (SELECT 1 FROM users WHERE is_server_admin A
 /** `make-admin`: false when the account already is one (no second audit event). The CLI's event has no actor (rule 7). */
 export async function makeAdmin(db: Database, userId: string, options: ActorOptions = {}): Promise<boolean> {
   return db.tx(async (tx) => {
-    // The setup link's lock: a link used at the same moment sees this admin and refuses, so there is one first admin.
-    await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
+    // The account first, then the setup link's lock: the order of the bootstrap and of an account deletion (review B1).
+    // The lock makes a link used at the same moment see this admin and refuse, so there is one first admin.
     const user = (await tx.query<{ is_server_admin: boolean; disabled: boolean }>("SELECT is_server_admin, disabled_at IS NOT NULL AS disabled FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", [userId])).rows[0];
     if (!user) throw new AdminError("no such user");
+    await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
     if (user.is_server_admin) return false;
     // A disabled admin could not sign in, yet would stop the setup link from being made.
     if (user.disabled) throw new AdminError("this account is disabled; enable it first");

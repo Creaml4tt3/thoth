@@ -135,10 +135,13 @@ export function registerInvitePages(app: FastifyInstance, deps: Deps): InvitePag
     try {
       const accepted = await db.tx(async (tx) => {
         // The account row first (FOR SHARE, as a reset takes it FOR UPDATE), as deleting an account takes it before its
-        // tickets: the two never wait on each other in a circle (review N1). Then the ticket: single use, locked and burnt
-        // in the same transaction as the join (a refusal keeps it). Re-read under both locks: an account disabled or
+        // tickets: the two never wait on each other in a circle (review N1). Then the workspace and the invite, as deleting
+        // the workspace's owner purges them before the tickets (review B2). Then the ticket: single use, locked and burnt
+        // in the same transaction as the join (a refusal keeps it). Re-read under the locks: an account disabled or
         // deleted since the form was shown, or a password reset or change that committed first (ADR-0067 rule 13), refuses.
         await tx.query("SELECT 1 FROM users WHERE id = $1 FOR SHARE", [ticket.userId]);
+        await tx.query("SELECT 1 FROM workspaces w JOIN invite_links l ON l.workspace_id = w.id WHERE l.id = $1 FOR NO KEY UPDATE OF w", [ticket.inviteId]);
+        await tx.query("SELECT 1 FROM invite_links WHERE id = $1 FOR UPDATE", [ticket.inviteId]);
         const live = await tx.query("SELECT 1 FROM invite_tickets WHERE ticket_hash = $1 AND user_id = $2 AND used_at IS NULL AND expires_at > now() FOR UPDATE", [sha256Hex(ticket.value), ticket.userId]);
         if (live.rowCount === 0) throw new ApiError("not_found", "no such invite");
         const current = await tx.query(

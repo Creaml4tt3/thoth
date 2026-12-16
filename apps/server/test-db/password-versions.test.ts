@@ -45,8 +45,8 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
   const get = (url: string, cookie?: string) => env.server.app.inject({ method: "GET", url, headers: { host: HOST, ...(cookie ? { cookie } : {}) }, remoteAddress: "10.88.0.1" });
 
   /** An invite link, its page's password start, and the form flow it returns. */
-  async function inviteFlow(): Promise<{ token: string; flow: Flow; html: string }> {
-    const res = await env.api(owner, "POST", `/workspaces/${ws}/invite-links`, { json: { role: "editor" } });
+  async function inviteFlow(by = owner, workspace = ws): Promise<{ token: string; flow: Flow; html: string }> {
+    const res = await env.api(by, "POST", `/workspaces/${workspace}/invite-links`, { json: { role: "editor" } });
     expect(res.status).toBe(201);
     const token = res.json.token as string;
     const pageHtml = (await get(`/i/${token}`)).body;
@@ -158,6 +158,30 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
     expect(await member(user.userId)).toBe(0);
   });
 
+  it.runIf(pg)("invite join and the deletion of the workspace's only owner at once: no deadlock; the deletion wins, the join answers 404 (review B2)", async () => {
+    const boss = await env.user("Sole owner");
+    const solo = await env.workspace("Solo", { members: { [boss.userId]: "owner" } });
+    const otis = await passwordUser(env, "otis");
+    const { flow } = await inviteFlow(boss, solo);
+    const { ticket, csrf } = await toJoinForm(flow, "otis", GOOD);
+    const actor = await env.user("Deleting admin B2");
+    // The deletion queues on the workspace with the owner's row held; the join arrives behind it.
+    const held = await holdRow(env, "SELECT 1 FROM workspaces WHERE id = $1 FOR UPDATE", [solo]);
+    let deletion: Promise<string> | undefined;
+    let joined: Promise<{ status: number }> | undefined;
+    try {
+      deletion = deleteAccount(env.server.deps.db, env.server.deps.blobs, boss.userId, actor.userId).then(() => "deleted", (error: unknown) => (error as Error).message);
+      await waitForLockWaiters(env, 1);
+      joined = join(ticket, csrf);
+      await waitForLockWaiters(env, 2);
+    } finally {
+      await held.release();
+    }
+    expect(await deletion).toBe("deleted");
+    expect((await joined!).status).toBe(404);
+    expect((await env.db.query("SELECT 1 FROM memberships WHERE user_id = $1", [otis.userId])).rowCount).toBe(0);
+  });
+
   it.runIf(pg)("code redemption and an account deletion at once: no deadlock; the deletion wins, the redemption refuses (review N2)", async () => {
     const user = await passwordUser(env, "noel");
     const flow = await startFlow(env);
@@ -221,12 +245,15 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
   });
 
   it.runIf(pg)("web reset races Grant admin: whichever commits first decides (rule 10)", async () => {
+    // A web reset's actor is an admin who can still sign in (review B3).
+    const admin = await env.user("Resetting admin");
+    await env.db.query("UPDATE users SET is_server_admin = true WHERE id = $1", [admin.userId]);
     const race = async (username: string, first: "grant" | "reset") => {
       const user = await passwordUser(env, username);
       const held = await holdRow(env, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [user.userId]);
       // The racers use the server's pool: the test pool (3) holds the row and polls for waiters.
-      const grantNow = () => makeAdmin(env.server.deps.db, user.userId, { actorId: owner.userId });
-      const resetNow = () => resetPassword(env.server.deps.db, { userId: user.userId, actorId: owner.userId, allowAdmin: false });
+      const grantNow = () => makeAdmin(env.server.deps.db, user.userId, { actorId: admin.userId });
+      const resetNow = () => resetPassword(env.server.deps.db, { userId: user.userId, actorId: admin.userId, allowAdmin: false });
       // PostgreSQL grants the row lock in arrival order, so `first` commits first.
       const a = first === "grant" ? grantNow() : resetNow();
       await waitForLockWaiters(env, 1);

@@ -1,4 +1,4 @@
-import { AdminError, bootstrapAdmin, createWorkspaceIn, firstWorkspaceName, NO_ADMIN } from "./admin.ts";
+import { AdminError, bootstrapAdmin, createWorkspaceIn, firstWorkspaceName, lockAdmins, NO_ADMIN } from "./admin.ts";
 import { ConfigError, type ServerConfig } from "./config.ts";
 import type { Database, Queryable } from "./db.ts";
 import { audit } from "./http.ts";
@@ -71,7 +71,7 @@ export async function createPasswordAccount(db: Database, input: { username: str
   return { userId, temporaryPassword: password };
 }
 
-export type ResetResult = { ok: true; userId: string; username: string; temporaryPassword: string } | { ok: false; reason: "not_found" | "is_admin" };
+export type ResetResult = { ok: true; userId: string; username: string; temporaryPassword: string } | { ok: false; reason: "not_found" | "is_admin" | "not_admin" };
 
 /**
  * Rules 9 and 10: a new temporary password for an account that has a password. Hashed first, then `beforeCommit`, then one
@@ -86,6 +86,10 @@ export async function resetPassword(db: Database, input: { userId?: string; user
   const hash = await hashPassword(password);
   await options.beforeCommit?.(password);
   return db.tx(async (tx) => {
+    // The acting admin first, through the admins' lock that disabling and deleting an account take, then the target: the
+    // two never wait on each other in a circle, and an admin removed, disabled or deleted meanwhile cannot reset (review B3).
+    const admins = await lockAdmins(tx);
+    if (input.actorId !== null && !admins.includes(input.actorId)) return { ok: false, reason: "not_admin" } as const;
     const target = (await tx.query<{ user_id: string }>("SELECT user_id FROM password_credentials WHERE user_id = $1 OR username = $2", [input.userId ?? null, username ?? null])).rows;
     const userId = target.length === 1 ? target[0]!.user_id : undefined;
     if (userId === undefined) return { ok: false, reason: "not_found" } as const;
@@ -122,8 +126,9 @@ export async function adminFromEnv(db: Database, config: Pick<ServerConfig, "adm
   if (username === null) throw new ConfigError(`ADMIN_USERNAME is not a valid username: ${USERNAME_RULE}`);
   const problem = passwordProblem(env.password, { username, ...(config.publicUrl ? { host: new URL(config.publicUrl).hostname } : {}) });
   if (problem !== null) throw new ConfigError(`ADMIN_PASSWORD does not meet the password rules: ${problem}`);
+  // No username check before the locked bootstrap: an instance started at the same moment with the same ADMIN_PASSWORD
+  // may make this account first, and then this start finds an admin and goes on (review B5).
   const taken = new ConfigError("ADMIN_USERNAME names an existing account; choose another username, or remove ADMIN_PASSWORD");
-  if ((await db.query("SELECT 1 FROM password_credentials WHERE username = $1", [username])).rowCount !== 0) throw taken;
   const hash = await hashPassword(env.password);
   let result: Awaited<ReturnType<typeof bootstrapAdmin>>;
   try {
