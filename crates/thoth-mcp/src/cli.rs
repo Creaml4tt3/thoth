@@ -43,6 +43,12 @@ const COMMANDS: &[Spec] = &[
     Spec { name: "read", flags: &[], usage: "thoth read <path | id>", about: "Print one page's Markdown, by its path (Projects/Plan.md) or its id." },
     Spec { name: "ls", flags: &[("--limit", true)], usage: "thoth ls [folder] [--limit N]", about: "List the pages, or the pages in one folder." },
     Spec {
+        name: "tasks",
+        flags: &[("--due", true), ("--folder", true), ("--limit", true)],
+        usage: "thoth tasks [--due overdue|today|upcoming|none] [--folder F] [--limit N]",
+        about: "List the open tasks, overdue first.",
+    },
+    Spec {
         name: "new",
         flags: &[("--file", true)],
         usage: "thoth new <path> [--file F]   (or pipe the text in)",
@@ -230,6 +236,16 @@ fn build(spec: &'static Spec, words: Vec<String>, flags: &[(&'static str, Option
                 put("folder", json!(folder));
             }
             ("list_pages", Body::None, false)
+        }
+        "tasks" => {
+            count(0..=0, "no words")?;
+            // As given: the host checks them.
+            for (flag, key) in [("--due", "due"), ("--folder", "folder")] {
+                if let Some(v) = one(flags, flag) {
+                    put(key, json!(v));
+                }
+            }
+            ("list_tasks", Body::None, false)
         }
         "new" => {
             count(1..=1, "the new page's path")?;
@@ -587,6 +603,11 @@ mod tests {
         );
         assert_eq!(tool("remember --kind note").2, Body::Stdin { key: "text", required: true });
         assert_eq!(tool("memories --kind work --limit 5"), ("list_memories", json!({ "kind": "work", "limit": 5 }), Body::None, false));
+        assert_eq!(
+            tool("tasks --due today --folder Projects --limit 5"),
+            ("list_tasks", json!({ "due": "today", "folder": "Projects", "limit": 5 }), Body::None, false)
+        );
+        assert_eq!(tool("tasks"), ("list_tasks", json!({}), Body::None, false));
     }
 
     #[test]
@@ -631,6 +652,7 @@ mod tests {
             // v1 has no way around the user's review, and nothing that edits, deletes or forgets.
             ("new A.md --yes", "new has no option --yes"),
             ("append --today x --apply", "append has no option --apply"),
+            ("tasks extra", "thoth tasks [--due"),
             ("edit A.md", "unknown command"),
             ("delete A.md", "unknown command"),
             ("forget m", "unknown command"),
