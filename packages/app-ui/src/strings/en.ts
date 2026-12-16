@@ -740,6 +740,7 @@ export const en = {
       goHome: "Go home",
       /** Timeline (ADR-0051). */
       openTimeline: "Open Timeline",
+      openTasks: "Open Tasks",
       /** Desktop only: closes this Private Space in this window and shows the picker. */
       leaveSpace: "Back to Private Spaces",
       /** Desktop only: the first-run tour (ADR-0032), again. */
@@ -856,6 +857,10 @@ export const en = {
   },
 
   /** Timeline (ADR-0051 rules 14–17): pages by date, newest first, grouped by day. */
+  /** Tasks (0.18.0): the sidebar switch and the tab. The view's own words are the desktop's `tasks`. */
+  tasks: {
+    title: "Tasks",
+  },
   timeline: {
     title: "Timeline",
     /** The sidebar and command palette entry. */

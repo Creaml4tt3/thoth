@@ -849,14 +849,14 @@ export class Vault {
     };
   }
 
-  /** How many open tasks each due group has, after the same filters as `listTasks`. */
-  async taskCounts(query: Omit<TaskQuery, "due" | "limit" | "offset">): Promise<{ overdue: number; today: number; upcoming: number; none: number }> {
-    const { where, params } = taskFilter(query, "all");
-    const row = await this.sql.get<{ overdue: number | null; today: number | null; upcoming: number | null; none: number | null }>(
-      `SELECT SUM(t.due < ?) AS overdue, SUM(t.due = ?) AS today, SUM(t.due > ?) AS upcoming, SUM(t.due IS NULL) AS none FROM tasks t JOIN pages p ON p.id = t.page_id WHERE ${where}`,
+  /** How many open tasks each due group has, and how many are ticked, after the same filters as `listTasks`. */
+  async taskCounts(query: Omit<TaskQuery, "due" | "limit" | "offset">): Promise<{ overdue: number; today: number; upcoming: number; none: number; done: number }> {
+    const { where, params } = taskFilter(query, "all", false);
+    const row = await this.sql.get<{ overdue: number | null; today: number | null; upcoming: number | null; none: number | null; done: number | null }>(
+      `SELECT SUM(t.done = 0 AND t.due < ?) AS overdue, SUM(t.done = 0 AND t.due = ?) AS today, SUM(t.done = 0 AND t.due > ?) AS upcoming, SUM(t.done = 0 AND t.due IS NULL) AS none, SUM(t.done = 1) AS done FROM tasks t JOIN pages p ON p.id = t.page_id WHERE ${where}`,
       [query.today, query.today, query.today, ...params],
     );
-    return { overdue: row?.overdue ?? 0, today: row?.today ?? 0, upcoming: row?.upcoming ?? 0, none: row?.none ?? 0 };
+    return { overdue: row?.overdue ?? 0, today: row?.today ?? 0, upcoming: row?.upcoming ?? 0, none: row?.none ?? 0, done: row?.done ?? 0 };
   }
 
   /** One page's summary, as `listPages` gives it, without listing them all. */
@@ -1621,9 +1621,12 @@ export interface TaskRow {
 
 const trimSlashes = (folder: string) => folder.replace(/^\/+|\/+$/g, "");
 
-/** WHERE clause for open tasks: folders by whole segments with substr, never LIKE, so `%` and `_` are plain letters. */
-function taskFilter(query: Omit<TaskQuery, "limit" | "offset">, due: TaskDue): { where: string; params: SqlValue[] } {
-  const clauses = ["t.done = 0"];
+/**
+ * WHERE clause for open tasks (ticked ones too when `open` is false): folders by whole segments with substr, never
+ * LIKE, so `%` and `_` are plain letters.
+ */
+function taskFilter(query: Omit<TaskQuery, "limit" | "offset">, due: TaskDue, open = true): { where: string; params: SqlValue[] } {
+  const clauses = [open ? "t.done = 0" : "1"];
   const params: SqlValue[] = [];
   if (due === "overdue") clauses.push("t.due < ?"), params.push(query.today);
   else if (due === "today") clauses.push("t.due = ?"), params.push(query.today);

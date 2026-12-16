@@ -84,6 +84,8 @@ export interface CommandActions {
   openToday?(): void;
   /** Timeline (ADR-0051): pages by date. */
   openTimeline?(): void;
+  /** Tasks (0.18.0, the desktop only): open checkboxes across the Private Space. */
+  openTasks?(): void;
   /** The Board (ADR-0056, the desktop only): its Overview, and a new board around the open page. */
   openBoard?(): void;
   boardFromPage?(): void;
@@ -172,6 +174,7 @@ export function buildCommands(a: CommandActions, strings: Strings, client: Clien
   if (a.goHome) add("home.open", t.goHome, a.goHome, { ...key("home.open"), keywords: "home start recent favorites dashboard" });
   if (a.openToday) add("today.open", t.openToday, a.openToday, { ...key("today.open"), keywords: "today daily journal note date diary" });
   if (a.openTimeline) add("timeline.open", t.openTimeline, a.openTimeline, { keywords: "timeline date dates day days journal history recent edited tags calendar" });
+  if (a.openTasks) add("tasks.open", t.openTasks, a.openTasks, { keywords: "tasks todo to-do checkbox due" });
   if (a.openBoard) add("board.open", strings.board.openCommand, a.openBoard, { keywords: "board overview graph map canvas notes links sticky" });
   if (a.boardFromPage) add("board.fromPage", strings.board.fromPage, a.boardFromPage, { keywords: "board canvas new graph map neighbours links" });
   if (a.leaveSpace) add("space.leave", t.leaveSpace, a.leaveSpace, { ...key("home.open"), keywords: "home close switch change open other private space folder vault picker" });

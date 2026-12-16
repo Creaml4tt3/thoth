@@ -66,7 +66,7 @@ import { NewPageIn, type HomeToday } from "../templates/NewPageIn.tsx";
 import { TimelineView, type TimelineSource } from "@thoth/app-ui/timeline/TimelineView.tsx";
 import { privateTimelineItems } from "@thoth/app-ui/timeline/timeline.ts";
 import { workspaceTimelineSources } from "@thoth/app-ui/timeline/sources.ts";
-import { BLANK, TIMELINE } from "@thoth/app-ui/tabs/model.ts";
+import { BLANK, TASKS, TIMELINE } from "@thoth/app-ui/tabs/model.ts";
 import { collisionKey } from "@thoth/domain";
 import { msUntilMidnight, openOrStartToday } from "./today.ts";
 import { DEFAULT_DAILY, dailyPath, readDailySettings, readObsidianDailySettings, type DailySettings } from "@thoth/local-store";
@@ -75,6 +75,7 @@ import { useRecentPages } from "@thoth/app-ui/home/useRecent.ts";
 import { RECENT_SHOWN } from "@thoth/app-ui/home/recent.ts";
 import { folderOf, workspaceRow } from "@thoth/app-ui/home/rows.ts";
 import { BoardTab } from "../board/BoardTab.tsx";
+import { TasksView } from "../tasks/TasksView.tsx";
 import { openBoardFromPage } from "../board/from-page.ts";
 import { hasOverlayTitleBar } from "../../platform/window-glass.ts";
 import { SkyLine } from "./SkyLine.tsx";
@@ -208,6 +209,8 @@ export function Shell() {
   const openTimeline = () => tabs.open(TIMELINE);
   /** The Board's Overview (ADR-0056): one tab, like Timeline. */
   const openBoard = () => tabs.open({ kind: "board" });
+  /** Tasks (0.18.0): one tab, like Timeline. */
+  const openTasks = () => tabs.open(TASKS);
   const toggleSearch = () => setDialog((d) => (d?.kind === "search" ? null : { kind: "search" }));
   const toggleShortcuts = () => setDialog((d) => (d?.kind === "shortcuts" ? null : { kind: "shortcuts" }));
   const platform = useMemo(() => currentPlatform(), []);
@@ -238,6 +241,8 @@ export function Shell() {
       }
       case "timeline":
         return strings.timeline.title;
+      case "tasks":
+        return strings.tasks.title;
       case "board":
         return tab.path === undefined ? strings.board.overview : stripExtension(basename(tab.path));
       case "home": // never shown: the desktop drops a saved Home tab
@@ -412,6 +417,7 @@ export function Shell() {
     // The Daily note switch off (O3) hides the app's own ways in; agents still add to today's page.
     ...(daily.on ? { openToday: () => openToday() } : {}),
     openTimeline: () => openTimeline(),
+    openTasks,
     openBoard,
     ...(path ? { boardFromPage: () => attempt(() => openBoardFromPage({ vault, refresh, tabs }, path)) } : {}),
     showTour: requestTour,
@@ -626,6 +632,8 @@ export function Shell() {
       <PageView key={`${id}\n${shown.path}`} path={shown.path} />
     ) : shown.kind === "timeline" ? (
       <TimelineView sources={timelineSources} />
+    ) : shown.kind === "tasks" ? (
+      <TasksView />
     ) : shown.kind === "board" ? (
       <BoardTab key={`${id}\n${shown.path ?? ""}`} tabId={id} path={shown.path} />
     ) : (
@@ -653,7 +661,7 @@ export function Shell() {
       <div className="frame-top" aria-hidden="true" {...dragRegion}>
         <SkyLine />
       </div>
-      <Sidebar hidden={side} favorites={favorites} pages={pages ?? []} current={path} currentRemote={remote} currentRun={target.kind === "agent-run" ? target.run : null} onSearch={() => setDialog({ kind: "search" })} onNewPage={() => requestNewPage()} onPageFromPdf={host.modules ? () => setDialog({ kind: "pdf" }) : undefined} onTransfer={transfer} notificationsOpen={notificationsOpen} onNotificationsOpen={setNotificationsOpen} onHome={leave} onSwitch={switchTo} onSpace={toSpace} onHomeView={() => tabs.open(BLANK)} homeOpen={target.kind === "blank"} onTimeline={openTimeline} timelineOpen={target.kind === "timeline"} onBoard={openBoard} boardOpen={target.kind === "board"} />
+      <Sidebar hidden={side} favorites={favorites} pages={pages ?? []} current={path} currentRemote={remote} currentRun={target.kind === "agent-run" ? target.run : null} onSearch={() => setDialog({ kind: "search" })} onNewPage={() => requestNewPage()} onPageFromPdf={host.modules ? () => setDialog({ kind: "pdf" }) : undefined} onTransfer={transfer} notificationsOpen={notificationsOpen} onNotificationsOpen={setNotificationsOpen} onHome={leave} onSwitch={switchTo} onSpace={toSpace} onHomeView={() => tabs.open(BLANK)} homeOpen={target.kind === "blank"} onTimeline={openTimeline} timelineOpen={target.kind === "timeline"} onBoard={openBoard} boardOpen={target.kind === "board"} onTasks={openTasks} tasksOpen={target.kind === "tasks"} />
       <main className="main">
         <Panes
           tabs={tabs}

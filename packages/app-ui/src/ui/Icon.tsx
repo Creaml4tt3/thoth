@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
  * The icons of toolbars and icon buttons: hand-drawn on a 24-unit grid, shown at 16px, 1.8 stroke, round caps, `currentColor`
  * (the same style as the gear and the folder icons in the sidebar). Decorative: the button around one carries the name.
  */
-export type IconName = "page-plus" | "folder-plus" | "plus" | "close" | "gear" | "sparkle" | "select" | "done" | "blocks" | "text" | "copy" | "move-in" | "to-workspace" | "sign-out" | "shrink" | "expand" | "bell" | "grip" | "people" | "open-tab" | "star" | "pin" | "share" | "import" | "home" | "sidebar" | "search" | "page" | "moon" | "pen" | "folder" | "sun" | "server" | "plug" | "speech" | "keyboard" | "module" | "calendar" | "board" | "blocked" | "clock" | "more" | "archive" | "chevron-up" | "chevron-down" | "chevron-left" | "chevron-right";
+export type IconName = "page-plus" | "folder-plus" | "plus" | "close" | "gear" | "sparkle" | "select" | "done" | "blocks" | "text" | "copy" | "move-in" | "to-workspace" | "sign-out" | "shrink" | "expand" | "bell" | "grip" | "people" | "open-tab" | "star" | "pin" | "share" | "import" | "home" | "sidebar" | "search" | "page" | "moon" | "pen" | "folder" | "sun" | "server" | "plug" | "speech" | "keyboard" | "module" | "calendar" | "check-circle" | "board" | "blocked" | "clock" | "more" | "archive" | "chevron-up" | "chevron-down" | "chevron-left" | "chevron-right";
 
 const DRAWINGS: Record<IconName, ReactNode> = {
   /** A box with a lid: backups (ADR-0059). */
@@ -197,6 +197,13 @@ const DRAWINGS: Record<IconName, ReactNode> = {
     <>
       <rect x="4" y="5.5" width="16" height="14.5" rx="2" />
       <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
+    </>
+  ),
+  /** A tick in a circle: Tasks (0.18.0). */
+  "check-circle": (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M8.5 12.2l2.4 2.4 4.8-5" />
     </>
   ),
   /** Two notes pinned on a board, joined by a string: the Board (ADR-0056). */

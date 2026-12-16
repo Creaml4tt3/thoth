@@ -53,7 +53,7 @@ describe("tasks index", () => {
     expect(await texts({ due: "today" })).toEqual(["Call the bank"]);
     expect(await texts({ due: "upcoming" })).toEqual(["Ship it"]);
     expect(await texts({ due: "none" })).toEqual(["Read a book", "Two dates 📅 2026-12-01 📅 2026-12-02"]);
-    expect(await vault.taskCounts({ today: TODAY })).toEqual({ overdue: 1, today: 1, upcoming: 1, none: 2 });
+    expect(await vault.taskCounts({ today: TODAY })).toEqual({ overdue: 1, today: 1, upcoming: 1, none: 2, done: 1 });
   });
 
   it("only open tasks are listed", async () => {
@@ -124,7 +124,12 @@ describe("tasks index", () => {
     expect(rows.map((r) => r.text)).not.toContain("From a memory");
     expect(rows.map((r) => r.text)).toContain("Nested templates folder is kept");
     expect(total).toBe(6);
-    expect(await vault.taskCounts({ today: TODAY, exclude: ["Templates", "Memory"] })).toEqual({ overdue: 1, today: 1, upcoming: 1, none: 3 });
+    expect(await vault.taskCounts({ today: TODAY, exclude: ["Templates", "Memory"] })).toEqual({ overdue: 1, today: 1, upcoming: 1, none: 3, done: 1 });
+    // Ticked tasks are counted under the same exclusions (the view's "All done." versus "No open tasks").
+    await put("Memory/Done.md", "- [x] A done memory\n");
+    await vault.reconcile();
+    expect((await vault.taskCounts({ today: TODAY, exclude: ["Memory"] })).done).toBe(1);
+    expect((await vault.taskCounts({ today: TODAY })).done).toBe(2);
   });
 
   it("matches folders by whole segments, never as a pattern (Review Focus 4)", async () => {

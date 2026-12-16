@@ -1531,6 +1531,21 @@ export const th: DesktopStrings = {
     exampleNote: "หลังใช้ไปหนึ่งสัปดาห์ หน้าจะออกมาประมาณนี้ ตอนเริ่มใช้ คุณจะได้โครงเปล่าไว้กรอก", // REVIEW
   },
 
+
+  tasks: {
+    title: "งาน", // owner 2026-12-16
+    open: (n: number) => `ค้างอยู่ ${n.toLocaleString()} งาน`, // REVIEW
+    groups: { overdue: "เลยกำหนด", today: "วันนี้", upcoming: "เร็ว ๆ นี้", none: "ไม่มีวันที่" }, // REVIEW
+    groupLabel: (name: string, n: number) => `${name} ${n.toLocaleString()} งาน`, // REVIEW
+    empty: { before: "ยังไม่มีงานค้าง พิมพ์ ", code: "- [ ]", after: " ในหน้าไหนก็ได้เพื่อเพิ่มงาน" }, // REVIEW
+    allDone: "เสร็จหมดแล้ว", // REVIEW
+    noMatch: "ไม่พบงานที่ตรงกัน", // REVIEW
+    filter: "กรองงาน", // REVIEW
+    showMore: "แสดงเพิ่ม", // REVIEW
+    addDate: "+ วันที่", // REVIEW
+    repeats: "ทำซ้ำ", // REVIEW
+    todayChip: "วันนี้", // REVIEW
+  },
   newPage: {
     heading: "หน้าใหม่ใน", // REVIEW
     privateSpace: "Private Space",

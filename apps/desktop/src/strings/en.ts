@@ -1626,6 +1626,23 @@ export const en = {
     exampleNote: "How it looks after a week of use. You start with the empty outline.",
   },
 
+  /** The Tasks view (0.18.0, spec 5.3): open checkboxes across the Private Space, grouped by due date. */
+  tasks: {
+    title: "Tasks",
+    open: (n: number) => `${n.toLocaleString()} open`,
+    groups: { overdue: "Overdue", today: "Today", upcoming: "Upcoming", none: "No date" },
+    /** A group's list, as a screen reader hears it: "Overdue, 2 tasks". */
+    groupLabel: (name: string, n: number) => `${name}, ${n.toLocaleString()} ${n === 1 ? "task" : "tasks"}`,
+    empty: { before: "No open tasks. Type ", code: "- [ ]", after: " in any page to add one." },
+    allDone: "All done.",
+    noMatch: "No tasks match",
+    filter: "Filter tasks",
+    showMore: "Show more",
+    addDate: "+ date",
+    repeats: "repeats",
+    todayChip: "Today",
+  },
+
   /** Home's "New page in [place]" (spec 5.5, owner 2026-12-08): the cards that start a page, and where it goes. */
   newPage: {
     heading: "New page in",
