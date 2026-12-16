@@ -41,7 +41,7 @@ Set `THOTH_VERSION=0.2.7` (in your shell or in a `.env` file next to the compose
 | Looks after | one volume | a database, its password and its volume |
 | Writes | one at a time | many at once |
 | Server instances | exactly one per data folder | as many as you like |
-| Backup | `node src/cli.ts backup` (below) | `pg_dump` |
+| Backup | one file: **Download backup** in the admin page, or `node src/cli.ts backup` | `pg_dump` |
 | Good for | a household or a small team | a larger team, several instances, managed databases |
 
 The SQL and the migrations are the same for both. **One process per PGlite folder:** the server holds the folder
@@ -171,15 +171,17 @@ location / {
 ## The admin page
 
 `/admin` is a page for server admins: users (create, disable, delete, make admin), workspaces, access tokens,
-limits that apply without a restart, feedback and maintenance. Being a server admin gives no access to workspace
-content, and the page never shows page text or attachments. One exception: an admin can create an access token
-for another account, which can read whatever that account can. The page warns about it, and the audit log records
-which admin made it for whom.
+limits that apply without a restart, feedback, maintenance and backup. Being a server admin gives no access to
+workspace content, and the page never shows page text or attachments. Two exceptions: the backup holds every
+workspace, and an admin can create an access token for another account, which can read whatever that account
+can. The page warns about the token, and the audit log records each backup download and which admin made a token
+for whom.
 
-It is off by default for now. Turn it on with `ADMIN_PAGE=on` in the server's environment: with `compose.yaml` or
-`compose.pglite.yaml`, `THOTH_ADMIN_PAGE=on` in `.env`; with `compose.external.yaml`, `ADMIN_PAGE=on` in
-`server.env`. Then `docker compose up -d` (with your `-f` file). Behind a proxy, set `PUBLIC_URL` first (see
-HTTPS). Over plain HTTP the page works only on `127.0.0.1` or `localhost`; from any other address it asks for HTTPS.
+It is on by default. To turn it off, set `ADMIN_PAGE=off` in the server's environment: with `compose.yaml` or
+`compose.pglite.yaml`, `THOTH_ADMIN_PAGE=off` in `.env`; with `compose.external.yaml`, `ADMIN_PAGE=off` in
+`server.env`. Then `docker compose up -d` (with your `-f` file). Every `/admin` address is then a plain 404. Behind
+a proxy, set `PUBLIC_URL` (see HTTPS). Over plain HTTP the page works only on `127.0.0.1` or `localhost`; from any
+other address it asks for HTTPS.
 
 **The first admin**, either way:
 
@@ -190,7 +192,8 @@ HTTPS). Over plain HTTP the page works only on `127.0.0.1` or `localhost`; from 
 - **The CLI.** With PostgreSQL, `docker compose exec server node src/cli.ts make-admin --user <user-id>`. With
   PGlite, stop the server first, then
   `docker compose -f compose.pglite.yaml run --rm server node src/cli.ts make-admin --user <user-id>` and `up -d`.
-  `remove-admin` takes it away; the last admin cannot be removed.
+  `remove-admin` takes it away; the last admin cannot be removed. On a serverless host there is no setup link, so
+  the CLI is the only way.
 
 Sign in at `https://<your server>/admin` with a sign-in provider or a pasted access token. The admin session lasts
 an hour and stays in the browser only as a cookie.
@@ -236,42 +239,45 @@ docker compose exec -T server tar -C /data -xz < "$b/blobs.tar.gz"
 
 Attachments are stored by content hash, so a blobs backup taken after the database backup is always complete.
 
-**With PGlite** (`compose.pglite.yaml`), `backup` writes the whole database as one `.tar.gz`. Stop the server for
-it; the folder is locked while the server runs. The backup is written inside a one-off container and streamed out,
-so nothing is left in the volume:
+**With PGlite** (`compose.pglite.yaml`), a backup is one `.tar.gz` file with the database and every attachment.
+The easy way: **Backup → Download backup** in the admin page, while the server runs. It asks you to sign in again
+when your admin session is more than 5 minutes old, and changes on the server wait for the few seconds the database
+part takes. For a script or cron, the CLI writes the same file; stop the server for it, since the folder is locked
+while the server runs. The file is written inside a one-off container and streamed out, so nothing is left in the
+volume:
 
 ```sh
-umask 077; b=thoth-$(date +%F-%H%M%S); mkdir "$b.partial"
+umask 077; f=thoth-$(date +%F-%H%M%S).tar.gz
 docker compose -f compose.pglite.yaml stop server
-docker compose -f compose.pglite.yaml run --rm -T server sh -c 'node src/cli.ts backup --out /tmp/db.tar.gz >&2 && cat /tmp/db.tar.gz' > "$b.partial/db.tar.gz" &&
-docker compose -f compose.pglite.yaml run --rm -T server tar -C /data/blobs -cz . > "$b.partial/blobs.tar.gz" &&
-mv "$b.partial" "$b"
+docker compose -f compose.pglite.yaml run --rm -T server sh -c 'node src/cli.ts backup --out /tmp/backup.tar.gz >&2 && cat /tmp/backup.tar.gz' > "$f.partial" &&
+mv "$f.partial" "$f"
 docker compose -f compose.pglite.yaml up -d
 ```
 
-Check that the folder `$b` exists (not `$b.partial`) before you rely on it. To restore, stream the backup into a
-one-off container. It unpacks the database and the attachments next to the old ones, and swaps them in only when
-both are complete. This works on a fresh install too: create the volume with `up -d` once, then stop it.
+Check that `$f` exists (not `$f.partial`) before you rely on it. To restore, stream the file into a one-off
+container. It unpacks the database and the attachments next to the old ones, checks them, and swaps them in only
+when both are complete. This works on a fresh install too: create the volume with `up -d` once, then stop it.
 
 ```sh
-b=thoth-2026-12-13-031500        # the backup folder
+f=thoth-2026-12-16-031500.tar.gz        # the backup file
 docker compose -f compose.pglite.yaml stop server
-tar -C "$b" -c db.tar.gz blobs.tar.gz | docker compose -f compose.pglite.yaml run --rm -T server sh -ec '
+docker compose -f compose.pglite.yaml run --rm -T server sh -ec '
   if [ -e /data/db-old ] || [ -e /data/blobs-old ]; then echo "delete /data/db-old and /data/blobs-old first" >&2; exit 1; fi
-  mkdir /tmp/b && tar -C /tmp/b -x
-  node src/cli.ts restore --from /tmp/b/db.tar.gz --into /data/db-new
-  mkdir /data/blobs-new && tar -C /data/blobs-new -xz -f /tmp/b/blobs.tar.gz
+  cat > /tmp/backup.tar.gz
+  node src/cli.ts restore --from /tmp/backup.tar.gz --into /data/db-new --blobs-into /data/blobs-new
   if [ -e /data/db ]; then mv /data/db /data/db-old; fi
   if [ -e /data/blobs ]; then mv /data/blobs /data/blobs-old; fi
-  mv /data/db-new /data/db && mv /data/blobs-new /data/blobs'
+  mv /data/db-new /data/db && mv /data/blobs-new /data/blobs' < "$f"
 docker compose -f compose.pglite.yaml up -d
 ```
 
-`restore` refuses a damaged backup and a folder that is not empty, and leaves nothing behind when it fails. If the
-script stops before the swap, delete `/data/db-new` and `/data/blobs-new` and run it again; it also stops if
-`db-old` or `blobs-old` from an earlier restore are still there. Delete `/data/db-old` and `/data/blobs-old` once
-the restored server works:
+`restore` refuses a damaged backup and a folder that is not empty, and leaves nothing behind when it fails. It
+stops if `db-old` or `blobs-old` from an earlier restore are still there. Delete them once the restored server works:
 `docker compose -f compose.pglite.yaml exec server sh -c 'rm -r /data/db-old /data/blobs-old'`.
+
+A backup from 0.17.0 is a folder with two files. `restore` still reads its `db.tar.gz` (without `--blobs-into`);
+unpack its `blobs.tar.gz` into `/data/blobs-new` yourself before the swap
+(`mkdir /data/blobs-new && tar -C /data/blobs-new -xz -f /tmp/blobs.tar.gz`).
 
 ## Upgrades
 
@@ -291,7 +297,7 @@ rules: for example, an account an admin disabled could still use its tokens ther
 2. Migrate once with the new image and the direct URL. The old instances keep serving; migrations are additive.
 3. Replace **every** instance with the new version. If no old instance may serve even briefly under the new rules,
    take them all out of your load balancer first and accept a short outage.
-4. Only then turn on what the release adds (for example `ADMIN_PAGE=on`), and send traffic to the new instances.
+4. Only then rely on what the release adds, and send traffic to the new instances.
 
 Some updates also ask you to run a command once after the migration; `migrate` prints a hint when one applies. From
 0.7.0, `node src/cli.ts backfill-tags` fills in the tags and dates of pages written earlier, for workspace Timelines

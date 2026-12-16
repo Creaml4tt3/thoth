@@ -43,7 +43,7 @@ PostgreSQL ที่รันอยู่ในโปรเซสของเซ
 | ต้องดูแล | วอลุ่มเดียว | ฐานข้อมูล รหัสผ่าน และวอลุ่มของมัน |
 | การเขียน | ทีละรายการ | หลายรายการพร้อมกัน |
 | จำนวนเซิร์ฟเวอร์ | หนึ่งตัวต่อโฟลเดอร์ข้อมูลเท่านั้น | กี่ตัวก็ได้ |
-| สำรองข้อมูล | `node src/cli.ts backup` (ด้านล่าง) | `pg_dump` |
+| สำรองข้อมูล | ไฟล์เดียว: **Download backup** ในหน้าผู้ดูแล หรือ `node src/cli.ts backup` | `pg_dump` |
 | เหมาะกับ | ใช้ในบ้านหรือทีมเล็ก | ทีมใหญ่ขึ้น หลายเซิร์ฟเวอร์ หรือฐานข้อมูลแบบ managed |
 
 SQL และ migration เหมือนกันทั้งสองแบบ **หนึ่งโฟลเดอร์ PGlite ต่อหนึ่งโปรเซส:** เซิร์ฟเวอร์จองโฟลเดอร์ไว้ด้วยไฟล์ล็อกข้าง ๆ
@@ -169,14 +169,14 @@ location / {
 ## หน้าผู้ดูแล
 
 `/admin` คือหน้าสำหรับผู้ดูแลเซิร์ฟเวอร์ จัดการผู้ใช้ (สร้าง ปิดใช้งาน ลบ ตั้งเป็นผู้ดูแล) เวิร์กสเปซ โทเคน ขีดจำกัดที่มีผลทันทีโดยไม่ต้อง
-รีสตาร์ต ฟีดแบ็ก และงานดูแลรายวัน การเป็นผู้ดูแลเซิร์ฟเวอร์ไม่ได้ทำให้เห็นเนื้อหาในเวิร์กสเปซ และหน้านี้ไม่แสดงข้อความในหน้าหรือไฟล์แนบเลย
-มีข้อยกเว้นข้อเดียว: ผู้ดูแลสร้างโทเคนให้บัญชีอื่นได้ และโทเคนนั้นอ่านได้ทุกอย่างที่บัญชีนั้นอ่านได้ หน้านี้จึงเตือนไว้ และบันทึก audit
-ว่าผู้ดูแลคนไหนสร้างให้ใคร
+รีสตาร์ต ฟีดแบ็ก งานดูแลรายวัน และการสำรองข้อมูล การเป็นผู้ดูแลเซิร์ฟเวอร์ไม่ได้ทำให้เห็นเนื้อหาในเวิร์กสเปซ และหน้านี้ไม่แสดงข้อความในหน้า
+หรือไฟล์แนบเลย มีข้อยกเว้นสองข้อ: ไฟล์สำรองมีทุกเวิร์กสเปซ และผู้ดูแลสร้างโทเคนให้บัญชีอื่นได้ ซึ่งโทเคนนั้นอ่านได้ทุกอย่างที่บัญชีนั้นอ่านได้
+หน้านี้จึงเตือนเรื่องโทเคนไว้ และบันทึก audit ทุกครั้งที่ดาวน์โหลดไฟล์สำรอง และว่าผู้ดูแลคนไหนสร้างโทเคนให้ใคร <!-- REVIEW -->
 
-ตอนนี้ปิดไว้เป็นค่าเริ่มต้น เปิดด้วย `ADMIN_PAGE=on` ในค่าตั้งของเซิร์ฟเวอร์: ถ้าใช้ `compose.yaml` หรือ `compose.pglite.yaml`
-ให้ตั้ง `THOTH_ADMIN_PAGE=on` ใน `.env` ถ้าใช้ `compose.external.yaml` ให้ตั้ง `ADMIN_PAGE=on` ใน `server.env` แล้วรัน
-`docker compose up -d` (เติม `-f` ไฟล์ของคุณ) ถ้าอยู่หลังพร็อกซี ให้ตั้ง `PUBLIC_URL` ก่อน (ดูหัวข้อ HTTPS) ผ่าน HTTP ธรรมดา
-หน้านี้ใช้ได้เฉพาะที่ `127.0.0.1` หรือ `localhost` จากที่อยู่อื่นจะขอให้ใช้ HTTPS
+เปิดไว้เป็นค่าเริ่มต้น ถ้าจะปิด ให้ตั้ง `ADMIN_PAGE=off` ในค่าตั้งของเซิร์ฟเวอร์: ถ้าใช้ `compose.yaml` หรือ `compose.pglite.yaml`
+ให้ตั้ง `THOTH_ADMIN_PAGE=off` ใน `.env` ถ้าใช้ `compose.external.yaml` ให้ตั้ง `ADMIN_PAGE=off` ใน `server.env` แล้วรัน
+`docker compose up -d` (เติม `-f` ไฟล์ของคุณ) จากนั้นทุกที่อยู่ใต้ `/admin` จะตอบ 404 ถ้าอยู่หลังพร็อกซี ให้ตั้ง `PUBLIC_URL` (ดูหัวข้อ
+HTTPS) ผ่าน HTTP ธรรมดา หน้านี้ใช้ได้เฉพาะที่ `127.0.0.1` หรือ `localhost` จากที่อยู่อื่นจะขอให้ใช้ HTTPS <!-- REVIEW -->
 
 **ผู้ดูแลคนแรก** ทำได้สองทาง:
 
@@ -186,7 +186,7 @@ location / {
 - **CLI** ถ้าใช้ PostgreSQL: `docker compose exec server node src/cli.ts make-admin --user <user-id>` ถ้าใช้ PGlite
   ให้หยุดเซิร์ฟเวอร์ก่อน แล้วรัน `docker compose -f compose.pglite.yaml run --rm server node src/cli.ts make-admin --user <user-id>`
   และ `up -d` <!-- REVIEW -->
-  `remove-admin` ใช้ถอนสิทธิ์ ผู้ดูแลคนสุดท้ายถอนไม่ได้
+  `remove-admin` ใช้ถอนสิทธิ์ ผู้ดูแลคนสุดท้ายถอนไม่ได้ บนโฮสต์แบบ serverless ไม่มีลิงก์ตั้งค่า จึงต้องใช้ CLI เท่านั้น <!-- REVIEW -->
 
 ลงชื่อเข้าใช้ที่ `https://<เซิร์ฟเวอร์ของคุณ>/admin` ด้วยผู้ให้บริการลงชื่อเข้าใช้ หรือวางโทเคน เซสชันผู้ดูแลอยู่ได้หนึ่งชั่วโมง
 และเก็บในเบราว์เซอร์เป็นคุกกี้เท่านั้น
@@ -230,40 +230,42 @@ docker compose exec -T server tar -C /data -xz < "$b/blobs.tar.gz"
 
 ไฟล์แนบเก็บตามค่าแฮชของเนื้อหา ดังนั้นถ้าสำรองไฟล์แนบหลังสำรองฐานข้อมูล จะได้ครบเสมอ
 
-**ถ้าใช้ PGlite** (`compose.pglite.yaml`) คำสั่ง `backup` จะเขียนฐานข้อมูลทั้งหมดเป็นไฟล์ `.tar.gz` ไฟล์เดียว ต้องหยุดเซิร์ฟเวอร์ก่อน
-เพราะโฟลเดอร์ถูกล็อกระหว่างที่เซิร์ฟเวอร์รัน ไฟล์สำรองถูกเขียนในคอนเทนเนอร์ชั่วคราวแล้วส่งออกมา จึงไม่มีอะไรค้างใน volume: <!-- REVIEW -->
+**ถ้าใช้ PGlite** (`compose.pglite.yaml`) ไฟล์สำรองคือไฟล์ `.tar.gz` ไฟล์เดียวที่มีทั้งฐานข้อมูลและไฟล์แนบทุกไฟล์ วิธีที่ง่ายที่สุดคือกด
+**Backup → Download backup** ในหน้าผู้ดูแลระหว่างที่เซิร์ฟเวอร์รันอยู่ ถ้าเซสชันผู้ดูแลเปิดมาเกิน 5 นาที หน้าจะขอให้ลงชื่อเข้าใช้อีกครั้ง
+และระหว่างที่เขียนส่วนฐานข้อมูล การแก้ไขบนเซิร์ฟเวอร์จะรอสักไม่กี่วินาที ถ้าจะใช้กับสคริปต์หรือ cron ให้ใช้ CLI ซึ่งเขียนไฟล์แบบเดียวกัน
+ต้องหยุดเซิร์ฟเวอร์ก่อน เพราะโฟลเดอร์ถูกล็อกระหว่างที่เซิร์ฟเวอร์รัน ไฟล์ถูกเขียนในคอนเทนเนอร์ชั่วคราวแล้วส่งออกมา จึงไม่มีอะไรค้างใน volume: <!-- REVIEW -->
 
 ```sh
-umask 077; b=thoth-$(date +%F-%H%M%S); mkdir "$b.partial"
+umask 077; f=thoth-$(date +%F-%H%M%S).tar.gz
 docker compose -f compose.pglite.yaml stop server
-docker compose -f compose.pglite.yaml run --rm -T server sh -c 'node src/cli.ts backup --out /tmp/db.tar.gz >&2 && cat /tmp/db.tar.gz' > "$b.partial/db.tar.gz" &&
-docker compose -f compose.pglite.yaml run --rm -T server tar -C /data/blobs -cz . > "$b.partial/blobs.tar.gz" &&
-mv "$b.partial" "$b"
+docker compose -f compose.pglite.yaml run --rm -T server sh -c 'node src/cli.ts backup --out /tmp/backup.tar.gz >&2 && cat /tmp/backup.tar.gz' > "$f.partial" &&
+mv "$f.partial" "$f"
 docker compose -f compose.pglite.yaml up -d
 ```
 
-ดูให้แน่ว่ามีโฟลเดอร์ `$b` (ไม่ใช่ `$b.partial`) ก่อนจะนับว่าสำรองแล้ว การกู้คืนให้ส่งไฟล์สำรองเข้าคอนเทนเนอร์ชั่วคราว
-ซึ่งจะแตกฐานข้อมูลและไฟล์แนบไว้ข้างของเดิม แล้วสลับเข้าไปเมื่อครบทั้งสองอย่างเท่านั้น ใช้กับเครื่องที่ติดตั้งใหม่ได้ด้วย: สร้าง volume
-ด้วย `up -d` หนึ่งครั้ง แล้วหยุดก่อน <!-- REVIEW -->
+ดูให้แน่ว่ามี `$f` (ไม่ใช่ `$f.partial`) ก่อนจะนับว่าสำรองแล้ว การกู้คืนให้ส่งไฟล์เข้าคอนเทนเนอร์ชั่วคราว ซึ่งจะแตกฐานข้อมูลและไฟล์แนบ
+ไว้ข้างของเดิม ตรวจแล้ว จึงสลับเข้าไปเมื่อครบทั้งสองอย่างเท่านั้น ใช้กับเครื่องที่ติดตั้งใหม่ได้ด้วย: สร้าง volume ด้วย `up -d` หนึ่งครั้ง
+แล้วหยุดก่อน <!-- REVIEW -->
 
 ```sh
-b=thoth-2026-12-13-031500        # โฟลเดอร์สำรอง
+f=thoth-2026-12-16-031500.tar.gz        # ไฟล์สำรอง
 docker compose -f compose.pglite.yaml stop server
-tar -C "$b" -c db.tar.gz blobs.tar.gz | docker compose -f compose.pglite.yaml run --rm -T server sh -ec '
+docker compose -f compose.pglite.yaml run --rm -T server sh -ec '
   if [ -e /data/db-old ] || [ -e /data/blobs-old ]; then echo "delete /data/db-old and /data/blobs-old first" >&2; exit 1; fi
-  mkdir /tmp/b && tar -C /tmp/b -x
-  node src/cli.ts restore --from /tmp/b/db.tar.gz --into /data/db-new
-  mkdir /data/blobs-new && tar -C /data/blobs-new -xz -f /tmp/b/blobs.tar.gz
+  cat > /tmp/backup.tar.gz
+  node src/cli.ts restore --from /tmp/backup.tar.gz --into /data/db-new --blobs-into /data/blobs-new
   if [ -e /data/db ]; then mv /data/db /data/db-old; fi
   if [ -e /data/blobs ]; then mv /data/blobs /data/blobs-old; fi
-  mv /data/db-new /data/db && mv /data/blobs-new /data/blobs'
+  mv /data/db-new /data/db && mv /data/blobs-new /data/blobs' < "$f"
 docker compose -f compose.pglite.yaml up -d
 ```
 
-`restore` ไม่รับไฟล์สำรองที่เสีย และไม่เขียนลงโฟลเดอร์ที่มีของอยู่แล้ว ถ้าล้มเหลวจะไม่ทิ้งอะไรค้างไว้ ถ้าสคริปต์หยุดก่อนสลับ ให้ลบ
-`/data/db-new` และ `/data/blobs-new` แล้วรันใหม่ และสคริปต์จะหยุดถ้ายังมี `db-old` หรือ `blobs-old` จากการกู้คืนครั้งก่อน
-เมื่อเซิร์ฟเวอร์ที่กู้คืนแล้วใช้งานได้ ค่อยลบ `/data/db-old` และ `/data/blobs-old` ทิ้ง:
-`docker compose -f compose.pglite.yaml exec server sh -c 'rm -r /data/db-old /data/blobs-old'`
+`restore` ไม่รับไฟล์สำรองที่เสีย และไม่เขียนลงโฟลเดอร์ที่มีของอยู่แล้ว ถ้าล้มเหลวจะไม่ทิ้งอะไรค้างไว้ และจะหยุดถ้ายังมี `db-old` หรือ
+`blobs-old` จากการกู้คืนครั้งก่อน เมื่อเซิร์ฟเวอร์ที่กู้คืนแล้วใช้งานได้ ค่อยลบทิ้ง:
+`docker compose -f compose.pglite.yaml exec server sh -c 'rm -r /data/db-old /data/blobs-old'` <!-- REVIEW -->
+
+ไฟล์สำรองจาก 0.17.0 เป็นโฟลเดอร์ที่มีสองไฟล์ `restore` ยังอ่าน `db.tar.gz` ของมันได้ (ไม่ต้องใส่ `--blobs-into`) ส่วน `blobs.tar.gz`
+ให้แตกลง `/data/blobs-new` เองก่อนสลับ (`mkdir /data/blobs-new && tar -C /data/blobs-new -xz -f /tmp/blobs.tar.gz`) <!-- REVIEW -->
 
 ## อัปเกรด
 
@@ -283,7 +285,7 @@ docker compose -f compose.pglite.yaml pull && docker compose -f compose.pglite.y
 2. migrate หนึ่งครั้งด้วยอิมเมจใหม่และ URL ตรง ตัวเก่ายังให้บริการต่อได้ เพราะ migration เป็นแบบเพิ่มอย่างเดียว
 3. เปลี่ยน**ทุกตัว**เป็นเวอร์ชันใหม่ ถ้าไม่อยากให้ตัวเก่าให้บริการแม้ช่วงสั้น ๆ ภายใต้กฎใหม่ ให้เอาทุกตัวออกจาก load balancer ก่อน
    และยอมให้ระบบหยุดสั้น ๆ
-4. จากนั้นจึงเปิดสิ่งที่เวอร์ชันนั้นเพิ่มมา (เช่น `ADMIN_PAGE=on`) และส่งผู้ใช้ไปยังตัวใหม่
+4. จากนั้นจึงเริ่มใช้สิ่งที่เวอร์ชันนั้นเพิ่มมา และส่งผู้ใช้ไปยังตัวใหม่ <!-- REVIEW -->
 
 ## เว็บแอปสำหรับเซิร์ฟเวอร์ของคุณ
 

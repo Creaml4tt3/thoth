@@ -62,8 +62,8 @@ Apache-2.0; the unchanged reference server over the socket package):
 2. **The server serves an admin page at `/admin`**, HTML made by the server like the invite, share and feedback pages
    today. It works from any browser, without the desktop app. It sends a strict Content-Security-Policy, `no-store`
    and `frame-ancestors 'none'`, and every form posts with a CSRF token. It is **on by default** on every server,
-   the hosted trial included; `ADMIN_PAGE=off` (environment only) turns it off. While it is being built, the default
-   is off, and it turns on in the release where the page is finished (rule 1).
+   the hosted trial included; `ADMIN_PAGE=off` (environment only) turns it off. While it was being built the default
+   was off; it turned on with the backup button, after 0.17.0 (owner, 2026-12-16).
 3. **A server-admin flag on accounts** (`users.is_server_admin`, default false). It is separate from workspace roles:
    being a server admin gives no access to page content: the admin page never shows page text or attachments. There are
    two exceptions. The backup (rule 17) holds everything on the server. And an admin can create a personal access
@@ -159,10 +159,12 @@ Apache-2.0; the unchanged reference server over the socket package):
     5 minutes, and each download is written to `audit_events`. Restore is not in the page: replacing a live
     database from a browser is too easy to get wrong. A CLI command restores the file into an empty data folder
     while the server is stopped (`loadDataDir`), and `docs/deploy/self-host.md` documents it.
-    *Built so far (step 5):* the CLI half, for the database only: `backup` writes the PGlite database as one
-    `.tar.gz`, and `restore` unpacks it into a staging folder and moves it in only once it opens. The attachments are
-    a second archive in the documented recipe. Still to build, as its own step: the button, and attachments inside
-    the one file.
+    *As built:* the file is a gzipped tar of `thoth-backup.json` (format, server version, whether attachments are in
+    it), `db.tar` (the uncompressed `dumpDataDir`) and `blobs/aa/bb/<sha256>` (`apps/server/src/backup.ts`); the page
+    streams it, so attachments are never held in memory. `restore --into <folder> --blobs-into <folder>` checks the
+    gzip end and each attachment's SHA-256 and moves both folders in only when everything is whole. It also reads the
+    0.17.0 file (the gzipped data folder alone). The audit event is `backup.downloaded`. A blob released by
+    maintenance between the dump and the copy is missing from the file (a `shortcut:` in the code).
 18. **The published compose file offers both.** The default stays PostgreSQL; a second file, `compose.pglite.yaml`,
     runs one container with one volume and no password.
 19. **Tests run on both.** The `test-db` suite runs against PostgreSQL and against PGlite. With PGlite, each test file

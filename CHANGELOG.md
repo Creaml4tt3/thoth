@@ -8,6 +8,16 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Added
+
+- The server admin page at `/admin` has a **Download backup** button on a PGlite server: one `.tar.gz` file with the database and every attachment, after signing in again if your admin session is more than 5 minutes old, and recorded in the audit log. `node src/cli.ts backup` writes the same file, and `restore --blobs-into` brings back both parts. A backup made with 0.17.0 still restores. On PostgreSQL, the page shows the `pg_dump` command instead.
+
+### Changed
+
+- The server admin page is now on by default on every server. While no account is a server admin, a self-hosted server writes a one-time setup link to its log at start. To keep the page off, set `ADMIN_PAGE=off` (with the compose files, `THOTH_ADMIN_PAGE=off` in `.env`).
+
 ## [0.17.0] - 2026-12-16
 
 ### Added
