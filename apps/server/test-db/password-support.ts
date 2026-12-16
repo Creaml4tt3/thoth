@@ -119,8 +119,9 @@ export async function waitForQueue(n: number): Promise<void> {
 }
 
 /** PostgreSQL only: waits until `n` sessions of this database wait on a lock (the barrier for ordered races). */
-export async function waitForLockWaiters(env: TestEnv, n: number): Promise<void> {
+export async function waitForLockWaiters(env: TestEnv, n: number, done?: () => boolean): Promise<void> {
   for (let i = 0; i < 500; i++) {
+    if (done?.()) return;
     const waiting = Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).rows[0]!.n);
     if (waiting >= n) return;
     await new Promise((r) => setTimeout(r, 10));

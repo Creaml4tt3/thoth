@@ -350,6 +350,9 @@ function openPgliteInstance(dir: string, closing?: Promise<void>): PgliteDatabas
   };
 }
 
+/** Deadlock retries in this process so far: a lock-order test checks it stays 0, so the retry never hides a wrong order. */
+export const deadlockRetries = { count: 0 };
+
 /**
  * The deadlock net (Codex review, round 3): runs `attempt` again when PostgreSQL aborted it with SQLSTATE 40P01
  * (deadlock_detected), up to 3 tries with a short jittered pause, then lets the error through (a 503, `isUnavailable`).
@@ -364,6 +367,7 @@ export async function retryOnDeadlock<T>(attempt: () => Promise<T>, tries = 3): 
       return await attempt();
     } catch (error) {
       if ((error as { code?: unknown } | null)?.code !== "40P01" || n >= tries) throw error;
+      deadlockRetries.count++;
       await new Promise((resolve) => setTimeout(resolve, 10 * n + Math.random() * 40));
     }
   }

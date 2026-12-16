@@ -5,7 +5,7 @@
 import pgDriver from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeAdmin } from "../src/admin.ts";
-import { retryOnDeadlock } from "../src/db.ts";
+import { deadlockRetries, retryOnDeadlock } from "../src/db.ts";
 import { deleteAccount } from "../src/maintenance.ts";
 import { resetPassword } from "../src/password-accounts.ts";
 import { startServer } from "../src/server.ts";
@@ -43,7 +43,9 @@ describe.runIf(pg)("the deadlock retry (review A)", () => {
           return name;
         }),
       );
+    const before = deadlockRetries.count;
     expect(await Promise.all([one("a", x.userId, y.userId, aHas, bLocked), one("b", y.userId, x.userId, bHas, aLocked)])).toEqual(["a", "b"]);
+    expect(deadlockRetries.count - before).toBe(1);
     // One of them was the deadlock victim and ran a second time; the other ran once.
     expect([runs.a, runs.b].sort()).toEqual([1, 2]);
     const names = (await env.db.query<{ display_name: string }>("SELECT display_name FROM users WHERE id = ANY($1) ORDER BY display_name", [[x.userId, y.userId]])).rows.map((r) => r.display_name);
@@ -78,6 +80,8 @@ describe.runIf(pg)("lock order against the production account deletion and clean
   const settle = <T>(p: Promise<T>) => p.then((v) => v, (error: unknown) => (error as Error).message);
   /** `first` queues on the row behind a held lock, then `second` arrives behind it; then the hold is released. */
   async function inOrder<A, B>(sql: string, id: string, first: () => Promise<A>, second: () => Promise<B>): Promise<[A | string, B | string]> {
+    // No retry may rescue the race (re-check 3): a wrong order deadlocks, and the counter shows it.
+    deadlockRetries.count = 0;
     const held = await holdRow(env, sql, [id]);
     let a: Promise<A | string> | undefined;
     let b: Promise<B | string> | undefined;
@@ -89,7 +93,9 @@ describe.runIf(pg)("lock order against the production account deletion and clean
     } finally {
       await held.release();
     }
-    return [await a, await b];
+    const results: [A | string, B | string] = [await a, await b];
+    expect(deadlockRetries.count, "deadlock retries").toBe(0);
+    return results;
   }
   const deletion = (userId: string, actorId: string) => () => deleteAccount(env.server.deps.db, env.server.deps.blobs, userId, actorId).then(() => "deleted");
 
@@ -170,6 +176,43 @@ describe.runIf(pg)("lock order against the production account deletion and clean
     } finally {
       spy.mockRestore();
       for (const s of started) await s.close();
+      await fresh.close();
+    }
+  });
+});
+
+describe.runIf(pg)("the token cleanup against an account deletion (review round 4, item 3)", () => {
+  it("they visit refresh tokens in opposite orders: the cleanup statement is retried on its own and the run finishes", async () => {
+    const fresh = await startTestEnv();
+    try {
+      const [two, other, actor] = [await fresh.user("Two sessions"), await fresh.user("Bystander"), await fresh.user("Deleter R4")];
+      const [s1, s2, s0] = ["ses_r4_one", "ses_r4_two", "ses_r4_other"];
+      for (const [id, userId] of [[s1, two.userId], [s2, two.userId], [s0, other.userId]] as const) {
+        await fresh.db.query("INSERT INTO sessions (id, user_id, client_id, provider, expires_at) VALUES ($1, $2, 'thoth-desktop', 'password', now() + interval '1 day')", [id, userId]);
+      }
+      // Inserted (and expiring) in the order r2, r0, r1: the cleanup visits them so. Deleting the account deletes s1 then
+      // s2, so its cascade takes r1 then r2. Holding r0 stops the cleanup with r2 in hand.
+      const [r1, r2, r0] = ["a".repeat(64), "b".repeat(64), "0".repeat(64)];
+      for (const [hash, session, days] of [[r2, s2, 10], [r0, s0, 9], [r1, s1, 8]] as const) {
+        await fresh.db.query("INSERT INTO refresh_tokens (token_hash, session_id, expires_at) VALUES ($1, $2, now() - make_interval(days => $3))", [hash, session, days]);
+      }
+      const held = await holdRow(fresh, "SELECT 1 FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE", [r0]);
+      let cleanup: Promise<number | string> | undefined;
+      let deletion: Promise<string> | undefined;
+      try {
+        cleanup = purgeSignIn(fresh.server.deps.db).then((n) => n, (error: unknown) => (error as Error).message);
+        await waitForLockWaiters(fresh, 1);
+        deletion = deleteAccount(fresh.server.deps.db, fresh.server.deps.blobs, two.userId, actor.userId).then(() => "deleted", (error: unknown) => (error as Error).message);
+        await waitForLockWaiters(fresh, 2);
+        // Past the deletion's one deadlock check (deadlock_timeout, 1 s), so the cleanup, waiting last, is the victim.
+        await new Promise((r) => setTimeout(r, 1500));
+      } finally {
+        await held.release();
+      }
+      expect(await deletion).toBe("deleted");
+      expect(typeof (await cleanup)).toBe("number");
+      expect((await fresh.db.query("SELECT 1 FROM refresh_tokens WHERE token_hash = ANY($1)", [[r0, r1, r2]])).rowCount).toBe(0);
+    } finally {
       await fresh.close();
     }
   });

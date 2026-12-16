@@ -2,8 +2,10 @@
  * ADR-0067 rule 13 (credential versions, serialized on the account row) and rule 23 (invite pages with a password).
  * Each race holds the account row as a reset does (FOR UPDATE, then a raised version) while the other step waits on it.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import pgDriver from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeAdmin } from "../src/admin.ts";
+import { deadlockRetries } from "../src/db.ts";
 import { deleteAccount } from "../src/maintenance.ts";
 import { resetPassword } from "../src/password-accounts.ts";
 import { hashPassword } from "../src/password.ts";
@@ -165,6 +167,7 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
     const { flow } = await inviteFlow(boss, solo);
     const { ticket, csrf } = await toJoinForm(flow, "otis", GOOD);
     const actor = await env.user("Deleting admin B2");
+    deadlockRetries.count = 0;
     // The deletion queues on the workspace with the owner's row held; the join arrives behind it.
     const held = await holdRow(env, "SELECT 1 FROM workspaces WHERE id = $1 FOR UPDATE", [solo]);
     let deletion: Promise<string> | undefined;
@@ -180,6 +183,77 @@ describe("credential versions and invite pages (ADR-0067 rules 13, 23)", () => {
     expect(await deletion).toBe("deleted");
     expect((await joined!).status).toBe(404);
     expect((await env.db.query("SELECT 1 FROM memberships WHERE user_id = $1", [otis.userId])).rowCount).toBe(0);
+    expect(deadlockRetries.count, "deadlock retries").toBe(0);
+  });
+
+  it.runIf(pg)("an admin owner soft-deletes a workspace while resetting a joiner who is joining it: no deadlock, no retry; all three finish (review round 4, item 1)", async () => {
+    const ada = await env.user("Admin owner R4");
+    await env.db.query("UPDATE users SET is_server_admin = true WHERE id = $1", [ada.userId]);
+    const shared = await env.workspace("Shared R4", { members: { [ada.userId]: "owner" } });
+    const jo = await passwordUser(env, "joan");
+    const { flow } = await inviteFlow(ada, shared);
+    const { ticket, csrf } = await toJoinForm(flow, "joan", GOOD);
+    deadlockRetries.count = 0;
+    // Ada's row held: the reset queues on it first, then the soft-delete (by Ada), then the join (Jo's row, then the
+    // workspace). The old order closed a circle: reset holds Ada and waits for Jo, the join holds Jo and waits for the
+    // workspace, the soft-delete holds the workspace and waits for Ada through workspaces.deleted_by.
+    const held = await holdRow(env, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [ada.userId]);
+    let reset: Promise<unknown> | undefined;
+    let removed: Promise<number> | undefined;
+    let joined: Promise<number> | undefined;
+    let joinDone = false;
+    try {
+      reset = resetPassword(env.server.deps.db, { userId: jo.userId, actorId: ada.userId, allowAdmin: false }).then((r) => r, (error: unknown) => (error as Error).message);
+      await waitForLockWaiters(env, 1);
+      removed = env.api(ada, "DELETE", `/workspaces/${shared}`).then((r) => r.status);
+      await waitForLockWaiters(env, 2);
+      joined = join(ticket, csrf).then((r) => ((joinDone = true), r.status));
+      // With the fixed order the join waits for nothing.
+      await waitForLockWaiters(env, 3, () => joinDone);
+    } finally {
+      await held.release();
+    }
+    // The join commits first, then the reset (Jo's row), then the soft-delete (Ada's row).
+    expect({ reset: await reset, removed: await removed, joined: await joined, retries: deadlockRetries.count }).toMatchObject({ reset: { ok: true, userId: jo.userId }, removed: 204, joined: 200, retries: 0 });
+  });
+
+  it.runIf(pg)("a sole owner signs in through their own invite while the account is deleted: no deadlock; the deletion wins, the sign-in gets 404 and no ticket (review round 4, item 2)", async () => {
+    const boss = await env.user("Bossy");
+    await env.db.query("INSERT INTO password_credentials (user_id, username, hash, must_change) VALUES ($1, 'bossy', $2, false)", [boss.userId, await hashPassword(GOOD)]);
+    const solo = await env.workspace("Solo R4", { members: { [boss.userId]: "owner" } });
+    const { flow } = await inviteFlow(boss, solo);
+    const actor = await env.user("Deleting admin R4");
+    deadlockRetries.count = 0;
+    // The ticket path's first statement: the insert before the fix, the account lock after it. Right before it runs, the
+    // deletion takes Bossy's row and queues on the workspace; the ticket path then runs, and the hold is released.
+    const first = /^(INSERT INTO invite_tickets|SELECT 1 FROM users WHERE id = \$1 AND deleted_at IS NULL AND disabled_at IS NULL FOR SHARE)/;
+    const original = pgDriver.Client.prototype.query as (...args: unknown[]) => unknown;
+    let armed = true;
+    let deletion: Promise<string> | undefined;
+    let released: Promise<void> | undefined;
+    const spy = vi.spyOn(pgDriver.Client.prototype, "query").mockImplementation(function (this: pgDriver.Client, ...args: unknown[]) {
+      if (!armed || typeof args[0] !== "string" || !first.test(args[0])) return original.apply(this, args);
+      armed = false;
+      return (async () => {
+        const held = await holdRow(env, "SELECT 1 FROM workspaces WHERE id = $1 FOR UPDATE", [solo]);
+        deletion = deleteAccount(env.server.deps.db, env.server.deps.blobs, boss.userId, actor.userId).then(() => "deleted", (error: unknown) => (error as Error).message);
+        await waitForLockWaiters(env, 1);
+        const result = original.apply(this, args);
+        released = waitForLockWaiters(env, 2).finally(() => held.release());
+        return result;
+      })();
+    } as never);
+    try {
+      const posted = await signIn(env, flow, "bossy", GOOD);
+      await released;
+      expect(armed, `${posted.status} ${posted.location} ${posted.html.slice(0, 200)}`).toBe(false);
+      expect(await deletion).toBe("deleted");
+      expect(posted.status).toBe(404);
+      expect((await env.db.query("SELECT 1 FROM invite_tickets WHERE user_id = $1", [boss.userId])).rowCount).toBe(0);
+      expect(deadlockRetries.count, "deadlock retries").toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it.runIf(pg)("code redemption and an account deletion at once: no deadlock; the deletion wins, the redemption refuses (review N2)", async () => {
