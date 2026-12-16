@@ -171,6 +171,48 @@ Sketches (throwaway): `/tmp/sky-polish/memory-marks.html` and `/tmp/sky-polish/s
 - **Crowding:** memories about the same page are spaced evenly along the arc beside it, in path order, instead of at hashed angles.
 - **Preference kind:** stays blue until the owner decides (open question).
 
+### 11. Depth: layers and light (2.5D)
+
+The owner asked for a slightly 2.5D Sky that doesn't feel flat. Two options were sketched (`/tmp/sky-polish/sky-depth.html`):
+- A. Layers and light. **Chosen.**
+- B. A tilted sky plane. Rejected: it would redo the arc lettering, picking and zoom framing, squash dense areas, and cost speed.
+
+**Layers.** Each kind of mark has a depth `z`:
+
+| Mark | z |
+|---|---|
+| Far stipple | −0.6 |
+| Dust | −0.3 |
+| Rings and band (the reference plane) | 0 |
+| Moon | 0.5 |
+| Stars, by class | 0.2 to 1.0 |
+| Memories | 1.2 |
+
+- **Pointer drift:** the smoothed pointer position (−1 to 1 on each axis, eased about 8% a frame) shifts each mark by `z × DRIFT`, where `DRIFT` is about 4 px.
+  - When the pointer leaves, everything eases back to 0.
+  - Drift fades out toward the Scrolls, so cards and their text never swim.
+  - There is no drift under reduced motion or `motionOff()`, and none without the ambient clock.
+- **No depth on pan:** panning still moves everything together, so a star's distance from the Moon (its age) stays true.
+- **Shared shift:** one shared function, `depthShift(z, drift)`, gives the shift. `paintSky` and `pickAt` both use it, so what is drawn is what is clicked.
+  - Labels move with their star when drawn; their placement is not recomputed per frame.
+  - The DOM button layer ignores the drift: at most 4 px, well inside each button's hit box.
+
+**Light.** One light comes from the upper left.
+- **Moon:** its lit part is shaded as a sphere, with a radial gradient brightest toward the upper left and a soft terminator. The earthshine side stays as is.
+- **Stars of class 3 and up:** a brighter facet on the lit half of each point, about 30% white at night and 20% by day.
+- **Shadows**, offset down and right:
+  - Stars of class 3 and up: `1 + 0.35 × class` px.
+  - Memory rings: about 2 px.
+  - Scroll cards: today's shadow, turned to the same light.
+  - Colour: black at about 50% at night; warm ink at about 18% by day. Classes 1–2 cast none (cost).
+- **Band and time rings:** an engraved feel, with a 1 px darker line under each band rule and a faint highlight above it.
+- Light and shadows are static, so they stay under reduced motion.
+
+**Cost:**
+- Shadows add one fill per class 3+ star and memory.
+- The facet adds one clipped fill. If sky-bench needs it, both go into the star sprites from §3.
+- The budget in Goals still applies.
+
 ## Calls I made (owner can overrule)
 
 - The always-on folder glows go. Only the hover glow stays.
@@ -183,6 +225,7 @@ Sketches (throwaway): `/tmp/sky-polish/memory-marks.html` and `/tmp/sky-polish/s
 - The cartouche frames the folder's name, not its whole slice of the band.
 - Thai counts the Moon's days as ขึ้น / แรม N ค่ำ.
 - Scroll tags use the folder's colour; orange only on the current page's scroll.
+- Depth: the DOM buttons ignore the ≤4 px drift, and there is no depth on pan, so a star's distance from the Moon stays true.
 
 ## Constraints
 
