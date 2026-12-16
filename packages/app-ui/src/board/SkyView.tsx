@@ -241,14 +241,19 @@ export function SkyView({
     const crowd = new Map<string, string[]>();
     for (const m of about) if (m.near) (crowd.get(m.near.path) ?? crowd.set(m.near.path, []).get(m.near.path)!).push(m.c.path);
     for (const paths of crowd.values()) paths.sort();
-    // Each nudged clear of the stars shown and of other pages' marks, so a ring never sits on a star.
-    const places = placeMarks(
-      about.map(({ c, near }) => {
+    // Each nudged clear of the stars shown and of the marks placed before it, so a ring never sits on a star. Placed in
+    // path order, so the same memories land in the same places whatever order the cards come in.
+    const order = about.map((_, i) => i).sort((i, j) => (about[i]!.c.path < about[j]!.c.path ? -1 : 1));
+    const placed = placeMarks(
+      order.map((i) => {
+        const { c, near } = about[i]!;
         const group = near ? crowd.get(near.path)! : null;
         return { path: c.path, near, ...(group ? { slot: { i: group.indexOf(c.path), n: group.length } } : {}) };
       }),
       [...all.values()].filter((p) => visible(p.path)),
     );
+    const places: { x: number; y: number }[] = [];
+    order.forEach((i, k) => (places[i] = placed[k]!));
     return about.map(({ c, linked, dotted, near }, i) => ({ path: c.path, ...places[i]!, near, color: KIND_COLOR[c.kind], fresh: !!memories.fresh?.has(c.path), fading: !!memories.fading?.has(c.path), stale: c.stale || !!c.past, links: linked.map((p) => all.get(p)!), dotted: dotted.map((p) => all.get(p)!) }));
   }, [memories, all, shown]);
   const scene = useMemo(() => {

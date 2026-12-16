@@ -138,7 +138,7 @@ export interface SkyMark {
   /** Its memory is stale, replaced or past its `until`: the ring is drawn dashed. */
   stale: boolean;
   /** The page it sits beside (its knot faces it); absent: it sits outside the Moon and faces that. */
-  near?: { x: number; y: number } | undefined;
+  near?: { x: number; y: number; degree: number } | undefined;
   links: { x: number; y: number }[];
   dotted: { x: number; y: number }[];
 }
@@ -374,8 +374,12 @@ export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number,
   };
   const [mdx, mdy] = depthShift(Z_MEMORY, drift);
   // A mark's ring, its knot and a little ink round them.
+  // A fresh one's spark at the knot reaches about 5 px past the ring.
   const markIn = 0.6 * markRadius(s) + 2.5;
-  for (const m of scene.marks) offer({ kind: "memory", path: m.path }, Math.hypot(X(m.x) + mdx - px, Y(m.y) + mdy - py), markIn, markRadius(s) + 5);
+  for (const m of scene.marks) {
+    const inner = m.fresh ? markIn + 2.5 : markIn;
+    offer({ kind: "memory", path: m.path }, Math.hypot(X(m.x) + mdx - px, Y(m.y) + mdy - py), inner, Math.max(inner, markRadius(s) + 5));
+  }
   if (bestIn) return best;
   const cardsA = scrollsAlpha(s);
   if (cardsA > PICKABLE) {
@@ -1147,6 +1151,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     sincePruned.set(st.motion, today);
     for (const [k, e] of st.motion.since) if (e.day < today - 1) st.motion.since.delete(k);
   }
+  /** Today, local time: a page edited today draws its rays on once on this day. */
+  const localDay = new Date(st.now).setHours(0, 0, 0, 0);
   /** Draw-ons play: motion is allowed and the sky's own clock runs. */
   const live = !!st.moving && ambient;
   // The depth drift: eased toward the pointer on each frame of the sky's own loop, back to 0 when it leaves, fading out
@@ -1155,8 +1161,14 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     const d = st.motion.drift;
     // Without the sky's own clock (a frame for the camera alone, after a blur) it is put back to 0, so a click lands where
     // this frame draws: pickAt is given this same drift.
-    if (!live) (d.x = 0), (d.y = 0);
-    else {
+    if (!live) {
+      d.x = 0;
+      d.y = 0;
+      // Every draw-on begun counts as done, also those of pages this frame skips (filtered, off screen, in the Scrolls)
+      // and the current page's ticks and links: none resumes half drawn when motion comes back.
+      for (const e of st.motion.since.values()) e.at = -Infinity;
+      st.motion.focusAt = -1e9;
+    } else {
       const k = 1 - scrollsAlpha(s);
       const [tx, ty] = st.pointer ? [clamp((st.pointer.x - W / 2) / (W / 2), -1, 1) * k, clamp((st.pointer.y - H / 2) / (H / 2), -1, 1) * k] : [0, 0];
       d.x += (tx - d.x) * 0.08;
@@ -1760,7 +1772,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       if (p.days < 1 && a > 0.3 && r >= 3 && rayed < MAX_RAYS) {
         // It counts toward the cap from the frame its draw-on starts.
         rayed++;
-        const u = st.motion ? easeOut(drawOn(st.motion, `ray:${p.path}@${Math.floor(Math.round(st.now - p.days * DAY_MS) / DAY_MS)}`, live, t, today)) : 1;
+        const u = st.motion ? easeOut(drawOn(st.motion, `ray:${p.path}@${localDay}`, live, t, today)) : 1;
         if (u > 0) {
           const [r0, r1] = [rd + 2, rd + 2 + (2.6 * rd - rd - 2) * u];
           const q = add(rays, `${tone}|${(a * 0.7).toFixed(2)}`);
@@ -2161,8 +2173,10 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     const [x, y] = [X(m.x) + DX(Z_MEMORY), Y(m.y) + DY(Z_MEMORY)];
     if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
     const r = 0.6 * markRadius(s);
-    const to = m.near ?? { x: 0, y: 0 };
-    const th0 = Math.atan2(Y(to.y) - Y(m.y), X(to.x) - X(m.x));
+    // Toward where its page (or the Moon) is drawn: drift moves the mark and the page by their own depths.
+    const to = m.near ?? { x: 0, y: 0, degree: -1 };
+    const zt = to.degree < 0 ? Z_MOON : starDepth(starClass(to.degree));
+    const th0 = Math.atan2(Y(to.y) + DY(zt) - y, X(to.x) + DX(zt) - x);
     const tone = th.star[m.color] ?? th.ink;
     const lit = m.path === st.current || m.path === st.hover;
     const col = lit ? th.accent : tone;

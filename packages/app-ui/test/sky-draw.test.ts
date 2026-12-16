@@ -2,7 +2,7 @@
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { depthShift, DRIFT, ellipsize, FLARE_MS, fontsLoaded, hubGroups, MARK_APART, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
-import { SKY, skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
+import { daysSince, SKY, skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 import { en } from "../src/strings/en.ts";
 import { th as thai } from "../src/strings/th.ts";
 
@@ -970,6 +970,46 @@ describe("the second review's fixes", () => {
     frame(hidden, 300, true);
     frame(shown, 400, true);
     expect(motion.since.get(key)!.at).toBe(-Infinity);
+  });
+
+  it("motion stopping mid draw-on finishes it, even for a page that frame does not draw", () => {
+    const today = { ...star("T.md", 0, 0, 4), days: 0.5 };
+    const shown = skyScene({ ...skyLayout([], [], 0), stars: [today] }, [], [], null, new Map());
+    const hidden = skyScene({ ...skyLayout([], [], 0), stars: [] }, [], [], null, new Map());
+    const motion = skyMotion();
+    const now = Date.UTC(2026, 11, 16, 12);
+    const frame = (scene: typeof shown, time: number, ambient: boolean) =>
+      paintSky(recorder().ctx, scene, { x: 0, y: 0, s: 0.5 }, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now, time, moving: true, ambient, motion }, words);
+    frame(shown, 100, true);
+    frame(hidden, 150, false);
+    expect([...motion.since.values()].every((e) => e.at === -Infinity)).toBe(true);
+    expect(motion.focusAt).toBe(-1e9);
+  });
+
+  it("a page edited today keeps one ray timer all day, however often the scene is rebuilt", () => {
+    // Off UTC, so a day key worked out from the shrinking `days` would cross a UTC midnight during the day.
+    const tz = process.env.TZ;
+    process.env.TZ = "Asia/Bangkok";
+    try {
+      const motion = skyMotion();
+      for (const [hour, min] of [[0, 30], [23, 30]] as const) {
+        const now = new Date(2026, 11, 16, hour, min).getTime();
+        const p = { ...star("T.md", 0, 0, 4), days: daysSince(new Date(2026, 11, 16, 0, 10).getTime(), now) };
+        const scene = skyScene({ ...skyLayout([], [], 0), stars: [p] }, [], [], null, new Map());
+        paintSky(recorder().ctx, scene, { x: 0, y: 0, s: 0.5 }, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now, time: hour, moving: true, ambient: true, motion }, words);
+      }
+      expect([...motion.since.keys()].filter((k) => k.startsWith("ray:T.md"))).toHaveLength(1);
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
+  it("a fresh memory's spark is clickable over the scroll beneath it", () => {
+    const p = star("P.md", 0, 0, 0);
+    const scene = skyScene({ ...skyLayout([], [], 0), stars: [p] }, [], [], null, new Map(), [{ ...mk("M/f.md", 0, 0), fresh: true }]);
+    // At 0.94 the spark reaches about 10 px from the mark's centre; the scroll's paper is under it too.
+    expect(pickAt(scene, { x: 0, y: 0, s: 0.94 }, f, 409, 300)).toEqual({ kind: "memory", path: "M/f.md" });
   });
 
   it("English never names a day the 29-tick dial does not have", () => {
