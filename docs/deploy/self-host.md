@@ -119,6 +119,13 @@ The code works once, for an hour, and each start makes a new one while there is 
 server's log can use it, so treat the log as private until you have an admin. A wrong or used code gets the same
 answer every time, and setup attempts are limited per IP address.
 
+**The page says "The setup page needs HTTPS here"?** It holds the setup code, so it opens only on the server's own
+machine (plain HTTP at `127.0.0.1` or `localhost`, with no `PUBLIC_URL`) or over HTTPS through a proxy the server
+trusts. With an https `PUBLIC_URL`, set `TRUST_PROXY=true` behind your TLS proxy (see [HTTPS](#https)), restart, and
+open `https://<your server>/admin/setup`. The page is then not offered at `http://127.0.0.1`, because its form would
+post from another address. Or skip the page: set `ADMIN_PASSWORD` (below), or use the CLI (`make-admin`, see
+[The admin page](#the-admin-page)).
+
 For everyone else, create accounts on the admin page's **Users** tab with a username: the page shows a temporary
 password once, which works for 72 hours, and they choose their own password when they first sign in. To reset a
 forgotten password, use **Reset password** on the same tab; an admin's password is reset only on the host (see
@@ -288,7 +295,8 @@ other address it asks for HTTPS.
 **The first admin**, any of these ways:
 
 - **The setup code** or **`ADMIN_PASSWORD`**: see [Your first sign-in](#your-first-sign-in). The setup page works
-  over HTTPS, or over plain HTTP only on `127.0.0.1` or `localhost`.
+  over HTTPS behind a TLS proxy with `TRUST_PROXY=true`, or over plain HTTP only on `127.0.0.1` or `localhost`
+  without `PUBLIC_URL`. Anywhere else, use `ADMIN_PASSWORD` or the CLI.
 - **The CLI.** With PostgreSQL, `docker compose exec server node src/cli.ts make-admin --user <user-id>`. With
   PGlite, stop the server first, then
   `docker compose -f compose.pglite.yaml run --rm server node src/cli.ts make-admin --user <user-id>` and `up -d`.

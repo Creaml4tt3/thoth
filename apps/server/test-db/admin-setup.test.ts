@@ -581,6 +581,8 @@ describe("an https PUBLIC_URL with TRUST_PROXY off (review I3)", () => {
     expect(page.status).toBe(403);
     expect(page.text).toContain("needs HTTPS");
     expect(page.text).not.toContain('name="code"');
+    // Nobody is left with only "needs HTTPS": the page names the setting and the two ways around it.
+    for (const way of ["<code>TRUST_PROXY=true</code>", "<code>ADMIN_PASSWORD</code>", "<code>node src/cli.ts make-admin</code>"]) expect(page.text).toContain(way);
   });
 });
 

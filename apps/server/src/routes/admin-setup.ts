@@ -59,7 +59,17 @@ export function registerAdminSetupPages(app: FastifyInstance, deps: Deps): Admin
    * this machine at a loopback address with TRUST_PROXY off. An https PUBLIC_URL named in Host is no proof of TLS.
    */
   const needsHttps = (reply: FastifyReply) =>
-    html(reply, 403, "The setup page needs HTTPS here", "<p>Open it over HTTPS (behind your TLS proxy, with PUBLIC_URL set and TRUST_PROXY=true), or from this machine at http://127.0.0.1.</p>");
+    html(
+      reply,
+      403,
+      "The setup page needs HTTPS here",
+      `<p>This page holds the setup code, so it opens only over HTTPS through a proxy the server trusts, or on the server's own machine.</p>
+<ul>
+<li>Behind your TLS proxy: set <code>TRUST_PROXY=true</code> (and <code>PUBLIC_URL</code> to the https address), restart, and open the page at that address.</li>
+<li>No proxy and no <code>PUBLIC_URL</code>: open <code>http://127.0.0.1:&lt;port&gt;/admin/setup</code> on the server's machine.</li>
+<li>Or skip this page: set <code>ADMIN_PASSWORD</code> and restart, or run <code>node src/cli.ts make-admin</code> on the host.</li>
+</ul>`,
+    );
   const granted = (reply: FastifyReply, password: boolean) =>
     html(reply, 200, "You are now this server's admin", `<p class="invite-lede" role="status">This account is the server admin. The setup code no longer works.</p>
 <p><a class="button primary" href="/admin">${password ? "Sign in to the admin page" : "Open the admin page"}</a></p>`);
