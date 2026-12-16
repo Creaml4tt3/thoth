@@ -76,8 +76,8 @@ below are the ADR's). `docs/protocol/sign-in.md` for the broker as it is.
 ## Delivery
 
 One branch, `feat/adr-0067-password-signin`, off `main` (24e25990), one draft PR, one commit (or a few) per task,
-pushed after each task. The ADR says "each its own pull request"; the Head of Development asked for one draft PR, so the
-PR body lists the tasks in the ADR's follow-up order and the reviewer can read it commit by commit. Rebase on `main`
+pushed after each task. The ADR says "each its own pull request"; the Head of Development ruled (2026-12-16) one draft
+PR with per-task commits and no stack, so the PR body lists the tasks in the ADR's follow-up order. Rebase on `main`
 after #165 merges (it adds `test/compose.test.ts` and the ADR text).
 
 Tasks 1–2 = ADR follow-up 1; Tasks 3–5 = follow-up 2; Task 6 = follow-up 3; Task 7 = follow-up 4; Task 8 = follow-up
@@ -196,8 +196,9 @@ Tasks 1–2 = ADR follow-up 1; Tasks 3–5 = follow-up 2; Task 6 = follow-up 3; 
   PASS.
 - [ ] **Step 5: Benchmark.** `scripts/bench-scrypt.ts` hashes 10 times serially and 2 at once, printing ms per hash and
   `process.memoryUsage().rss` peak. Run it in the server image limited to one CPU and 1 GiB
-  (`podman run --rm --cpus=1 --memory=1g … node scripts/bench-scrypt.ts`) as the VPS stand-in. A Raspberry Pi 4 is not
-  available here: ask the Head of Development for a Pi run or a ruling. If one hash takes over 1 s, switch
+  (`podman run --rm --cpus=1 --memory=1g … node scripts/bench-scrypt.ts`) as the VPS stand-in. *Provisional ruling
+  (Head of Development, 2026-12-16): the stand-in counts until the owner decides on a Raspberry Pi 4 run; install
+  nothing.* If one hash takes over 1 s, switch
   `SCRYPT_PARAMS` to (2^15,8,3) and keep both tuples allowed. Record the numbers in rule 15.
 - [ ] **Step 6: Commit** `feat(server): migration 024 and password admission (ADR-0067 rules 11, 25)`; push; open the
   draft PR.
@@ -532,8 +533,8 @@ Tasks 1–2 = ADR follow-up 1; Tasks 3–5 = follow-up 2; Task 6 = follow-up 3; 
 - [ ] **Step 1: Build the image locally** (`podman build -t localhost/thoth-server:adr0067 -f apps/server/Containerfile .`)
   and point the compose files at it with `THOTH_IMAGE` (or an override file under `.tmp/`). No image is published;
   publishing needs the Head of Development's OK.
-- [ ] **Step 2: Run, per engine** (Podman here; Docker is not installed on this machine, so ask the Head of
-  Development before installing it or for a machine that has it): `compose.yaml`, `compose.pglite.yaml` from their
+- [ ] **Step 2: Run, per engine.** *Provisional ruling (Head of Development, 2026-12-16): Podman only until the owner
+  decides on Docker (it is not installed here); install nothing.* Runs: `compose.yaml`, `compose.pglite.yaml` from their
   documented defaults, `compose.external.yaml` with `server.env.example`, and a `THOTH_PROFILE=trial` run. Each checks:
   the setup code in the log; setup from the host's browser (Chromium through the script, against
   `http://127.0.0.1:${THOTH_PORT}`); `ADMIN_PASSWORD` sign-in; the blocklist and its LICENSE in the image; the variables
