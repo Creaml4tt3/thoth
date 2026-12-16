@@ -1,6 +1,13 @@
 # ADR-0067: Built-in username and password sign-in, and a first-run setup
 
 - **Status:** Proposed. Design only; nothing is built until the owner approves it.
+  - Revision 4 (2026-12-16) answers the third design review:
+    - a threat model for plain-HTTP proxies, with three mitigations (the Head of Development's ruling);
+    - `Referrer-Policy: same-origin` on the credential forms, and the external authority compared behind TLS;
+    - an upstream setup that is one transaction after the provider exchange, and one POST budget for setup;
+    - legacy origins resolve only to `PUBLIC_URL`, and the origin is checked before any code or token changes state;
+    - restart, expiry and lock-wait details of the flow; reset against Grant admin;
+    - the pinned blocklist, the allowed hash parameters, `list-admins` redaction and the form body cap.
   - Revision 3 (2026-12-16) writes in the owner's four decisions of 2026-12-16 and answers the second design review:
     - one origin rule for a server without `PUBLIC_URL`;
     - a transport rule based on the browser's view, which works behind a Docker or Podman bridge;
@@ -90,10 +97,23 @@ refuses the server's own operator.
    - **Any other request:** no broker. No `capabilities.signIn`, `/auth/*` answers 404, and the server pages offer no
      sign-in, as on a server without providers today.
    - **Bound to the flow:** the origin is stored on the auth request (`auth_requests.origin`) and copied to the code
-     (`auth_codes.origin`) and the session (`sessions.origin`). After that:
-     - the form's POSTs must arrive with that canonical `Host`, and an `Origin` header equal to that origin;
-     - the redirect carries `iss` = that origin;
-     - `/auth/token` refuses a code or a refresh token whose origin differs from its own `brokerOrigin`.
+     (`auth_codes.origin`) and the session (`sessions.origin`).
+     - **What is stored:** `NULL` when the origin is `PUBLIC_URL`'s, which is also what every row written before
+       migration 024 holds; the canonical request origin otherwise. `NULL` resolves only to the `PUBLIC_URL` configured
+       now, never to the request: with `PUBLIC_URL` unset, a `NULL` row matches no origin.
+     - The form's POSTs must arrive with that canonical `Host` (without `PUBLIC_URL`) and an `Origin` header equal to
+       that origin (rule 4).
+     - The redirect carries `iss` = that origin.
+     - `/auth/token` refuses a code or a refresh token whose origin differs from its own `brokerOrigin`. **That check
+       comes first**, before anything changes: before the code is burned or a replayed code revokes its session in
+       `redeemCode()`, and before a refresh token is rotated or its reuse revokes the session in `refreshSession()`
+       (`signin/sessions.ts`). A wrong origin answers `invalid_grant` and changes no row, so a request at the wrong
+       origin can neither use nor destroy a token.
+     - **When `PUBLIC_URL` changes:** `NULL` rows follow it, as sessions do today; rows that hold a loopback origin no
+       longer match (with `PUBLIC_URL` set, `brokerOrigin` is its origin for every request), so those clients sign in
+       again. **When `PUBLIC_URL` is removed:** `NULL` rows match nothing, so every client signed in at the old
+       `PUBLIC_URL` signs in again at a loopback origin. Access tokens already issued live out their short lifetime
+       (`accessTokenTtlSeconds`); personal access tokens are not sign-in sessions and keep working.
 
      `http://localhost:8080` and `http://127.0.0.1:8080` are two origins; each flow works for the one the user typed.
    - **With `PUBLIC_URL` unset, what works:**
@@ -115,6 +135,19 @@ refuses the server's own operator.
    - **same machine:** `TRUST_PROXY` is off, the `Host` is a loopback authority (rule 3), and on a POST the `Origin`
      header is present and equals that canonical origin.
 
+   **The `Origin` check is its own function, `exactOrigin(request, origin)`,** separate from `sameOrigin()`'s CSRF
+   check (`http.ts`):
+   - It compares the `Origin` header byte for byte with the flow's origin (rule 3). Behind TLS that is `PUBLIC_URL`'s
+     origin, never the backend's `Host`: a proxy may rewrite `Host` (nginx's `$host` drops a non-default port), and
+     the browser's `Origin` is what the user typed.
+   - A missing `Origin`, or `Origin: null`, fails closed. `sameOrigin()` falls back to `Sec-Fetch-Site: same-origin`
+     in that case; `exactOrigin` never does, and `Sec-Fetch-Site` is never evidence of loopback or of TLS.
+   - **So the browser sends `Origin`:** every page that holds a credential form (the sign-in form, the change step and
+     page, the setup page, the admin page's create and reset, the invite page's password form) sends
+     `Referrer-Policy: same-origin`, in the header and in `<meta name="referrer">`, as the invite join form does
+     (`FORM_REFERRER_POLICY`, `invite/html.ts`). With today's `no-referrer`, Fetch serializes a form POST's `Origin`
+     as `null`. Every other sign-in, admin and setup page keeps `no-referrer`, and so do the 302s that carry codes.
+
    The socket's peer address is **not** checked. Rule 4's only job is to keep a password from crossing a network in
    plain text, and the peer address is the wrong evidence for that: a host browser behind a Docker or Podman bridge
    arrives from a bridge address. Proving that the operator is present is not this rule's job; decision A does that
@@ -125,7 +158,8 @@ refuses the server's own operator.
    - DNS rebinding puts the attacker's host name in `Host`, and is refused.
    - A same-host proxy with no TLS that rewrites `Host` to `127.0.0.1` (nginx's bare `proxy_pass`) passes the remote
      browser's `Origin` through unchanged. That `Origin` is not loopback, so every password POST from outside is
-     refused.
+     refused, but only after the browser has sent it in plain text. That case is outside this ADR (see "Threat model:
+     plain-HTTP proxies" below).
 
    The admin page's existing transport check (`adminTransportAllowed`, PR #164) gets the same `Origin` rule on POSTs
    in the follow-up.
@@ -133,6 +167,28 @@ refuses the server's own operator.
    the guide says not to change that. Its Caddy and nginx snippets set `X-Forwarded-Proto` and **overwrite**
    `X-Real-IP` with the peer address, because `clientIp()` takes `X-Real-IP` as is once `TRUST_PROXY` is on. No setup
    token appears in any URL any more (rule 21), so access logs need no filtering.
+   - **A proxy must terminate TLS and redirect HTTP to HTTPS before it forwards anything.** Caddy does both by default.
+     The nginx sample gets a `listen 80` server that only answers `return 301 https://$host$request_uri;`, and its
+     TLS server passes `proxy_set_header Host $http_host;` (the authority the browser sent, port included) instead of
+     `$host`.
+
+#### Threat model: plain-HTTP proxies
+
+*The Head of Development's ruling (2026-12-16), from the third review's Critical finding.* A same-host proxy that
+serves plain HTTP to the network and rewrites `Host` to a loopback address passes rule 4's GET check. The browser then
+sends the password or the setup code across the network in clear text, and the server refuses the POST only after it
+has arrived. **This is out of scope**, as it is for the existing OIDC flow: an operator who puts a plain-HTTP public
+proxy in front of the server already exposes every bearer token, refresh cookie and page in clear text. Mitigations:
+
+- **(a) Local HTTP mode relies on loopback publishing.** The published compose files publish the server on
+  `127.0.0.1:${THOTH_PORT:-8080}` only. `apps/server/test/compose.test.ts` checks all three files and fails if any
+  publishes another address (added with revision 4).
+- **(b) The guide's proxies terminate TLS and redirect HTTP to HTTPS** before forwarding (rule 5). Caddy does both by
+  default; the nginx sample is changed to do both in follow-up step 5.
+- **(c) Exact `Origin`, failing closed** (rule 4): a missing or `null` `Origin` is refused, and `Sec-Fetch-Site` is
+  never taken as evidence of loopback.
+
+*Cost if wrong:* someone who runs a plain-HTTP proxy leaks the password. That person already leaks everything else.
 
 ### Accounts and passwords
 
@@ -161,7 +217,8 @@ refuses the server's own operator.
      - Identity is proved by username plus current password.
      - It counts toward the same admission (rule 11) and goes through the same hashing queue.
      - Its CSRF protection is a double-submit cookie like the admin page's pre-session form.
-     - A temporary password whose `temp_expires_at` has passed does not work here either: the same "wrong" answer.
+     - A temporary password whose `temp_expires_at` has passed does not work here either: the same "wrong" answer. A
+       `NULL` `temp_expires_at` (the `ADMIN_PASSWORD` account, rule 19) has no deadline.
    - **Either way:** the new password must not verify against the current hash, and the change runs under rule 13's
      lock and raises `version`. It ends the account's sign-in and admin sessions. Its personal access tokens keep
      working, and the confirmation says so and links to where they are revoked.
@@ -178,11 +235,17 @@ refuses the server's own operator.
      4. Commit the reset.
      5. If the commit fails, delete the file.
 10. **Who may reset whom (decision C).**
-    - On the admin page, an admin resets only accounts that are not admins.
+    - On the admin page, an admin resets only accounts that are not admins. The reset re-reads the target's
+      `is_server_admin` inside its own transaction, under the `users` row lock it takes for rule 13 (`FOR UPDATE`), the
+      same row lock `makeAdmin()` takes (`admin.ts`). A **Grant admin** that commits first makes the reset refuse
+      ("This account is now an admin; reset its password on the host"); one that commits after finds a non-admin's
+      reset already done. The reset takes no table lock, so the two never wait on each other in a circle.
     - Another admin's password, and the sole admin's own, are reset only on the host:
       `reset-password --username <name>`.
     - An operator who forgot their username runs `node src/cli.ts list-admins`, which prints each admin's ID, display
-      name and username, never an email.
+      name and username, never an email. An OIDC account made before this ADR may have its email as display name
+      (`displayNameOf` falls back to it, `signin/providers.ts`), so a display name that contains `@` prints as
+      `(hidden: looks like an email address)`.
     - The guide's recovery steps:
       - **PGlite** (only one process can open the folder):
         1. `docker compose stop server`
@@ -201,8 +264,12 @@ refuses the server's own operator.
        before any database write.
 
     Either limit answers "Too many attempts, try again in N minutes" without hashing.
-    - Form starts are limited to 60 per 15 minutes per IP: `/auth/authorize?provider=password` and the GETs of the
-      change and setup pages.
+    - Form starts are limited to 60 per 15 minutes per IP, always on: `/auth/authorize?provider=password` and the GETs
+      of the change and setup pages. The limit is applied in the broker, where a password sign-in starts, so the admin
+      page's and the invite page's password starts count too, not only the desktop's and the web's.
+    - **Setup POSTs** have one always-on budget for every method (password, provider, token): 10 per 15 minutes per
+      IP, a `hit()` on `setup-ip:<sha256(client IP)>`, checked before the code is looked up and before rule 18's lock
+      is taken. A refused POST reads nothing and locks nothing.
     - Page sign-in starts already count against the per-IP limit inside `startPageSignIn()` (PR #164).
     - The client IP is `clientIp()`.
     - The per-username limit lets a stranger delay one account's password sign-in, 15 minutes at a time. The owner
@@ -214,37 +281,46 @@ refuses the server's own operator.
       ```sql
       UPDATE auth_requests
       SET password_attempts = password_attempts + 1,
-          consumed_at = CASE WHEN password_attempts + 1 >= 5 THEN now() END
-      WHERE state_hash = $1 AND binding_hash = $2 AND consumed_at IS NULL AND expires_at > now()
+          consumed_at = CASE WHEN password_attempts + 1 >= 5 THEN clock_timestamp() END
+      WHERE state_hash = $1 AND binding_hash = $2 AND consumed_at IS NULL AND expires_at > clock_timestamp()
       RETURNING password_attempts
       ```
       Retries keep the same state and cookie. The 5th failure consumes the request. No row back means the request is
       expired or gone.
+    - **A fresh clock.** Every expiry check in this flow uses `clock_timestamp()`, never `now()`: in PostgreSQL `now()`
+      is the transaction's start, and a transaction that waited for a lock would judge expiry by the time before it
+      waited.
     - **A correct password.**
       1. The hash and its `version` are read first, and the hash is checked outside any transaction (rule 15).
       2. Then one transaction locks the auth request (`FOR UPDATE`) and the account row (rule 13).
-      3. It re-checks that the request is unconsumed, live and bound to this cookie, the account is not disabled, and
-         `version` is still the one read before hashing. If anything changed, the answer is "This sign-in expired".
+      3. After both locks are held, it re-reads and re-checks, against `clock_timestamp()`: the request is unconsumed,
+         live and bound to this cookie; the account is not disabled; `version` is still the one read before hashing;
+         and a temporary password is still within `temp_expires_at`. If anything changed, the answer is "This sign-in
+         expired". The wrong-password statement takes the same request row lock, so a correct password and a 5th
+         failure at the same moment serialize: whichever commits first wins, and the other sees a consumed request.
       4. When no change is needed, it consumes the request and issues the code, carrying `credential_version` and the
          origin.
-      5. For a temporary password still within `temp_expires_at`, it leaves the request open instead and records
-         `password_user_id`, `password_version`, and `password_proof_until = least(now() + 5 minutes, the request's
-         expiry, temp_expires_at)`. The form then asks for a new password twice.
+      5. For an account with `must_change`, it leaves the request open instead and records `password_user_id`,
+         `password_version`, and `password_proof_until = least(clock_timestamp() + 5 minutes, the request's expiry,
+         temp_expires_at)`. `least()` skips a `NULL`, so the `ADMIN_PASSWORD` account (`must_change`, no
+         `temp_expires_at`, rule 19) gets the earlier of the first two. The form then asks for a new password twice.
     - **The change step** (`POST /auth/password/change-step`).
       1. Same state, cookie and origin.
       2. The new password is hashed first.
-      3. One transaction locks the request and the account row. It requires a live proof, then runs
+      3. One transaction locks the request and the account row. After the locks, it re-reads the request and requires
+         a live proof (`password_proof_until > clock_timestamp()`), then runs
          `UPDATE password_credentials SET … , version = version + 1, must_change = false WHERE user_id = $1 AND version
          = $2 AND must_change`. That must change exactly one row.
       4. Only then is the request consumed and the code issued, with the new version.
       5. Zero rows means a reset or another change won: "This sign-in expired".
-    - **Starting again.** An expired, consumed or exhausted request shows "This sign-in expired" with a **Start again**
-      link. The link is `/auth/authorize` with the stored `client_id`, `redirect_uri`, `code_challenge`,
-      `code_challenge_method`, `state` and `provider=password`, so it makes a new auth request with the client's own
-      parameters.
-      - The desktop app accepts the result while its loopback listener is alive (5 minutes), and the success redirect
-        returns to the app as usual.
-      - Past that, the page says to choose Sign in again in the app.
+    - **Starting again.** An expired, consumed or exhausted request shows "This sign-in expired".
+      - **While its row still exists**, the page adds a **Start again** link: `/auth/authorize` with
+        `response_type=code` (required, `signin/routes.ts`), the stored `client_id`, `redirect_uri`, `code_challenge`,
+        `code_challenge_method`, `state` and `provider=password`, so it makes a new auth request with the client's own
+        parameters.
+      - **The row may be gone** (maintenance deletes expired auth requests), and the server cannot know whether the
+        desktop app's 5-minute loopback listener is still alive. So the page always also says: "If nothing happens,
+        go back to the app and choose Sign in again." Without the row, that sentence is the whole page.
       - Page clients (invite, admin, setup) start again from their own page.
     - **Completion under `form-action`.** A successful POST answers 303 to the client's redirect URI. Chromium applies
       `form-action` to the redirects that follow a form POST. So the password pages send
@@ -271,12 +347,18 @@ refuses the server's own operator.
     - **No composition rules and no periodic expiry.**
     - **The blocklist compares the whole password, never a substring**, after NFC and lower-casing. Entries come from:
       - **the bundled list** `apps/server/assets/password-blocklist.txt`:
-        - Source: SecLists (MIT), `Passwords/Common-Credentials/10-million-password-list-top-1000000.txt`, at a commit
-          pinned in the script.
-        - Filtered to 15–256 characters, NFC and lower-cased, deduplicated and sorted.
-        - `scripts/password-blocklist.sh` downloads that commit, checks its SHA-256 and regenerates the file. To
-          update, bump the pinned commit in the script, run it, and commit the list. A unit test checks the file is
-          sorted, NFC and in range.
+        - Source: SecLists (MIT, "Copyright (c) 2018 Daniel Miessler"),
+          `Passwords/Common-Credentials/10-million-password-list-top-1000000.txt` at commit
+          `2d5dc7504a40962c53f932a6d9d5ece4b213dfc6` (2025-05-08). That file's SHA-256 is
+          `1843265e3860a97f417b2236dfa332a0d93b38efef0fee1a0a291fdba5458478` (999,998 lines).
+        - Filtered to 15–256 code points after NFC, lower-cased, deduplicated and sorted in JavaScript's default string
+          order, one per line with a final newline: **9,728 entries, 171,488 bytes (about 167 KiB)**, SHA-256
+          `c0f78ada72717e4610c451e6e59b7eac6a857b938eb9060576a49eb6b158218e` (computed for this revision).
+        - **The MIT notice ships with the list:** `apps/server/assets/password-blocklist.LICENSE` is SecLists'
+          `LICENSE` at the same commit, and the list's first line points to it.
+        - `scripts/password-blocklist.sh` downloads that commit, checks both SHA-256 values and regenerates the file. To
+          update, bump the pinned commit and hashes in the script, run it, and commit the list. A unit test checks the
+          file is sorted, NFC and in range, and that its SHA-256 is the one the script pins.
         - The Containerfile already copies `apps/server/assets`, and the image test checks the file is there.
       - **context entries:** the username, the display name, the server's host name and each of its labels, `thoth`
         and `thothnotes`. Each counts as itself, doubled, and followed by up to four digits or one of `! @ # .`.
@@ -288,11 +370,12 @@ refuses the server's own operator.
     - **Parameters:** N = 2^16, r = 8, p = 2 (64 MiB per hash; a row of the OWASP cheat sheet's equal-cost table),
       16-byte salt, 32-byte key.
     - **`maxmem`** = 2 × 128 × N × r per call.
-    - **Accepted stored hashes are capped** at the same memory cost: 128 × N × r ≤ 64 MiB (so N ≤ 2^16 at r = 8), and
-      p ≤ 4. Anything else counts as an unknown format. Raising the parameters later raises the cap in the same
-      release, so the cap never allows more than the server itself uses.
-    - **Peak memory:** at most 2 hashes run at once, so 2 × 64 MiB = **128 MiB**. Accepting stored hashes up to
-      N = 2^17, as revision 2 did, would have meant 256 MiB.
+    - **Accepted stored hashes are an allow-list of exact tuples**, the parameter sets this server writes: (N, r, p) =
+      (2^16, 8, 2), and (2^15, 8, 3) if the benchmark below chooses it. Any other tuple counts as an unknown format and
+      takes the dummy path. A later release that changes the parameters adds its tuple in the same release, so no
+      stored hash ever costs more than the server's own.
+    - **Memory: a working-set estimate of 128 MiB**, 2 hashes at once × 128 × N × r = 64 MiB each. It is an estimate
+      of scrypt's own buffers, not a measured process peak; the benchmark records the measured RSS beside it.
     - **Benchmark first:** the first implementation PR benchmarks on a 1 vCPU / 1 GiB VPS and a Raspberry Pi 4. If one
       hash takes over 1 second, it drops to N = 2^15, r = 8, p = 3 (32 MiB, 64 MiB peak) and records the numbers here.
     - **Stored format:** `scrypt$<N>$<r>$<p>$<salt>$<key>`, compared with `timingSafeEqual`.
@@ -323,6 +406,13 @@ refuses the server's own operator.
     - **One transaction:** a bootstrap commits the `users` row, `password_credentials`, the first workspace,
       `is_server_admin`, the burned setup token and the audit events together. The password is hashed first. Of two
       bootstraps at once, exactly one wins; the other gets "An admin already exists" with nothing written.
+    - **The provider path too.** Today `pageCallback()` resolves or creates the account in its own transaction
+      (`findOrCreateAccount()`, `signin/routes.ts`) before the setup hook re-checks and burns the token, so an expired
+      code, a restart that replaced it, or a lost race leaves an account and a workspace with no admin. For the setup
+      client the order changes: the external exchange first (no transaction open), then **one** transaction that takes
+      rule 18's lock and, in order: checks the setup token is unused and live (`clock_timestamp()`), checks no active
+      admin exists, resolves or creates the account by `(provider, subject)` with its first workspace, grants admin,
+      burns the token and writes the audit events. Any refusal rolls back all of it; nothing is left behind.
 19. **Path A, `ADMIN_PASSWORD`, resolved before the server listens.**
     - **At start**, before `listen()` and before a setup code is issued, while password sign-in is on and no active
       admin exists: the server creates the password account `ADMIN_USERNAME` (default `admin`) as the admin, with
@@ -359,7 +449,12 @@ refuses the server's own operator.
       `auth_requests.admin_setup_id`. So the code travels in server-side state, never in a URL.
     - **The old routes go:** `GET /admin/setup/<token>` and `/admin/setup/<token>/sign-in` are removed. A code lives an
       hour and an upgrade restarts the server, which issues a new one, so no old link outlives the change.
-    - **A wrong or used code** gets one answer, and counts toward per-IP admission (rule 11).
+    - **A wrong or used code** gets one answer. Every setup POST, whatever the method, first passes the setup budget
+      (rule 11), before the code is looked up or the lock taken.
+    - **Form size:** the setup form, the change step and the change page accept bodies up to **16 KiB**. Today's setup
+      handler caps them at 4 KiB (`FORM_LIMIT`, `routes/admin-setup.ts`), which cannot hold two passwords at rule 14's
+      limit: 256 code points × 4 UTF-8 bytes × 3 characters per percent-encoded byte = 3,072 bytes each, and the change
+      page holds three. Anything larger answers 413 before parsing.
     - **The page** follows rule 4 (plain HTTP only on the same machine) and needs the admin page (`ADMIN_PAGE`).
     - **Serverless hosts** issue no code; there `create-user` and `make-admin`, or `ADMIN_PASSWORD`, are the way.
 21. **The start log.** One `warn` line replaces today's setup-link line:
@@ -457,17 +552,18 @@ refuses the server's own operator.
 - Negative: other household devices need HTTPS; plain-HTTP LAN use stays tokens-only.
 - Negative: a stranger can delay one account's password sign-in, 15 minutes at a time.
 - Follow-up, in this order, each its own pull request, after #164:
-  1. Migration 024, `password.ts` (rules, blocklist and its script, hash, verify, queue, admission), `ACCOUNT_ROWS`,
-     the migration test, and the scrypt benchmark.
-  2. `brokerOrigin` and the `password` provider without `PUBLIC_URL`: form, retries, change step, start-again,
-     per-request `form-action`, origin binding through the token endpoint, and the version checks in `redeemCode()`,
-     the invite join and the page hooks.
+  1. Migration 024, `password.ts` (rules, blocklist with its `LICENSE` and script, hash, verify, queue, admission),
+     `ACCOUNT_ROWS`, the migration test, and the scrypt benchmark.
+  2. `brokerOrigin`, `exactOrigin` and the `password` provider without `PUBLIC_URL`: form, retries, change step,
+     start-again, per-request `form-action`, `Referrer-Policy: same-origin` on credential forms, origin binding through
+     the token endpoint (checked first), and the version checks in `redeemCode()`, the invite join and the page hooks.
   3. The admin page (username, one-time temporary password, reset for non-admins with the token notice, the transport
      rule's `Origin` check on its own POSTs) and the CLI (`create-user --username`, `reset-password`, `list-admins`).
-  4. Rule 18's bootstrap check, `ADMIN_PASSWORD`, the setup page with the code field (old token routes removed), and
-     the start log.
-  5. The compose environment lines, `self-host.md` and `self-host.th.md` ("Your first sign-in", proxies,
-     `TRUST_PROXY`, recovery, removing `ADMIN_PASSWORD`), and the CHANGELOG.
+  4. Rule 18's bootstrap check, `ADMIN_PASSWORD`, the setup page with the code field (old token routes removed), the
+     provider path's single transaction, the setup budget, the 16 KiB form cap, and the start log.
+  5. The compose environment lines, `self-host.md` and `self-host.th.md` ("Your first sign-in", proxies that
+     terminate TLS and redirect HTTP, the nginx sample with `$http_host`, `TRUST_PROXY`, what a `PUBLIC_URL` change
+     does to sign-ins, recovery, removing `ADMIN_PASSWORD`), and the CHANGELOG.
 
 ## Test plan
 
@@ -489,16 +585,29 @@ On PostgreSQL and on PGlite (`THOTH_TEST_DB=pglite`), test-first:
   - form starts limited;
   - `signin.failed` bounded during a flood;
   - `X-Real-IP` ignored without `TRUST_PROXY`.
+- **Proxies and compose (threat model):**
+  - `apps/server/test/compose.test.ts`: each published compose file publishes the server on `127.0.0.1` only (added in
+    revision 4);
+  - the guide's nginx sample redirects port 80 and passes `$http_host` (a docs test that reads the sample).
 - **Origin (rule 3):**
   - without `PUBLIC_URL`, capabilities and `/auth/*` answer the same way for each `Host`: present at
     `127.0.0.1:<port>`, `[::1]:<port>` and `localhost:<port>`; absent at a LAN address, at `127.0.0.2`, with userinfo,
     and with `TRUST_PROXY` on;
   - `iss` equals the canonical origin;
-  - a code made at `localhost` refused at `/auth/token` on `127.0.0.1`, and the same for refresh;
+  - a code made at `localhost` refused at `/auth/token` on `127.0.0.1`, and the same for refresh, **with no state
+    change**: the code is still unused and redeems at its own origin, the refresh token still rotates, and nothing is
+    revoked or audited as a replay;
+  - **upgrade:** a refresh token from a real pre-024 desktop sign-in and a web refresh cookie, both with `NULL` origin,
+    still refresh after migration 024 with `PUBLIC_URL` unchanged; with `PUBLIC_URL` removed they are refused, and
+    with a changed `PUBLIC_URL` they follow it;
   - invite pages served at a loopback origin only;
   - share links unchanged.
 - **Transport (rule 4):**
-  - a POST with a loopback `Host` but a non-loopback or missing `Origin` refused, on every password route;
+  - a POST with a loopback `Host` but a non-loopback, missing or `null` `Origin` refused, on every password route,
+    also with `Sec-Fetch-Site: same-origin`;
+  - every credential form page sends `Referrer-Policy: same-origin` in the header and the meta tag; other sign-in
+    pages keep `no-referrer`;
+  - behind proxied HTTPS, `Origin` is compared with `PUBLIC_URL`'s origin, so a `Host` without its port is accepted;
   - a LAN `Host` refused, even with an https `PUBLIC_URL` and no `TRUST_PROXY`;
   - proxied HTTPS accepted;
   - a loopback `Host` from a non-loopback peer accepted (the bridge case).
@@ -507,14 +616,22 @@ On PostgreSQL and on PGlite (`THOTH_TEST_DB=pglite`), test-first:
   - a request expired or consumed during hashing makes the success refuse;
   - the proof expires at the earliest of its three bounds;
   - an expired temporary password is refused on the change page too;
-  - start-again carries the client's parameters, and the app's listener receives the code;
+  - start-again carries `response_type=code` and the client's parameters, and the app's listener receives the code;
+  - with the expired row deleted, the page shows only "go back to the app";
+  - "a correct password races the 5th failure": exactly one wins, and the other sees a consumed request;
+  - "a lock wait crosses the expiry": a correct password whose transaction waits on the request row past
+    `expires_at` is refused (the `clock_timestamp()` check);
+  - the `ADMIN_PASSWORD` account (`must_change`, no `temp_expires_at`) reaches the change step, and its proof ends
+    at the earlier of 5 minutes and the request's expiry;
   - the CSP names exactly the redirect URI's origin.
 - **Versions (rule 13),** each a named race between two PostgreSQL connections, with a barrier:
   - "reset races code redemption";
   - "reset races invite join";
   - "reset races admin session creation";
   - "reset races the change step";
-  - "two change steps at once".
+  - "two change steps at once";
+  - "web reset races Grant admin", in both commit orders: grant first makes the reset refuse; reset first, then the
+    grant succeeds.
 
   In each, the later step refuses or the reset ends what the earlier one made.
 - **First admin:**
@@ -525,19 +642,26 @@ On PostgreSQL and on PGlite (`THOTH_TEST_DB=pglite`), test-first:
   - the old token routes answer 404;
   - two server processes on one PostgreSQL database bootstrap at once (env and code, code and code) and make one admin
     with no orphan account;
+  - "provider callback races a password setup": the provider path's one transaction loses cleanly, with no account,
+    identity or workspace written; the same after a restart replaced the code, and after the code expired;
+  - the setup budget refuses the 11th POST in 15 minutes for each method before any lookup;
+  - a setup form with two 256-code-point passwords of 4-byte characters is accepted; a body over 16 KiB answers 413;
   - **Grant admin** and `make-admin` still work while admins exist (rule 18);
   - the start log names the right path.
 - **Admin page and CLI:**
   - the temporary password appears once, with `no-store`, never in `flash` or a log;
   - an admin's password cannot be reset from the page;
-  - `reset-password --username` and `list-admins` print no email;
+  - `reset-password --username` and `list-admins` print no email, including for a legacy OIDC admin whose display
+    name is an email;
   - the CLI commits nothing when the file cannot be written.
 - **Deletion:** an account kept as "Deleted account" loses its `password_credentials` row.
 - **Migration:** an upgrade from a populated 023 database on both engines; the list and count in the migration test.
 - **Invite pages:** a password user joins, including after the change step; the "ask your admin" text never depends
   on the typed username.
-- **Real browser:** the e2e suite's Chromium runs the form, a wrong-password retry, the change step, start-again and
-  the completion redirect to a loopback listener on another port, which proves `form-action`.
+- **Real browser:** the e2e suite's Chromium submits the served forms itself (no scripted `fetch`), so the request
+  carries the browser's own `Origin`, `Sec-Fetch-*` and referrer policy. It runs the form, a wrong-password retry, the
+  change step, start-again and the completion redirect to a loopback listener on another port, which proves
+  `form-action`.
 - **Acceptance on images:** the published `compose.yaml` and `compose.pglite.yaml` from their documented defaults, on
   **Docker and on Podman**, plus `compose.external.yaml` with `server.env.example`, and a `THOTH_PROFILE=trial` run.
   Each run checks:
@@ -545,7 +669,7 @@ On PostgreSQL and on PGlite (`THOTH_TEST_DB=pglite`), test-first:
   - setup from the host's browser;
   - `ADMIN_PASSWORD` sign-in;
   - **a released desktop build signing in** at `http://127.0.0.1:${THOTH_PORT}`;
-  - the blocklist file present in the image;
+  - the blocklist file and its `LICENSE` present in the image;
   - the environment variables passed through by both compose files.
 - **Released app:** against an upgraded server that used to be token-only, the old saved entry shows tokens only, and a
   re-added entry shows "Sign in".
