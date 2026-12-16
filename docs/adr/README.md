@@ -76,7 +76,7 @@ trade-off.
 | [0064](0064-thoth-cli.md) | The Thoth CLI: `thoth` over the Connected apps socket as "Thoth CLI", ten commands, exit codes, and a PATH switch | Accepted 2026-12-10 |
 | [0065](0065-server-admin-page-stored-limits-and-pglite.md) | Server admin page at `/admin`, limits stored in the database with environment variables as defaults, and PGlite as a second database | Accepted 2026-12-11 |
 | [0066](0066-board-sky-overview.md) | The Board Overview becomes Thoth's Sky, drawn on a canvas with a real DOM layer (amends 0056 rules 2 and 6) | Proposed 2026-12-15 |
-| [0067](0067-password-sign-in-and-first-run-setup.md) | Built-in username and password sign-in as a provider of the broker, and a first-run setup (`ADMIN_PASSWORD` or a 15-minute setup page) (amends 0014, 0024, 0065 rule 4) | Proposed 2026-12-16 |
+| [0067](0067-password-sign-in-and-first-run-setup.md) | Built-in username and password sign-in as a provider of the broker, and a first-run setup (`ADMIN_PASSWORD`, a same-machine setup page or the setup code from the log) (amends 0014, 0024, 0065 rule 4) | Proposed 2026-12-16 |
 
 Template: [0000-template.md](0000-template.md).
 
