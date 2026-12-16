@@ -80,121 +80,177 @@ describe("SkyView", () => {
     expect((document.activeElement as HTMLButtonElement).tabIndex).toBe(0);
   });
 
-  it("Enter opens the page (at once with reduced motion), Cmd/Ctrl+Enter in a new tab", () => {
-    const { open } = setup();
-    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
-    expect(open).toHaveBeenCalledWith("Work/Plan.md");
-    fireEvent.keyDown(star("Notes")!, { key: "Enter", metaKey: true });
-    expect(open).toHaveBeenLastCalledWith("Work/Notes.md", { newTab: true });
-  });
-
-  it("with motion, Enter flies to the star first and opens the page when the flight ends", async () => {
-    reduced = false;
-    const { open } = setup();
-    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
-    expect(open).not.toHaveBeenCalled();
-    await waitFor(() => expect(open).toHaveBeenCalledWith("Work/Plan.md"), { timeout: 4000 });
-  });
-
-  it("a drag, the wheel or a zoom key during the flight stops it and still opens the page it announced", () => {
-    reduced = false;
-    const { open, region } = setup();
-    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
-    expect(open).not.toHaveBeenCalled();
-    // The press holds the open until it is known to be a drag, not a click.
-    fireEvent.pointerDown(region, { button: 0, clientX: 600, clientY: 400 });
-    expect(open).not.toHaveBeenCalled();
-    fireEvent.pointerMove(window, { clientX: 640, clientY: 400 });
-    fireEvent.pointerUp(window, { button: 0, clientX: 640, clientY: 400 });
-    expect(open).toHaveBeenCalledWith("Work/Plan.md");
-    fireEvent.keyDown(star("Notes")!, { key: "Enter" });
-    fireEvent.wheel(region, { deltaY: 120 });
-    expect(open).toHaveBeenLastCalledWith("Work/Notes.md");
-    fireEvent.keyDown(star("Ideas")!, { key: "Enter" });
-    fireEvent.keyDown(region, { key: "+" });
-    expect(open).toHaveBeenLastCalledWith("Ideas.md");
-  });
-
-  it("a click on another star during the flight opens that star, not the one the flight was heading to", () => {
-    reduced = false;
-    const { open, region } = setup();
-    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
-    // No frame has run yet: the camera is still the intro's first one.
+  describe("select first, open second", () => {
     const fit = fitScale(1200, 800);
-    const at = skyLayout(pages, links, NOW).stars.find((s) => s.path === "Old/Archive.md")!;
-    const p = toScreen({ x: 0, y: 0, s: fit * 0.55 }, { w: 1200, h: 800, fit }, at.x, at.y);
-    fireEvent.pointerDown(region, { button: 0, clientX: p.x, clientY: p.y });
-    fireEvent.pointerUp(window, { button: 0, clientX: p.x, clientY: p.y });
-    expect(open).not.toHaveBeenCalled();
-    // A zoom key lands the flight now (no wait on frames): the open it runs is the clicked star's.
-    fireEvent.keyDown(region, { key: "+" });
-    expect(open.mock.calls).toEqual([["Old/Archive.md"]]);
-  });
-
-  it("a click on empty sky during the flight still opens the page", () => {
-    reduced = false;
-    const { open, region } = setup();
-    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
-    fireEvent.pointerDown(region, { button: 0, clientX: 2, clientY: 2 });
-    fireEvent.pointerUp(window, { button: 0, clientX: 2, clientY: 2 });
-    expect(open).toHaveBeenCalledWith("Work/Plan.md");
-  });
-
-  it("Escape, 0, Whole sky or another level button during the flight drops the open and says so", async () => {
-    reduced = false;
-    const { open, region } = setup();
+    /** Where a page's star is with the camera at (0, 0) and scale `s` (the whole sky, reduced motion's first frame). */
+    const spot = (path: string, s = fit) => toScreen({ x: 0, y: 0, s }, { w: 1200, h: 800, fit }, ...((p) => [p.x, p.y] as const)(skyLayout(pages, links, NOW).stars.find((q) => q.path === path)!));
+    const click = (region: HTMLElement, x: number, y: number, mods: { metaKey?: boolean; ctrlKey?: boolean } = {}) => {
+      fireEvent.pointerDown(region, { button: 0, clientX: x, clientY: y, ...mods });
+      fireEvent.pointerUp(window, { button: 0, clientX: x, clientY: y });
+    };
+    const cardTitle = (region: HTMLElement) => region.querySelector(".board-sky-card h3")?.textContent ?? null;
     const status = () => screen.getByRole("status").textContent;
-    const box = screen.getByRole("combobox", { name: "Find a page" });
-    const stops = [
-      () => fireEvent.keyDown(box, { key: "Escape" }),
-      () => fireEvent.keyDown(region, { key: "Escape" }),
-      () => fireEvent.keyDown(region, { key: "0" }),
-      () => fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: "Whole sky" })),
-      () => fireEvent.click(within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: "Scrolls" })),
-    ];
-    for (const stop of stops) {
-      fireEvent.change(box, { target: { value: "plan" } });
-      fireEvent.keyDown(box, { key: "Enter" });
-      await waitFor(() => expect(status()).toBe("Opening Plan"), { timeout: 4000 });
-      stop();
-      await waitFor(() => expect(status()).toBe("Stopped, Plan not opened"), { timeout: 4000 });
-    }
-    await frames(1800); // longer than any flight
-    expect(open).not.toHaveBeenCalled();
-  });
 
-  it("Escape or a blur while the mouse is down during the flight puts the sky back and drops the open", async () => {
-    reduced = false;
-    const { open, region } = setup();
-    const status = () => screen.getByRole("status").textContent;
-    for (const end of [() => fireEvent.keyDown(window, { key: "Escape" }), () => fireEvent.blur(window)]) {
+    it("a click on a star selects it and flies there; nothing opens", async () => {
+      const { open, region } = setup();
+      const p = spot("Old/Archive.md");
+      click(region, p.x, p.y);
+      expect(open).not.toHaveBeenCalled();
+      expect(cardTitle(region)).toBe("Archive");
+      await waitFor(() => expect(status()).toBe("Archive selected. Press Enter or click again to open."));
+      // Reduced motion: the camera is there at once, the star in the middle.
+      expect(region.querySelector('[data-path="Old/Archive.md"]')!.getAttribute("data-current")).toBe("true");
+    });
+
+    it("a second click on the selected star opens it once, in the same tab", async () => {
+      const { open, region } = setup();
+      const p = spot("Old/Archive.md");
+      click(region, p.x, p.y);
+      await frames(520); // past the double-click window
+      click(region, 600, 400);
+      expect(open.mock.calls).toEqual([["Old/Archive.md"]]);
+    });
+
+    it("a slow double-click opens: the second click within 500 ms and 8 px of the first, wherever the star moved", async () => {
+      const { open, region } = setup();
+      const p = spot("Old/Archive.md");
+      click(region, p.x, p.y);
+      // The camera flew to the star: the spot is empty sky now, yet the second click there opens what the first selected.
+      click(region, p.x + 3, p.y - 3);
+      expect(open.mock.calls).toEqual([["Old/Archive.md"]]);
+      // Once open, a third quick click opens nothing more.
+      click(region, p.x + 3, p.y - 3);
+      expect(open).toHaveBeenCalledTimes(1);
+      // Past 500 ms, the same spot (empty sky now) only clears.
+      cleanup();
+      const again = setup();
+      click(again.region, p.x, p.y);
+      await frames(520);
+      click(again.region, p.x + 3, p.y - 3);
+      expect(again.open).not.toHaveBeenCalled();
+      expect(cardTitle(again.region)).toBeNull();
+    });
+
+    it("a click elsewhere during the flight selects that star or clears; it never opens", async () => {
+      reduced = false;
+      const { open, region } = setup();
+      // No frame has run yet: the camera is still the intro's first one.
+      const [a, b] = [spot("Old/Archive.md", fit * 0.55), spot("Ideas.md", fit * 0.55)];
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(8);
+      click(region, a.x, a.y);
+      click(region, b.x, b.y);
+      expect(cardTitle(region)).toBe("Ideas");
+      click(region, 2, 2);
+      expect(cardTitle(region)).toBeNull();
+      await frames(1800); // longer than any flight
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("Cmd/Ctrl+click opens a new tab at once, selected or not", () => {
+      const { open, region } = setup();
+      const p = spot("Old/Archive.md");
+      click(region, p.x, p.y, { metaKey: true });
+      expect(open).toHaveBeenLastCalledWith("Old/Archive.md", { newTab: true });
+      click(region, p.x, p.y);
+      click(region, 600, 400, { ctrlKey: true });
+      expect(open.mock.calls).toEqual([["Old/Archive.md", { newTab: true }], ["Old/Archive.md", { newTab: true }]]);
+    });
+
+    it("focus does not select: arrowing to a star lights it and shows its card, a click on it then only selects", () => {
+      const { open, region } = setup();
+      act(() => star("Plan")!.focus());
+      expect(cardTitle(region)).toBe("Plan");
+      expect(region.querySelector('[data-path="Work/Plan.md"]')!.getAttribute("data-current")).toBe("true");
+      // Focus leaves the sky: nothing was selected, so no card stays.
+      act(() => star("Plan")!.blur());
+      expect(cardTitle(region)).toBeNull();
+      act(() => star("Plan")!.focus());
+      const p = spot("Work/Plan.md");
+      click(region, p.x, p.y);
+      expect(open).not.toHaveBeenCalled();
+      act(() => (document.activeElement as HTMLElement).blur());
+      expect(cardTitle(region)).toBe("Plan");
+    });
+
+    it("Enter opens the focused star at once; Cmd/Ctrl+Enter in a new tab; Space selects", () => {
+      reduced = false;
+      const { open, region } = setup();
       fireEvent.keyDown(star("Plan")!, { key: "Enter" });
-      await waitFor(() => expect(status()).toBe("Opening Plan"), { timeout: 4000 });
-      fireEvent.pointerDown(region, { button: 0, clientX: 600, clientY: 400 });
-      end();
-      await waitFor(() => expect(status()).toBe("Stopped, Plan not opened"), { timeout: 4000 });
-    }
-    await frames(1800); // longer than any flight
-    expect(open).not.toHaveBeenCalled();
-  });
+      expect(open).toHaveBeenCalledWith("Work/Plan.md");
+      fireEvent.keyDown(star("Notes")!, { key: "Enter", metaKey: true });
+      expect(open).toHaveBeenLastCalledWith("Work/Notes.md", { newTab: true });
+      fireEvent.keyDown(star("Ideas")!, { key: "Enter", ctrlKey: true });
+      expect(open).toHaveBeenLastCalledWith("Ideas.md", { newTab: true });
+      // Space on a button is a click: it selects.
+      fireEvent.click(star("Archive")!);
+      expect(open).toHaveBeenCalledTimes(3);
+      expect(cardTitle(region)).toBe("Archive");
+    });
 
-  it("Cmd/Ctrl+Enter on a star or in search during the flight opens a new tab and drops the open, like a Cmd/Ctrl click", async () => {
-    reduced = false;
-    const { open } = setup();
-    const status = () => screen.getByRole("status").textContent;
-    const box = screen.getByRole("combobox", { name: "Find a page" });
-    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
-    await waitFor(() => expect(status()).toBe("Opening Plan"), { timeout: 4000 });
-    fireEvent.keyDown(star("Notes")!, { key: "Enter", metaKey: true });
-    await waitFor(() => expect(status()).toBe("Stopped, Plan not opened"), { timeout: 4000 });
-    fireEvent.change(box, { target: { value: "ideas" } });
-    fireEvent.keyDown(box, { key: "Enter" });
-    await waitFor(() => expect(status()).toBe("Opening Ideas"), { timeout: 4000 });
-    fireEvent.change(box, { target: { value: "arch" } });
-    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
-    await waitFor(() => expect(status()).toBe("Stopped, Ideas not opened"), { timeout: 4000 });
-    await frames(1800);
-    expect(open.mock.calls).toEqual([["Work/Notes.md", { newTab: true }], ["Old/Archive.md", { newTab: true }]]);
+    it("a screen reader's press on a star button selects it", async () => {
+      const { open, region } = setup();
+      fireEvent.click(star("Notes")!);
+      expect(open).not.toHaveBeenCalled();
+      expect(cardTitle(region)).toBe("Notes");
+      await waitFor(() => expect(status()).toBe("Notes selected. Press Enter or click again to open."));
+      fireEvent.click(star("Notes")!, { metaKey: true });
+      expect(open).toHaveBeenCalledWith("Work/Notes.md", { newTab: true });
+    });
+
+    it("a double-click on a constellation name or empty sky opens nothing; on a memory it opens it once (RF 4)", () => {
+      const card: MemoryCard = { path: "Memory/a.md", title: "Plan first", kind: "preference", agent: "Claude Code", stated: true, stale: false, ageDays: 2, area: null, x: 0, y: 0 };
+      const memories: MemoryLayerProps = { cards: [card], links: [{ from: "Memory/a.md", to: "Work/Plan.md" }], dotted: [], badges: [], areas: [], agent: null, onAgent: vi.fn(), onLink: vi.fn(), onTurnIntoPage: vi.fn() };
+      const { open, region } = setup({ memories });
+      const f = skyLayout(pages, links, NOW).folders.find((x) => x.name === "Work")!;
+      const r = (SKY.BAND0 + SKY.BAND1) / 2;
+      const name = { x: 600 + Math.cos(f.am) * r * fit, y: 400 + Math.sin(f.am) * r * fit };
+      click(region, name.x, name.y);
+      click(region, name.x, name.y);
+      click(region, 2, 2);
+      click(region, 2, 2);
+      expect(open).not.toHaveBeenCalled();
+      // The mark is where its button is: double-clicked, it opens once.
+      const fitAll = within(screen.getByRole("group", { name: "Zoom level" })).getByRole("button", { name: "Whole sky" });
+      fireEvent.click(fitAll);
+      const mark = screen.getByRole("button", { name: /^Preference memory: Plan first/ });
+      const [mx, my] = [parseFloat(mark.style.left) + parseFloat(mark.style.width) / 2, parseFloat(mark.style.top) + parseFloat(mark.style.height) / 2];
+      click(region, mx, my);
+      click(region, mx, my);
+      expect(open.mock.calls).toEqual([["Memory/a.md"]]);
+    });
+
+    it("a selected page deleted before the second click does not open, and the status says it is gone (RF 1)", async () => {
+      const open = vi.fn();
+      const ui = (ps: SkyPage[]) => <SkyView label="Overview" pages={ps} links={links} colors={{}} actions={{ open }} now={NOW} />;
+      const { rerender } = render(ui(pages));
+      const region = screen.getByRole("application", { name: "Overview" });
+      const p = spot("Old/Archive.md");
+      click(region, p.x, p.y);
+      rerender(ui(pages.filter((q) => q.path !== "Old/Archive.md")));
+      click(region, p.x, p.y);
+      await waitFor(() => expect(status()).toBe("Archive is no longer here, not opened"));
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("a drag that starts on a star never selects or opens", () => {
+      const { open, region } = setup();
+      const p = spot("Old/Archive.md");
+      fireEvent.pointerDown(region, { button: 0, clientX: p.x, clientY: p.y });
+      fireEvent.pointerMove(window, { clientX: p.x + 40, clientY: p.y + 20 });
+      fireEvent.pointerUp(window, { button: 0, clientX: p.x + 40, clientY: p.y + 20 });
+      expect(open).not.toHaveBeenCalled();
+      expect(cardTitle(region)).toBeNull();
+    });
+
+    it("Escape clears the selection and its card", () => {
+      const { region } = setup();
+      const p = spot("Old/Archive.md");
+      click(region, p.x, p.y);
+      expect(cardTitle(region)).toBe("Archive");
+      fireEvent.keyDown(region, { key: "Escape" });
+      expect(cardTitle(region)).toBeNull();
+      expect(region.querySelector("[data-current]")).toBeNull();
+    });
   });
 
   it("the day is read again when the window comes back, since timers do not count time asleep", () => {
@@ -228,7 +284,7 @@ describe("SkyView", () => {
     }
   });
 
-  it("search finds any page, even one out of view: ArrowDown and Enter open the chosen one, Esc clears", async () => {
+  it("search finds any page, even one out of view: ArrowDown and Enter select the chosen one, Cmd/Ctrl+Enter opens a new tab, Esc clears", async () => {
     const { open, region } = setup();
     for (let i = 0; i < 10; i++) fireEvent.keyDown(region, { key: "+" });
     await waitFor(() => expect(star("Archive")).toBeNull());
@@ -245,10 +301,12 @@ describe("SkyView", () => {
     fireEvent.keyDown(box, { key: "ArrowDown" });
     fireEvent.keyDown(box, { key: "ArrowDown" });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(open).toHaveBeenCalledWith("Work/Plan.md");
+    // Enter selects the page and flies there; it does not open it.
+    expect(open).not.toHaveBeenCalled();
+    expect(region.querySelector(".board-sky-card h3")?.textContent).toBe("Plan");
     fireEvent.change(box, { target: { value: "arch" } });
-    fireEvent.keyDown(box, { key: "Enter" });
-    expect(open).toHaveBeenLastCalledWith("Old/Archive.md");
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    expect(open).toHaveBeenLastCalledWith("Old/Archive.md", { newTab: true });
     fireEvent.change(box, { target: { value: "zzz" } });
     expect(screen.getByText("No page matches.")).toBeTruthy();
     fireEvent.keyDown(box, { key: "Escape" });
@@ -277,26 +335,6 @@ describe("SkyView", () => {
     await waitFor(() => expect(pressed()).toEqual(["Stars"]));
     fireEvent.click(within(group).getByRole("button", { name: "Whole sky" }));
     await waitFor(() => expect(pressed()).toEqual(["Whole sky"]));
-  });
-
-  it("a click on a star opens its page; Cmd/Ctrl+click opens it in a new tab", () => {
-    const { open, region } = setup();
-    const layout = skyLayout(pages, links, NOW);
-    const at = layout.stars.find((s) => s.path === "Old/Archive.md")!;
-    const p = toScreen({ x: 0, y: 0, s: fitScale(1200, 800) }, { w: 1200, h: 800, fit: fitScale(1200, 800) }, at.x, at.y);
-    // Cmd/Ctrl first: it opens without flying, so the star is still where it was.
-    fireEvent.pointerDown(region, { button: 0, clientX: p.x, clientY: p.y, metaKey: true });
-    fireEvent.pointerUp(window, { button: 0, clientX: p.x, clientY: p.y });
-    expect(open).toHaveBeenLastCalledWith("Old/Archive.md", { newTab: true });
-    fireEvent.pointerDown(region, { button: 0, clientX: p.x, clientY: p.y });
-    fireEvent.pointerUp(window, { button: 0, clientX: p.x, clientY: p.y });
-    expect(open).toHaveBeenLastCalledWith("Old/Archive.md");
-    // A press that moves is a pan, not a click.
-    open.mockClear();
-    fireEvent.pointerDown(region, { button: 0, clientX: 600, clientY: 400 });
-    fireEvent.pointerMove(window, { clientX: 640, clientY: 420 });
-    fireEvent.pointerUp(window, { button: 0, clientX: 640, clientY: 420 });
-    expect(open).not.toHaveBeenCalled();
   });
 
   it("memories are marks with buttons named by their card; focused, the card offers Link for each mention", () => {
@@ -441,33 +479,6 @@ describe("SkyView", () => {
     act(() => link.focus());
     fireEvent.pointerMove(region, { clientX: x + 1, clientY: y });
     expect(screen.getByRole("group", { name: /Plan first/ }).hasAttribute("data-fixed")).toBe(true);
-  });
-
-  it("a page deleted or renamed during the flight does not open when it lands or a held press ends: it says so", async () => {
-    reduced = false;
-    const open = vi.fn();
-    const ui = (ps: SkyPage[]) => <SkyView label="Overview" pages={ps} links={links} colors={{}} actions={{ open }} now={NOW} />;
-    const { rerender } = render(ui(pages));
-    const region = screen.getByRole("application", { name: "Overview" });
-    const status = () => screen.getByRole("status").textContent;
-    const without = pages.filter((p) => p.path !== "Work/Plan.md");
-    // Finished by +: the flight stops there and its open runs, against the pages as they are now.
-    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
-    await waitFor(() => expect(status()).toBe("Opening Plan"), { timeout: 4000 });
-    rerender(ui(without));
-    fireEvent.keyDown(region, { key: "+" });
-    await waitFor(() => expect(status()).toBe("Plan is no longer here, not opened"), { timeout: 4000 });
-    // Held by a press, then a drag: the press ends and the open is checked again.
-    rerender(ui(pages));
-    fireEvent.keyDown(star("Plan")!, { key: "Enter" });
-    await waitFor(() => expect(status()).toBe("Opening Plan"), { timeout: 4000 });
-    fireEvent.pointerDown(region, { button: 0, clientX: 600, clientY: 400 });
-    rerender(ui(without));
-    fireEvent.pointerMove(window, { clientX: 660, clientY: 430 });
-    fireEvent.pointerUp(window, { button: 0, clientX: 660, clientY: 430 });
-    await waitFor(() => expect(status()).toBe("Plan is no longer here, not opened"), { timeout: 4000 });
-    await frames(1800);
-    expect(open).not.toHaveBeenCalled();
   });
 
   it("Cmd/Ctrl+click on a star deleted during the press opens nothing: the click is picked at release", () => {
