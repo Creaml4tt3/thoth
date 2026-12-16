@@ -1,12 +1,14 @@
 /**
  * Thoth's Sky (ADR-0066), painted: canvas drawing only, from the layout (sky-model.ts), a camera and a theme read from
  * the app's tokens. SkyView owns the camera, the input and the real DOM controls; this file never touches the DOM
- * beyond the offscreen canvases it paints once (grain, dust, the Moon's face).
+ * beyond the offscreen canvases it paints once (grain, dust, the Moon's face, star sprites).
  *
- * The look follows the approved prototype: warm ink-black sky at night, papyrus paper by day (never blue), the Moon in
- * tonight's phase, dotted time rings named along the free arc at the top, a band at the rim with each constellation's
- * name, four-point stars in the folder colours (ADR-0037), and Moon orange only for what is current.
- * `pickAt`, `starRadius` and `scrollBox` are pure, so hit testing works without a 2D context (jsdom).
+ * The look is an engraved star atlas in a scribe's two inks (spec 2026-12-16-sky-atlas-design): warm ink-black sky at
+ * night, papyrus paper by day (never blue), hairlines and stipple rather than glows. Ink carries structure; Moon orange
+ * is only for today, the current page and live events; folder colours (ADR-0037) stay as tints. Each shape means one
+ * thing: four-point stars in five classes are pages, shen rings are memories, graduated circles are time, cartouches
+ * are folders. Layers drift a few px with the pointer (2.5D) under one light from the upper left.
+ * `pickAt`, `starRadius`, `depthShift` and `scrollBox` are pure, so hit testing works without a 2D context (jsdom).
  */
 import { SKY, hash01, type SkyFolder, type SkyLayout, type SkyLinkInput, type SkyRingKey, type SkyStar } from "./sky-model.ts";
 
@@ -399,7 +401,9 @@ export function markPlace(path: string, near: SkyStar | undefined, slot?: { i: n
     return { x: Math.cos(a) * r, y: Math.sin(a) * r };
   }
   const left = Math.PI * (0.6 + 0.8 * (slot ? (slot.i + 0.5) / slot.n : hash01(path, 0x85ebca6b)));
-  return { x: near.x + Math.cos(left) * 110, y: near.y + Math.sin(left) * 110 };
+  // A crowd stands farther off, so its rings keep apart along the longer arc.
+  const d = 110 * Math.max(1, Math.sqrt((slot?.n ?? 1) / 3));
+  return { x: near.x + Math.cos(left) * d, y: near.y + Math.sin(left) * d };
 }
 
 // ---------------------------------------------------------------- tonight's Moon
@@ -514,12 +518,14 @@ const deepSky = (night: boolean) =>
     g.translate(half, half);
     g.rotate(-0.5);
     const wave = (x: number) => Math.sin(x / 260) * 70;
+    // Drawn at about 0.6× at the whole-Sky zoom: dots of 0.8 to 2 px here are 0.5 to 1.2 px on screen. Denser toward
+    // the band's spine.
     for (let i = 0; i < 6000; i++) {
       const x = (r() - 0.5) * 1400;
-      const y = (r() + r() + r() + r() - 2) * 110 + wave(x);
+      const y = (r() + r() + r() - 1.5) * 75 + wave(x);
       const a = night ? 0.05 + r() * 0.12 : 0.06 + r() * 0.14;
       g.fillStyle = night ? `rgba(241,233,219,${a})` : `rgba(122,90,58,${a})`;
-      const z = 0.5 + r() * 0.7;
+      const z = 0.8 + r() * 1.2;
       g.fillRect(x, y, z, z);
     }
     if (night) {
@@ -527,7 +533,7 @@ const deepSky = (night: boolean) =>
       g.lineWidth = 5;
       g.lineCap = "round";
       g.beginPath();
-      for (let x = -600; x <= 600; x += 10) g.lineTo(x, wave(x) + Math.sin(x / 90) * 9);
+      for (let x = -480; x <= 480; x += 10) g.lineTo(x, wave(x) + Math.sin(x / 90) * 9);
       g.stroke();
     }
     for (let i = 0; i < 1100; i++) {
@@ -630,10 +636,11 @@ const widthOf = (ctx: CanvasRenderingContext2D, text: string) => {
 const arcLength = (ctx: CanvasRenderingContext2D, text: string, track: number) => splitGraphemes(text).reduce((t, ch) => t + widthOf(ctx, ch) + track, 0) - track;
 
 /** Text set along a circle, upright and left to right on both the top and the bottom of the sky. */
-function arcText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, r: number, mid: number, track: number, halo: string | null, upto = 1) {
+function arcText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, r: number, mid: number, track: number, halo: string | null, upto = 1, along?: 1 | -1) {
   const glyphs = splitGraphemes(text).map((ch) => ({ ch, w: widthOf(ctx, ch) + track }));
   const L = glyphs.reduce((t, g) => t + g.w, 0) - track;
-  const dir = Math.sin(mid) > 0.15 ? -1 : 1;
+  // Upright on the bottom of the sky, unless `along` says which way (text that continues another's line).
+  const dir = along ?? (Math.sin(mid) > 0.15 ? -1 : 1);
   // Written in left to right as `upto` runs from 0 to 1, each grapheme fading in as the pen reaches it.
   const shown = glyphs.length * upto;
   let acc = 0;
@@ -1424,7 +1431,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   const mr = MOON_R * s * moonIn;
   const phase = moonPhase(st.now);
   /** Past the ring of lunar days and its longest tick. */
-  const dayRing = mr * 1.3 + 8;
+  const dayRing = mr * 1.3 + 11;
   if (mr > 0.5) {
     const moon = parseColor(th.accent) ?? [232, 89, 12];
     if (th.night) {
@@ -1820,6 +1827,11 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   // halo of a smaller star than their own (never its core, never a larger one), else go farther off. Placed once per camera, scene, size, hover and font load: a frame
   // where only the sky's own motion moves letters the same names again.
   if (labels.length && drawn) {
+    // Memory marks are in the way of names too (their ring and knot).
+    for (const m of scene.marks) {
+      const [mx0, my0] = [X(m.x), Y(m.y)];
+      if (mx0 > -20 && mx0 < W + 20 && my0 > -20 && my0 < H + 20) drawn.push(mx0, my0, 0.6 * markRadius(s) + 3), (maxR = Math.max(maxR, 0.6 * markRadius(s) + 3));
+    }
     const av = st.avoid;
     const key = [cam.x, cam.y, s, W, H, th.font, fontGen, current?.path ?? "", st.hover ?? "", waveOn ? wave : -1, labelA.toFixed(3), hubA.toFixed(3), av ? `${av.x0},${av.y0},${av.x1},${av.y1}` : ""].join("|");
     const known = placements.get(scene);
@@ -2050,12 +2062,12 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const gl = glow(tone);
       if (gl) (ctx.globalAlpha = 0.18 * base), ctx.drawImage(gl, x - r * 3, y - r * 3, r * 6, r * 6);
     }
-    // Its shadow, about 2 px down and right.
+    // Its shadow, about 2 px down and right (a little less, so it reads as depth, not as a second ring).
     ctx.globalAlpha = base;
     ctx.strokeStyle = th.night ? "rgba(0,0,0,.5)" : "rgba(61,56,48,.18)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(x + 2, y + 2.8, r, 0, 2 * Math.PI);
+    ctx.arc(x + 1.2, y + 1.7, r, 0, 2 * Math.PI);
     ctx.stroke();
     ctx.strokeStyle = col;
     ctx.lineWidth = lit ? 2 : 1.5;
@@ -2090,6 +2102,11 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     const bandPx = (BAND1 - BAND0) * s;
     const fos = scene.layout.folders;
     const TAU = 2 * Math.PI;
+    // The small stars in the band's gaps (as the band draws them): each folder's room before the one on either side.
+    const byAngle = [...fos].sort((a, b) => a.a0 - b.a0);
+    const gapStar = (a: SkyFolder, b: SkyFolder) => a.a1 + ((((b.a0 - a.a1) % TAU) + TAU) % TAU) / 2;
+    const gaps = new Map(byAngle.map((fo, i) => [fo.name, byAngle.length < 2 ? null : { before: gapStar(byAngle[(i + byAngle.length - 1) % byAngle.length]!, fo), after: gapStar(fo, byAngle[(i + 1) % byAngle.length]!) }]));
+    const angTo = (from: number, to: number, way: 1 | -1) => ((((to - from) * way) % TAU) + TAU) % TAU;
     fos.forEach((fo, i) => {
       const n = bandName(fo.name.trim() || w.top);
       const lit = st.hoverFolder === fo.name;
@@ -2126,9 +2143,12 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       ctx.font = font(600, Math.round(fs));
       const nameLen = label ? arcLength(ctx, label, fs * n.track) : 0;
       const gap = fs * 0.6;
-      const inside = !!label && nameLen + gap + countLen <= span * 0.9;
       // Reading on: increasing angle at the top, decreasing at the bottom (arcText's direction).
       const dir = bottom ? -1 : 1;
+      // Inside only if the cartouche, its count and cap stay clear of the gap star ahead.
+      const g2 = gaps.get(fo.name);
+      const ahead = g2 ? angTo(fo.am, dir > 0 ? g2.after : g2.before, dir) * BANDM * s : Infinity;
+      const inside = !!label && nameLen + gap + countLen <= span * 0.9 && nameLen / 2 + gap + countLen + 1.5 * 0.75 * fs + bandPx * 0.16 + 3 <= ahead;
       if (label) {
         // The cartouche: two hairlines along the band either side of the lettering, joined by a half circle at each end.
         const rc = 0.75 * fs;
@@ -2137,7 +2157,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         const pad = (0.5 * rc) / Rm;
         const far = inside ? (gap + countLen) / rText : 0;
         const [e0, e1] = dir > 0 ? [fo.am - half - pad, fo.am + half + far + pad] : [fo.am - half - far - pad, fo.am + half + pad];
-        ctx.globalAlpha = nameA * writeIn * 0.5;
+        // It comes in as the name's last letters are written.
+        ctx.globalAlpha = nameA * smooth(0.7, 1, writeIn) * 0.5;
         ctx.strokeStyle = th.ink;
         ctx.lineWidth = 0.6;
         ctx.beginPath();
@@ -2159,7 +2180,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       if (inside && writeIn >= 1) {
         ctx.fillStyle = th.count;
         ctx.font = countFont;
-        arcText(ctx, countText, cx, cy, rText, fo.am + (dir * (nameLen / 2 + gap + countLen / 2)) / rText, 0.4, null);
+        arcText(ctx, countText, cx, cy, rText, fo.am + (dir * (nameLen / 2 + gap + countLen / 2)) / rText, 0.4, null, 1, dir);
       } else if (bandPx > 46 && writeIn >= 1) {
         ctx.fillStyle = th.count;
         ctx.font = countFont;
