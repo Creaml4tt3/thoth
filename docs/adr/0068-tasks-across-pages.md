@@ -35,7 +35,13 @@ write over a version Thoth has not read, nor fight an editor that has the page o
    tick wrote.
 5. **Inside the page session.** The edit runs through `editPageOnDisk` (`SessionPool.editOnDisk`): it queues behind a
    running save, refuses ("unsaved") when the open editor has local edits or a conflict, and loads the new version into
-   clean editors in this window. Other windows see the change through their watchers, as for any outside edit.
+   clean editors in this window. While it writes, the session is marked `writing`: every editor of the page, a pane
+   that joins and a new one from a mode switch included, stays read-only, and typing that still arrives becomes a
+   conflict rather than being loaded over. Other windows see the change through their watchers, as for any outside
+   edit.
+5a. **Opening a task.** Blocks finds the task by its place among the page's checkboxes; when it cannot (the page
+   changed, or Blocks does not hold them all as task items), the page opens in Plain with the caret at the exact
+   offset.
 6. **Repeating tasks.** A task with `🔁`, `[repeat:: ]` or `(repeat:: )` is listed with a tag; its tick is refused and
    opens the page at the line, because Thoth does not write the next repeat. Its date can be changed from the list.
 7. **Agents.** `list_tasks` (MCP, read-only) and `thoth tasks` ask each shared Space's window through the host relay,
@@ -44,8 +50,9 @@ write over a version Thoth has not read, nor fight an editor that has the page o
 
 ## Consequences
 
-- Opening Tasks costs a few indexed SQL queries, not a read of every file; first indexing gets slightly slower (about
-  2 % on the 10,000-page bench).
+- Opening Tasks costs a few indexed SQL queries, not a read of every file: about 100 ms cold and 135 ms warm on the
+  10,000-page bench. First indexing reads each page's Markdown tree once for its blocks and its tasks, and is about 6 %
+  slower there.
 - A tick changes one byte of the file and nothing else; every write is compare-and-swap, so a stale list can only
   fail, never overwrite.
 - The gap every Thoth save has (an outside save between the host's last read and its rename) is not closed here.
