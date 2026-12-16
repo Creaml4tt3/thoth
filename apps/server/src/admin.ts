@@ -290,15 +290,22 @@ class BootstrapRefused extends Error {
  * ADR-0067 rule 18: the first admin, in one transaction under the grant lock. With `setupId` (the setup page) the code
  * must be unused and live by `clock_timestamp()`; then no active admin may exist (`NO_ADMIN`); then `create(tx)` makes or
  * finds the account, which becomes the admin, the code is burned and `admin.bootstrapped` written. Any refusal rolls all
- * of it back, so of two bootstraps at once exactly one wins and the other leaves nothing behind.
+ * of it back, so of two bootstraps at once exactly one wins and the other leaves nothing behind. `existing(tx)` names an
+ * account that already exists (the pasted token's, the provider identity's), locked before the grant lock.
  */
-export async function bootstrapAdmin(db: Database, input: { setupId?: string; via: "env" | "setup-code"; create: (tx: Tx) => Promise<string> }): Promise<{ ok: true; userId: string } | { ok: false; reason: "admin_exists" | "code_invalid" }> {
+export async function bootstrapAdmin(db: Database, input: { setupId?: string; via: "env" | "setup-code"; existing?: (tx: Tx) => Promise<string | undefined>; create: (tx: Tx) => Promise<string> }): Promise<{ ok: true; userId: string } | { ok: false; reason: "admin_exists" | "code_invalid" }> {
   try {
     const userId = await db.tx(async (tx) => {
+      // An existing account's row first, then the grant lock: the order of an account deletion, whose SET NULL on
+      // admin_setup_tokens.used_by needs that table while it holds the account (review: setup vs deletion).
+      const first = await input.existing?.(tx);
+      if (first !== undefined) await tx.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [first]);
       await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
       if (input.setupId !== undefined && (await tx.query("SELECT 1 FROM admin_setup_tokens WHERE id = $1 AND used_at IS NULL AND expires_at > clock_timestamp()", [input.setupId])).rowCount === 0) throw new BootstrapRefused("code_invalid");
       if ((await tx.query(`SELECT 1 WHERE ${NO_ADMIN}`)).rowCount === 0) throw new BootstrapRefused("admin_exists");
       const id = await input.create(tx);
+      // Re-checked under the locks: the account resolved now is the one locked first (or a new one when none existed).
+      if (input.existing !== undefined && first !== undefined && id !== first) throw new BootstrapRefused("code_invalid");
       const granted = await tx.query("UPDATE users SET is_server_admin = true WHERE id = $1 AND deleted_at IS NULL AND disabled_at IS NULL", [id]);
       if (granted.rowCount === 0) throw new BootstrapRefused("code_invalid");
       if (input.setupId !== undefined) await tx.query("UPDATE admin_setup_tokens SET used_at = now(), used_by = $2 WHERE id = $1", [input.setupId, id]);

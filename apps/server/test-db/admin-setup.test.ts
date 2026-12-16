@@ -7,10 +7,11 @@ import { createHash } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { makeAdmin } from "../src/admin.ts";
+import { deleteAccount } from "../src/maintenance.ts";
 import { verifyPassword } from "../src/password.ts";
 import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
 import { startTestEnv, TEST_DB, windowRoom, type TestEnv } from "./helpers.ts";
-import { waitForLockWaiters } from "./password-support.ts";
+import { holdRow, waitForLockWaiters } from "./password-support.ts";
 
 const sha256Hex = (v: string) => createHash("sha256").update(v).digest("hex");
 const PUBLIC_URL = "https://api.thoth.test";
@@ -366,6 +367,48 @@ describe("the setup page (ADMIN_PAGE=on)", () => {
     expect(back.status).toBe(404);
     expect(back.text).toContain(REFUSED);
     expect(await leftBehind(subject)).toBe(0);
+  });
+
+  /** The production account deletion takes the account row first; `step` arrives behind it (the setup's lock order). */
+  async function deletionFirst<T>(userId: string, step: () => Promise<T>): Promise<{ deletion: string; result: T }> {
+    const actor = await env.user("Deleting operator");
+    const held = await holdRow(env, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [userId]);
+    const deletion = deleteAccount(env.server.deps.db, env.server.deps.blobs, userId, actor.userId).then(
+      () => "deleted",
+      (error: unknown) => (error as Error).message,
+    );
+    await waitForLockWaiters(env, 1);
+    const pending = step();
+    await waitForLockWaiters(env, 2);
+    await held.release();
+    return { deletion: await deletion, result: await pending };
+  }
+  const codeUnused = async (code: string) => (await env.db.query("SELECT 1 FROM admin_setup_tokens WHERE token_hash = $1 AND used_at IS NULL", [sha256Hex(code)])).rowCount;
+
+  it.runIf(TEST_DB === "postgres")("token setup and a deletion of that account at once: no deadlock; the deletion wins, the setup is refused", async () => {
+    const code = await freshCode();
+    const una = await env.user("Una");
+    const { deletion, result } = await deletionFirst(una.userId, () => browser().post("/admin/setup", { code, method: "token", token: una.token }));
+    expect(deletion).toBe("deleted");
+    expect(result.text).toContain(REFUSED);
+    expect(await adminsOf(env)).toEqual([]);
+    expect(await codeUnused(code)).toBe(1);
+  });
+
+  it.runIf(TEST_DB === "postgres")("provider setup and a deletion of the linked account at once: no deadlock; the deletion wins, the setup is refused and makes no account", async () => {
+    const code = await freshCode();
+    const subject = "deleted-while-setting-up";
+    const vera = await env.user("Vera");
+    await env.db.query("INSERT INTO identities (provider, subject, user_id) VALUES ('google', $1, $2)", [subject, vera.userId]);
+    issuer.reset({ sub: subject, name: subject });
+    const b = browser();
+    const atProvider = await b.get(await startProvider(b, code));
+    const { deletion, result } = await deletionFirst(vera.userId, () => b.get(atProvider.location!));
+    expect(deletion).toBe("deleted");
+    expect(result.text).toContain(REFUSED);
+    expect(await adminsOf(env)).toEqual([]);
+    expect(await leftBehind(subject)).toBe(0);
+    expect(await codeUnused(code)).toBe(1);
   });
 
   it("the setup budget refuses the 11th POST before any lookup, whatever the method", async () => {

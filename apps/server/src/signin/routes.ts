@@ -156,6 +156,11 @@ export interface SignInBroker {
   startAdminSetup(reply: FastifyReply, providerId: string, setupId: string, go: (location: string) => FastifyReply): Promise<boolean>;
   /** The account of `(provider, subject)`, made with its first workspace when new, inside the caller's transaction. */
   findOrCreateAccountIn(tx: Queryable, providerId: string, identity: UpstreamIdentity, ip: string): Promise<string>;
+  /**
+   * The account `(provider, subject)` already belongs to, or undefined, under the same identity lock as
+   * `findOrCreateAccountIn` (held to the end of `tx`): a later `findOrCreateAccountIn` in `tx` gives the same answer.
+   */
+  identityAccountIn(tx: Queryable, providerId: string, subject: string): Promise<string | undefined>;
   /** The same, returning to the admin page's sign-in. */
   startAdmin(reply: FastifyReply, providerId: string): Promise<boolean>;
 }
@@ -365,9 +370,16 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     return d.db.tx((tx) => findOrCreateAccountIn(tx, d, providerId, identity, ip));
   }
 
+  const lockIdentity = (tx: Queryable, providerId: string, subject: string) => tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", [`identity:${providerId}:${subject}`]);
+
+  async function identityAccountIn(tx: Queryable, providerId: string, subject: string): Promise<string | undefined> {
+    await lockIdentity(tx, providerId, subject);
+    return (await tx.query<{ user_id: string }>("SELECT user_id FROM identities WHERE provider = $1 AND subject = $2", [providerId, subject])).rows[0]?.user_id;
+  }
+
   async function findOrCreateAccountIn(tx: Queryable, d: Deps, providerId: string, identity: UpstreamIdentity, ip: string): Promise<string> {
     // Serializes two first sign-ins of the same person, so they cannot create two accounts.
-    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", [`identity:${providerId}:${identity.subject}`]);
+    await lockIdentity(tx, providerId, identity.subject);
     const existing = (await tx.query<{ user_id: string; disabled: boolean }>("SELECT i.user_id, u.disabled_at IS NOT NULL AS disabled FROM identities i JOIN users u ON u.id = i.user_id WHERE i.provider = $1 AND i.subject = $2", [providerId, identity.subject])).rows[0];
     if (existing?.disabled) throw new AccountDisabled();
     if (existing) {
@@ -487,6 +499,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: Deps, hooks: Si
     startAdminSetup: (reply, providerId, setupId, go) => startPageSignIn(reply, providerId, ADMIN_SETUP_CLIENT, { setupId }, go),
     startAdmin: (reply, providerId) => startPageSignIn(reply, providerId, ADMIN_CLIENT, {}),
     findOrCreateAccountIn: (tx, providerId, identity, ip) => findOrCreateAccountIn(tx, deps, providerId, identity, ip),
+    identityAccountIn,
   };
 
   /** A sign-in for a server page, marked with that page's client ID and the link it returns to. */

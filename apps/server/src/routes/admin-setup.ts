@@ -142,7 +142,7 @@ ${field("token", "Personal access token", "password", "off", undefined, "From no
     if (method === "token") {
       const principal = await personalTokenPrincipal(deps.authenticator, db, (one("token") ?? "").trim());
       if (principal === null) return refused(reply);
-      const result = await bootstrapAdmin(db, { setupId, via: "setup-code", create: async () => principal.id });
+      const result = await bootstrapAdmin(db, { setupId, via: "setup-code", existing: async () => principal.id, create: async () => principal.id });
       return result.ok ? granted(reply, false) : refused(reply);
     }
 
@@ -199,7 +199,7 @@ ${field("token", "Personal access token", "password", "off", undefined, "From no
       if (broker === undefined) return refused(reply);
       const signIn = broker;
       try {
-        const result = await bootstrapAdmin(db, { setupId: input.setupId, via: "setup-code", create: (tx) => signIn.findOrCreateAccountIn(tx, input.providerId, input.identity, input.ip) });
+        const result = await bootstrapAdmin(db, { setupId: input.setupId, via: "setup-code", existing: (tx) => signIn.identityAccountIn(tx, input.providerId, input.identity.subject), create: (tx) => signIn.findOrCreateAccountIn(tx, input.providerId, input.identity, input.ip) });
         return result.ok ? granted(reply, false) : refused(reply);
       } catch (error) {
         if (error instanceof AccountDisabled) return html(reply, 403, "This account is disabled", "<p>This account is disabled on this server, so it cannot become the admin.</p>");
