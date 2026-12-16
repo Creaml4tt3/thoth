@@ -1,4 +1,4 @@
-# ADR-0067: Tasks across pages: a tasks index, hash-bound line edits inside the page session, and `list_tasks`
+# ADR-0068: Tasks across pages: a tasks index, hash-bound line edits inside the page session, and `list_tasks`
 
 - **Status:** Proposed. The owner approved the feature and its calls on 2026-12-13 (repeating tasks are not ticked from
   the list) and 2026-12-16 (a repeating task's date can be changed from the list; the Thai word is งาน); the rest are

@@ -549,7 +549,7 @@ export function DatePicker(props: { value: string | null; today: string; onPick(
 **Files:**
 - Create:
   - `docs/user/tasks.md` and `docs/user/tasks.th.md`: what counts, dates (the forms read; `📅` is written; Obsidian Tasks in Dataview mode won't read a new date), ticking, repeating tasks, and agents;
-  - `docs/adr/0067-tasks-across-pages.md`. 0066 is the Board Sky (PR #161). It covers the tasks index, the line-edit rules (hash-bound span splice, inside the page session) and `list_tasks`.
+  - `docs/adr/0068-tasks-across-pages.md` (0067 is password sign-in, PR #165). 0066 is the Board Sky (PR #161). It covers the tasks index, the line-edit rules (hash-bound span splice, inside the page session) and `list_tasks`.
 - Modify:
   - `docs/user/terminal.md` and `.th.md`: a `thoth tasks …` row;
   - `docs/user/agents.md` and `.th.md`: a `list_tasks` row;
@@ -557,7 +557,7 @@ export function DatePicker(props: { value: string | null; today: string; onPick(
   - `CHANGELOG.md` and `CHANGELOG.th.md` under `[Unreleased]` → Added: one line each.
 - [ ] **Step 1: Write the docs.** Plain, short English; mark Thai lines `REVIEW` where the file's convention does.
 - [ ] **Step 2: Check.** Run `pnpm -s typecheck` and `./node_modules/.bin/vitest run scripts` (the release-notes test reads the CHANGELOG). Expect PASS.
-- [ ] **Step 3: Commit.** `docs(tasks): user guide, ADR-0067, CLI and agents rows, changelog`.
+- [ ] **Step 3: Commit.** `docs(tasks): user guide, ADR-0068, CLI and agents rows, changelog`.
 
 ---
 
