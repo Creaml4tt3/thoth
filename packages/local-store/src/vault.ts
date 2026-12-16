@@ -173,6 +173,8 @@ export interface GraphPage {
   title: string;
   tags: string[];
   excerpt: string;
+  /** The file's modified time as last indexed (`pages.mtime_ms`). */
+  modifiedMs: number;
 }
 
 /** A resolved link between two pages, by vault path; no self links, each pair once. */
@@ -993,7 +995,7 @@ export class Vault {
     const bodies = new Map<string, string>();
     for (const b of await this.sql.all<{ page_id: string; body: string | null }>("SELECT page_id, substr(body, 1, 2000) AS body FROM search_content"))
       bodies.set(b.page_id, b.body ?? "");
-    const rows = (await this.sql.all<{ id: string; path: string; title: string }>("SELECT id, path, title FROM pages ORDER BY path")).map((r) => ({
+    const rows = (await this.sql.all<{ id: string; path: string; title: string; mtime_ms: number }>("SELECT id, path, title, mtime_ms FROM pages ORDER BY path")).map((r) => ({
       ...r,
       body: bodies.get(r.id) ?? null,
     }));
@@ -1010,7 +1012,7 @@ export class Vault {
       const rest = (r.body ?? "").slice(head);
       const nl = rest.indexOf("\n");
       const excerpt = (nl === -1 ? "" : rest.slice(nl + 1)).split("\n").map((l) => l.trim()).find((l) => l && l !== r.title) ?? "";
-      return { id: r.id, path: r.path, title: r.title, tags: tags.get(r.id) ?? [], excerpt: Array.from(excerpt).slice(0, 140).join("") };
+      return { id: r.id, path: r.path, title: r.title, tags: tags.get(r.id) ?? [], excerpt: Array.from(excerpt).slice(0, 140).join(""), modifiedMs: r.mtime_ms };
     });
     // The JOIN on pages keeps attachments out; `external = 0` and `resolved` drop web links and unresolved ones.
     const links = await this.sql.all<{ from: string; to: string }>(

@@ -1,6 +1,7 @@
 # ADR-0056: Board, sticky notes for pages and string for their links
 
-- **Status:** Proposed. The owner chose the direction on 2026-11-19 (a new view separate from Connections, an Overview
+- **Status:** Proposed. Amended by ADR-0066 (rules 2 and 6: the Overview is Thoth's Sky, on a canvas with a real DOM
+  layer). The owner chose the direction on 2026-11-19 (a new view separate from Connections, an Overview
   and the user's own boards, drawn string adds a real link, the sticky-note look, `.canvas` files); the rest are the
   Main Thread's calls in the design (`docs/superpowers/specs/2026-11-19-settings-select-board-design.md`, Part 3).
 - **Date:** 2026-11-20

@@ -417,8 +417,12 @@ test("reduced motion, reduced transparency, more contrast and forced colours: th
       await look("frame-card", ".shell");
       await view(page, 2).click();
       await expect(page.locator(".board")).toBeVisible();
-      if (mode === "forced-colors") expect(await page.locator(".board-note").first().evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("solid");
       await look("board", ".tab-panel:not([hidden])");
+      if (mode === "forced-colors") {
+        // The Sky is the default (ADR-0066); a note's edge is on the desk.
+        await page.getByRole("group", { name: enShared.board.sky.views }).getByRole("button", { name: enShared.board.sky.notes }).click();
+        expect(await page.locator(".board-note").first().evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("solid");
+      }
       await openSettings(page, "en", "set-backup");
       await look("settings", ".tab-panel:not([hidden])");
       await settingsTab(page, "set-import").click();

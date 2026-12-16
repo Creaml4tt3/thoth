@@ -76,6 +76,7 @@ const theme = (page: Page, dark: boolean) => page.evaluate((night) => document.d
 
 async function openOverview(page: Page) {
   await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Board", exact: true }).click();
+  await page.getByRole("group", { name: "Overview view" }).getByRole("button", { name: "Notes" }).click(); // the desk (the Sky is the default)
   const overview = page.getByRole("application", { name: "Overview" });
   await expect(page.getByRole("button", { name: "Memories", exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Zoom to fit" }).click();
@@ -122,7 +123,7 @@ test("memories on the Overview: cards, strings, badges, live save with Undo, Lin
 
   // Link, from the list view (the keyboard twin): the link goes into the memory's text, its frontmatter unchanged.
   const before = await readFile(join(vault, "Memory/garden.md"), "utf8");
-  await page.getByRole("button", { name: "List view" }).click();
+  await page.getByRole("group", { name: "Overview view" }).getByRole("button", { name: "List" }).click();
   await page.getByRole("button", { name: "Link Garden" }).click();
   await expect.poll(() => readFile(join(vault, "Memory/garden.md"), "utf8")).toContain("[[Garden]]");
   const after = await readFile(join(vault, "Memory/garden.md"), "utf8");

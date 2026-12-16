@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -49,6 +49,19 @@ describe("Vault.graph", () => {
       { from: "A.md", to: "B.md" },
       { from: "B.md", to: "A.md" },
     ]);
+  });
+
+  it("gives each page its file's modified time as indexed", async () => {
+    const older = new Date("2025-03-04T05:06:07.000Z");
+    const newer = new Date("2026-12-14T08:09:10.000Z");
+    await utimes(join(root, "A.md"), older, older);
+    await utimes(join(root, "B.md"), newer, newer);
+    await vault.close();
+    ({ vault } = await openNodeVault(root));
+    const byPath = Object.fromEntries((await vault.graph()).pages.map((p) => [p.path, p]));
+    expect(Math.abs(byPath["A.md"]!.modifiedMs - older.getTime())).toBeLessThan(1);
+    expect(Math.abs(byPath["B.md"]!.modifiedMs - newer.getTime())).toBeLessThan(1);
+    expect(Object.values(byPath).every((p) => typeof p.modifiedMs === "number" && Number.isFinite(p.modifiedMs))).toBe(true);
   });
 });
 

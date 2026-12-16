@@ -1,7 +1,11 @@
 /**
  * A Board tab (ADR-0056): the Overview of every page (`path` undefined) or one `.canvas` board, with a small header
- * (board switcher, New board, Add note on a board, tag and folder filters on the Overview) in the BoardView's top bar.
+ * (board switcher, New board, Add note on a board, date, tag and folder filters on the Overview) in the view's top bar.
  *
+ * - The Overview has three views (ADR-0066), chosen per Space for the session: Sky (the default, SkyView: each page a
+ *   star around the Moon, nearer the more recently edited), Notes (the desk BoardView) and List (BoardView's List
+ *   view). The filters apply to all three. The desk is laid out only once Notes or List shows: the Sky places its
+ *   memories from its own layout. Each view has its own bar, so the switch's button gets focus again after a switch.
  * - Data: `vault.graph()` and the folder colours, read again whenever the index revision changes; a board's file too,
  *   while no save is pending (another app may have changed it). A board that is gone or cannot be read says so and is
  *   never written.
@@ -32,6 +36,8 @@ import { linkMention } from "@thoth/app-ui/connections/mentions.ts";
 import { requestCaretUnder } from "@thoth/app-ui/editor/caret-request.ts";
 import { linkText } from "../editor/PrivateConnections.tsx";
 import { BoardView, cancelPresses, NotePicker, NOTE_H, NOTE_W, type BoardActions } from "@thoth/app-ui/board/BoardView.tsx";
+import { SkyView, useToday } from "@thoth/app-ui/board/SkyView.tsx";
+import { skyFilter, type SkyDate } from "@thoth/app-ui/board/sky-model.ts";
 import { applyChanges, CanvasError, newNodeId, pinnedPaths, type BoardChange, type CanvasFile, type CanvasNode } from "@thoth/app-ui/board/canvas.ts";
 import { createHistory, type HistoryEntry } from "@thoth/app-ui/board/history.ts";
 import { layoutOverviewAsync, placeNear } from "@thoth/app-ui/board/layout.ts";
@@ -67,6 +73,10 @@ const overviewCache = new Map<string, { key: string; positions: Map<string, Poin
 const memoryPlaces = new Map<string, Map<string, Point>>();
 /** The Memories toggle, per Private Space for the session (on by default). */
 const memoriesShown = new Map<string, boolean>();
+type OverviewView = "sky" | "notes" | "list";
+/** The Overview's view, per Private Space for the session (the Sky by default). */
+const overviewView = new Map<string, OverviewView>();
+const DATES: SkyDate[] = ["any", "today", "week", "month", "year", "older"];
 
 const stem = (path: string) => stripExtension(basename(path));
 
@@ -192,6 +202,20 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     memoriesShown.set(connection.root, !showMemories);
     setShowMemories(!showMemories);
   };
+  const [view, setView] = useState<OverviewView>(() => overviewView.get(connection.root) ?? "sky");
+  const tabRoot = useRef<HTMLDivElement>(null);
+  /** The switch was pressed: its bar is the view's, so the new view's pressed button takes the focus back. */
+  const viewChosen = useRef(false);
+  const chooseView = (v: OverviewView) => {
+    overviewView.set(connection.root, v);
+    viewChosen.current = v !== view;
+    setView(v);
+  };
+  useEffect(() => {
+    if (!viewChosen.current) return;
+    viewChosen.current = false;
+    tabRoot.current?.querySelector<HTMLElement>('.board-views [aria-pressed="true"]')?.focus();
+  }, [view]);
   const [agent, setAgent] = useState<string | null>(null);
 
   // ---------------------------------------------------------------- live: memories agents save while it is open
@@ -451,12 +475,14 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
 
   // ---------------------------------------------------------------- the Overview's layout
   const [positions, setPositions] = useState<Map<string, Point> | null>(null);
-  useEffect(() => void (positions && setLaidOut(true)), [positions]);
+  // The Sky draws from its own layout: the memories need not wait for the desk's.
+  useEffect(() => void ((positions || (view === "sky" && graph)) && setLaidOut(true)), [positions, view, graph]);
   // The pages without the memory folder's: a memory saved or forgotten never lays the Overview out again.
   const pages = useMemo(() => (graph && memoryFolder !== null ? graph.pages.filter((p) => !inMemoryFolder(p.path, memoryFolder)) : null), [graph, memoryFolder]);
   const pagesKey = useMemo(() => (pages ? pages.map((p) => p.path).join("\n") : null), [pages]);
   useEffect(() => {
     if (path !== undefined || !graph || !pages || pagesKey === null) return;
+    if (view === "sky") return; // the Sky draws from its own layout, memories too
     const cached = overviewCache.get(connection.root);
     if (cached?.key === pagesKey) return setPositions(cached.positions);
     let current = true;
@@ -470,9 +496,12 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     return () => {
       current = false;
     };
-  }, [path, pagesKey, connection.root]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [path, pagesKey, connection.root, view === "sky"]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [tag, setTag] = useState("");
+  const [date, setDate] = useState<SkyDate>("any");
+  const today = useToday();
+  const dateOk = useMemo(() => skyFilter({ date, tag: "", folder: "" }, Date.now()), [date, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const [folder, setFolder] = useState("");
   const tags = useMemo(() => [...new Set(graph?.pages.flatMap((p) => p.tags) ?? [])].sort((a, b) => a.localeCompare(b)), [graph]);
   // Every folder that holds a page, at any depth (choosing one shows the pages below it too).
@@ -482,7 +511,9 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     return [...all].sort((a, b) => a.localeCompare(b));
   }, [graph]);
 
-  const filtered = (p: { path: string; tags: readonly string[] }) => (tag === "" || p.tags.includes(tag)) && (folder === "" || p.path === folder || p.path.startsWith(`${folder}/`));
+  // The date filter needs the page's time: memories (no `modifiedMs` here) pass it.
+  const filtered = (p: { path: string; tags: readonly string[]; modifiedMs?: number }) =>
+    (tag === "" || p.tags.includes(tag)) && (folder === "" || p.path === folder || p.path.startsWith(`${folder}/`)) && (p.modifiedMs === undefined || dateOk({ ...p, modifiedMs: p.modifiedMs }));
   const shown = useMemo(() => {
     if (!graph) return null;
     if (path === undefined) {
@@ -490,7 +521,9 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
       return overviewNotes({ pages: pages.filter(filtered), links: graph.links }, colors, positions);
     }
     return loaded.kind === "ready" ? boardNotes(graph, loaded.canvas, colors) : null;
-  }, [graph, pages, path, positions, tag, folder, colors, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [graph, pages, path, positions, tag, folder, dateOk, colors, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The Sky lays out every page and hides what the filters leave out, so a filter never moves a star.
+  const skyShown = useMemo(() => (pages && (tag || folder || date !== "any") ? new Set(pages.filter(filtered).map((p) => p.path)) : null), [pages, tag, folder, dateOk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Memories as the model wants them, and the pages they mention (matched off the UI thread in a big Space).
   const inputs = useMemo((): MemoryInput[] => {
@@ -524,8 +557,10 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
   }, [runner, graph, pages, inputs]);
 
   const layer = useMemo(() => {
-    if (path !== undefined || !graph || !positions || !inputs.length) return null;
+    if (path !== undefined || !graph || !inputs.length) return null;
     const all = memoryLayer(graph, inputs, mentions);
+    // The Sky places the marks itself; the desk's places wait for its layout (Notes or List).
+    if (!positions) return view === "sky" ? all : null;
     // Each memory gets a place once: near the pages it links or mentions, else by a memory of its topic area.
     let places = memoryPlaces.get(connection.root);
     if (!places) memoryPlaces.set(connection.root, (places = new Map()));
@@ -544,7 +579,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
       }
     }
     return { ...all, cards: all.cards.map((c) => ({ ...c, ...places.get(c.path)! })) };
-  }, [path, graph, positions, inputs, mentions, connection.root]);
+  }, [path, graph, positions, inputs, mentions, connection.root, view === "sky"]); // eslint-disable-line react-hooks/exhaustive-deps
   // Tag and folder filters apply to memories too; the agent filter dims the rest (BoardView).
   const memoryProps = useMemo(() => {
     if (!layer || !showMemories) return undefined;
@@ -691,6 +726,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
         <>
           <Select aria-label={t.filterTag} className={`board-chip${tag ? " is-on" : ""}`} filter={{ placeholder: t.searchTags, empty: t.noMatch }} value={tag} onChange={setTag} options={[{ value: "", label: t.allTags }, ...tags.map((x) => ({ value: x, label: `#${x}` }))]} />
           <Select aria-label={t.filterFolder} className={`board-chip${folder ? " is-on" : ""}`} filter={{ placeholder: t.searchFolders, empty: t.noMatch }} value={folder} onChange={setFolder} options={[{ value: "", label: t.allFolders }, ...folders.map((x) => ({ value: x, label: x }))]} />
+          <Select<SkyDate> aria-label={t.sky.filterDate} className={`board-chip${date !== "any" ? " is-on" : ""}`} value={date} onChange={setDate} options={DATES.map((d) => ({ value: d, label: t.sky.date[d] }))} />
           {memories.length > 0 && (
             <Button small className="board-chip board-memories-toggle" aria-pressed={showMemories} onClick={toggleMemories}>
               {showMemories && <Icon name="done" size={14} />}
@@ -710,8 +746,19 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
     </>
   );
 
+  // The Overview's view switch, where BoardView's List toggle is on a board.
+  const viewSwitch = path === undefined && (
+    <div className="board-views" role="group" aria-label={t.sky.views}>
+      {(["sky", "notes", "list"] as const).map((v) => (
+        <button key={v} type="button" className="btn btn-sm board-chip" aria-pressed={view === v} onClick={() => chooseView(v)}>
+          {t.sky[v]}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
-    <div className="board-tab">
+    <div ref={tabRoot} className="board-tab">
       {loaded.kind === "gone" && path !== undefined ? (
         <>
           <div className="board-bar">{bar}</div>
@@ -722,6 +769,20 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
           <div className="board-bar">{bar}</div>
           <p className="board-empty">{t.invalid}</p>
         </>
+      ) : path === undefined && view === "sky" ? (
+        <SkyView
+          label={label}
+          pages={pages ?? []}
+          links={graph?.links ?? []}
+          colors={colors}
+          shown={skyShown}
+          actions={actions}
+          memories={memoryProps}
+          keep={keep}
+          bar={bar}
+          viewSwitch={viewSwitch}
+          empty={pages && pages.length === 0 ? t.emptyOverview : skyShown && skyShown.size === 0 ? t.sky.emptyFiltered : undefined}
+        />
       ) : (
         <BoardView
           label={label}
@@ -733,6 +794,7 @@ export function BoardTab({ tabId, path }: { tabId: string; path?: string | undef
           bar={bar}
           empty={shown && shown.notes.length === 0 ? (path === undefined ? t.emptyOverview : t.empty) : undefined}
           keep={keep}
+          {...(path === undefined ? { list: view === "list", listToggle: viewSwitch } : {})}
         />
       )}
       {dialog === "new" && <NewBoardDialog onCreate={createBoard} onClose={() => setDialog(null)} />}
@@ -779,7 +841,7 @@ async function patchMemories(vault: Pick<import("@thoth/local-store").Vault, "pa
   for (const path of changed) {
     const page = await vault.pageByPath(path);
     // A memory is never drawn as a note, so it needs no excerpt.
-    if (page) pages.set(path, { id: page.id, path, title: page.title, tags: page.tags, excerpt: "" });
+    if (page) pages.set(path, { id: page.id, path, title: page.title, tags: page.tags, excerpt: "", modifiedMs: page.mtimeMs });
     else pages.delete(path);
   }
   const links = graph.links.filter((l) => !changed.has(l.from) && pages.has(l.to));

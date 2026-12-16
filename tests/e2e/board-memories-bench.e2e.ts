@@ -34,6 +34,7 @@ async function space(dir: string, memories: boolean) {
 async function firstOverview(page: Page, memories: boolean): Promise<number> {
   const start = Date.now();
   await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Board", exact: true }).click();
+  await page.getByRole("group", { name: "Overview view" }).getByRole("button", { name: "Notes" }).click(); // the desk (the Sky is the default)
   const overview = page.getByRole("application", { name: "Overview" });
   // Notes, or squares when it opens below 40 %.
   await expect(overview.locator(".board-note, .board-squares rect").first()).toBeAttached({ timeout: 120_000 });

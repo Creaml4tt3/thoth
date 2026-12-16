@@ -14,6 +14,8 @@ if (typeof document !== "undefined") {
   Range.prototype.getClientRects ??= rects;
   Element.prototype.getClientRects ??= rects;
   Element.prototype.scrollIntoView ??= () => undefined;
+  // jsdom has no 2D context and logs "not implemented" for each ask: answer null quietly, as a browser without one would.
+  HTMLCanvasElement.prototype.getContext = (() => null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
   Object.defineProperty(HTMLElement.prototype, "innerText", {
     configurable: true,
     get() {

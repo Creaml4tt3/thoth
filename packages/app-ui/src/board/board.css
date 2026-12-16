@@ -14,7 +14,7 @@
 .board-bar .select.board-switcher { min-width: 0; min-height: var(--thoth-control); margin-inline-start: calc(var(--thoth-space-2) * -1); padding: 0 var(--thoth-space-2); border: 0; background: transparent; font: var(--thoth-text-ui); font-weight: 600; color: var(--thoth-ink-primary); }
 .board-bar .select.board-switcher:hover:not(:disabled) { background: var(--thoth-bg-hover); }
 .board-bar .board-chip { min-width: 0; min-height: var(--thoth-control); padding: 0 var(--thoth-space-3); border: 0; border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-hover); color: var(--thoth-ink-primary); font: var(--thoth-text-chrome); }
-.board-bar .board-chip:hover:not(:disabled) { background: var(--thoth-bg-active); }
+.board-bar .board-chip:hover:not(:disabled, .is-on, [aria-pressed="true"]) { background: var(--thoth-bg-active); }
 .board-bar .board-chip.is-on, .board-bar .board-chip[aria-pressed="true"] { background: var(--thoth-accent-soft); color: var(--thoth-accent-ink); }
 .board-bar .select.board-chip .select-chevron { color: currentColor; }
 
@@ -30,7 +30,8 @@
 .board-paper:active { cursor: grabbing; }
 .board-hint { position: absolute; left: var(--thoth-space-6); right: calc(var(--thoth-space-16) * 3); bottom: calc(var(--thoth-space-2) + var(--thoth-space-3)); display: flex; gap: var(--thoth-space-2); align-items: center; min-width: 0; min-height: var(--thoth-control); font: var(--thoth-text-small); color: var(--thoth-ink-secondary); pointer-events: none; }
 .board-hint > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.board-hint > .board-status:empty { display: none; }
+/* Empty, the live region stays in the accessibility tree (display: none can leave its first message unspoken). */
+.board .board-hint > span.board-status:empty { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .board-zoom-group { position: absolute; right: calc(var(--thoth-space-2) + var(--thoth-space-3)); bottom: calc(var(--thoth-space-2) + var(--thoth-space-3)); display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); }
 .board-zoom-group .icon-btn { font: var(--thoth-text-ui); }
 .board-zoom { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -185,3 +186,68 @@
   .board-memory[data-fresh="fly"] { animation: none; }
   .board-memory[data-fading] { transition: none; }
 }
+
+/* Thoth's Sky (ADR-0066): the Overview's default view. The canvas draws; the buttons over it are for the keyboard and
+   screen readers (the stage takes every pointer press, so a click is never counted twice). */
+/* Full bleed in both themes: the sky runs to the panel's edges under one hairline below the bar, never an inset sheet.
+   The hairline is the bar's, so the stage has no border: its measured box is the canvas's, the buttons' and the pointer's. */
+.board-sky > .board-bar { border-bottom: 1px solid var(--thoth-border); }
+.board-sky-stage {
+  position: relative; flex: 1; min-height: 0; margin: 0; overflow: clip; touch-action: none; cursor: grab;
+  border-radius: 0 0 var(--thoth-radius-lg) var(--thoth-radius-lg); background: var(--thoth-bg);
+}
+.board-sky-stage[data-pointing] { cursor: pointer; }
+.board-sky-stage:active { cursor: grabbing; }
+.board-sky-stage:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
+.board-sky-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.board-sky-layer { position: absolute; inset: 0; pointer-events: none; }
+.board-sky-star { position: absolute; box-sizing: border-box; min-width: 24px; min-height: 24px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: none; }
+.board-sky-star:focus-visible { outline: 2px solid var(--thoth-moon); outline-offset: 2px; }
+/* The preview card: papyrus paper by day, the ink panel by night, Inter only. */
+.board-sky-card {
+  position: absolute; z-index: 1; box-sizing: border-box; width: max-content; max-width: 320px; padding: 14px 16px; pointer-events: none;
+  border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); color: var(--thoth-ink-primary); font: 400 13px / 1.45 var(--thoth-font-sans);
+}
+/* It eases in when it appears (not on each move to another star): only when motion is welcome. */
+@keyframes board-sky-card-in { from { opacity: 0; transform: translateY(3px); } }
+@media (prefers-reduced-motion: no-preference) { .board-sky-card { animation: board-sky-card-in 140ms var(--thoth-ease-out); } }
+.board-sky-card:is([data-fixed], [data-hover]) { pointer-events: auto; }
+.board-sky-card[data-hover] { cursor: default; }
+.board-sky-card h3 { margin: 0 0 6px; font: 600 15px / 1.3 var(--thoth-font-sans); overflow-wrap: anywhere; text-wrap: pretty; }
+.board-sky-card p { margin: 0; }
+.board-sky-where { display: flex; align-items: center; gap: 7px; margin-bottom: 6px !important; font-size: 12px; color: var(--thoth-ink-secondary); }
+.board-sky-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.board-sky-excerpt { color: var(--thoth-ink-secondary); margin-bottom: 8px !important; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.board-sky-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px !important; }
+.board-sky-tags span { padding: 1px 9px; border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-active); font-size: 12px; }
+.board-sky-meta { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--thoth-ink-secondary); }
+.board-sky-with { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--thoth-border); font-size: 12px; color: var(--thoth-ink-secondary); }
+.board-sky-linked { color: var(--thoth-ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-sky-hint { margin-top: 10px !important; font-size: 12px; color: var(--thoth-moon-ink); }
+.board-sky-open { margin-top: 10px; }
+.board-sky-mentions { margin: 8px 0 0; padding: 0; list-style: none; }
+/* Search: a combobox in the bar with its results under it. */
+.board-sky-search { position: relative; }
+/* Narrower as the window narrows, so the bar keeps to one row from 1440 px up; below that it wraps after the filters. */
+.board-sky-q { width: clamp(8rem, 100vw - 82rem, 14rem); min-height: var(--thoth-control); border-radius: var(--thoth-radius-pill); padding: 0 var(--thoth-space-3); font: var(--thoth-text-chrome); }
+.board-sky-results { position: absolute; z-index: 2; left: 0; top: calc(100% + 4px); min-width: 100%; width: max-content; max-width: 22rem; margin: 0; padding: 4px; list-style: none; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); font: var(--thoth-text-chrome); color: var(--thoth-ink-primary); }
+.board-sky-results[hidden] { display: none; }
+.board-sky-results li { display: flex; align-items: center; gap: 8px; min-height: var(--thoth-row); padding: 2px 8px; border-radius: var(--thoth-radius-sm); cursor: pointer; }
+.board-sky-results li[aria-selected="true"] { background: var(--thoth-bg-active); }
+.board-sky-results small { margin-inline-start: auto; padding-left: 12px; color: var(--thoth-ink-secondary); max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
+.board-sky-option { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-sky-none { position: absolute; left: 0; top: calc(100% + 4px); z-index: 2; margin: 0; padding: 6px 12px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-container); box-shadow: var(--thoth-shadow-pop); font: var(--thoth-text-small); color: var(--thoth-ink-secondary); white-space: nowrap; }
+/* The Sky's bar holds more than a board's: a little less room between and inside its chips. */
+.board-sky > .board-bar { column-gap: 6px; }
+.board-sky > .board-bar .board-chip { padding: 0 10px; }
+/* Whole sky / Stars / Scrolls and Sky / Notes / List are segmented controls: one pill, the chosen part filled. */
+.board-sky-levels, .board-views { display: inline-flex; flex: none; gap: 0; padding: 2px; border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-hover); }
+.board-bar :is(.board-sky-levels, .board-views) .board-chip:not([aria-pressed="true"]) { background: transparent; }
+.board-bar :is(.board-sky-levels, .board-views) .board-chip { min-height: calc(var(--thoth-control) - 4px); }
+.board-bar :is(.board-sky-levels, .board-views) .board-chip:hover:not([aria-pressed="true"]) { background: var(--thoth-bg-active); }
+.board-sky .board-hint > span:not(.board-status) { white-space: normal; }
+/* The Sky's line sits bottom-centre on a surface pill (readable over stars and scrolls, day and night). */
+.board-sky .board-hint { left: var(--thoth-space-6); right: var(--thoth-space-6); justify-content: center; }
+.board-sky .board-hint[data-place="start"] { justify-content: flex-start; }
+.board-sky .board-hint[data-place="end"] { justify-content: flex-end; }
+.board-sky .board-hint > span:not(.sr-only) { margin: 0; padding: 3px 12px; border: 1px solid var(--thoth-border-strong); border-radius: var(--thoth-radius-pill); background: var(--thoth-bg-container); background: color-mix(in srgb, var(--thoth-bg-container) 90%, transparent); box-shadow: 0 2px 8px -2px rgb(0 0 0 / 0.18); color: var(--thoth-ink-secondary); }

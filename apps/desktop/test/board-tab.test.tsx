@@ -45,7 +45,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-function setup(path?: string, options: { tabId?: string } = {}) {
+function setup(path?: string, options: { tabId?: string; root?: string } = {}) {
   const tabId = options.tabId ?? "t1";
   const refresh = vi.fn(async (changed?: readonly string[]) => {
     await vault.reconcile(changed ? { changed } : {});
@@ -59,7 +59,7 @@ function setup(path?: string, options: { tabId?: string } = {}) {
   const tabs = { open: vi.fn(), layout: { panes: [{ tabs: [{ id: tabId, target: path === undefined ? { kind: "board" } : { kind: "board", path } }] }] } };
   const openPage = vi.fn();
   const session = (revision: number) =>
-    ({ vault, connection: { root }, revision, refresh, flushAll, registerFlush, openPage, openFolder: vi.fn(), tabs }) as unknown as Session;
+    ({ vault, connection: { root: options.root ?? root }, revision, refresh, flushAll, registerFlush, openPage, openFolder: vi.fn(), tabs }) as unknown as Session;
   const ui = (revision: number, mounted = true) => (
     <SessionContext value={session(revision)}>{mounted && <BoardTab tabId={tabId} path={path} />}</SessionContext>
   );
@@ -90,6 +90,8 @@ async function until(check: () => Promise<boolean> | boolean) {
   throw new Error("never happened");
 }
 const note = (name: RegExp) => screen.getByRole("button", { name });
+/** The Overview opens in the Sky: the desk's notes are the Notes view's. */
+const notesView = () => fireEvent.click(screen.getByRole("button", { name: "Notes" }));
 const fake = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
@@ -107,6 +109,7 @@ describe("BoardTab", () => {
 
   it("one bar on top: the switcher as its title, New board, the Tag and Folder chips (filled while on), then List view", async () => {
     setup();
+    notesView();
     await waitFor(() => expect(note(/^Deep,/)).toBeTruthy());
     const bar = document.querySelector<HTMLElement>(".board-bar")!;
     expect(document.querySelectorAll(".board-bar")).toHaveLength(1);
@@ -121,7 +124,74 @@ describe("BoardTab", () => {
     // Its controls run in reading order: title first, List view last.
     const named = [...bar.querySelectorAll<HTMLElement>("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
     expect(named[0]).toBe("Board");
-    expect(named.at(-1)).toBe("List view");
+    expect(named.at(-1)).toBe("List");
+  });
+
+  it("the Overview opens in the Sky; the view chosen (Sky, Notes or List) is kept per Space for the session", async () => {
+    const { unmount, remount } = setup();
+    await waitFor(() => expect(note(/^Deep, 0 links, edited today$/)).toBeTruthy());
+    expect(screen.getByRole("application", { name: "Overview" }).classList.contains("board-sky-stage")).toBe(true);
+    const views = () => within(screen.getByRole("group", { name: "Overview view" }));
+    const pressed = () => views().getAllByRole("button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+    expect(pressed()).toEqual(["Sky"]);
+    fireEvent.click(views().getByRole("button", { name: "Notes" }));
+    await waitFor(() => expect(note(/^Deep, 0 links$/)).toBeTruthy());
+    expect(pressed()).toEqual(["Notes"]);
+    unmount();
+    remount();
+    await waitFor(() => expect(note(/^Deep, 0 links$/)).toBeTruthy());
+    expect(pressed()).toEqual(["Notes"]);
+    cleanup();
+    setup(undefined, { root: `${root}-another-space` });
+    expect(pressed()).toEqual(["Sky"]);
+  });
+
+  it("back from Notes, the Sky is where it was left: the same selection, its card shown", async () => {
+    setup();
+    await waitFor(() => expect(note(/^Deep, 0 links, edited today$/)).toBeTruthy());
+    fireEvent.click(note(/^Deep, 0 links, edited today$/));
+    expect(screen.getByRole("group", { name: "Deep" })).toBeTruthy();
+    const views = () => within(screen.getByRole("group", { name: "Overview view" }));
+    fireEvent.click(views().getByRole("button", { name: "Notes" }));
+    await waitFor(() => expect(note(/^Deep, 0 links$/)).toBeTruthy());
+    expect(screen.queryByRole("group", { name: "Deep" })).toBeNull();
+    fireEvent.click(views().getByRole("button", { name: "Sky" }));
+    await waitFor(() => expect(screen.getByRole("group", { name: "Deep" })).toBeTruthy());
+  });
+
+  it("switching views keeps keyboard focus on the switch, and only the view switch has a button named Sky", async () => {
+    setup();
+    await waitFor(() => expect(note(/^Deep, 0 links, edited today$/)).toBeTruthy());
+    expect(screen.getAllByRole("button", { name: "Sky" })).toHaveLength(1);
+    const button = (name: string) => within(screen.getByRole("group", { name: "Overview view" })).getByRole("button", { name });
+    for (const name of ["Notes", "List", "Sky"]) {
+      act(() => button(name === "Notes" ? "Sky" : name === "List" ? "Notes" : "List").focus());
+      fireEvent.click(button(name));
+      await waitFor(() => expect(document.activeElement).toBe(button(name)));
+      expect(button(name).getAttribute("aria-pressed")).toBe("true");
+    }
+  });
+
+  it("the List view lists every page and its links, as the Overview's List view did", async () => {
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: "List" }));
+    const list = await screen.findByRole("list", { name: "Overview" });
+    await waitFor(() => expect(within(list).getAllByRole("button", { name: /^[A-Z]/ }).filter((b) => b.classList.contains("board-list-open")).map((b) => b.textContent).sort()).toEqual(["A", "B", "C", "Deep"]));
+    expect(within(screen.getByRole("list", { name: "Links of B" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["A"]);
+    expect(screen.queryByRole("button", { name: "List view" })).toBeNull(); // the Overview's switch stands in for it
+  });
+
+  it("the Sky's date filter hides pages edited outside it, and says when nothing is left", async () => {
+    setup();
+    await waitFor(() => expect(note(/^Deep,/)).toBeTruthy());
+    chooseOption(screen.getByRole("combobox", { name: "Edited" }), "Older than a year");
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Deep,/ })).toBeNull());
+    expect(screen.getByText("No page matches the filters.")).toBeTruthy();
+    chooseOption(screen.getByRole("combobox", { name: "Edited" }), "Edited today");
+    await waitFor(() => expect(note(/^Deep,/)).toBeTruthy());
+    chooseOption(screen.getByRole("combobox", { name: "Folder" }), "Research");
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^A,/ })).toBeNull());
+    expect(note(/^Deep,/)).toBeTruthy();
   });
 
   it("New board creates <name>.canvas in the sidebar's selected folder and opens it", async () => {
@@ -143,6 +213,7 @@ describe("BoardTab", () => {
 
   it("the Overview shows every page, filters by tag and folder, and reads the graph again when the index changes", async () => {
     const { rerender } = setup();
+    notesView();
     await waitFor(() => expect(note(/^Deep,/)).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Add note" })).toBeNull();
     chooseOption(screen.getByRole("combobox", { name: "Folder" }), "Research");
@@ -158,6 +229,7 @@ describe("BoardTab", () => {
 
   it("the tag filter takes typing: part of a tag finds it, and Enter shows only its notes", async () => {
     const { rerender } = setup();
+    notesView();
     await waitFor(() => expect(note(/^Deep,/)).toBeTruthy());
     await put("New.md", "# New\n\n#idea\n");
     await vault.reconcile();

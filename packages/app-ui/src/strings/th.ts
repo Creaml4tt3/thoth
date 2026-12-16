@@ -1226,6 +1226,43 @@ export const th: Strings = {
     addNoteList: "หน้าที่ยังไม่อยู่บนบอร์ดนี้", // REVIEW
     deleteBoard: (trash) => `บอร์ดนี้จะย้ายไปที่${trash} หน้าบนบอร์ดยังอยู่ครบ คุณนำบอร์ดกลับมาจากที่นั่นได้`, // REVIEW
     alsoOnBoard: "สิ่งอื่นบนบอร์ดนี้", // REVIEW
+    sky: {
+      views: "มุมมองภาพรวม",
+      sky: "ท้องฟ้า",
+      notes: "โน้ต",
+      list: "รายการ",
+      instructions:
+        "แต่ละหน้าคือดาวหนึ่งดวง หน้าที่แก้ไขล่าสุดอยู่ใกล้ดวงจันทร์ และแต่ละโฟลเดอร์คือกลุ่มดาว กด Tab เพื่อไปที่ดาว ใช้ปุ่มลูกศรเลื่อนไปยังดาวดวงอื่น Space หรือคลิกเพื่อเลือก Enter หรือคลิกอีกครั้งเพื่อเปิด Cmd หรือ Ctrl+Enter เพื่อเปิดในแท็บใหม่ Escape เพื่อยกเลิกการเลือก กด / เพื่อค้นหา บวกและลบใช้ซูม 0 แสดงทั้งหมด มุมมองรายการแสดงทุกหน้า",
+      search: "ค้นหาหน้า",
+      searchPlaceholder: "ค้นหาหน้า (/)",
+      results: "หน้าที่พบ",
+      noMatch: "ไม่มีหน้าที่ตรงกัน",
+      levels: "ระดับการซูม",
+      level: { sky: "ทั้งท้องฟ้า", stars: "ดวงดาว", scrolls: "แผ่นศิลา" },
+      rings: { today: "วันนี้", week: "สัปดาห์ก่อน", month: "เดือนก่อน", quarter: "สามเดือนก่อน", year: "ปีก่อน", older: "เก่ากว่านั้น" },
+      phases: ["จันทร์ดับ", "ข้างขึ้นเสี้ยว", "ข้างขึ้นครึ่งดวง", "ข้างขึ้นค่อนดวง", "จันทร์เต็มดวง", "ข้างแรมค่อนดวง", "ข้างแรมครึ่งดวง", "ข้างแรมเสี้ยว"],
+      moonDay: (age, waxing) => (waxing ? `ขึ้น ${Math.floor(age) + 1} ค่ำ` : `แรม ${Math.min(15, Math.floor(age - 14.765) + 1)} ค่ำ`),
+      pages: (n) => `${count(n)} หน้า`,
+      links: (n) => `ลิงก์ ${count(n)} รายการ`,
+      top: "ระดับบนสุด",
+      ago: (unit, n) => (unit === "today" ? "วันนี้" : unit === "yesterday" ? "เมื่อวาน" : `${count(n)} ${unit === "days" ? "วัน" : unit === "months" ? "เดือน" : "ปี"}ก่อน`),
+      edited: (ago) => `แก้ไข ${ago}`,
+      starLabel: (title, excerpt, tags, links, ago) =>
+        [title, ...(excerpt ? [excerpt] : []), ...(tags.length ? [tags.map((t) => `#${t}`).join(" ")] : []), `ลิงก์ ${count(links)} รายการ`, `แก้ไข ${ago}`].join(", "),
+      linkedWith: "ลิงก์กับ",
+      andMore: (n) => `และอีก ${count(n)} รายการ`,
+      cardHint: "คลิกอีกครั้งหรือกด Enter เพื่อเปิด",
+      open: "เปิด",
+      folderHint: "คลิกเพื่อบินไปที่นั่น",
+      mostLinked: "ลิงก์มากที่สุด",
+      legend: "วันนี้อยู่ที่ดวงจันทร์ ดาวยิ่งอยู่ไกล ก็ยิ่งนานแล้วที่คุณไม่ได้แตะหน้านั้น",
+      capped: (buttons, inView) => `มี ${count(inView)} หน้าและความจำในมุมมองนี้ มีปุ่ม ${count(buttons)} รายการ เริ่มจากที่ลิงก์มากที่สุด ค้นหาหรือมุมมองรายการเข้าถึงได้ทุกหน้า`,
+      selected: (title) => `เลือก ${title} แล้ว กด Enter หรือคลิกอีกครั้งเพื่อเปิด`,
+      gone: (title) => `${title} ไม่อยู่แล้ว จึงไม่ได้เปิด`,
+      filterDate: "แก้ไขเมื่อ",
+      date: { any: "ทุกช่วงเวลา", today: "แก้ไขวันนี้", week: "สัปดาห์นี้", month: "เดือนนี้", year: "ปีนี้", older: "เก่ากว่าหนึ่งปี" },
+      emptyFiltered: "ไม่มีหน้าที่ตรงกับตัวกรอง",
+    },
     memory: {
       kind: { profile: "โปรไฟล์", preference: "ความชอบ", work: "งาน", people: "คน", reference: "อ้างอิง", note: "โน้ต" }, // REVIEW
       cardLabel: (kind, title, agent, days, stale, past) =>
