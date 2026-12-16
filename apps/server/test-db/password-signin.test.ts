@@ -316,8 +316,12 @@ describe("password sign-in (ADR-0067 rule 12)", () => {
         const before = await failed();
         const flows = await Promise.all(Array.from({ length: 20 }, () => startFlow(env)));
         // A different IP and username each: no admission counter is shared, so only the queue can refuse.
-        const posts = flows.map((flow, i) => signIn(env, flow, `burst-${i}`, GOOD, { remoteAddress: peer() }));
+        let refused = 0;
+        const posts = flows.map((flow, i) => signIn(env, flow, `burst-${i}`, GOOD, { remoteAddress: peer() }).then((r) => ((refused += r.status === 503 ? 1 : 0), r)));
         await waitForQueue(18);
+        // Both refusals answered before the gate opens: a late POST must not find room once the queue drains.
+        for (let i = 0; i < 500 && refused < 2; i++) await new Promise((r) => setTimeout(r, 10));
+        expect(refused).toBe(2);
         open();
         const results = await Promise.all(posts);
         const busy = results.flatMap((r, i) => (r.status === 503 && r.html.includes("The server is busy, try again in a minute") ? [flows[i]!] : []));
@@ -428,7 +432,10 @@ describe("password sign-in (ADR-0067 rule 12)", () => {
       const held = await holdRow(env, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [user.userId]);
       const pending = postForm(env, "/auth/password/change", { csrf: page.csrf, username: "yuri", current: GOOD, password: NEW, password2: NEW }, { cookie: page.cookie, remoteAddress: peer() });
       await waitForLockWaiters(env, 1);
-      await env.db.query("UPDATE password_credentials SET temp_expires_at = clock_timestamp() - interval '1 second' WHERE user_id = $1", [user.userId]);
+      // The change's transaction has started (it waits on the lock), so this expiry falls after its now(): only a fresh
+      // clock under the lock sees it (fails with now() in place of clock_timestamp()).
+      await env.db.query("UPDATE password_credentials SET temp_expires_at = clock_timestamp() WHERE user_id = $1", [user.userId]);
+      await new Promise((r) => setTimeout(r, 20));
       await held.release();
       const res = await pending;
       expect([res.status, res.html.includes(WRONG)]).toEqual([400, true]);
@@ -446,12 +453,16 @@ describe("password sign-in (ADR-0067 rule 12)", () => {
       expect(over.statusCode).toBe(413);
     });
 
-    it("a body past the server's 1 MiB default is 413 too, on every password POST, and the route never runs (review M1)", async () => {
-      const huge = `x=${"a".repeat(1_100_000)}`;
+    it("16 KiB + 1 without an Origin, and past the server's 1 MiB default: 413 on every password POST, before the route runs (review M1)", async () => {
+      // Without an Origin the route itself would answer 403: only the route's own body limit can make these 413.
+      const cases = [{ payload: `x=${"a".repeat(16_383)}`, headers: {} }, { payload: `x=${"a".repeat(1_100_000)}`, headers: { origin: ORIGIN } }];
+      expect(cases[0]!.payload.length).toBe(16_385);
       for (const url of ["/auth/password", "/auth/password/change-step", "/auth/password/change"]) {
-        const res = await env.server.app.inject({ method: "POST", url, headers: { host: HOST, origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" }, payload: huge, remoteAddress: peer() });
-        expect([url, res.statusCode]).toEqual([url, 413]);
-        expect(res.body).toContain("too large");
+        for (const { payload, headers } of cases) {
+          const res = await env.server.app.inject({ method: "POST", url, headers: { host: HOST, ...headers, "content-type": "application/x-www-form-urlencoded" }, payload, remoteAddress: peer() });
+          expect([url, payload.length, res.statusCode]).toEqual([url, payload.length, 413]);
+          expect(res.body).toContain("too large");
+        }
       }
     });
   });
