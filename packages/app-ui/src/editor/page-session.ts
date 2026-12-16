@@ -100,7 +100,12 @@ export interface PageState {
   changed: { by: string | null } | null;
   /** When the page was made and last changed, for the line under its title. */
   dates: PageDates;
+  /** A write from outside the editor (a restore, a task's tick) runs: every editor stays read-only until it ends. */
+  writing: boolean;
 }
+
+/** Whether an editor of the page may be typed in now: what a joining pane or a new editor (a mode switch) gets. */
+export const canType = (state: PageState): boolean => state.editable && state.conflict === null && !state.writing;
 
 export interface RestoreOptions {
   /**
@@ -176,7 +181,7 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 export function createPageSession(deps: PageSessionDeps): PageSession {
   const { store, editor } = deps;
   const serverChecked = store.kind === "workspace";
-  let state: PageState = { phase: "loading", editable: true, save: "idle", conflict: null, error: null, conflictCopy: null, changed: null, dates: {} };
+  let state: PageState = { phase: "loading", editable: true, save: "idle", conflict: null, error: null, conflictCopy: null, changed: null, dates: {}, writing: false };
   const listeners = new Set<() => void>();
   /** The last content this page read from or wrote to disk. */
   let base: DiskVersion | null = null;
@@ -378,6 +383,7 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
       if (disposed || !base || state.phase !== "ready" || !state.editable || state.conflict) return "error";
       // Read-only (in every pane: the bridge reaches them all) from the last check until the new text is loaded, so
       // nothing typed meanwhile is replaced by `editor.load`. Opened again however this ends.
+      set({ writing: true });
       editor.setEditable(false);
       try {
         // Typing that came after the flush is not part of what the page is about to replace.
@@ -390,7 +396,15 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
           if (!disk || disk.hash !== base.hash) return "conflict";
         }
         const hash = await store.write(source, base.hash, by);
+        const typed = editor.markdown();
         base = { source, hash };
+        // Typing that still reached an editor while it wrote is kept as a conflict, never loaded over.
+        if (typed !== null && typed !== replaced) {
+          set({ writing: false });
+          await enterConflict(typed, { source, hash, editable: true });
+          deps.onWritten();
+          return { replaced };
+        }
         editor.load(source);
         set({ save: "saved", error: null, dates: { ...state.dates, updated: deps.now().getTime(), updatedBy: null, updatedByMe: true } });
         deps.onWritten();
@@ -400,6 +414,7 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
         set({ error: message(error) });
         return "error";
       } finally {
+        set({ writing: false });
         if (!disposed && !state.conflict) editor.setEditable(state.editable);
       }
     });
@@ -412,15 +427,21 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
       // Not shown (missing, failed, gone): nothing here to keep in step, the write checks the file itself.
       if (disposed || !base || state.phase !== "ready") return write();
       if (state.conflict || state.save === "dirty" || hasLocalEdits()) return "unsaved";
-      // Read-only in every pane until the new text is loaded, so nothing typed meanwhile is replaced by `editor.load`.
+      // Read-only in every pane, joining ones and new editors too (`canType`), until the new text is loaded.
+      set({ writing: true });
       editor.setEditable(false);
       try {
         const result = await write();
         const disk = await readDisk().catch(() => null);
+        set({ writing: false });
+        const typed = editor.markdown();
         if (!disk) set({ phase: "missing", save: "idle" });
+        // Typing that still reached an editor meanwhile is kept as a conflict, never loaded over.
+        else if (typed !== null && typed !== base.source) await enterConflict(typed, disk);
         else if (disk.hash !== base.hash) adopt(disk);
         return result;
       } finally {
+        set({ writing: false });
         if (!disposed && !state.conflict) editor.setEditable(state.editable);
       }
     });

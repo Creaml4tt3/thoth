@@ -1,6 +1,6 @@
 // One page session per page per window (ADR-0030 rule 10): two editors on one page save once, with no conflict.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EditorBridge, PageStore } from "../src/editor/page-session.ts";
+import { canType, type EditorBridge, type PageStore } from "../src/editor/page-session.ts";
 import { createSessionPool, editPageOnDisk, poolFor, type SessionPool } from "../src/editor/session-pool.ts";
 
 class Conflict extends Error {}
@@ -326,5 +326,60 @@ describe("editOnDisk", () => {
     await mb.session.checkDisk();
     expect(mb.session.getState().conflict?.mine).toBe("# A\n- [ ] x\n\nwindow B\n");
     expect(b.text).toBe("# A\n- [ ] x\n\nwindow B\n");
+  });
+
+  /** A write that waits until `release()`, so a test can act while it is paused. */
+  const paused = (page: ReturnType<typeof memoryStore>, next: string) => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const begun = new Promise<void>((r) => (started = r));
+    const write = async () => {
+      started();
+      await gate;
+      page.change(next);
+      return "done" as const;
+    };
+    return { write, release, begun };
+  };
+
+  it("an editor that joins while a write is paused starts read-only, and is editable again after", async () => {
+    const { page, a } = await oneEditor();
+    const tick = paused(page, "# A\n- [x] x\n");
+    const edit = pool.editOnDisk(KEY, tick.write);
+    await tick.begun;
+    const b = fakeEditor();
+    pool.acquire(KEY, { store: page.store, editor: { current: b }, onWritten: () => undefined });
+    expect(b.editable).toBe(false);
+    expect(a.editable).toBe(false);
+    tick.release();
+    expect(await edit).toBe("done");
+    expect([a.editable, b.editable]).toEqual([true, true]);
+    expect(b.text).toBe("# A\n- [x] x\n");
+  });
+
+  it("typing that reaches the session while a write is paused is kept, as a conflict, never loaded over", async () => {
+    const { page, a, ma } = await oneEditor();
+    const tick = paused(page, "# A\n- [x] x\n");
+    const edit = pool.editOnDisk(KEY, tick.write);
+    await tick.begun;
+    // An editor that was editable anyway (a mode switch that turned it back on) is typed into.
+    a.text = "# A\n- [ ] x\n\ntyped\n";
+    ma.edited();
+    tick.release();
+    expect(await edit).toBe("done");
+    expect(a.text).toBe("# A\n- [ ] x\n\ntyped\n");
+    expect(ma.session.getState().conflict).toEqual({ mine: "# A\n- [ ] x\n\ntyped\n", disk: { source: "# A\n- [x] x\n", hash: expect.any(String) } });
+  });
+
+  it("the session says it may not be typed in while a write is paused", async () => {
+    const { page, ma } = await oneEditor();
+    const tick = paused(page, "# A\n- [x] x\n");
+    const edit = pool.editOnDisk(KEY, tick.write);
+    await tick.begun;
+    expect(canType(ma.session.getState())).toBe(false);
+    tick.release();
+    await edit;
+    expect(canType(ma.session.getState())).toBe(true);
   });
 });

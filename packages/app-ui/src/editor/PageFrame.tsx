@@ -14,7 +14,7 @@ import { EMPTY_SUGGESTER, type LinkSuggester } from "./link-suggest.ts";
 import { registerEditorActions } from "../keyboard/editor-actions.ts";
 import { usePageSession } from "./usePageSession.ts";
 import { usePageHost } from "./host.ts";
-import type { PageDates, PageStore, SaveStatus } from "./page-session.ts";
+import { canType, type PageDates, type PageStore, type SaveStatus } from "./page-session.ts";
 import type { EditorStrings } from "../strings/en.ts";
 import { EDITOR_MODES, pageEditorMode, rememberPageEditorMode, type EditorMode } from "./mode.ts";
 import { loadPlainEditor, plainEditorNow } from "./plain/load.ts";
@@ -403,7 +403,7 @@ function PageFrameReady(props: PageFrameProps) {
     carried.current = null;
     if (from === null || !handle.current) return;
     handle.current.load(from.text);
-    handle.current.setEditable(state.editable && !state.conflict);
+    handle.current.setEditable(canType(session?.getState() ?? state));
     handle.current.restore(from.caret, false);
     handle.current.focus();
     // Only a mode change carries text; `state` is read at that moment.

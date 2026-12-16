@@ -7,6 +7,8 @@ import { localDay } from "@thoth/app-ui/timeline/timeline.ts";
 import { caretAtEnd, cleanup, editorBox, openApp, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { tempDirs } from "./support/node-platform.ts";
 import { seed } from "./support/fixtures.ts";
+import { Vault } from "@thoth/local-store";
+import { EditorView } from "@codemirror/view";
 
 const dirs = tempDirs();
 let root: string;
@@ -127,6 +129,39 @@ describe("refused edits", () => {
     await app.user.click(within(view).getByRole("button", { name: "Open page" }));
     // The Tasks pane shows the page now, as the other pane does.
     await waitFor(() => expect(screen.getAllByRole("tab", { selected: true }).map((t) => t.textContent)).toEqual([expect.stringContaining("Plan"), expect.stringContaining("Plan")]));
+  });
+
+  it("a mode switch while a tick is writing gives a read-only editor until the ticked version is loaded", async () => {
+    await seed(root, { "Plan.md": PLAN });
+    const app = await openApp(root);
+    await app.user.click(within(await screen.findByRole("tree")).getByRole("treeitem", { name: "Plan" }));
+    await editorBox();
+    await openTasks(app);
+    fireEvent.contextMenu(screen.getAllByRole("tab", { name: "Tasks" })[0]!, { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Split right" }));
+    await waitFor(async () => expect((await editorBox()).textContent).toContain("First"));
+    // The tick's write waits until released.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let writing!: () => void;
+    const begun = new Promise<void>((r) => (writing = r));
+    const original = Vault.prototype.writeFileAtomic;
+    vi.spyOn(Vault.prototype, "writeFileAtomic").mockImplementation(async function (this: Vault, ...args: Parameters<Vault["writeFileAtomic"]>) {
+      writing();
+      await gate;
+      return original.apply(this, args);
+    });
+    const view = await screen.findByTestId("tasks");
+    row(view, "First").focus();
+    await app.user.keyboard(" ");
+    await begun;
+    await app.user.click(within(screen.getByRole("group", { name: "Editor mode" })).getByRole("button", { name: "Plain" }));
+    const content = await waitFor(() => document.querySelector<HTMLElement>(".cm-content") ?? Promise.reject(new Error("not Plain yet")));
+    expect(content.getAttribute("contenteditable")).toBe("false");
+    release();
+    await waitFor(async () => expect(await app.read("Plan.md")).toBe(PLAN.replace("- [ ] First", "- [x] First")));
+    await waitFor(() => expect(EditorView.findFromDOM(content)?.state.doc.toString()).toContain("- [x] First"));
+    await waitFor(() => expect(content.getAttribute("contenteditable")).toBe("true"));
   });
 
   it("a repeating task's checkbox does not tick: it says so and opens the page at the line; its date chip still opens the picker", async () => {

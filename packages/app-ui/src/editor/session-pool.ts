@@ -14,7 +14,7 @@
  * No React here; `usePageSession` holds a member per mounted editor.
  */
 import type { EditorBridge, PageSession, PageSessionDeps, PageStore } from "./page-session.ts";
-import { createPageSession } from "./page-session.ts";
+import { canType, createPageSession } from "./page-session.ts";
 
 export const SYNC_MS = 150;
 
@@ -194,7 +194,7 @@ export function createSessionPool(options: PoolOptions): SessionPool {
       const state = entry.session.getState();
       if (state.phase === "ready" && text !== null) {
         opts.editor.current?.load(text);
-        opts.editor.current?.setEditable(state.editable && state.conflict === null);
+        opts.editor.current?.setEditable(canType(state));
       }
     }
     entry.members.push(member);
