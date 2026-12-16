@@ -1,16 +1,17 @@
+import type { Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DELETED_WORKSPACE_RESTORE_DAYS } from "@thoth/workspace-protocol";
 import { AdminError, createUser, createWorkspaceIn, makeAdmin, removeAdmin, revokeToken, setDisabled, storeToken } from "../admin.ts";
 import { ADMIN_HEADERS, backupPage, feedbackPage, limitsPage, maintenancePage, messagePage, notFoundPage, overviewPage, signInPage, signedInPage, tokensPage, usersPage, workspacesPage, type Errors, type Flash } from "../admin-page/html.ts";
 import { limitRows } from "../admin-page/limits.ts";
 import { generateToken } from "../auth.ts";
-import { backupStream } from "../backup.ts";
-import { ConfigError, isLoopbackHost, STORED_SETTINGS, type StoredSetting } from "../config.ts";
+import { BackupBusy, BackupError, startBackup } from "../backup.ts";
+import { ConfigError, STORED_SETTINGS, type StoredSetting } from "../config.ts";
 import { isPglite } from "../db.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../errors.ts";
 import { listFeedback } from "../feedback.ts";
-import { audit, bodyOf, headerOf, sameOrigin } from "../http.ts";
+import { adminTransportAllowed, audit, bodyOf, headerOf, httpsRequest, sameOrigin } from "../http.ts";
 import { deleteAccount, runMaintenance } from "../maintenance.ts";
 import { RESTORABLE_OR_LIVE } from "../quota.ts";
 import type { SignInBroker } from "../signin/routes.ts";
@@ -74,23 +75,14 @@ class FormError extends Error {
 export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages {
   const { db, config, settings } = deps;
   let broker: SignInBroker | undefined;
-  const httpsUrl = (config.signIn?.publicUrl ?? config.publicUrl)?.startsWith("https:") ?? false;
-  /**
-   * Secure on an https PUBLIC_URL, or behind a TLS proxy that says the browser used https: `x-forwarded-proto` is
-   * trusted only with TRUST_PROXY, like the client address (the last value is the one our proxy set).
-   */
-  const secureFor = (request: FastifyRequest) => httpsUrl || (config.trustProxy && headerOf(request, "x-forwarded-proto")?.split(",").at(-1)?.trim().toLowerCase() === "https");
+  const secureFor = (request: FastifyRequest) => httpsRequest(request, config);
   // `__Host-` needs Path=/; these cookies stay on /admin, so `__Secure-` is the strongest prefix they can have.
   const nameFor = (request: FastifyRequest, base: string) => (secureFor(request) ? `__Secure-${base}` : base);
   const cookieOf = (request: FastifyRequest, base: string, value: string, maxAge: number) =>
     `${nameFor(request, base)}=${value}; Max-Age=${maxAge}; Path=/admin; HttpOnly; SameSite=Strict${secureFor(request) ? "; Secure" : ""}`;
   const cookie = (request: FastifyRequest, value: string, maxAge: number) => cookieOf(request, "thoth_admin", value, maxAge);
   /** ADR-0065 rule 5: plain http only on loopback. Elsewhere, no admin cookie goes out without Secure. */
-  const cookiesAllowed = (request: FastifyRequest) => {
-    if (secureFor(request)) return true;
-    const host = headerOf(request, "host");
-    return host !== undefined && URL.canParse(`http://${host}`) && isLoopbackHost(new URL(`http://${host}`).hostname);
-  };
+  const cookiesAllowed = (request: FastifyRequest) => adminTransportAllowed(request, config);
   const needsHttps = (reply: FastifyReply) =>
     html(reply, 403, messagePage("The admin page needs HTTPS here", "Open it over HTTPS (set PUBLIC_URL to the https address, or TRUST_PROXY=true behind your TLS proxy), or from this machine at http://127.0.0.1."));
   /** Before a session: the sign-in form's CSRF value comes from this cookie (double submit), so a token form posted from elsewhere fails. */
@@ -521,13 +513,27 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
   change("/admin/backup", async (_request, reply, s) => {
     if (!isPglite(db)) return html(reply, 404, notFoundPage());
     if (!s.fresh) return see(reply, "/admin/backup");
-    await audit(db, { actorId: s.userId, action: "backup.downloaded", detail: { attachments: blobDir !== undefined } });
+    let file: Readable;
+    try {
+      file = await startBackup(db, blobDir, pkg.version);
+    } catch (error) {
+      if (!(error instanceof BackupError)) throw error;
+      const busy = error instanceof BackupBusy;
+      return html(reply, busy ? 409 : 500, messagePage(busy ? "A backup is already running" : "The backup could not be made", `${error.message[0]!.toUpperCase()}${error.message.slice(1)}.`));
+    }
+    // Audited once the snapshot exists: a refused backup is no download.
+    try {
+      await audit(db, { actorId: s.userId, action: "backup.downloaded", detail: { attachments: blobDir !== undefined } });
+    } catch (error) {
+      file.destroy();
+      throw error;
+    }
     const at = new Date().toISOString();
     for (const [name, value] of Object.entries(ADMIN_HEADERS)) reply.header(name, value);
     return reply
       .header("content-type", "application/gzip")
       .header("content-disposition", `attachment; filename="thoth-backup-${at.slice(0, 10)}-${at.slice(11, 19).replaceAll(":", "")}.tar.gz"`)
-      .send(backupStream(db, blobDir, pkg.version));
+      .send(file);
   });
 
   // Anything else under /admin is this page's 404 (the setup link's own addresses are more specific and win).

@@ -390,12 +390,15 @@ export function maintenancePage(signed: Signed, flash: Flash | null): string {
  */
 export function backupPage(signed: Signed, flash: Flash | null, input: { database: "postgres" | "pglite"; blobDir: string | undefined; signIn?: SignInChoices }): string {
   const docs = `Restoring is not done from this page: see <code>docs/deploy/self-host.md</code>, Backups.`;
-  const blobs = input.blobDir === undefined ? "" : `\ntar -C ${esc(input.blobDir)} -czf thoth-attachments.tar.gz .`;
+  // Single-quoted for the shell, whatever the folder's name holds.
+  const blobs = input.blobDir === undefined ? "" : `\ntar -C ${esc(`'${input.blobDir.replaceAll("'", `'\\''`)}'`)} -czf thoth-attachments.tar.gz .`;
   const body = input.database === "postgres"
-    ? `<p class="admin-lede">This server uses PostgreSQL. The server image has no <code>pg_dump</code>, so back it up from a machine with the PostgreSQL client tools, with the server's direct database URL${input.blobDir === undefined ? "" : ", and copy the attachments folder on the server's host"}:</p>
+    ? `<p class="admin-lede">This server uses PostgreSQL. The server image has no <code>pg_dump</code>, so back it up from outside the server.</p>
+<p><strong>With the published <code>compose.yaml</code>:</strong> use the recipe in the guide (<code>docs/deploy/self-host.md</code>, Backups). It runs <code>pg_dump</code> in the database's own container.</p>
+<p>Otherwise, from a machine with the PostgreSQL client tools and the server's direct database URL${input.blobDir === undefined ? "" : ", then copy the attachments folder on the server's host"}:</p>
 <pre><code>pg_dump --format=custom --file=thoth.dump "$DATABASE_URL"${blobs}</code></pre>
-<p>With the published <code>compose.yaml</code>, use the recipe in the guide. A managed database's own backups work too. ${docs}</p>`
-    : `<p class="admin-lede">Downloads the whole server as one file: the database and${input.blobDir === undefined ? "" : " every attachment"}. It holds every workspace's pages, so keep it as safe as the server. While the database part is written, changes on the server wait a few seconds. Each download is recorded in the audit log. ${docs}</p>
+<p>A managed database's own backups work too. ${docs}</p>`
+    : `<p class="admin-lede">Downloads the whole server as one file: the database and${input.blobDir === undefined ? "" : " every attachment"}. It holds every workspace's pages, so keep it as safe as the server. While the database part is written, changes on the server wait a few seconds. The server holds the database in memory until the download ends, so it needs free memory about the size of its data folder; one backup runs at a time. Each download is recorded in the audit log. ${docs}</p>
 ${input.signIn
   ? `<section aria-labelledby="reauth-title"><h2 id="reauth-title">Sign in again to download</h2>
 <p>Your admin session is more than 5 minutes old. Sign in again to download a backup${input.signIn.providers.length > 0 ? "; after signing in with a provider, open Backup again" : ""}.</p>

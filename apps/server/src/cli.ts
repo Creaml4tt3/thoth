@@ -24,10 +24,10 @@ import { parseArgs } from "node:util";
 import { BACKFILL_BATCH_DEFAULT, BACKFILL_BATCH_MAX, backfillPageKind, backfillPageTags } from "./backfill.ts";
 import { AdminError, addMember, createToken, createUser, createWorkspace, makeAdmin, removeAdmin, revokeToken } from "./admin.ts";
 import { ConfigError, loadConfig } from "./config.ts";
-import { open, unlink } from "node:fs/promises";
+import { access, link, open, unlink } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { resolve } from "node:path";
-import { backupStream, restoreBackup } from "./backup.ts";
+import { restoreBackup, startBackup } from "./backup.ts";
 import { createDatabase, isPglite, PGLITE_SCHEME, type PgliteDatabase } from "./db.ts";
 import pkg from "../package.json" with { type: "json" };
 import { ApiError } from "./errors.ts";
@@ -120,8 +120,10 @@ async function main(argv: string[]): Promise<number> {
     const from = values.from ?? fail("--from is required");
     const into = values.into ?? fail("--into is required");
     const blobsInto = values["blobs-into"];
-    const { attachments } = await restoreBackup(from, into, blobsInto);
-    console.log(`restored into ${into}${blobsInto === undefined ? "" : ` and ${attachments} attachment(s) into ${blobsInto}`}; start the server with DATABASE_URL=pglite://${resolve(into)}${blobsInto === undefined ? "" : ` and BLOB_DIR=${resolve(blobsInto)}`}`);
+    const { attachments, hasAttachments } = await restoreBackup(from, into, blobsInto);
+    if (blobsInto !== undefined && !hasAttachments) console.error(`warning: this backup holds no attachments (it was made without BLOB_STORE=fs, or by 0.17.0); nothing was written to ${blobsInto}`);
+    const blobs = hasAttachments ? blobsInto : undefined;
+    console.log(`restored into ${into}${blobs === undefined ? "" : ` and ${attachments} attachment(s) into ${blobs}`}; start the server with DATABASE_URL=pglite://${resolve(into)}${blobs === undefined ? "" : ` and BLOB_DIR=${resolve(blobs)}`}`);
     return 0;
   }
   const url = process.env.DATABASE_URL;
@@ -214,12 +216,17 @@ async function main(argv: string[]): Promise<number> {
       case "backup": {
         const out = values.out ?? fail("--out is required");
         if (!isPglite(db)) fail("backup is for a PGlite server; back up PostgreSQL with pg_dump (see docs/deploy/self-host.md)");
-        const handle = await open(out, "wx", 0o600).catch((error: NodeJS.ErrnoException) => (error.code === "EEXIST" ? fail(`${out} already exists; choose a new name`) : Promise.reject(error)));
+        const exists = (path: string) => access(path).then(() => true, () => false);
+        if (await exists(out)) fail(`${out} already exists; choose a new name`);
+        // Written under a temporary name and linked into place once whole and on disk: `out` never exists half written.
+        const partial = `${out}.partial`;
+        const handle = await open(partial, "wx", 0o600).catch((error: NodeJS.ErrnoException) => (error.code === "EEXIST" ? fail(`${partial} exists (an unfinished backup?); delete it or choose a new name`) : Promise.reject(error)));
         try {
-          await pipeline(backupStream(db as PgliteDatabase, config.blobStore === "fs" ? config.blobDir : undefined, pkg.version), handle.createWriteStream());
-        } catch (error) {
-          await unlink(out).catch(() => undefined); // never leave a backup that looks whole
-          throw error;
+          // `flush`: synced to disk before the stream closes the file.
+          await pipeline(await startBackup(db as PgliteDatabase, config.blobStore === "fs" ? config.blobDir : undefined, pkg.version), handle.createWriteStream({ flush: true }));
+          await link(partial, out).catch((error: NodeJS.ErrnoException) => (error.code === "EEXIST" ? fail(`${out} already exists; choose a new name`) : Promise.reject(error)));
+        } finally {
+          await unlink(partial).catch(() => undefined);
         }
         console.log(`wrote ${out}`);
         return 0;

@@ -591,6 +591,7 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     if (TEST_DB === "postgres") {
       // No pg_dump in the server image: the page shows the command, and there is nothing to download.
       expect(page.text).toContain("pg_dump");
+      expect(page.text).toMatch(/tar -C &#39;[^<]*&#39; -czf/); // BLOB_DIR quoted for the shell
       expect(page.text).not.toContain('action="/admin/backup"');
       expect((await b.post("/admin/backup")).status).toBe(404);
       expect(await downloads()).toBe(before);
@@ -610,6 +611,18 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     expect(tar.includes(Buffer.from("Backed-Up-Attachment-Bytes"))).toBe(true);
     expect(await downloads()).toBe(before + 2);
     expect(await lastAudit(env, "backup.downloaded")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { attachments: true } });
+    // A backup that cannot be whole (an attachment missing from BLOB_DIR) is refused before any byte is sent, and not audited.
+    const ghost = sha256Hex("never stored");
+    await env.db.query("INSERT INTO attachments (workspace_id, id, hash, size, mime_type, created_at) VALUES ($1, gen_random_uuid(), $2, 1, 'text/plain', now())", [ws, ghost]);
+    try {
+      const failed = await b.post("/admin/backup");
+      expect(failed.status).toBe(500);
+      expect(failed.headers.get("content-type")).toContain("text/html");
+      expect(failed.text).toContain("missing");
+      expect(await downloads()).toBe(before + 2);
+    } finally {
+      await env.db.query("DELETE FROM attachments WHERE hash = $1", [ghost]);
+    }
 
     // An admin session older than 5 minutes signs in again first: the page asks, and the POST gives no file.
     await env.db.query("UPDATE admin_sessions SET created_at = now() - interval '6 minutes' WHERE session_hash = $1", [sha256Hex(b.cookies.get(COOKIE)!)]);

@@ -1,7 +1,7 @@
 import { Transform } from "node:stream";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Principal } from "./auth.ts";
-import type { ServerConfig } from "./config.ts";
+import { isLoopbackHost, type ServerConfig } from "./config.ts";
 import type { Deps } from "./deps.ts";
 import { ApiError, type Reply } from "./errors.ts";
 import { runMutation, type MutationInfo } from "./idempotency.ts";
@@ -27,6 +27,22 @@ export function headerOf(request: FastifyRequest, name: string): string | undefi
  * A server page's form POST came from this origin (ADR-0065): `Origin` names this server, or (a browser that sends
  * `Origin: null`) its own Fetch Metadata says same-origin. A page on another site can set neither.
  */
+/**
+ * ADR-0065 rule 5, for the admin page and its setup link: the browser used https (an https PUBLIC_URL, or a TLS proxy
+ * that says so in `x-forwarded-proto`, trusted only with TRUST_PROXY: the last value is the one our proxy set).
+ */
+export function httpsRequest(request: FastifyRequest, config: Pick<ServerConfig, "signIn" | "publicUrl" | "trustProxy">): boolean {
+  if ((config.signIn?.publicUrl ?? config.publicUrl)?.startsWith("https:")) return true;
+  return config.trustProxy && headerOf(request, "x-forwarded-proto")?.split(",").at(-1)?.trim().toLowerCase() === "https";
+}
+
+/** ADR-0065 rule 5: https, or plain http to a loopback Host (this machine). Anything else gets "needs HTTPS". */
+export function adminTransportAllowed(request: FastifyRequest, config: Pick<ServerConfig, "signIn" | "publicUrl" | "trustProxy">): boolean {
+  if (httpsRequest(request, config)) return true;
+  const host = headerOf(request, "host");
+  return host !== undefined && URL.canParse(`http://${host}`) && isLoopbackHost(new URL(`http://${host}`).hostname);
+}
+
 export function sameOrigin(request: FastifyRequest, config: Pick<ServerConfig, "signIn" | "publicUrl">): boolean {
   const origin = headerOf(request, "origin");
   if (origin === undefined || origin === "null") return headerOf(request, "sec-fetch-site") === "same-origin";

@@ -86,6 +86,14 @@ describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
     const userId = (await cli(["create-user", "--name", "Backed Up"])).stdout.trim();
     // An attachment's bytes (BLOB_STORE=fs): the one file holds them next to the database.
     const blob = await new FsBlobStore(join(dir, "blobs")).put(new TextEncoder().encode("attached ไทย"));
+    // Only attachments the database names go into the file, so name it (the server is stopped: this process may open the folder).
+    const named = createDatabase(url);
+    try {
+      await named.query("INSERT INTO workspaces (id, name) VALUES ('wsp_backup', 'Backed up')");
+      await named.query("INSERT INTO attachments (workspace_id, id, hash, size, mime_type, created_at) VALUES ('wsp_backup', gen_random_uuid(), $1, $2, 'text/plain', now())", [blob.hash, blob.size]);
+    } finally {
+      await named.close();
+    }
     const out = join(dir, "backup.tar.gz");
     const made = await cli(["backup", "--out", out]);
     expect([made.code, made.stderr]).toEqual([0, ""]);
@@ -142,12 +150,16 @@ describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
     const old = join(dir, "old.tar.gz");
     const source = createDatabase(`pglite://${into}`) as PgliteDatabase;
     try {
-      await writeFile(old, gzipSync(new Uint8Array(await (await source.dump()).arrayBuffer())));
+      await writeFile(old, gzipSync(new Uint8Array(await (await source.dump()).data.arrayBuffer())));
     } finally {
       await source.close();
     }
     const fromOld = await cli(["restore", "--from", old, "--into", join(dir, "from-old")]);
     expect([fromOld.code, fromOld.stderr]).toEqual([0, ""]);
+    // --blobs-into for a file without attachments: restored, with a warning that the folder got nothing.
+    const warned = await cli(["restore", "--from", old, "--into", join(dir, "from-old-2"), "--blobs-into", join(dir, "from-old-blobs")]);
+    expect(warned.code).toBe(0);
+    expect(warned.stderr).toMatch(/no attachments/);
   });
 
   it("a lock from another container (the same PID 1 in its own namespace) holds while its heartbeat is fresh", async () => {

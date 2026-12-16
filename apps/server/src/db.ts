@@ -1,4 +1,4 @@
-import { linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { resolve } from "node:path";
@@ -207,30 +207,21 @@ async function openPglite(dir: string, loadDataDir?: Blob): Promise<PGlite> {
 }
 
 /**
- * ADR-0065 rule 17: a backup made by `dump()` into `dir`, which must be missing or empty, under the folder's lock (so
- * not while a server holds it). The migrations the backup has are the ones it gets; the server applies newer ones.
+ * ADR-0065 rule 17: locks the data folder `dir` will become, as a server opening it would, so a server starting on it
+ * meanwhile is refused, and so is this while one runs. Returns the release.
  */
-export async function restorePglite(dir: string, backup: Blob): Promise<void> {
+export function lockPgliteFolder(dir: string): () => void {
   mkdirSync(dir, { recursive: true });
-  // The same path and lock as opening it: a server starting on this folder meanwhile is refused, and so is this.
-  const target = realpathSync(resolve(dir));
-  const unlock = lockDataDir(target);
-  // Unpacked and checked in a staging folder next to it, then moved into place: a bad backup leaves no half folder.
-  const staging = `${target}.restoring`;
+  return lockDataDir(realpathSync(resolve(dir)));
+}
+
+/** Unpacks a backup made by `dump()` into `dir`, a folder that does not exist yet, and runs `check` on it before closing it. */
+export async function loadPglite<T>(dir: string, backup: Blob, check: (q: Queryable) => Promise<T>): Promise<T> {
+  const db = await openPglite(dir, backup);
   try {
-    if (readdirSync(target).length > 0) throw new Error(`${dir} is not empty; restore into a new or empty folder`);
-    rmSync(staging, { recursive: true, force: true });
-    const db = await openPglite(staging, backup);
-    try {
-      await db.query("SELECT count(*) FROM schema_migrations");
-    } finally {
-      await db.close();
-    }
-    rmSync(target, { recursive: true });
-    renameSync(staging, target);
+    return await check({ query: (async (text: string, values?: unknown[]) => resultOf(await db.query(text, values))) as Queryable["query"] });
   } finally {
-    rmSync(staging, { recursive: true, force: true });
-    unlock();
+    await db.close();
   }
 }
 
@@ -241,8 +232,12 @@ export interface PgliteDatabase extends Database {
   readonly kind: "pglite";
   /** NOTIFY on `channel` reaches `callback` after the sending transaction commits (the change hub, rule 15). */
   listen(channel: string, callback: (payload: string) => void): Promise<() => Promise<void>>;
-  /** The whole data folder as one tar (`dumpDataDir`, uncompressed: backup.ts gzips the file around it), taken between statements: writes wait meanwhile. */
-  dump(): Promise<Blob>;
+  /**
+   * The whole data folder as one tar (`dumpDataDir`, uncompressed: backup.ts gzips the file around it), taken between
+   * statements: writes wait meanwhile. `alongside` runs in the same turn of the queue, just before, so what it reads is
+   * exactly what the tar holds (backup.ts: the attachments the database names).
+   */
+  dump<T = undefined>(alongside?: (q: Queryable) => Promise<T>): Promise<{ data: Blob; alongside: T }>;
 }
 
 export const isPglite = (db: Database): db is PgliteDatabase => db.kind === "pglite";
@@ -331,7 +326,11 @@ function openPgliteInstance(dir: string, closing?: Promise<void>): PgliteDatabas
         }
       }),
     session: (fn) => serial(() => fn(raw)),
-    dump: () => serial(async () => (await ready).dumpDataDir("none")),
+    dump: <T>(alongside?: (q: Queryable) => Promise<T>) =>
+      serial(async () => {
+        const read = (await alongside?.(raw)) as T;
+        return { data: await (await ready).dumpDataDir("none"), alongside: read };
+      }),
     // Through the queue, so LISTEN never lands inside another request's open transaction.
     listen: (channel, callback) => serial(async () => (await ready).listen(channel, callback)),
     close: () => serial(async () => (await ready).close()).catch(() => undefined).finally(() => unlock()),

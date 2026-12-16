@@ -1,67 +1,127 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { mkdir, open, readdir, readFile, rename, rm, rmdir } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, rmdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip, gunzipSync } from "node:zlib";
-import { restorePglite, type PgliteDatabase } from "./db.ts";
+import { loadPglite, lockPgliteFolder, type PgliteDatabase, type Queryable } from "./db.ts";
 
 /**
  * ADR-0065 rule 17: the one backup file of a PGlite server, made the same way by the admin page and the CLI. A gzipped
  * tar of, in this order:
  *
- *   thoth-backup.json      what it holds: {"format":1,"server":"0.18.0","attachments":true}
+ *   thoth-backup.json      what it holds: {"format":1,"server":"0.18.0","attachments":true,"database":<bytes>,
+ *                          "blobs":<count>,"blobBytes":<bytes>}
  *   db.tar                 the PGlite data folder (`dumpDataDir`), uncompressed: the gzip around everything compresses it
- *   blobs/aa/bb/<sha256>   every attachment's bytes, with BLOB_STORE=fs
+ *   blobs/aa/bb/<sha256>   with BLOB_STORE=fs, every attachment the database names, and nothing else
  *
- * `restoreBackup` also reads the 0.17.0 file, which was the gzipped data folder alone.
+ * then the tar end marker and nothing after it. `restoreBackup` also reads the 0.17.0 file, the gzipped data folder alone.
  */
 export const MANIFEST = "thoth-backup.json";
 const FORMAT = 1;
 const BLOCK = 512;
-/** ustar's size field holds 11 octal digits. A data folder or one attachment (at most 1 GiB) stays far below. */
+/** ustar's size field holds 11 octal digits. One attachment (at most 1 GiB) stays far below. */
 const MAX_ENTRY = 8 ** 11 - 1;
+/** The manifest is a few dozen bytes; anything near this is not one. */
+const MAX_MANIFEST = 64 * 1024;
+/** Backup and restore hold the data folder in memory (PGlite dumps it to, and loads it from, one Blob). */
+const MAX_DATABASE = 4 * 1024 ** 3;
 const BLOB_PATH = /^blobs\/([0-9a-f]{2})\/([0-9a-f]{2})\/(\1\2[0-9a-f]{60})$/;
 
 interface Manifest {
   format: number;
   server: string;
   attachments: boolean;
+  database: number;
+  blobs: number;
+  blobBytes: number;
 }
 
-/** The backup as a gzip stream. With PGlite the dump holds the one connection while it runs, so writes wait (rule 17). */
-export function backupStream(db: PgliteDatabase, blobDir: string | undefined, server: string): Readable {
-  const gzip = createGzip();
-  // A failure mid-way destroys `gzip` with the error, so whoever reads it sees the error, not a short file.
-  pipeline(Readable.from(entries(db, blobDir, server)), gzip).catch(() => undefined);
-  return gzip;
+/** A backup that cannot be made now, or not whole; the message says why. */
+export class BackupError extends Error {}
+/** Another backup is being read. */
+export class BackupBusy extends BackupError {}
+
+/** The data folder is held in memory while a backup is read (see `startBackup`), so one at a time per process. */
+let running = false;
+
+/**
+ * Takes the snapshot, checks that every attachment it names is a regular file in `blobDir`, then resolves to the gzip
+ * stream of the file. Refused (`BackupError`) while another backup is being read, and when an attachment is missing: a
+ * file without it would look whole and restore to broken pages. With PGlite the dump holds the one connection while
+ * it runs, so writes wait (rule 17). The data folder stays in memory until the stream ends or is destroyed, so the
+ * caller reads it to the end or destroys it.
+ */
+export async function startBackup(db: PgliteDatabase, blobDir: string | undefined, server: string): Promise<Readable> {
+  if (running) throw new BackupBusy("a backup is already running; try again when it has finished");
+  running = true;
+  try {
+    const { data, alongside: hashes } = await db.dump(async (q: Queryable) =>
+      blobDir === undefined ? [] : (await q.query<{ hash: string }>("SELECT DISTINCT hash FROM attachments ORDER BY hash")).rows.map((r) => r.hash),
+    );
+    if (data.size > MAX_DATABASE) throw new BackupError(`the database (${data.size} bytes) is too large for one backup file; copy the stopped data folder instead`);
+    const blobs: StoredBlob[] = [];
+    for (const hash of hashes) blobs.push(await regularBlob(blobDir!, hash));
+    const manifest: Manifest = { format: FORMAT, server, attachments: blobDir !== undefined, database: data.size, blobs: blobs.length, blobBytes: blobs.reduce((sum, b) => sum + b.size, 0) };
+    const gzip = createGzip();
+    const done = () => (running = false);
+    gzip.once("end", done).once("close", done);
+    // A failure mid-way destroys `gzip` with the error, so whoever reads it sees the error, not a short file.
+    pipeline(Readable.from(entries(manifest, data, blobs)), gzip).catch(() => undefined);
+    return gzip;
+  } catch (error) {
+    running = false;
+    throw error;
+  }
 }
 
-async function* entries(db: PgliteDatabase, blobDir: string | undefined, server: string): AsyncGenerator<Uint8Array> {
-  const manifest = Buffer.from(JSON.stringify({ format: FORMAT, server, attachments: blobDir !== undefined } satisfies Manifest));
-  yield* entry(MANIFEST, manifest.length, [manifest]);
-  const dump = await db.dump();
-  yield* entry("db.tar", dump.size, dump.stream() as unknown as AsyncIterable<Uint8Array>);
-  // shortcut: a blob that maintenance releases between the dump and this copy (only a workspace purge does) is missing
-  // from the file; run backups and maintenance at different times. Upgrade: hold the blob lock if it ever matters.
-  if (blobDir !== undefined) {
-    for (const a of await names(blobDir)) {
-      for (const b of await names(join(blobDir, a))) {
-        for (const hash of await names(join(blobDir, a, b))) {
-          const name = `blobs/${a}/${b}/${hash}`;
-          if (!BLOB_PATH.test(name)) continue; // a temporary file of an upload in flight
-          let handle;
-          try {
-            handle = await open(join(blobDir, a, b, hash));
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-            throw error;
-          }
-          const { size } = await handle.stat();
-          yield* entry(name, size, handle.createReadStream());
-        }
-      }
+interface StoredBlob {
+  name: string;
+  path: string;
+  size: number;
+}
+
+/** The attachment `hash` in `blobDir`: through real folders to a regular file, never through a symlink. */
+async function regularBlob(blobDir: string, hash: string): Promise<StoredBlob> {
+  const [a, b] = [hash.slice(0, 2), hash.slice(2, 4)];
+  const missing = () => new BackupError(`the attachment ${hash} is missing from the attachments folder (BLOB_DIR), so the backup would be incomplete`);
+  for (const dir of [join(blobDir, a), join(blobDir, a, b)]) {
+    const s = await lstatOrNull(dir);
+    if (s === null) throw missing();
+    if (!s.isDirectory()) throw new BackupError(`${dir} is not a folder (a symlink?); the backup copies the attachments folder's own files only`);
+  }
+  const path = join(blobDir, a, b, hash);
+  const s = await lstatOrNull(path);
+  if (s === null) throw missing();
+  if (!s.isFile()) throw new BackupError(`${path} is not a regular file (a symlink?); the backup copies regular files only`);
+  return { name: `blobs/${a}/${b}/${hash}`, path, size: s.size };
+}
+
+async function lstatOrNull(path: string) {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function* entries(manifest: Manifest, data: Blob, blobs: StoredBlob[]): AsyncGenerator<Uint8Array> {
+  const json = Buffer.from(JSON.stringify(manifest));
+  yield* entry(MANIFEST, json.length, [json]);
+  yield* entry("db.tar", data.size, data.stream() as unknown as AsyncIterable<Uint8Array>);
+  for (const blob of blobs) {
+    // No symlink is followed, even one swapped in since the check. Gone meanwhile: a workspace purge released it.
+    const handle = await open(blob.path, constants.O_RDONLY | constants.O_NOFOLLOW).catch((error: NodeJS.ErrnoException) => {
+      throw error.code === "ENOENT" || error.code === "ELOOP" ? new BackupError(`the attachment ${blob.path} went away while the backup ran (maintenance?); make the backup again`) : error;
+    });
+    try {
+      const s = await handle.stat();
+      if (!s.isFile() || s.size !== blob.size) throw new BackupError(`the attachment ${blob.path} changed while the backup ran; make the backup again`);
+      yield* entry(blob.name, blob.size, handle.createReadStream({ autoClose: false }));
+    } finally {
+      await handle.close();
     }
   }
   yield new Uint8Array(2 * BLOCK);
@@ -69,19 +129,19 @@ async function* entries(db: PgliteDatabase, blobDir: string | undefined, server:
 
 /** One tar entry: header, exactly `size` bytes, padding to the block. */
 async function* entry(name: string, size: number, body: AsyncIterable<Uint8Array> | Iterable<Uint8Array>): AsyncGenerator<Uint8Array> {
-  if (size > MAX_ENTRY) throw new Error(`${name} is too large for the backup file`);
-  yield header(name, size);
+  if (size > MAX_ENTRY) throw new BackupError(`${name} is too large for the backup file`);
+  yield tarHeader(name, size);
   let sent = 0;
   for await (const chunk of body) {
     sent += chunk.length;
     if (sent > size) break;
     yield chunk;
   }
-  if (sent !== size) throw new Error(`${name} changed size while it was being backed up`);
+  if (sent !== size) throw new BackupError(`${name} changed size while it was being backed up`);
   if (size % BLOCK) yield new Uint8Array(BLOCK - (size % BLOCK));
 }
 
-function header(name: string, size: number): Buffer {
+export function tarHeader(name: string, size: number): Buffer {
   const h = Buffer.alloc(BLOCK);
   h.write(name, 0, 100, "utf8");
   h.write("0000600\0", 100);
@@ -98,23 +158,16 @@ function header(name: string, size: number): Buffer {
 /** The header's byte sum with its own checksum field counted as spaces. */
 const checksum = (h: Buffer) => h.reduce((sum, byte, i) => sum + (i >= 148 && i < 156 ? 32 : byte), 0);
 
-async function names(dir: string): Promise<string[]> {
-  try {
-    return (await readdir(dir)).sort();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
-}
-
 // ------------------------------------------------------------------ restore
 
 /**
  * Restores a backup into a new or empty data folder (`into`) and, when it holds attachments, a new or empty
- * attachments folder (`blobsInto`). Everything is unpacked aside and checked (the gzip end, each attachment's
- * SHA-256, the database opening) before it is moved in; a failure leaves both folders as they were.
+ * attachments folder (`blobsInto`). Everything is unpacked into staging folders made inside those two and checked (the
+ * file's whole structure and gzip end, each attachment's size and SHA-256, the database opening, every attachment the
+ * database names being there) before anything is moved in. A failure leaves both folders as they were. The folders
+ * themselves are never replaced, so they may be mount points.
  */
-export async function restoreBackup(from: string, into: string, blobsInto: string | undefined): Promise<{ attachments: number }> {
+export async function restoreBackup(from: string, into: string, blobsInto: string | undefined): Promise<{ attachments: number; hasAttachments: boolean }> {
   try {
     return await restore(from, into, blobsInto);
   } catch (error) {
@@ -125,7 +178,7 @@ export async function restoreBackup(from: string, into: string, blobsInto: strin
   }
 }
 
-async function restore(from: string, into: string, blobsInto: string | undefined): Promise<{ attachments: number }> {
+async function restore(from: string, into: string, blobsInto: string | undefined): Promise<{ attachments: number; hasAttachments: boolean }> {
   const gunzip = createGunzip();
   pipeline(createReadStream(from), gunzip).catch(() => undefined);
   const tar = reader(gunzip);
@@ -135,67 +188,138 @@ async function restore(from: string, into: string, blobsInto: string | undefined
       // 0.17.0: the gzipped data folder alone. PGlite reads it whole; check the gzip first for a clear message.
       const archive = await readFile(from);
       gunzipSync(archive);
-      await restorePglite(into, new Blob([archive]));
-      return { attachments: 0 };
+      await staged(resolve(into), undefined, async (dbStage) => {
+        await loadPglite(dbStage, new Blob([archive]), (q) => q.query("SELECT count(*) FROM schema_migrations"));
+      });
+      return { attachments: 0, hasAttachments: false };
     }
     const first = parseHeader(block)!;
-    const manifest = JSON.parse((await tar.take(first.size)).toString("utf8")) as Manifest;
+    if (first.size > MAX_MANIFEST) throw new Error(`${from} is not a Thoth backup (its manifest is ${first.size} bytes)`);
+    const manifest = manifestOf((await tar.take(first.size)).toString("utf8"), from);
     await tar.take(padding(first.size));
-    if (manifest.format !== FORMAT) throw new Error(`${from} is a backup format this server does not know (${String(manifest.format)}); restore it with a newer server`);
     if (manifest.attachments && blobsInto === undefined) throw new Error("this backup holds attachments: pass --blobs-into <folder> as well, a new or empty folder for them");
-    // Fail before unpacking anything; restorePglite checks `into` again under its lock.
-    await mustBeEmpty(into);
     const blobsTarget = manifest.attachments ? resolve(blobsInto!) : undefined;
-    if (blobsTarget !== undefined) await mustBeEmpty(blobsTarget);
-    const staging = blobsTarget === undefined ? undefined : `${blobsTarget}.restoring`;
-    try {
-      if (staging !== undefined) {
-        await rm(staging, { recursive: true, force: true });
-        await mkdir(staging, { recursive: true, mode: 0o700 });
-      }
-      let database: Buffer<ArrayBuffer> | undefined;
-      let attachments = 0;
+    let attachments = 0;
+    await staged(resolve(into), blobsTarget, async (dbStage, blobStage) => {
+      const db = parseHeader(await tar.take(BLOCK));
+      if (db?.name !== "db.tar") throw new Error(`${from} holds no database`);
+      if (db.size !== manifest.database || db.size > MAX_DATABASE) throw new Error(`${from} is damaged: its database is ${db.size} bytes, its manifest says ${manifest.database}`);
+      const parts: Uint8Array<ArrayBuffer>[] = [];
+      for await (const part of tar.chunks(db.size)) parts.push(new Uint8Array(part));
+      await tar.take(padding(db.size));
+      const written = new Set<string>();
+      let bytes = 0;
       for (let h = parseHeader(await tar.take(BLOCK)); h !== null; h = parseHeader(await tar.take(BLOCK))) {
         const blob = BLOB_PATH.exec(h.name);
-        if (h.name === "db.tar" && database === undefined) {
-          const parts: Buffer[] = [];
-          for await (const part of tar.chunks(h.size)) parts.push(part);
-          database = Buffer.concat(parts);
-        } else if (blob && staging !== undefined) {
-          await writeBlob(join(staging, blob[1]!, blob[2]!, blob[3]!), blob[3]!, tar.chunks(h.size));
-          attachments++;
-        } else {
-          throw new Error(`${from} holds something a Thoth backup does not (${h.name})`);
-        }
+        if (!blob || blobStage === undefined) throw new Error(`${from} holds something a Thoth backup does not (${h.name})`);
+        bytes += h.size;
+        if (written.size + 1 > manifest.blobs || bytes > manifest.blobBytes) throw new Error(`${from} is damaged: it holds more attachment data than its manifest says`);
+        await writeBlob(join(blobStage, blob[1]!, blob[2]!, blob[3]!), blob[3]!, h.size, tar.chunks(h.size));
+        written.add(blob[3]!);
         await tar.take(padding(h.size));
       }
-      await tar.drain(); // reading to the end checks the gzip trailer
-      if (database === undefined) throw new Error(`${from} holds no database`);
-      await restorePglite(into, new Blob([database]));
-      if (staging !== undefined) {
-        await rmdir(blobsTarget!).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== "ENOENT") throw error;
-        });
-        await rename(staging, blobsTarget!);
+      // The second zero block, then nothing but zeros to the gzip end (which reading to it checks too).
+      await tar.rest();
+      if (written.size !== manifest.blobs || bytes !== manifest.blobBytes) throw new Error(`${from} is not a complete backup: it holds ${written.size} of the ${manifest.blobs} attachment(s) its manifest names`);
+      const named = await loadPglite(dbStage, new Blob(parts), async (q) => {
+        await q.query("SELECT count(*) FROM schema_migrations");
+        return (await q.query<{ hash: string }>("SELECT DISTINCT hash FROM attachments")).rows.map((r) => r.hash);
+      });
+      if (blobStage !== undefined) {
+        const absent = named.filter((hash) => !written.has(hash));
+        if (absent.length > 0) throw new Error(`${from} is not a complete backup: ${absent.length} attachment(s) its database names are missing (the first: ${absent[0]})`);
       }
-      return { attachments };
-    } finally {
-      if (staging !== undefined) await rm(staging, { recursive: true, force: true });
-    }
+      attachments = written.size;
+    });
+    return { attachments, hasAttachments: manifest.attachments };
   } finally {
     gunzip.destroy();
   }
 }
 
-async function writeBlob(path: string, hash: string, body: AsyncIterable<Buffer>): Promise<void> {
+function manifestOf(json: string, from: string): Manifest {
+  let m: Partial<Manifest>;
+  try {
+    m = JSON.parse(json) as Partial<Manifest>;
+  } catch {
+    throw new Error(`${from} is not a Thoth backup (its manifest is not JSON)`);
+  }
+  if (m.format !== FORMAT) throw new Error(`${from} is a backup format this server does not know (${String(m.format)}); restore it with a newer server`);
+  const count = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
+  if (typeof m.server !== "string" || typeof m.attachments !== "boolean" || !count(m.database) || !count(m.blobs) || !count(m.blobBytes) || (!m.attachments && m.blobs !== 0)) {
+    throw new Error(`${from} is not a Thoth backup (its manifest is incomplete)`);
+  }
+  return m as Manifest;
+}
+
+/**
+ * Runs `fill` with staging folders made by this call (unique names) inside `into` and `blobsInto`, both new or empty,
+ * then moves what they hold into those folders. Under the data folder's lock, so a server starting on it meanwhile is
+ * refused. Whatever goes wrong, the staging folders go, and so do the targets if this call made them; nothing else is
+ * ever deleted.
+ */
+async function staged(into: string, blobsInto: string | undefined, fill: (dbStage: string, blobStage: string | undefined) => Promise<void>): Promise<void> {
+  const targets = blobsInto === undefined ? [into] : [into, blobsInto];
+  for (const target of targets) await mustBeEmpty(target);
+  const made: string[] = [];
+  for (const target of targets) if ((await lstatOrNull(target)) === null) made.push(target);
+  const unlock = lockPgliteFolder(into);
+  const work: string[] = [];
+  let ok = false;
+  try {
+    for (const target of targets) {
+      await mkdir(target, { recursive: true, mode: 0o700 });
+      await mustBeEmpty(target);
+      work.push(await mkdtemp(join(target, ".restoring-")));
+    }
+    // PGlite makes its data folder itself; the attachments go straight into theirs.
+    const dbStage = join(work[0]!, "db");
+    await fill(dbStage, work[1]);
+    await moveIn(blobsInto === undefined ? [[dbStage, into]] : [[dbStage, into], [work[1]!, blobsInto]]);
+    ok = true;
+  } finally {
+    for (const dir of work) await rm(dir, { recursive: true, force: true });
+    if (!ok) for (const dir of made) await rmdir(dir).catch(() => undefined);
+    unlock();
+  }
+}
+
+/**
+ * Moves everything in each `[from, to]` pair's `from` into its `to`, one rename each (the staging folder sits inside
+ * `to`, so one filesystem). When one fails, the ones done are moved back, so the targets hold what they held before.
+ */
+export async function moveIn(pairs: [string, string][]): Promise<void> {
+  const moved: [string, string][] = [];
+  try {
+    for (const [from, to] of pairs) {
+      for (const name of await readdir(from)) {
+        // rename() would silently replace a file of that name.
+        if ((await lstatOrNull(join(to, name))) !== null) throw new Error(`${join(to, name)} appeared while restoring; nothing was moved in`);
+        await rename(join(from, name), join(to, name));
+        moved.push([join(from, name), join(to, name)]);
+      }
+    }
+  } catch (error) {
+    for (const [from, to] of moved.reverse()) await rename(to, from).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Writes one attachment, every byte (a short write continues where it stopped), then checks its size and SHA-256. */
+async function writeBlob(path: string, hash: string, size: number, body: AsyncIterable<Buffer>): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const sha = createHash("sha256");
   const handle = await open(path, "wx", 0o600);
   try {
     for await (const part of body) {
       sha.update(part);
-      await handle.write(part);
+      for (let at = 0; at < part.length; ) {
+        const { bytesWritten } = await handle.write(part, at, part.length - at);
+        if (bytesWritten <= 0) throw new Error(`could not write the attachment ${hash} (is the disk full?)`);
+        at += bytesWritten;
+      }
     }
+    if ((await handle.stat()).size !== size) throw new Error(`could not write the attachment ${hash} in full (is the disk full?)`);
   } finally {
     await handle.close();
   }
@@ -204,6 +328,15 @@ async function writeBlob(path: string, hash: string, body: AsyncIterable<Buffer>
 
 async function mustBeEmpty(dir: string): Promise<void> {
   if ((await names(dir)).length > 0) throw new Error(`${dir} is not empty; restore into a new or empty folder`);
+}
+
+async function names(dir: string): Promise<string[]> {
+  try {
+    return await readdir(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
 }
 
 const padding = (size: number) => (BLOCK - (size % BLOCK)) % BLOCK;
@@ -229,13 +362,15 @@ function reader(stream: AsyncIterable<Buffer>) {
     return true;
   };
   const short = () => new Error("this is not a complete backup: it ends too early (the file is cut short)");
+  const after = () => new Error("this file has data after the end of the backup; it is not one this server made");
+  const take = async (n: number): Promise<Buffer> => {
+    while (held.length < n) if (!(await fill())) throw short();
+    const out = held.subarray(0, n);
+    held = held.subarray(n);
+    return out;
+  };
   return {
-    async take(n: number): Promise<Buffer> {
-      while (held.length < n) if (!(await fill())) throw short();
-      const out = held.subarray(0, n);
-      held = held.subarray(n);
-      return out;
-    },
+    take,
     async *chunks(n: number): AsyncGenerator<Buffer> {
       while (n > 0) {
         if (held.length === 0 && !(await fill())) throw short();
@@ -245,8 +380,13 @@ function reader(stream: AsyncIterable<Buffer>) {
         yield part;
       }
     },
-    async drain(): Promise<void> {
-      while (await fill()) held = Buffer.alloc(0);
+    /** After the first end block: the second, then nothing but zeros to the end. */
+    async rest(): Promise<void> {
+      if (!(await take(BLOCK)).every((byte) => byte === 0)) throw after();
+      do {
+        if (!held.every((byte) => byte === 0)) throw after();
+        held = Buffer.alloc(0);
+      } while (await fill());
     },
   };
 }
