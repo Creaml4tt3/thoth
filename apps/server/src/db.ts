@@ -1,7 +1,7 @@
-import { linkSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 
@@ -228,8 +228,13 @@ export async function loadPglite<T>(dir: string, backup: Blob, check: (q: Querya
 const resultOf = <R>(r: { rows: unknown[]; rowCount?: number; affectedRows?: number }): QueryResult<R> => ({ rows: r.rows as R[], rowCount: r.rowCount ?? r.affectedRows ?? null });
 
 /** PostgreSQL inside this process (ADR-0065 rules 13 to 16). */
+/** Written into the data folder while a restore moves files in (backup.ts `moveIn`, the guide's swap); a server never opens a folder that holds it. */
+export const RESTORE_MARKER = ".thoth-restore-incomplete";
+
 export interface PgliteDatabase extends Database {
   readonly kind: "pglite";
+  /** The data folder (its real path). */
+  readonly dir: string;
   /** NOTIFY on `channel` reaches `callback` after the sending transaction commits (the change hub, rule 15). */
   listen(channel: string, callback: (payload: string) => void): Promise<() => Promise<void>>;
   /**
@@ -252,6 +257,13 @@ const closingByDir = new Map<string, Promise<void>>();
  * would corrupt it); another process is refused by the folder's lock file (rule 16). The last `close()` closes it.
  */
 export function createPgliteDatabase(dir: string): PgliteDatabase {
+  if (existsSync(join(dir, RESTORE_MARKER))) {
+    throw new Error(
+      `${dir} holds a restore that did not finish (the file ${RESTORE_MARKER} is in it), so its database may be incomplete. ` +
+        "If you were swapping folders as the self-hosting guide shows, put back the folders it moved aside (the restore printed which). " +
+        "Otherwise empty this folder and the attachments folder restored with it, and run the restore again. Then start the server.",
+    );
+  }
   mkdirSync(dir, { recursive: true });
   // The real path: a symlink to the folder is the same folder.
   const key = realpathSync(resolve(dir));
@@ -312,6 +324,7 @@ function openPgliteInstance(dir: string, closing?: Promise<void>): PgliteDatabas
   };
   return {
     kind: "pglite",
+    dir,
     query: ((text: string, values?: unknown[]) => serial(() => raw.query(text, values))) as Queryable["query"],
     tx: (fn) =>
       serial(async () => {

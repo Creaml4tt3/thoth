@@ -393,6 +393,24 @@ describe("the review of the backup PR (findings 8 and 9)", () => {
     }
   });
 
+  it("second pass 8. an https PUBLIC_URL counts only for requests addressed to it: http://<lan-ip>:8080 is refused", async () => {
+    const env = await startTestEnv({ env: { ADMIN_PAGE: "on", PUBLIC_URL } });
+    try {
+      await env.db.query("UPDATE users SET is_server_admin = false");
+      const token = (await issueSetupLink(env.db))!;
+      const lan = await raw(`${env.url}/admin/setup/${token}`, "192.168.1.20:8080");
+      expect(lan.status).toBe(403);
+      expect(lan.text).toContain("needs HTTPS");
+      expect((await raw(`${env.url}/admin`, "192.168.1.20:8080")).status).toBe(403);
+      // Addressed to PUBLIC_URL's host (a TLS proxy in front), or from this machine: as before.
+      expect((await raw(`${env.url}/admin/setup/${token}`, "API.thoth.test")).status).toBe(200);
+      expect((await raw(`${env.url}/admin`, "api.thoth.test")).status).toBe(200);
+      expect((await raw(`${env.url}/admin`, "127.0.0.1:8080")).status).toBe(200);
+    } finally {
+      await env.close();
+    }
+  });
+
   it("9. starting an admin sign-in counts against the per-IP limit, like /auth/*", async () => {
     const issuer = await startFakeIssuer();
     const env = await startTestEnv({

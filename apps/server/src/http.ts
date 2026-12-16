@@ -36,11 +36,18 @@ export function httpsRequest(request: FastifyRequest, config: Pick<ServerConfig,
   return config.trustProxy && headerOf(request, "x-forwarded-proto")?.split(",").at(-1)?.trim().toLowerCase() === "https";
 }
 
-/** ADR-0065 rule 5: https, or plain http to a loopback Host (this machine). Anything else gets "needs HTTPS". */
+/**
+ * ADR-0065 rule 5: https, or plain http to a loopback Host (this machine). Anything else gets "needs HTTPS". An https
+ * PUBLIC_URL alone is not proof: the request must be addressed to its host (the TLS proxy passes it on), so the same
+ * server reached directly at http://<lan-ip>:8080 is refused. TRUST_PROXY with `x-forwarded-proto: https` also counts.
+ */
 export function adminTransportAllowed(request: FastifyRequest, config: Pick<ServerConfig, "signIn" | "publicUrl" | "trustProxy">): boolean {
-  if (httpsRequest(request, config)) return true;
+  if (config.trustProxy && headerOf(request, "x-forwarded-proto")?.split(",").at(-1)?.trim().toLowerCase() === "https") return true;
   const host = headerOf(request, "host");
-  return host !== undefined && URL.canParse(`http://${host}`) && isLoopbackHost(new URL(`http://${host}`).hostname);
+  if (host === undefined || !URL.canParse(`http://${host}`)) return false;
+  const publicUrl = config.signIn?.publicUrl ?? config.publicUrl;
+  if (publicUrl?.startsWith("https:") && new URL(`https://${host}`).host === new URL(publicUrl).host) return true;
+  return isLoopbackHost(new URL(`http://${host}`).hostname);
 }
 
 export function sameOrigin(request: FastifyRequest, config: Pick<ServerConfig, "signIn" | "publicUrl">): boolean {

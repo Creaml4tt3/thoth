@@ -1,14 +1,16 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { closeSync, constants, openSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createUser, createWorkspace } from "../src/admin.ts";
-import { moveIn, restoreBackup, startBackup, tarHeader } from "../src/backup.ts";
+import { moveIn, RESTORE_MARKER, restoreBackup, startBackup, tarHeader } from "../src/backup.ts";
 import { FsBlobStore } from "../src/blob.ts";
-import { createDatabase, type PgliteDatabase } from "../src/db.ts";
+import { createDatabase, createPgliteDatabase, type PgliteDatabase } from "../src/db.ts";
 import { migrate } from "../src/migrate.ts";
 import { TEST_DB } from "./helpers.ts";
 
@@ -210,4 +212,73 @@ describe.skipIf(TEST_DB !== "pglite")("backup file", () => {
       await rm(join(blobDir, hash2.slice(0, 2)));
     }
   });
+  it("second pass 1. a finished backup frees only its own slot, never a newer backup's", async () => {
+    const first = await startBackup(db, blobDir, "test");
+    let second: Promise<Awaited<ReturnType<typeof startBackup>>> | undefined;
+    // Ours runs first (it was added first): the slot is free, so the second starts here, before the first's `close`.
+    first.once("end", () => (second = startBackup(db, blobDir, "test")));
+    await text(first.setEncoding("latin1"));
+    await new Promise((done) => setImmediate(done));
+    const running = await second!;
+    try {
+      // A string either way: vitest runs out of memory printing a resolved stream.
+      const third = await startBackup(db, blobDir, "test").then((s) => (s.destroy(), "started"), (error: Error) => error.message);
+      expect(third).toMatch(/a backup is already running/);
+    } finally {
+      running.destroy();
+      await new Promise((done) => setImmediate(done));
+    }
+  });
+
+  it("second pass 2+3. a move-in whose undo fails says what is left where, and the marker keeps the server from starting", async () => {
+    const [a, b, ta, tb] = [fresh(), fresh(), fresh(), fresh()];
+    for (const d of [a, b, ta, tb]) await mkdir(d);
+    await writeFile(join(a, "one"), "1");
+    await mkdir(join(b, "two"));
+    await mkdir(join(tb, "two"));
+    // Moving in works; moving back out does not.
+    const once = async (from: string, to: string) => {
+      if (from.startsWith(ta)) throw Object.assign(new Error("EIO"), { code: "EIO" });
+      await rename(from, to);
+    };
+    const failed = await moveIn([[a, ta], [b, tb]], once).catch((error: Error) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect((failed as Error).message).toContain(join(ta, "one"));
+    expect((failed as Error).message).toContain(join(a, "one"));
+    expect(await readdir(ta)).toEqual(expect.arrayContaining([RESTORE_MARKER, "one"]));
+    expect(() => createPgliteDatabase(ta)).toThrow(/did not finish/);
+    // A move-in that works, or whose undo works, leaves no marker.
+    const [c, tc] = [fresh(), fresh()];
+    for (const d of [c, tc]) await mkdir(d);
+    await writeFile(join(c, "three"), "3");
+    await moveIn([[c, tc]]);
+    expect(await readdir(tc)).toEqual(["three"]);
+    await rm(join(tb, "two"), { recursive: true });
+    await rm(join(ta, RESTORE_MARKER));
+    await rm(join(ta, "one"));
+    await writeFile(join(a, "one"), "1");
+    await mkdir(join(tb, "two"));
+    await expect(moveIn([[a, ta], [b, tb]])).rejects.toThrow(/appeared/);
+    expect(await readdir(ta)).toEqual([]);
+  });
+
+  it("second pass 5. an attachment swapped for a FIFO after the check fails the backup instead of hanging it", async () => {
+    const hash = await attached("swapped for a pipe");
+    const path = pathOf(blobDir, hash);
+    const file = await startBackup(db, blobDir, "test");
+    await rm(path);
+    execFileSync("mkfifo", [path]);
+    try {
+      await expect(text(file.setEncoding("latin1"))).rejects.toThrow(/changed/);
+    } finally {
+      // Before the fix the read side blocks in open(); a writer lets it go.
+      try {
+        closeSync(openSync(path, constants.O_WRONLY | constants.O_NONBLOCK));
+      } catch {
+        // No reader waiting: nothing to let go.
+      }
+      await rm(path);
+      await detach(hash);
+    }
+  }, 10_000);
 });

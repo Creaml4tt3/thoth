@@ -521,13 +521,12 @@ export function registerAdminPages(app: FastifyInstance, deps: Deps): AdminPages
       const busy = error instanceof BackupBusy;
       return html(reply, busy ? 409 : 500, messagePage(busy ? "A backup is already running" : "The backup could not be made", `${error.message[0]!.toUpperCase()}${error.message.slice(1)}.`));
     }
-    // Audited once the snapshot exists: a refused backup is no download.
-    try {
-      await audit(db, { actorId: s.userId, action: "backup.downloaded", detail: { attachments: blobDir !== undefined } });
-    } catch (error) {
-      file.destroy();
-      throw error;
-    }
+    // Audited when the response is over: downloaded only if every byte was handed to the connection; a file that broke
+    // part-way or a browser that went away is a failed backup. A refused backup (above) is neither.
+    reply.raw.once("close", () => {
+      const action = reply.raw.writableFinished ? "backup.downloaded" : "backup.failed";
+      audit(db, { actorId: s.userId, action, detail: { attachments: blobDir !== undefined } }).catch((error: unknown) => reply.log.error({ err: error }, `could not audit ${action}`));
+    });
     const at = new Date().toISOString();
     for (const [name, value] of Object.entries(ADMIN_HEADERS)) reply.header(name, value);
     return reply

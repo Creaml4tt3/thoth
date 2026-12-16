@@ -7,7 +7,7 @@
 import { request as httpRequest } from "node:http";
 import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminError, makeAdmin, removeAdmin, setDisabled } from "../src/admin.ts";
 import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
 import { startTestEnv, TEST_DB, type TestEnv, type TestPrincipal } from "./helpers.ts";
@@ -609,8 +609,20 @@ describe("the admin page (ADMIN_PAGE=on)", () => {
     const tar = gunzipSync(Buffer.from(await res.arrayBuffer()));
     expect(tar.subarray(0, 17).toString()).toBe("thoth-backup.json");
     expect(tar.includes(Buffer.from("Backed-Up-Attachment-Bytes"))).toBe(true);
-    expect(await downloads()).toBe(before + 2);
+    // Audited once the whole file was sent.
+    await vi.waitFor(async () => expect(await downloads()).toBe(before + 2));
     expect(await lastAudit(env, "backup.downloaded")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { attachments: true } });
+    // A download the browser drops part-way is recorded as failed, not as downloaded.
+    const failures = async () => (await auditOf(env, "backup.failed")).length;
+    const failedBefore = await failures();
+    const dropped = new AbortController();
+    const partial = await fetch(env.url + "/admin/backup", { method: "POST", signal: dropped.signal, headers: { cookie: [...b.cookies].map(([k, v]) => `${k}=${v}`).join("; "), origin: PUBLIC_URL, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf: b.csrf }).toString() });
+    expect(partial.status).toBe(200);
+    await partial.body!.getReader().read();
+    dropped.abort();
+    await vi.waitFor(async () => expect(await failures()).toBe(failedBefore + 1), { timeout: 5000 });
+    expect(await downloads()).toBe(before + 2);
+    expect(await lastAudit(env, "backup.failed")).toEqual({ actor_id: admin.userId, workspace_id: null, detail: { attachments: true } });
     // A backup that cannot be whole (an attachment missing from BLOB_DIR) is refused before any byte is sent, and not audited.
     const ghost = sha256Hex("never stored");
     await env.db.query("INSERT INTO attachments (workspace_id, id, hash, size, mime_type, created_at) VALUES ($1, gen_random_uuid(), $2, 1, 'text/plain', now())", [ws, ghost]);

@@ -398,7 +398,7 @@ export function backupPage(signed: Signed, flash: Flash | null, input: { databas
 <p>Otherwise, from a machine with the PostgreSQL client tools and the server's direct database URL${input.blobDir === undefined ? "" : ", then copy the attachments folder on the server's host"}:</p>
 <pre><code>pg_dump --format=custom --file=thoth.dump "$DATABASE_URL"${blobs}</code></pre>
 <p>A managed database's own backups work too. ${docs}</p>`
-    : `<p class="admin-lede">Downloads the whole server as one file: the database and${input.blobDir === undefined ? "" : " every attachment"}. It holds every workspace's pages, so keep it as safe as the server. While the database part is written, changes on the server wait a few seconds. The server holds the database in memory until the download ends, so it needs free memory about the size of its data folder; one backup runs at a time. Each download is recorded in the audit log. ${docs}</p>
+    : `<p class="admin-lede">Downloads the whole server as one file: the database and${input.blobDir === undefined ? "" : " every attachment"}. It holds every workspace's pages, so keep it as safe as the server. While the database part is written, changes on the server wait a few seconds. The server holds the database in memory until the download ends, so it needs free memory about twice the size of its data folder; one backup runs at a time. Each download is recorded in the audit log. ${docs}</p>
 ${input.signIn
   ? `<section aria-labelledby="reauth-title"><h2 id="reauth-title">Sign in again to download</h2>
 <p>Your admin session is more than 5 minutes old. Sign in again to download a backup${input.signIn.providers.length > 0 ? "; after signing in with a provider, open Backup again" : ""}.</p>

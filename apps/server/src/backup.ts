@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, rmdir } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip, gunzipSync } from "node:zlib";
-import { loadPglite, lockPgliteFolder, type PgliteDatabase, type Queryable } from "./db.ts";
+import { loadPglite, lockPgliteFolder, type PgliteDatabase, type Queryable, RESTORE_MARKER } from "./db.ts";
+
+export { RESTORE_MARKER };
 
 /**
  * ADR-0065 rule 17: the one backup file of a PGlite server, made the same way by the admin page and the CLI. A gzipped
@@ -25,7 +27,7 @@ const BLOCK = 512;
 const MAX_ENTRY = 8 ** 11 - 1;
 /** The manifest is a few dozen bytes; anything near this is not one. */
 const MAX_MANIFEST = 64 * 1024;
-/** Backup and restore hold the data folder in memory (PGlite dumps it to, and loads it from, one Blob). */
+/** Backup and restore hold the data folder in memory (PGlite dumps it to, and loads it from, one Blob; the peak is about twice its size). */
 const MAX_DATABASE = 4 * 1024 ** 3;
 const BLOB_PATH = /^blobs\/([0-9a-f]{2})\/([0-9a-f]{2})\/(\1\2[0-9a-f]{60})$/;
 
@@ -43,8 +45,8 @@ export class BackupError extends Error {}
 /** Another backup is being read. */
 export class BackupBusy extends BackupError {}
 
-/** The data folder is held in memory while a backup is read (see `startBackup`), so one at a time per process. */
-let running = false;
+/** The data folder is held in memory while a backup is read (see `startBackup`), so one at a time per process: the running one's token. */
+let slot: symbol | null = null;
 
 /**
  * Takes the snapshot, checks that every attachment it names is a regular file in `blobDir`, then resolves to the gzip
@@ -54,9 +56,17 @@ let running = false;
  * caller reads it to the end or destroys it.
  */
 export async function startBackup(db: PgliteDatabase, blobDir: string | undefined, server: string): Promise<Readable> {
-  if (running) throw new BackupBusy("a backup is already running; try again when it has finished");
-  running = true;
+  if (slot !== null) throw new BackupBusy("a backup is already running; try again when it has finished");
+  const token = Symbol("backup");
+  slot = token;
+  // Only this backup's own token: a stream that ends after a newer backup started never frees the newer one's slot.
+  const release = () => {
+    if (slot === token) slot = null;
+  };
   try {
+    // Checked before the dump too, on the folder's size on disk, so a folder too large never gets into memory.
+    const onDisk = await folderBytes(db.dir);
+    if (onDisk > MAX_DATABASE) throw new BackupError(`the database folder (${onDisk} bytes) is too large for one backup file; copy the stopped data folder instead`);
     const { data, alongside: hashes } = await db.dump(async (q: Queryable) =>
       blobDir === undefined ? [] : (await q.query<{ hash: string }>("SELECT DISTINCT hash FROM attachments ORDER BY hash")).rows.map((r) => r.hash),
     );
@@ -65,15 +75,21 @@ export async function startBackup(db: PgliteDatabase, blobDir: string | undefine
     for (const hash of hashes) blobs.push(await regularBlob(blobDir!, hash));
     const manifest: Manifest = { format: FORMAT, server, attachments: blobDir !== undefined, database: data.size, blobs: blobs.length, blobBytes: blobs.reduce((sum, b) => sum + b.size, 0) };
     const gzip = createGzip();
-    const done = () => (running = false);
-    gzip.once("end", done).once("close", done);
+    gzip.once("end", release).once("close", release);
     // A failure mid-way destroys `gzip` with the error, so whoever reads it sees the error, not a short file.
     pipeline(Readable.from(entries(manifest, data, blobs)), gzip).catch(() => undefined);
     return gzip;
   } catch (error) {
-    running = false;
+    release();
     throw error;
   }
+}
+
+/** The bytes of every file under `dir` (PGlite's data folder: plain files and folders). */
+async function folderBytes(dir: string): Promise<number> {
+  let total = 0;
+  for (const e of await readdir(dir, { recursive: true, withFileTypes: true })) if (e.isFile()) total += (await lstat(join(e.parentPath, e.name))).size;
+  return total;
 }
 
 interface StoredBlob {
@@ -112,8 +128,9 @@ async function* entries(manifest: Manifest, data: Blob, blobs: StoredBlob[]): As
   yield* entry(MANIFEST, json.length, [json]);
   yield* entry("db.tar", data.size, data.stream() as unknown as AsyncIterable<Uint8Array>);
   for (const blob of blobs) {
-    // No symlink is followed, even one swapped in since the check. Gone meanwhile: a workspace purge released it.
-    const handle = await open(blob.path, constants.O_RDONLY | constants.O_NOFOLLOW).catch((error: NodeJS.ErrnoException) => {
+    // No symlink is followed, even one swapped in since the check, and a FIFO swapped in opens at once (then fails the
+    // isFile check) instead of waiting for a writer. Gone meanwhile: a workspace purge released it.
+    const handle = await open(blob.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: NodeJS.ErrnoException) => {
       throw error.code === "ENOENT" || error.code === "ELOOP" ? new BackupError(`the attachment ${blob.path} went away while the backup ran (maintenance?); make the backup again`) : error;
     });
     try {
@@ -286,23 +303,38 @@ async function staged(into: string, blobsInto: string | undefined, fill: (dbStag
 
 /**
  * Moves everything in each `[from, to]` pair's `from` into its `to`, one rename each (the staging folder sits inside
- * `to`, so one filesystem). When one fails, the ones done are moved back, so the targets hold what they held before.
+ * `to`, so one filesystem). The first pair's `to` is the data folder: `RESTORE_MARKER` is in it from before the first
+ * move until after the last, so a server never starts on a half-restored folder (the process died part-way). When one
+ * fails, the ones done are moved back and the marker goes; if moving back fails too, the error names what is left where
+ * and the marker stays.
  */
-export async function moveIn(pairs: [string, string][]): Promise<void> {
+export async function moveIn(pairs: [string, string][], move: (from: string, to: string) => Promise<void> = rename): Promise<void> {
+  const marker = join(pairs[0]![1], RESTORE_MARKER);
+  await writeFile(marker, "A restore is moving files into this folder. See the self-hosting guide, Restore.\n", { flag: "wx", mode: 0o600 });
   const moved: [string, string][] = [];
   try {
     for (const [from, to] of pairs) {
       for (const name of await readdir(from)) {
         // rename() would silently replace a file of that name.
         if ((await lstatOrNull(join(to, name))) !== null) throw new Error(`${join(to, name)} appeared while restoring; nothing was moved in`);
-        await rename(join(from, name), join(to, name));
+        await move(join(from, name), join(to, name));
         moved.push([join(from, name), join(to, name)]);
       }
     }
   } catch (error) {
-    for (const [from, to] of moved.reverse()) await rename(to, from).catch(() => undefined);
-    throw error;
+    const left: string[] = [];
+    for (const [from, to] of moved.reverse()) await move(to, from).catch(() => left.push(`${to} (it was to go back to ${from})`));
+    if (left.length === 0) {
+      await rm(marker);
+      throw error;
+    }
+    throw new Error(
+      `the restore failed (${(error as Error).message}) and could not be undone: ${left.join(", ")} ${left.length === 1 ? "is" : "are"} still in place. ` +
+        `${marker} keeps the server from starting there. Empty the folders you restored into and run the restore again.`,
+      { cause: error },
+    );
   }
+  await rm(marker);
 }
 
 /** Writes one attachment, every byte (a short write continues where it stopped), then checks its size and SHA-256. */
@@ -327,7 +359,9 @@ async function writeBlob(path: string, hash: string, size: number, body: AsyncIt
 }
 
 async function mustBeEmpty(dir: string): Promise<void> {
-  if ((await names(dir)).length > 0) throw new Error(`${dir} is not empty; restore into a new or empty folder`);
+  const held = await names(dir);
+  if (held.includes(RESTORE_MARKER)) throw new Error(`${dir} holds a restore that did not finish (${RESTORE_MARKER}); empty it, and the attachments folder restored with it, then run the restore again`);
+  if (held.length > 0) throw new Error(`${dir} is not empty; restore into a new or empty folder`);
 }
 
 async function names(dir: string): Promise<string[]> {
