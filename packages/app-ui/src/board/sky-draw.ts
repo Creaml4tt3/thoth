@@ -261,6 +261,19 @@ export function fitScale(w: number, h: number): number {
 }
 /** How far the Scrolls show (0 to 1): above it a page is a scroll, not a star. */
 export const scrollsAlpha = (s: number) => smooth(0.85, 1.05, s);
+/**
+ * Layers and light (2.5D): each kind of mark sits at a depth `z`, and the smoothed pointer (−1 to 1 on each axis) shifts
+ * it by z × DRIFT px. Far stipple −0.6, dust −0.3, rings and band 0, the Moon 0.5, stars 0.2 to 1 by class, memories 1.2.
+ * paintSky and pickAt both shift by `depthShift`, so what is drawn is what is clicked.
+ */
+export const DRIFT = 4;
+export const depthShift = (z: number, drift: { x: number; y: number }): [number, number] => [drift.x * z * DRIFT, drift.y * z * DRIFT];
+export const starDepth = (cls: number) => 0.2 + (cls - 1) * 0.2;
+const Z_MEMORY = 1.2;
+const Z_MOON = 0.5;
+const Z_DUST = -0.3;
+const Z_FAR = -0.6;
+const NO_DRIFT = { x: 0, y: 0 } as const;
 /** A page's star class by its links, as atlases group stars by brightness: 0, 1–2, 3–5, 6–9 and 10 or more. */
 export const starClass = (degree: number): 1 | 2 | 3 | 4 | 5 => (degree < 1 ? 1 : degree < 3 ? 2 : degree < 6 ? 3 : degree < 10 ? 4 : 5);
 /** Each class's size is that of one degree standing for it. */
@@ -332,11 +345,12 @@ export function scrollsOnScreen<S extends SkyStar>(stars: readonly S[], cam: Sky
 export const FOLDER_REACH = 200;
 
 /** What is under the screen point: a scroll, else the nearest star or memory mark within reach, else a constellation. */
-export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number, py: number, current: string | null = null): SkyHit | null {
+export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number, py: number, current: string | null = null, drift: { x: number; y: number } = NO_DRIFT): SkyHit | null {
   const s = cam.s;
   const X = (x: number) => (x - cam.x) * s + f.w / 2;
   const Y = (y: number) => (y - cam.y) * s + f.h / 2;
-  for (const m of scene.marks) if (Math.hypot(X(m.x) - px, Y(m.y) - py) < markRadius(s) + 5) return { kind: "memory", path: m.path };
+  const [mdx, mdy] = depthShift(Z_MEMORY, drift);
+  for (const m of scene.marks) if (Math.hypot(X(m.x) + mdx - px, Y(m.y) + mdy - py) < markRadius(s) + 5) return { kind: "memory", path: m.path };
   if (scrollsAlpha(s) > 0.5) {
     // Only the scrolls painted, and the one drawn last is on top.
     let top: SkyStar | null = null;
@@ -349,7 +363,8 @@ export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number,
     let best: SkyStar | null = null;
     let bd = Infinity;
     for (const st of scene.stars) {
-      const d = Math.hypot(X(st.x) - px, Y(st.y) - py);
+      const [dx, dy] = depthShift(starDepth(starClass(st.degree)), drift);
+      const d = Math.hypot(X(st.x) + dx - px, Y(st.y) + dy - py);
       if (d < Math.max(9, starRadius(st.degree, s) + 5) && d < bd) (bd = d), (best = st);
     }
     if (best) return { kind: "star", path: best.path };
@@ -763,8 +778,10 @@ export interface SkyMotion {
    * never draws on again; dropped with the scene once it is not.
    */
   since: Map<string, number>;
+  /** The pointer's drift (−1 to 1 on each axis), eased each frame of the sky's own loop; what pickAt must be given. */
+  drift: { x: number; y: number };
 }
-export const skyMotion = (): SkyMotion => ({ meteor: null, nextMeteor: 3500, flares: new Map(), focus: null, focusAt: -1e9, ripple: null, since: new Map() });
+export const skyMotion = (): SkyMotion => ({ meteor: null, nextMeteor: 3500, flares: new Map(), focus: null, focusAt: -1e9, ripple: null, since: new Map(), drift: { x: 0, y: 0 } });
 /** How long a fresh memory's ring and a today page's rays take to draw on (ms). */
 const DRAW_ON_MS = 600;
 /** The scene each motion last pruned `since` for: entries are dropped only when the scene changes. */
@@ -811,19 +828,115 @@ const above = (xs: Float64Array, v: number) => {
   return lo;
 };
 /** The names a still frame lettered, kept per scene with what placed them: a frame that only moves the sky's own motion reuses them. */
-type Placed = { path: string; title: string; x: number; y: number; font: string; track: string; a: number; box: number[] };
+type Placed = { path: string; title: string; x: number; y: number; z: number; font: string; track: string; a: number; box: number[] };
 const placements = new WeakMap<SkyScene, { key: string; placed: Placed[]; paths: Set<string> }>();
 /** Names that are never left out for want of a place clear of the stars: the first this many (by rank) in view, and every hub's. */
 export const SURE_NAMES = 8;
 
 function fourPoint(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number) {
   ctx.beginPath();
+  fourPath(ctx, x, y, r, rot);
+}
+/** A four-point star added to the current path, as its own closed subpath. */
+function fourPath(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number) {
   for (let i = 0; i < 8; i++) {
     const a = rot + (i * Math.PI) / 4;
     const rr = i % 2 ? r * 0.3 : r;
-    ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    if (i) ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    else ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
   }
   ctx.closePath();
+}
+/**
+ * The lit facets of a four-point star added to the current path: on each point, the half (centre, tip, inner corner)
+ * whose inner corner lies toward the light at the upper left; both halves of a point aimed straight at it.
+ */
+function litFacets(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number) {
+  for (let k = 0; k < 4; k++) {
+    const tip = rot + (k * Math.PI) / 2;
+    const [tx, ty] = [x + Math.cos(tip) * r, y + Math.sin(tip) * r];
+    const toLight = (a: number) => -Math.cos(a) - Math.sin(a);
+    const [a0, a1] = [tip - Math.PI / 4, tip + Math.PI / 4];
+    const [d0, d1] = [toLight(a0), toLight(a1)];
+    for (const [a, d, other] of [[a0, d0, d1], [a1, d1, d0]] as const) {
+      if (d < other - 1e-6) continue;
+      ctx.moveTo(x, y);
+      ctx.lineTo(tx, ty);
+      ctx.lineTo(x + Math.cos(a) * r * 0.3, y + Math.sin(a) * r * 0.3);
+      ctx.closePath();
+    }
+  }
+}
+
+/** Sprite radii (CSS px), each √2 the last: a star is drawn from the smallest at least its size, scaled down at most √2. */
+const SPRITE_R = [4, 5.66, 8, 11.3, 16, 22.6, 32];
+/** Hairlines in a sprite are this much heavier, so scaled by 1/√2 to 1 they stay within about ±20 % of their width. */
+const SPRITE_LINE = 1.19;
+const sprites = new Map<string, { img: HTMLCanvasElement; half: number; R: number } | null>();
+/**
+ * A page star with its shadow, lit facets, ink outline, short rays (class 4–5) and a hub's second contour, painted once
+ * per class, colour, rotation, theme, pixel ratio and size step, so a frame draws each star as one image. Null without
+ * offscreen canvases (tests) or for a star larger than the largest step: it is then drawn as paths.
+ */
+function starSprite(cls: number, color: string, rot: number, night: boolean, dpr: number, rd: number) {
+  const R = SPRITE_R.find((l) => l >= rd);
+  if (R === undefined) return null;
+  const key = `${cls}|${color}|${rot}|${night}|${dpr}|${R}`;
+  const hit = sprites.get(key);
+  if (hit !== undefined) return hit;
+  const half = R + 7;
+  const o = offscreen(Math.ceil(2 * half * dpr), Math.ceil(2 * half * dpr));
+  let out: { img: HTMLCanvasElement; half: number; R: number } | null = null;
+  if (o) {
+    const [c, g] = o;
+    g.scale(dpr, dpr);
+    drawStar(g, half, half, R, rot, cls, color, night, SPRITE_LINE);
+    out = { img: c, half, R };
+  }
+  // shortcut: sprites are never evicted; a session sees a few hundred at most (colours × classes × 2 rotations × 7 steps per theme).
+  sprites.set(key, out);
+  return out;
+}
+/** One star as the atlas draws it: shadow (class 3+), body, lit facets and ink outline (class 3+), rays (4+), contour (5). */
+function drawStar(g: CanvasRenderingContext2D, x: number, y: number, rd: number, rot: number, cls: number, color: string, night: boolean, line = 1) {
+  if (cls >= 3) {
+    const k = 1 + 0.35 * cls;
+    g.fillStyle = night ? "rgba(0,0,0,.5)" : "rgba(61,56,48,.18)";
+    fourPoint(g, x + k, y + 1.4 * k, rd, rot);
+    g.fill();
+  }
+  g.fillStyle = color;
+  fourPoint(g, x, y, rd, rot);
+  g.fill();
+  if (cls < 3) return;
+  g.save();
+  g.globalAlpha *= night ? 0.3 : 0.2;
+  g.fillStyle = "#FFFFFF";
+  g.beginPath();
+  litFacets(g, x, y, rd, rot);
+  g.fill();
+  g.restore();
+  g.lineWidth = 0.6 * line;
+  g.strokeStyle = night ? "rgba(241,233,219,.4)" : "#1A1715";
+  fourPoint(g, x, y, rd, rot);
+  g.stroke();
+  if (cls >= 4) {
+    g.lineWidth = 0.7 * line;
+    g.strokeStyle = color;
+    g.beginPath();
+    for (let k = 0; k < 4; k++) {
+      const ang = rot + Math.PI / 4 + (k * Math.PI) / 2;
+      g.moveTo(x + Math.cos(ang) * rd * 0.45, y + Math.sin(ang) * rd * 0.45);
+      g.lineTo(x + Math.cos(ang) * rd * 0.85, y + Math.sin(ang) * rd * 0.85);
+    }
+    g.stroke();
+  }
+  if (cls === 5) {
+    g.lineWidth = 0.6 * line;
+    g.strokeStyle = color;
+    fourPoint(g, x, y, rd + 2.4, rot);
+    g.stroke();
+  }
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -924,6 +1037,23 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       if (k.startsWith("mem:") ? !fresh.has(path) : !((scene.byPath.get(path)?.days ?? 1) < 1)) st.motion.since.delete(k);
     }
   }
+  // The depth drift: eased toward the pointer on each frame of the sky's own loop, back to 0 when it leaves, fading out
+  // toward the Scrolls, and none at all without motion.
+  if (st.motion) {
+    const d = st.motion.drift;
+    if (!st.moving) (d.x = 0), (d.y = 0);
+    else if (ambient) {
+      const k = 1 - scrollsAlpha(s);
+      const [tx, ty] = st.pointer ? [clamp((st.pointer.x - W / 2) / (W / 2), -1, 1) * k, clamp((st.pointer.y - H / 2) / (H / 2), -1, 1) * k] : [0, 0];
+      d.x += (tx - d.x) * 0.08;
+      d.y += (ty - d.y) * 0.08;
+      if (Math.abs(d.x) < 1e-4 && Math.abs(d.y) < 1e-4 && !st.pointer) (d.x = 0), (d.y = 0);
+    }
+  }
+  const drift = st.moving && st.motion ? st.motion.drift : NO_DRIFT;
+  /** Where something at depth z is drawn: its place plus its drift. */
+  const DX = (z: number) => drift.x * z * DRIFT;
+  const DY = (z: number) => drift.y * z * DRIFT;
   // The intro: the Moon rises, then light runs outward from today to the oldest pages, tracing each constellation's
   // lines, and the band is drawn round with each name written in as it is reached.
   const g = st.intro;
@@ -955,7 +1085,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     if (fade > 0.01) {
       ctx.save();
       ctx.globalAlpha = (0.35 + 0.65 * moonIn) * fade;
-      ctx.translate(W / 2 - cam.x * 0.55 * sd, H / 2 - cam.y * 0.55 * sd);
+      ctx.translate(W / 2 - cam.x * 0.55 * sd + DX(Z_FAR), H / 2 - cam.y * 0.55 * sd + DY(Z_FAR));
       ctx.rotate(t * 4e-6);
       ctx.drawImage(deep, -sz / 2, -sz / 2, sz, sz);
       ctx.restore();
@@ -963,8 +1093,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   }
   const tile = dust(th.night);
   if (tile) {
-    const ox = ((((-cam.x * s * 0.25) % 512) + 512) % 512) - 512;
-    const oy = ((((-cam.y * s * 0.25) % 512) + 512) % 512) - 512;
+    const ox = ((((-cam.x * s * 0.25 + DX(Z_DUST)) % 512) + 512) % 512) - 512;
+    const oy = ((((-cam.y * s * 0.25 + DY(Z_DUST)) % 512) + 512) % 512) - 512;
     ctx.globalAlpha = (0.6 + 0.4 * smooth(fit, fit * 4, s)) * moonIn;
     for (let x = ox; x < W; x += 512) for (let y = oy; y < H; y += 512) ctx.drawImage(tile, Math.round(x), Math.round(y));
     ctx.globalAlpha = 1;
@@ -1123,8 +1253,11 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   // Constellation lines (links within a folder), traced outward from each page like a pen stroke during the intro.
   const current = st.current ? scene.byPath.get(st.current) : undefined;
   const constA = (1 - smooth(0.5, 0.9, s) * 0.6) * ph(0.1, 0.3);
-  // Each a hairline stopping 2 px short of the stars it joins (their drawn radii, the current page's at 1.5×).
+  // Each a hairline stopping 2 px short of the stars it joins (their drawn radii, the current page's at 1.5×), between
+  // where they are drawn.
   const drawnR = (p: SkyStar) => starRadius(p.degree, s) * (p === current ? 1.5 : 1);
+  const SX = (p: SkyStar) => X(p.x) + DX(starDepth(starClass(p.degree)));
+  const SY = (p: SkyStar) => Y(p.y) + DY(starDepth(starClass(p.degree)));
   if (scene.lines.length && constA > 0.01) {
     ctx.strokeStyle = th.line;
     ctx.globalAlpha = constA * (current ? 0.35 : 1);
@@ -1134,7 +1267,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const [p, q] = a.rad < b.rad ? [a, b] : [b, a];
       const u = wave >= BAND0 ? 1 : clamp((wave - p.rad) / (q.rad - p.rad + 1), 0, 1);
       if (u <= 0) continue;
-      const seg = trimSegment(X(p.x), Y(p.y), X(q.x), Y(q.y), drawnR(p), drawnR(q));
+      const seg = trimSegment(SX(p), SY(p), SX(q), SY(q), drawnR(p), drawnR(q));
       if (!seg) continue;
       const [x0, y0, x1, y1] = seg;
       ctx.moveTo(x0, y0);
@@ -1169,7 +1302,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       for (const n of linked) {
         if ((n.folder !== current.folder) !== across) continue;
         const c = ctrl(current, n);
-        const [a, cc, b] = [{ x: X(current.x), y: Y(current.y) }, { x: X(c.x), y: Y(c.y) }, { x: X(n.x), y: Y(n.y) }];
+        const [a, cc, b] = [{ x: SX(current), y: SY(current) }, { x: X(c.x), y: Y(c.y) }, { x: SX(n), y: SY(n) }];
         if (Math.hypot(b.x - a.x, b.y - a.y) <= drawnR(current) + drawnR(n) + 4) continue;
         const [p0, p1] = [short(a, cc, drawnR(current) + 2), short(b, cc, drawnR(n) + 2)];
         ctx.moveTo(p0.x, p0.y);
@@ -1264,21 +1397,29 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   if (scene.marks.length) {
     ctx.lineWidth = 1;
     ctx.strokeStyle = th.muted;
+    // From where the mark is drawn (depth 1.2) to where its pages are (a page's star by its class; a point as is).
+    const [mdx, mdy] = [DX(Z_MEMORY), DY(Z_MEMORY)];
+    const end = (p: { x: number; y: number }) => {
+      const z = "degree" in p ? starDepth(starClass((p as SkyStar).degree)) : 0;
+      return [X(p.x) + DX(z), Y(p.y) + DY(z)] as const;
+    };
     for (const m of scene.marks) {
       ctx.globalAlpha = m.fading ? 0.15 : 0.45;
       ctx.setLineDash([]);
       ctx.beginPath();
-      for (const p of m.links) (ctx.moveTo(X(m.x), Y(m.y)), ctx.lineTo(X(p.x), Y(p.y)));
+      for (const p of m.links) (ctx.moveTo(X(m.x) + mdx, Y(m.y) + mdy), ctx.lineTo(...end(p)));
       ctx.stroke();
       ctx.setLineDash([2, 4]);
       ctx.beginPath();
-      for (const p of m.dotted) (ctx.moveTo(X(m.x), Y(m.y)), ctx.lineTo(X(p.x), Y(p.y)));
+      for (const p of m.dotted) (ctx.moveTo(X(m.x) + mdx, Y(m.y) + mdy), ctx.lineTo(...end(p)));
       ctx.stroke();
     }
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
   }
 
+  // The Moon floats a little above the rings (depth 0.5).
+  const [mx, my] = [cx + DX(Z_MOON), cy + DY(Z_MOON)];
   // The Moon, in tonight's real phase, its unlit side faint in earthshine and its lit side glowing at night.
   const mr = MOON_R * s * moonIn;
   const phase = moonPhase(st.now);
@@ -1288,11 +1429,11 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     const moon = parseColor(th.accent) ?? [232, 89, 12];
     if (th.night) {
       // A faint glow, so the Moon still lights the night sky (stops at 0.7, 1.3, 1.6, 2.4, 3.2 and 4 radii).
-      const halo = ctx.createRadialGradient(cx, cy, mr * 0.7, cx, cy, mr * 4);
+      const halo = ctx.createRadialGradient(mx, my, mr * 0.7, mx, my, mr * 4);
       for (const [at, a] of [[0, 0.46], [0.18, 0.34], [0.27, 0.24], [0.52, 0.09], [0.76, 0.03], [1, 0]] as const) halo.addColorStop(at, rgba(moon, a / 3));
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(cx, cy, mr * 4, 0, 7);
+      ctx.arc(mx, my, mr * 4, 0, 7);
       ctx.fill();
     }
     // The ring of lunar days: a hairline just outside the disc with 29 ticks outward, clockwise from the top; today's
@@ -1302,41 +1443,41 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     ctx.globalAlpha = 0.8 * moonIn;
     ctx.lineWidth = 0.8;
     ctx.beginPath();
-    ctx.arc(cx, cy, ring, 0, 2 * Math.PI);
+    ctx.arc(mx, my, ring, 0, 2 * Math.PI);
     for (let i = 0; i < 29; i++) {
       if (i === Math.floor(phase.age)) continue;
       const a = -Math.PI / 2 + (i * 2 * Math.PI) / 29;
-      ctx.moveTo(cx + Math.cos(a) * ring, cy + Math.sin(a) * ring);
-      ctx.lineTo(cx + Math.cos(a) * (ring + 2.5), cy + Math.sin(a) * (ring + 2.5));
+      ctx.moveTo(mx + Math.cos(a) * ring, my + Math.sin(a) * ring);
+      ctx.lineTo(mx + Math.cos(a) * (ring + 2.5), my + Math.sin(a) * (ring + 2.5));
     }
     ctx.stroke();
     {
       const a = -Math.PI / 2 + (Math.min(28, Math.floor(phase.age)) * 2 * Math.PI) / 29;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * ring, cy + Math.sin(a) * ring);
-      ctx.lineTo(cx + Math.cos(a) * (ring + 6), cy + Math.sin(a) * (ring + 6));
+      ctx.moveTo(mx + Math.cos(a) * ring, my + Math.sin(a) * ring);
+      ctx.lineTo(mx + Math.cos(a) * (ring + 6), my + Math.sin(a) * (ring + 6));
       ctx.stroke();
     }
     ctx.globalAlpha = 0.2 * moonIn;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(cx, cy + mr * 0.3, ring, 0.18 * Math.PI, 0.82 * Math.PI);
+    ctx.arc(mx, my + mr * 0.3, ring, 0.18 * Math.PI, 0.82 * Math.PI);
     ctx.stroke();
     ctx.globalAlpha = 1;
     ctx.fillStyle = th.moonDark;
     ctx.beginPath();
-    ctx.arc(cx, cy, mr, 0, 7);
+    ctx.arc(mx, my, mr, 0, 7);
     ctx.fill();
     const face = moonFace();
     if (face) {
       ctx.save();
       ctx.clip();
       ctx.globalAlpha = 0.14;
-      ctx.drawImage(face, cx - mr, cy - mr, 2 * mr, 2 * mr);
+      ctx.drawImage(face, mx - mr, my - mr, 2 * mr, 2 * mr);
       ctx.restore();
       ctx.save();
-      ctx.translate(cx, cy);
+      ctx.translate(mx, my);
       if (!phase.waxing) ctx.scale(-1, 1);
       const rx = mr * Math.abs(1 - 2 * phase.lit);
       ctx.beginPath();
@@ -1346,6 +1487,13 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       if (th.night) (ctx.shadowColor = "rgba(255,150,90,.9)"), (ctx.shadowBlur = Math.min(24, mr * 0.6)), (ctx.fillStyle = "#F7893F"), ctx.fill(), (ctx.shadowBlur = 0), (ctx.shadowColor = "transparent");
       ctx.clip();
       ctx.drawImage(face, -mr, -mr, 2 * mr, 2 * mr);
+      // Lit as a sphere: brightest toward the lit limb's upper side, a darker rim at the terminator and the edge.
+      const sphere = ctx.createRadialGradient(0.35 * mr, -0.35 * mr, 0, 0.35 * mr, -0.35 * mr, 1.35 * mr);
+      sphere.addColorStop(0, "rgba(255,246,230,.55)");
+      sphere.addColorStop(0.45, "rgba(247,137,63,0)");
+      sphere.addColorStop(1, "rgba(110,35,5,.45)");
+      ctx.fillStyle = sphere;
+      ctx.fillRect(-mr, -mr, 2 * mr, 2 * mr);
       ctx.restore();
     }
   }
@@ -1354,7 +1502,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   const cap = (() => {
     const ma = mr > 0.5 ? moonIn * (1 - smooth(0.35, 0.6, s)) : 0;
     // With the Moon off screen its lettering would poke in at an edge, naming nothing.
-    if (ma <= 0.01 || cx < 0 || cx > W || cy < 0 || cy > H) return null;
+    if (ma <= 0.01 || mx < 0 || mx > W || my < 0 || my > H) return null;
     const fs = Math.round(clamp(14 * Math.sqrt(s / fit), 12, 20));
     const thai = THAI.test(w.today);
     const today = thai ? w.today : w.today.toLocaleUpperCase();
@@ -1378,8 +1526,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   /** How far a ring round (x, y) may grow before it meets the lettering round the Moon (Infinity when it cannot). */
   const roomFromCaption = (x: number, y: number, grow: number): number => {
     if (!cap) return Infinity;
-    const d = Math.hypot(x - cx, y - cy);
-    const ang = Math.atan2(y - cy, x - cx);
+    const d = Math.hypot(x - mx, y - my);
+    const ang = Math.atan2(y - my, x - mx);
     let room = Infinity;
     for (const z of cap.zones) {
       const off = Math.abs(((ang - z.mid + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
@@ -1400,7 +1548,6 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   const drawn: number[] | null = labelA > 0.02 || hubA > 0.02 ? [] : null;
   let maxR = 0;
   if (cardsA < 0.98) {
-    if (th.night) ctx.globalCompositeOperation = "lighter";
     // shortcut: tiny stars are plain squares batched by colour with no glow, so 10,000 pages stay smooth; a WebGL layer would keep the glow.
     const batch = new Map<string, number[]>();
     // Rays of pages edited today, batched by colour: [x0, y0, x1, y1, …].
@@ -1423,9 +1570,28 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       if (lo >= 0) crestFrom = Math.max(crestFrom, rads[lo]!);
     }
     const ix = drawn ? indexOf(scene) : null;
+    // What the stars draw, batched: their shadows, glows, bodies, lit facets, ink outlines and short rays are each one
+    // path (or draw) per colour and strength, drawn after the walk in that order; a few marks (a hub's contour, a flare,
+    // the current page's reticle) are drawn one by one after them.
+    const add = (m: Map<string, number[]>, key: string) => m.get(key) ?? m.set(key, []).get(key)!;
+    const shadows = new Map<string, number[]>();
+    const glows: [HTMLCanvasElement, number, number, number, number][] = [];
+    const bodies = new Map<string, number[]>();
+    const facets = new Map<string, number[]>();
+    const outlines = new Map<string, number[]>();
+    const spokes = new Map<string, number[]>();
+    const extras: { p: SkyStar; x: number; y: number; rd: number; rot: number; color: string; a: number; at: number | undefined; flare: number }[] = [];
+    const shadowInk = th.night ? "0,0,0,.5" : "61,56,48,.18";
+    // Stars drawn from sprites: [image, x, y, size, alpha, …].
+    const drawnSprites: (HTMLCanvasElement | number)[] = [];
+    const dpr = Math.round((ctx.getTransform?.()?.a || 1) * 100) / 100;
     for (const [i, p] of scene.stars.entries()) {
-      const [x, y] = [X(p.x), Y(p.y)];
-      if (x < -40 || x > W + 40 || y < -40 || y > H + 40 || p.rad > wave) continue;
+      // `ux, uy`: its place, where names are placed; `x, y`: where it is drawn, its drift added.
+      const [ux, uy] = [X(p.x), Y(p.y)];
+      if (ux < -40 || ux > W + 40 || uy < -40 || uy > H + 40 || p.rad > wave) continue;
+      const cls = starClass(p.degree);
+      const z = starDepth(cls);
+      const [x, y] = [ux + DX(z), uy + DY(z)];
       const crest = waveOn && p.rad >= crestFrom && crests < MAX_CREST ? Math.exp(-(((wave - p.rad) / 260) ** 2)) : 0;
       if (crest) crests++;
       const at = motion?.flares.get(p.path);
@@ -1438,6 +1604,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const a = (1 - cardsA) * (dim(p) ? 0.2 : 1) * under;
       const tone = th.star[scene.color.get(p.path) ?? "cream"]!;
       const color = p === current ? th.accent : tone;
+      const rot = (Math.PI / 4) * (hash01(p.path) < 0.5 ? 0 : 1);
+      const rd = r * (p === current ? 1.5 : 1);
       let tiny = r < 4 && p !== current && p.degree < 10 && !crest && !flare;
       if (!tiny && inIntro && p !== current) {
         if (singles < MAX_CREST) singles++;
@@ -1445,67 +1613,29 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       }
       if (tiny) {
         const key = `${color}|${a.toFixed(2)}`;
-        (batch.get(key) ?? batch.set(key, []).get(key)!).push(x - r * 0.55, y - r * 0.55, r * 1.1);
+        add(batch, key).push(x - r * 0.55, y - r * 0.55, r * 1.1);
       } else {
+        const ak = a.toFixed(2);
         const gl = th.night ? glow(tone) : null;
-        if (gl) (ctx.globalAlpha = Math.min(1, a * (0.6 + crest + flare)) * (2 / 3)), ctx.drawImage(gl, x - r * 2.4, y - r * 2.4, r * 4.8, r * 4.8);
+        if (gl) glows.push([gl, x - r * 2.4, y - r * 2.4, r * 4.8, Math.min(1, a * (0.6 + crest + flare)) * (2 / 3)]);
         // A flare brightens the star a moment (no bloom).
-        ctx.globalAlpha = Math.min(1, a * (1 + 0.3 * flare));
-        ctx.fillStyle = color;
-        const cls = starClass(p.degree);
-        const rot = (Math.PI / 4) * (hash01(p.path) < 0.5 ? 0 : 1);
-        const rd = r * (p === current ? 1.5 : 1);
-        fourPoint(ctx, x, y, rd, rot);
-        ctx.fill();
-        if (cls >= 3) {
-          // An engraved outline in ink.
-          ctx.lineWidth = 0.6;
-          ctx.strokeStyle = th.night ? "rgba(241,233,219,.4)" : "#1A1715";
-          ctx.stroke();
+        const sp = p === current ? null : starSprite(cls, color, rot, th.night, dpr, rd);
+        if (sp) {
+          const k = rd / sp.R;
+          drawnSprites.push(sp.img, x - sp.half * k, y - sp.half * k, 2 * sp.half * k, Math.min(1, a * (1 + 0.3 * flare)));
+          if (flare && at !== undefined) extras.push({ p, x, y, rd, rot, color, a, at, flare });
         }
-        if (cls >= 4) {
-          // Four short rays between the points.
-          ctx.lineWidth = 0.7;
-          ctx.strokeStyle = color;
-          ctx.beginPath();
-          for (let k = 0; k < 4; k++) {
-            const ang = rot + Math.PI / 4 + (k * Math.PI) / 2;
-            ctx.moveTo(x + Math.cos(ang) * rd * 0.45, y + Math.sin(ang) * rd * 0.45);
-            ctx.lineTo(x + Math.cos(ang) * rd * 0.85, y + Math.sin(ang) * rd * 0.85);
-          }
-          ctx.stroke();
+        // Light from the upper left: a star of class 3 or more casts a shadow down and right, `1 + 0.35 × class` px.
+        else if (cls >= 3) {
+          const k = 1 + 0.35 * cls;
+          add(shadows, ak).push(x + k, y + 1.4 * k, rd, rot);
+          add(facets, ak).push(x, y, rd, rot);
+          add(outlines, ak).push(x, y, rd, rot);
         }
-        if (flare && at !== undefined) {
-          // A flare redraws the star's ink outline round it, once.
-          const sweep = clamp((t - at) / 400, 0, 1);
-          const per = 8 * rd * Math.sqrt(1 + 0.09 - 0.6 * Math.cos(Math.PI / 4));
-          ctx.lineWidth = 0.9;
-          ctx.strokeStyle = th.night ? "rgba(241,233,219,.8)" : "#1A1715";
-          ctx.setLineDash([per * sweep, per]);
-          fourPoint(ctx, x, y, rd + 1.5, rot);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-        if (cls === 5) {
-          // A hub: a second contour round the star.
-          ctx.lineWidth = 0.6;
-          ctx.strokeStyle = color;
-          fourPoint(ctx, x, y, rd + 2.4, rot);
-          ctx.stroke();
-        }
-        if (p === current) {
-          // The current page's reticle: four orange ticks on the axes, drawn out when it becomes current.
-          const u = motion ? easeOut(clamp((t - motion.focusAt) / 200, 0, 1)) : 1;
-          if (u > 0) {
-            ctx.lineWidth = 1.2;
-            ctx.strokeStyle = th.accent;
-            ctx.beginPath();
-            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-              ctx.moveTo(x + dx * (rd + 3), y + dy * (rd + 3));
-              ctx.lineTo(x + dx * (rd + 3 + 4 * u), y + dy * (rd + 3 + 4 * u));
-            }
-            ctx.stroke();
-          }
+        if (!sp) {
+          add(bodies, `${color}|${Math.min(1, a * (1 + 0.3 * flare)).toFixed(2)}`).push(x, y, rd, rot);
+          if (cls >= 4) add(spokes, `${color}|${ak}`).push(x, y, rd, rot);
+          if (cls === 5 || p === current || (flare && at !== undefined)) extras.push({ p, x, y, rd, rot, color, a, at, flare });
         }
       }
       // A page edited today: four hairline rays carry each point on out, drawn out once (at once without motion).
@@ -1519,11 +1649,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         }
         if (u > 0) {
           rayed++;
-          const rot = (Math.PI / 4) * (hash01(p.path) < 0.5 ? 0 : 1);
-          const rd = r * (p === current ? 1.5 : 1);
           const [r0, r1] = [rd + 2, rd + 2 + (2.6 * rd - rd - 2) * u];
-          const key = `${tone}|${(a * 0.7).toFixed(2)}`;
-          const q = rays.get(key) ?? rays.set(key, []).get(key)!;
+          const q = add(rays, `${tone}|${(a * 0.7).toFixed(2)}`);
           for (let k = 0; k < 4; k++) {
             const ang = rot + (k * Math.PI) / 2;
             q.push(x + Math.cos(ang) * r0, y + Math.sin(ang) * r0, x + Math.cos(ang) * r1, y + Math.sin(ang) * r1);
@@ -1531,12 +1658,99 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         }
       }
       if (drawn) {
-        if (la > 0.02 && !dim(p) && under === 1) labels.push({ p, x, y, r, a: la, big: p.degree >= 10, i: drawn.length, rank: p === current ? -1 : ix!.rank[i]! });
+        if (la > 0.02 && !dim(p) && under === 1) labels.push({ p, x: ux, y: uy, r, a: la, big: p.degree >= 10, i: drawn.length, rank: p === current ? -1 : ix!.rank[i]! });
         const shown = starRadius(p.degree, s) * (p === current ? 1.5 : 1);
-        drawn.push(x, y, shown);
+        drawn.push(ux, uy, shown);
         maxR = Math.max(maxR, shown);
       }
     }
+    /** Fills or strokes one path of four-point stars [x, y, r, rot, …] per key ("colour|alpha", or the alpha alone with `ink`). */
+    const stars4 = (m: Map<string, number[]>, paint: "fill" | "stroke", ink?: string) => {
+      for (const [key, q] of m) {
+        const [col, al] = ink ? [ink, key] : key.split("|");
+        ctx.globalAlpha = Number(al);
+        if (paint === "fill") ctx.fillStyle = col!;
+        else ctx.strokeStyle = col!;
+        ctx.beginPath();
+        for (let i = 0; i < q.length; i += 4) fourPath(ctx, q[i]!, q[i + 1]!, q[i + 2]!, q[i + 3]!);
+        if (paint === "fill") ctx.fill();
+        else ctx.stroke();
+      }
+    };
+    ctx.globalCompositeOperation = "source-over";
+    stars4(shadows, "fill", `rgba(${shadowInk})`);
+    if (glows.length) {
+      ctx.globalCompositeOperation = th.night ? "lighter" : "source-over";
+      for (const [img, gx, gy, gs, ga] of glows) (ctx.globalAlpha = ga), ctx.drawImage(img, gx, gy, gs, gs);
+      ctx.globalCompositeOperation = "source-over";
+    }
+    for (let i = 0; i < drawnSprites.length; i += 5) {
+      ctx.globalAlpha = drawnSprites[i + 4] as number;
+      const sz = drawnSprites[i + 3] as number;
+      ctx.drawImage(drawnSprites[i] as HTMLCanvasElement, drawnSprites[i + 1] as number, drawnSprites[i + 2] as number, sz, sz);
+    }
+    stars4(bodies, "fill");
+    // The lit facet: on each point, the half that faces the light, in white.
+    for (const [al, q] of facets) {
+      ctx.globalAlpha = Number(al) * (th.night ? 0.3 : 0.2);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      for (let i = 0; i < q.length; i += 4) litFacets(ctx, q[i]!, q[i + 1]!, q[i + 2]!, q[i + 3]!);
+      ctx.fill();
+    }
+    ctx.lineWidth = 0.6;
+    stars4(outlines, "stroke", th.night ? "rgba(241,233,219,.4)" : "#1A1715");
+    // Classes 4 and 5: four short rays between the points.
+    ctx.lineWidth = 0.7;
+    for (const [key, q] of spokes) {
+      const [col, al] = key.split("|");
+      ctx.globalAlpha = Number(al);
+      ctx.strokeStyle = col!;
+      ctx.beginPath();
+      for (let i = 0; i < q.length; i += 4)
+        for (let k = 0; k < 4; k++) {
+          const ang = q[i + 3]! + Math.PI / 4 + (k * Math.PI) / 2;
+          ctx.moveTo(q[i]! + Math.cos(ang) * q[i + 2]! * 0.45, q[i + 1]! + Math.sin(ang) * q[i + 2]! * 0.45);
+          ctx.lineTo(q[i]! + Math.cos(ang) * q[i + 2]! * 0.85, q[i + 1]! + Math.sin(ang) * q[i + 2]! * 0.85);
+        }
+      ctx.stroke();
+    }
+    for (const { p, x, y, rd, rot, color, a, at, flare } of extras) {
+      ctx.globalAlpha = a;
+      if (flare && at !== undefined) {
+        // A flare redraws the star's ink outline round it, once.
+        const sweep = clamp((t - at) / 400, 0, 1);
+        const per = 8 * (rd + 1.5) * Math.sqrt(1 + 0.09 - 0.6 * Math.cos(Math.PI / 4));
+        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = th.night ? "rgba(241,233,219,.8)" : "#1A1715";
+        ctx.setLineDash([per * sweep, per]);
+        fourPoint(ctx, x, y, rd + 1.5, rot);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (p.degree >= 10 && (p === current || !starSprite(starClass(p.degree), color, rot, th.night, dpr, rd))) {
+        // A hub: a second contour round the star.
+        ctx.lineWidth = 0.6;
+        ctx.strokeStyle = color;
+        fourPoint(ctx, x, y, rd + 2.4, rot);
+        ctx.stroke();
+      }
+      if (p === current) {
+        // The current page's reticle: four orange ticks on the axes, drawn out when it becomes current.
+        const u = motion ? easeOut(clamp((t - motion.focusAt) / 200, 0, 1)) : 1;
+        if (u > 0) {
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = th.accent;
+          ctx.beginPath();
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            ctx.moveTo(x + dx * (rd + 3), y + dy * (rd + 3));
+            ctx.lineTo(x + dx * (rd + 3 + 4 * u), y + dy * (rd + 3 + 4 * u));
+          }
+          ctx.stroke();
+        }
+      }
+    }
+    if (th.night) ctx.globalCompositeOperation = "lighter";
     for (const [key, q] of batch) {
       const [col, al] = key.split("|");
       ctx.globalAlpha = Number(al);
@@ -1592,10 +1806,10 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     // Both hug the Moon like the lettering on a dial, bending at most ~125° round it so they never wrap its sides.
     ctx.font = font(700, cap.todayFs);
     ctx.fillStyle = th.accent;
-    arcText(ctx, cap.today, cx, cy, cap.todayR, -Math.PI / 2, cap.todayTrack, th.halo);
+    arcText(ctx, cap.today, mx, my, cap.todayR, -Math.PI / 2, cap.todayTrack, th.halo);
     ctx.font = font(500, cap.phaseFs);
     ctx.fillStyle = th.ink;
-    arcText(ctx, cap.phaseText, cx, cy, cap.phaseR, Math.PI / 2, 0.8, th.halo);
+    arcText(ctx, cap.phaseText, mx, my, cap.phaseR, Math.PI / 2, 0.8, th.halo);
     ctx.globalAlpha = 1;
   }
 
@@ -1678,7 +1892,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
         }
         if (!at) continue;
         placed.push(at.pad);
-        painted.push({ path: it.p.path, title, x: at.x, y: at.y, font: nameFont, track, a: it.a, box: at.box });
+        painted.push({ path: it.p.path, title, x: at.x, y: at.y, z: starDepth(starClass(it.p.degree)), font: nameFont, track, a: it.a, box: at.box });
       }
       placements.set(scene, { key, placed: painted, paths: new Set(painted.map((n) => n.path)) });
     }
@@ -1689,9 +1903,11 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       ctx.letterSpacing = n.track;
       ctx.globalAlpha = n.a;
       ctx.strokeStyle = th.halo;
-      ctx.strokeText(n.title, n.x, n.y);
+      // Placed where the star is, drawn where it drifts to.
+      const [nx, ny] = [n.x + DX(n.z), n.y + DY(n.z)];
+      ctx.strokeText(n.title, nx, ny);
       ctx.fillStyle = th.ink;
-      ctx.fillText(n.title, n.x, n.y);
+      ctx.fillText(n.title, nx, ny);
     }
     ctx.letterSpacing = "0px";
     ctx.globalAlpha = 1;
@@ -1711,7 +1927,8 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       ctx.globalAlpha = (1 - k) * 0.8;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(X(at.x), Y(at.y), 10 + easeOut(k) * 50, 0, 7);
+      const z = starDepth(starClass(at.degree));
+      ctx.arc(X(at.x) + DX(z), Y(at.y) + DY(z), 10 + easeOut(k) * 50, 0, 7);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
@@ -1814,11 +2031,11 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   // one about no page, and a dot in the middle. Stale: dashed. Fading: open a quarter, faint. Fresh: an orange spark at
   // the knot, the ring drawing itself closed once and the dot breathing. Hovered or current: orange.
   for (const m of scene.marks) {
-    const [x, y] = [X(m.x), Y(m.y)];
+    const [x, y] = [X(m.x) + DX(Z_MEMORY), Y(m.y) + DY(Z_MEMORY)];
     if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
     const r = 0.6 * markRadius(s);
     const to = m.links[0] ?? m.dotted[0] ?? { x: 0, y: 0 };
-    const th0 = Math.atan2(Y(to.y) - y, X(to.x) - x);
+    const th0 = Math.atan2(Y(to.y) - Y(m.y), X(to.x) - X(m.x));
     const tone = th.star[m.color] ?? th.ink;
     const lit = m.path === st.current || m.path === st.hover;
     const col = lit ? th.accent : tone;
@@ -1833,7 +2050,13 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
       const gl = glow(tone);
       if (gl) (ctx.globalAlpha = 0.18 * base), ctx.drawImage(gl, x - r * 3, y - r * 3, r * 6, r * 6);
     }
+    // Its shadow, about 2 px down and right.
     ctx.globalAlpha = base;
+    ctx.strokeStyle = th.night ? "rgba(0,0,0,.5)" : "rgba(61,56,48,.18)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x + 2, y + 2.8, r, 0, 2 * Math.PI);
+    ctx.stroke();
     ctx.strokeStyle = col;
     ctx.lineWidth = lit ? 2 : 1.5;
     if (m.stale) ctx.setLineDash([1.5, 2]);

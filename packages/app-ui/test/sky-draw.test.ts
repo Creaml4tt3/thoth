@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { depthShift, DRIFT, ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { SKY, skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 import { en } from "../src/strings/en.ts";
 import { th as thai } from "../src/strings/th.ts";
@@ -787,7 +787,7 @@ describe("the far sky in stipple", () => {
     vi.unstubAllGlobals();
     vi.resetModules();
   });
-  it("with no constellation hovered, draws images of the far sky, the dust and the Moon's face only: no glows' texture", async () => {
+  it("with no constellation hovered, draws no texture of the constellations' glows", async () => {
     // Offscreen canvases that work: a recorder for a context, image data the size asked.
     const canvas = () => {
       const c = { width: 0, height: 0, getContext: () => ctx2d() };
@@ -813,8 +813,8 @@ describe("the far sky in stipple", () => {
       draw.paintSky(rec.ctx, scene, { x: 0, y: 0, s: f.fit }, f, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0 }, words);
       const sizes = rec.calls.filter(([k]) => k === "drawImage").map(([, a]) => (a[0] as { width: number }).width);
       expect(sizes).toContain(draw.DEEP_PX);
-      // The far sky, the dust tile, the Moon's face, and at night the stars' glows: nothing else.
-      for (const w of sizes) expect([draw.DEEP_PX, 512, 256, 64]).toContain(w);
+      // The far sky, the dust tile, the Moon's face, the stars' sprites and glows: never a texture of the glows (1024 px).
+      expect(sizes).not.toContain(1024);
     }
   });
 });
@@ -861,5 +861,66 @@ describe("scrolls in two inks", () => {
     expect(paint(a.path).tagInk).toEqual([th.accent]);
     // The paper, its edge and the two rods: no chip behind a tag.
     expect(plain.roundRects).toBe(4);
+  });
+});
+
+describe("layers and light", () => {
+  it("depth shifts by z × 4 px per unit of drift", () => {
+    expect(DRIFT).toBe(4);
+    expect(depthShift(1, { x: 1, y: -0.5 })).toEqual([4, -2]);
+    expect(depthShift(0, { x: 1, y: 1 })).toEqual([0, 0]);
+  });
+
+  const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
+  const cam = { x: 2000, y: 0, s: 0.15 };
+  const hub = star("Hub.md", 2000, 0, 12);
+  const scene = skyScene({ ...skyLayout([], [], 0), stars: [hub] }, [], [], null, new Map());
+
+  it("a click lands on a star where it is drawn while the sky drifts", () => {
+    const drift = { x: 1, y: 0 };
+    // Class 5 sits at depth 1: drawn 4 px right of its place.
+    expect(pickAt(scene, cam, f, 404, 300, null, drift)).toEqual({ kind: "star", path: "Hub.md" });
+    // 12 px left of where it is drawn (8 px left of its place, which would hit without the drift): no star.
+    expect(starRadius(12, cam.s) + 5).toBeLessThan(12);
+    expect(pickAt(scene, cam, f, 392, 300, null, drift)).toBeNull();
+    expect(pickAt(scene, cam, f, 392, 300)).toEqual({ kind: "star", path: "Hub.md" });
+    // And it is painted there: its points centred on (404, 300).
+    const motion = skyMotion();
+    motion.drift = { ...drift };
+    const rec = recorder();
+    paintSky(rec.ctx, scene, cam, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time: 0, moving: true, ambient: false, motion }, words);
+    const r = starRadius(12, cam.s);
+    const tips = rec.calls.filter(([k, a]) => k === "lineTo" && Math.abs(Math.hypot((a[0] as number) - 404, (a[1] as number) - 300) - r) < 0.01);
+    expect(tips.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("drift stays 0 without motion, and eases back to 0 when the pointer leaves", () => {
+    const frame = (motion: ReturnType<typeof skyMotion>, pointer: { x: number; y: number } | null, moving: boolean, time: number) =>
+      paintSky(recorder().ctx, scene, cam, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, time, moving, pointer, motion }, words);
+    const still = skyMotion();
+    for (let i = 0; i < 20; i++) frame(still, { x: 800, y: 300 }, false, i * 33);
+    expect(still.drift).toEqual({ x: 0, y: 0 });
+    const m = skyMotion();
+    for (let i = 0; i < 30; i++) frame(m, { x: 800, y: 300 }, true, i * 33);
+    expect(m.drift.x).toBeGreaterThan(0.5);
+    for (let i = 30; i < 90; i++) frame(m, null, true, i * 33);
+    expect(Math.abs(m.drift.x)).toBeLessThan(0.05);
+    // Motion turned off mid-drift: it is 0 at once.
+    for (let i = 0; i < 30; i++) frame(m, { x: 800, y: 300 }, true, i * 33);
+    frame(m, { x: 800, y: 300 }, false, 9999);
+    expect(m.drift).toEqual({ x: 0, y: 0 });
+  });
+
+  it("by day, shadows are warm ink, not black; at night black", () => {
+    const three = star("Three.md", 2000, 0, 4);
+    const sc = skyScene({ ...skyLayout([], [], 0), stars: [three] }, [], [], null, new Map());
+    const fills = (night: boolean) => {
+      const rec = recorder();
+      paintSky(rec.ctx, sc, { x: 2000, y: 0, s: 0.5 }, f, { ...readSkyTheme(null), night }, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0 }, words);
+      return rec.calls.filter(([k]) => k === "fillStyle=").map(([, a]) => String(a[0]));
+    };
+    expect(fills(false).some((c) => c.startsWith("rgba(61,56,48,"))).toBe(true);
+    expect(fills(false).some((c) => c.startsWith("rgba(0,0,0,.5"))).toBe(false);
+    expect(fills(true).some((c) => c.startsWith("rgba(0,0,0,.5"))).toBe(true);
   });
 });

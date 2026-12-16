@@ -648,7 +648,7 @@ export function SkyView({
     const at = local(e);
     const mods = { metaKey: e.metaKey, ctrlKey: e.ctrlKey };
     // What the press landed on: if the scene changes under it, the release opens nothing rather than a neighbour.
-    const pressed = hitKey(pickAt(scene, cam.current, frame, at.x, at.y, current));
+    const pressed = hitKey(pickAt(scene, cam.current, frame, at.x, at.y, current, motion.current.drift));
     dragging.current = true;
     glide.current = null;
     // The drag's speed, smoothed over its last moves, so letting go mid-drag glides on and slows to a stop.
@@ -683,7 +683,7 @@ export function SkyView({
     );
   };
   const clickAt = (x: number, y: number, mods: { metaKey: boolean; ctrlKey: boolean }, held: Fly | null = null, pressed?: string) => {
-    const hit = pickAt(scene, cam.current, frame, x, y, current);
+    const hit = pickAt(scene, cam.current, frame, x, y, current, motion.current.drift);
     if (pressed !== undefined && hitKey(hit) !== pressed) return void held?.done?.();
     if (!hit) return void (setSelected(null), held?.done?.());
     // Another destination: the held open is dropped (go announces its own).
@@ -735,7 +735,7 @@ export function SkyView({
     const p = local(e);
     // The ring under the pointer brightens: a frame only when that ring changes (the loop draws the rest).
     pointRing(p);
-    const hit = pickAt(scene, cam.current, frame, p.x, p.y, current);
+    const hit = pickAt(scene, cam.current, frame, p.x, p.y, current, motion.current.drift);
     // From a star or memory to anything else (empty sky, its constellation), or from a constellation to empty sky: the
     // card waits a moment where it is.
     if (hover && (hover.kind === "folder" ? !hit : !hit || hit.kind === "folder")) return leaveSoon(hit, p);
@@ -863,7 +863,7 @@ export function SkyView({
     const p = pointerAt.current;
     // Escape closed the preview: it stays closed until the pointer really moves.
     if (!p || camMoving() || overCard.current || dismissed) return;
-    const hit = pickAt(scene, cam.current, frame, p.x, p.y, current);
+    const hit = pickAt(scene, cam.current, frame, p.x, p.y, current, motion.current.drift);
     if (hitKey(hit) !== hitKey(hoverNow.current)) showHover(hit, p);
   }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
   // When a zoom crosses the button cap, the status says how many of the stars in view have buttons; the region's
