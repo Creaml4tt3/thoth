@@ -135,6 +135,8 @@ export interface SkyMark {
   color: string;
   fresh: boolean;
   fading: boolean;
+  /** Its memory is stale, replaced or past its `until`: the ring is drawn dashed. */
+  stale: boolean;
   links: { x: number; y: number }[];
   dotted: { x: number; y: number }[];
 }
@@ -360,14 +362,18 @@ const inSlice = (a: number, f: SkyFolder) => {
   return x <= f.a1;
 };
 
-/** Where a memory mark goes: beside the page it is about (a hashed side, never the right where its label is), or just outside the Moon when it has none. */
-export function markPlace(path: string, near: SkyStar | undefined): { x: number; y: number } {
+/**
+ * Where a memory mark goes: beside the page it is about, on the arc left of it (never the right, where its name is), or
+ * just outside the Moon when it has none. `slot`: this mark is the i-th of n about the same page (in path order), so a
+ * crowd is spread evenly along the arc; without it, a hashed place on the arc.
+ */
+export function markPlace(path: string, near: SkyStar | undefined, slot?: { i: number; n: number }): { x: number; y: number } {
   const a = hash01(path) * 2 * Math.PI;
   if (!near) {
     const r = MOON_R + 90 + hash01(path, 0x9e3779b9) * 120;
     return { x: Math.cos(a) * r, y: Math.sin(a) * r };
   }
-  const left = Math.PI * (0.6 + 0.8 * hash01(path, 0x85ebca6b));
+  const left = Math.PI * (0.6 + 0.8 * (slot ? (slot.i + 0.5) / slot.n : hash01(path, 0x85ebca6b)));
   return { x: near.x + Math.cos(left) * 110, y: near.y + Math.sin(left) * 110 };
 }
 
@@ -786,8 +792,18 @@ export interface SkyMotion {
   focus: string | null;
   focusAt: number;
   ripple: { path: string; at: number } | null;
+  /**
+   * When a draw-on started (the frame's clock), keyed `mem:<path>` (a fresh memory's ring closing) or `ray:<path>` (a
+   * page edited today, its rays drawing out); -Infinity for one shown complete. Kept while it is fresh or today, so it
+   * never draws on again; dropped with the scene once it is not.
+   */
+  since: Map<string, number>;
 }
-export const skyMotion = (): SkyMotion => ({ meteor: null, nextMeteor: 3500, flares: new Map(), focus: null, focusAt: -1e9, ripple: null });
+export const skyMotion = (): SkyMotion => ({ meteor: null, nextMeteor: 3500, flares: new Map(), focus: null, focusAt: -1e9, ripple: null, since: new Map() });
+/** How long a fresh memory's ring and a today page's rays take to draw on (ms). */
+const DRAW_ON_MS = 600;
+/** The scene each motion last pruned `since` for: entries are dropped only when the scene changes. */
+const sincePruned = new WeakMap<SkyMotion, SkyScene>();
 /** How long a flare lasts, and how many may be alight at once (the oldest go first). */
 export const FLARE_MS = 900;
 export const MAX_FLARES = 32;
@@ -933,6 +949,14 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   const t = st.time ?? 0;
   const motion = st.moving && st.motion ? st.motion : null;
   const ambient = st.ambient ?? !!st.moving;
+  if (st.motion && sincePruned.get(st.motion) !== scene) {
+    sincePruned.set(st.motion, scene);
+    const fresh = new Set(scene.marks.filter((m) => m.fresh).map((m) => m.path));
+    for (const k of st.motion.since.keys()) {
+      const path = k.slice(4);
+      if (k.startsWith("mem:") ? !fresh.has(path) : !((scene.byPath.get(path)?.days ?? 1) < 1)) st.motion.since.delete(k);
+    }
+  }
   // The intro: the Moon rises, then light runs outward from today to the oldest pages, tracing each constellation's
   // lines, and the band is drawn round with each name written in as it is reached.
   const g = st.intro;
@@ -1627,29 +1651,53 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     }
   }
 
-  // Memory marks: a small diamond in the kind's colour; a fresh one gets a Moon ring, a fading one fades.
+  // Memory marks: a shen ring in the kind's colour, its knot (a short bar) on the side facing its page, or the Moon for
+  // one about no page, and a dot in the middle. Stale: dashed. Fading: open a quarter, faint. Fresh: an orange spark at
+  // the knot, the ring drawing itself closed once and the dot breathing. Hovered or current: orange.
   for (const m of scene.marks) {
     const [x, y] = [X(m.x), Y(m.y)];
     if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
-    const r = markRadius(s);
-    ctx.globalAlpha = m.fading ? 0.3 : 1;
-    ctx.fillStyle = th.star[m.color] ?? th.ink;
+    const r = 0.6 * markRadius(s);
+    const to = m.links[0] ?? m.dotted[0] ?? { x: 0, y: 0 };
+    const th0 = Math.atan2(Y(to.y) - y, X(to.x) - x);
+    const tone = th.star[m.color] ?? th.ink;
+    const lit = m.path === st.current || m.path === st.hover;
+    const col = lit ? th.accent : tone;
+    let grow = 1;
+    if (m.fresh && motion) {
+      const key = `mem:${m.path}`;
+      if (!motion.since.has(key)) motion.since.set(key, ambient ? t : -Infinity);
+      grow = clamp((t - motion.since.get(key)!) / DRAW_ON_MS, 0, 1);
+    }
+    const base = m.fading ? 0.35 : 1;
+    if (th.night) {
+      const gl = glow(tone);
+      if (gl) (ctx.globalAlpha = 0.18 * base), ctx.drawImage(gl, x - r * 3, y - r * 3, r * 6, r * 6);
+    }
+    ctx.globalAlpha = base;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lit ? 2 : 1.5;
+    if (m.stale) ctx.setLineDash([1.5, 2]);
     ctx.beginPath();
-    ctx.moveTo(x, y - r);
-    ctx.lineTo(x + r * 0.7, y);
-    ctx.lineTo(x, y + r);
-    ctx.lineTo(x - r * 0.7, y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.lineWidth = m.path === st.current || m.path === st.hover ? 2 : 1;
-    ctx.strokeStyle = m.path === st.current || m.path === st.hover ? th.accent : th.halo;
+    if (m.fading) ctx.arc(x, y, r, 0.75 * Math.PI, 2.05 * Math.PI);
+    else ctx.arc(x, y, r, th0, th0 + 2 * Math.PI * grow);
     ctx.stroke();
+    if (m.stale) ctx.setLineDash([]);
+    // The knot: a bar across the ring's radius toward its page, just outside the ring.
+    const [kx, ky] = [x + Math.cos(th0) * (r + 1.6), y + Math.sin(th0) * (r + 1.6)];
+    const [tx, ty] = [-Math.sin(th0) * r * 0.75, Math.cos(th0) * r * 0.75];
+    ctx.beginPath();
+    ctx.moveTo(kx - tx, ky - ty);
+    ctx.lineTo(kx + tx, ky + ty);
+    ctx.stroke();
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(x, y, 1.4 * (m.fresh && motion && ambient ? 1 + 0.25 * Math.sin(t / 700) : 1), 0, 2 * Math.PI);
+    ctx.fill();
     if (m.fresh) {
-      ctx.strokeStyle = th.accent;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(x, y, r + 5, 0, 7);
-      ctx.stroke();
+      ctx.fillStyle = th.accent;
+      fourPoint(ctx, kx, ky, 3.2, 0);
+      ctx.fill();
     }
   }
   ctx.globalAlpha = 1;

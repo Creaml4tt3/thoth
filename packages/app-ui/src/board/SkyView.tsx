@@ -231,12 +231,20 @@ export function SkyView({
   const marks = useMemo((): SkyMark[] => {
     if (!memories) return [];
     const visible = (p: string) => all.has(p) && (!shown || shown.has(p));
-    return memories.cards.map((c) => {
+    const about = memories.cards.map((c) => {
       const linked = memories.links.flatMap((l) => (l.from === c.path ? [l.to] : l.to === c.path ? [l.from] : [])).filter(visible);
       const dotted = memories.dotted.filter((d) => d.from === c.path && visible(d.to)).map((d) => d.to);
       const near = [...linked, ...dotted].map((p) => all.get(p)!).sort((a, b) => b.degree - a.degree || (a.path < b.path ? -1 : 1))[0];
-      const at = markPlace(c.path, near);
-      return { path: c.path, ...at, color: KIND_COLOR[c.kind], fresh: !!memories.fresh?.has(c.path), fading: !!memories.fading?.has(c.path), links: linked.map((p) => all.get(p)!), dotted: dotted.map((p) => all.get(p)!) };
+      return { c, linked, dotted, near };
+    });
+    // Memories about the same page are spread evenly along the arc beside it, in path order.
+    const crowd = new Map<string, string[]>();
+    for (const m of about) if (m.near) (crowd.get(m.near.path) ?? crowd.set(m.near.path, []).get(m.near.path)!).push(m.c.path);
+    for (const paths of crowd.values()) paths.sort();
+    return about.map(({ c, linked, dotted, near }) => {
+      const group = near ? crowd.get(near.path)! : null;
+      const at = markPlace(c.path, near, group ? { i: group.indexOf(c.path), n: group.length } : undefined);
+      return { path: c.path, ...at, color: KIND_COLOR[c.kind], fresh: !!memories.fresh?.has(c.path), fading: !!memories.fading?.has(c.path), stale: c.stale || !!c.past, links: linked.map((p) => all.get(p)!), dotted: dotted.map((p) => all.get(p)!) };
     });
   }, [memories, all, shown]);
   const scene = useMemo(() => {

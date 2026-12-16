@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, MAX_CREST, MAX_FLARES, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, toScreen, type SkyFrame, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { ellipsize, FLARE_MS, fontsLoaded, hubGroups, markPlace, MAX_CREST, MAX_FLARES, MOON_R, paintSky, pickAt, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, toScreen, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 
 const star = (path: string, x: number, y: number, degree = 0): SkyStar => ({ path, title: path, folder: "", x, y, ang: 0, rad: 0, days: 1, degree, band: 1 });
@@ -32,7 +32,7 @@ describe("overlapping scrolls", () => {
 
 describe("memory marks", () => {
   const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [] };
-  const mark = { path: "Memory/M.md", x: 0, y: 0, color: "cream", fresh: false, fading: false, links: [], dotted: [] };
+  const mark = { path: "Memory/M.md", x: 0, y: 0, color: "cream", fresh: false, fading: false, stale: false, links: [], dotted: [] };
   const scene = skyScene(layout, [], [], null, new Map(), [mark]);
   const f: SkyFrame = { w: 800, h: 600, fit: 0.05 };
 
@@ -45,25 +45,31 @@ describe("memory marks", () => {
   });
 });
 
-/** A 2D context that draws nothing and records the text it is asked to fill. */
+/**
+ * A 2D context that draws nothing and records the text it is asked to fill, and in `calls` every method called with its
+ * arguments and every property set (as `["fillStyle=", [value]]`), in order.
+ */
 function recorder() {
   const texts: string[] = [];
+  const calls: [string, unknown[]][] = [];
   const noop = () => undefined;
   const ctx = new Proxy({} as Record<string | symbol, unknown>, {
     get(t, k) {
       if (k in t) return t[k];
-      if (k === "fillText") return (text: string) => void texts.push(text);
+      const name = String(k);
+      if (k === "fillText") return (text: string, ...rest: unknown[]) => void (texts.push(text), calls.push([name, [text, ...rest]]));
       if (k === "measureText") return (text: string) => ({ width: 7 * text.length });
-      if (k === "createRadialGradient" || k === "createLinearGradient") return () => ({ addColorStop: noop });
+      if (k === "createRadialGradient" || k === "createLinearGradient") return (...a: unknown[]) => (calls.push([name, a]), { addColorStop: noop });
       if (k === "createPattern") return () => null;
-      return noop;
+      return (...a: unknown[]) => void calls.push([name, a]);
     },
     set(t, k, v) {
       t[k] = v;
+      calls.push([`${String(k)}=`, [v]]);
       return true;
     },
   }) as unknown as CanvasRenderingContext2D;
-  return { ctx, texts };
+  return { ctx, texts, calls };
 }
 const words: SkyWords = { rings: { today: "Today", week: "Week", month: "Month", quarter: "Quarter", year: "Year", older: "Older" }, today: "Today", phases: Array(8).fill("Moon"), pages: (n) => `${n} pages`, top: "Top", links: (n) => `${n} links` };
 
@@ -586,4 +592,47 @@ describe("paint costs and placement", () => {
     fontsLoaded();
     expect(ringLabelAt(scene, 1, rr, pa, 0.3, fs, X, Y, cx, cy, W, H)).toBeCloseTo(fresh, 9);
   });
+});
+
+describe("shen-ring memory marks", () => {
+  const page = star("P.md", 300, 0, 4);
+  const layout: SkyLayout = { ...skyLayout([], [], 0), stars: [page] };
+  const th = readSkyTheme(null);
+  const mk = (path: string, extra: Partial<SkyMark>): SkyMark => ({ path, x: 300 - 110, y: 0, color: "purple", fresh: false, fading: false, stale: false, links: [page], dotted: [], ...extra });
+  const paint = (m: SkyMark, st: Partial<SkyPaintState> = {}) => {
+    const r = recorder();
+    paintSky(r.ctx, skyScene(layout, [], [], null, new Map(), [m]), { x: 250, y: 0, s: 0.9 }, { w: 800, h: 600, fit: 0.05 }, th, { hover: null, current: null, hoverFolder: null, intro: 1, now: 0, ...st }, words);
+    return r.calls;
+  };
+  it("a stale mark strokes a dashed ring", () => {
+    expect(paint(mk("M/s.md", { stale: true })).some(([k, a]) => k === "setLineDash" && (a[0] as number[]).length > 0)).toBe(true);
+    // A plain one: no dash but the mention lines' own.
+    expect(paint(mk("M/n.md", {})).some(([k, a]) => k === "setLineDash" && (a[0] as number[]).join() === "1.5,2")).toBe(false);
+  });
+  it("a fading mark draws an open arc (less than a full turn)", () => {
+    const arcs = paint(mk("M/f.md", { fading: true })).filter(([k]) => k === "arc").map(([, a]) => (a[4] as number) - (a[3] as number));
+    expect(arcs.some((span) => span > Math.PI && span < 2 * Math.PI - 0.1)).toBe(true);
+  });
+  it("a fresh mark draws an orange spark; a plain one has no orange", () => {
+    const orange = (c: [string, unknown[]][]) => c.some(([k, a]) => k === "fillStyle=" && a[0] === th.accent);
+    expect(orange(paint(mk("M/fr.md", { fresh: true })))).toBe(true);
+    expect(orange(paint(mk("M/pl.md", {})))).toBe(false);
+  });
+  it("a ring round a dot: one stroked arc of the ring's radius, its knot a bar facing the page", () => {
+    const calls = paint(mk("M/r.md", {}));
+    // The mark at screen (346, 300), its page at (436, 300): the knot's bar is on its right.
+    const ring = calls.filter(([k, a]) => k === "arc" && Math.abs((a[0] as number) - 346) < 0.01 && (a[2] as number) > 2);
+    expect(ring.length).toBeGreaterThan(0);
+    const bar = calls.filter(([k, a]) => (k === "moveTo" || k === "lineTo") && (a[0] as number) > 346 + 3 && (a[0] as number) < 346 + 12 && Math.abs((a[1] as number) - 300) < 6);
+    expect(bar.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+it("spreads memories about one page evenly; one with no page sits outside the Moon", () => {
+  const p = star("P.md", 500, 0, 3);
+  const at = Array.from({ length: 12 }, (_, i) => markPlace(`M/${i}.md`, p, { i, n: 12 }));
+  const angles = at.map((q) => Math.atan2(q.y - p.y, q.x - p.x)).map((a) => (a < 0 ? a + 2 * Math.PI : a)).sort((a, b) => a - b);
+  for (let i = 1; i < 12; i++) expect(angles[i]! - angles[i - 1]!).toBeGreaterThan(0.05);
+  const lone = markPlace("M/x.md", undefined);
+  expect(Math.hypot(lone.x, lone.y)).toBeGreaterThan(MOON_R);
 });
