@@ -1,7 +1,7 @@
 // One page session per page per window (ADR-0030 rule 10): two editors on one page save once, with no conflict.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditorBridge, PageStore } from "../src/editor/page-session.ts";
-import { createSessionPool, type SessionPool } from "../src/editor/session-pool.ts";
+import { createSessionPool, editPageOnDisk, poolFor, type SessionPool } from "../src/editor/session-pool.ts";
 
 class Conflict extends Error {}
 
@@ -198,5 +198,133 @@ describe("the last editor", () => {
     const mb = pool.acquire("b", { store: two.store, editor: { current: fakeEditor() }, onWritten: () => undefined });
     expect(ma.session).not.toBe(mb.session);
     expect(flushers.size).toBe(2);
+  });
+});
+
+// Tasks view (0.18.0): a tick or a date written to the file, inside the page's session so no edit is lost.
+describe("editOnDisk", () => {
+  const KEY = "file\nroot\nA.md";
+  async function oneEditor(text = "# A\n- [ ] x\n") {
+    const page = memoryStore(text);
+    const a = fakeEditor();
+    const ma = pool.acquire(KEY, { store: page.store, editor: { current: a }, onWritten: () => undefined });
+    await settle();
+    return { page, a, ma };
+  }
+  const writer = (page: ReturnType<typeof memoryStore>, next: string, log?: string[]) => async () => {
+    log?.push("write");
+    page.change(next);
+    return "done" as const;
+  };
+
+  it("runs at once when the page is not open in this window", async () => {
+    const page = memoryStore("# A\n");
+    expect(await pool.editOnDisk("elsewhere", writer(page, "# B\n"))).toBe("done");
+    expect(page.disk()).toBe("# B\n");
+    expect(pool.size()).toBe(0);
+    // No pool for this window at all: still at once, and no pool is made.
+    const host = {};
+    expect(await editPageOnDisk(host, KEY, writer(page, "# C\n"))).toBe("done");
+    expect(page.disk()).toBe("# C\n");
+  });
+
+  it("editPageOnDisk goes through this window's pool when it has one", async () => {
+    const host = {};
+    const own = poolFor(host, { autosaveMs: 0, now: () => new Date(0), registerFlush: () => () => undefined });
+    const page = memoryStore("# A\n");
+    const a = fakeEditor();
+    own.acquire(KEY, { store: page.store, editor: { current: a }, onWritten: () => undefined });
+    await settle();
+    expect(await editPageOnDisk(host, KEY, writer(page, "# A\n\nnew\n"))).toBe("done");
+    expect(a.text).toBe("# A\n\nnew\n");
+  });
+
+  it("waits for a save already running, then writes", async () => {
+    const { page, a, ma } = await oneEditor();
+    const log: string[] = [];
+    const write = page.store.write;
+    page.store.write = async (next, expected) => {
+      await settle();
+      log.push("save");
+      return write(next, expected);
+    };
+    a.text = "# A\n- [ ] x\n\ntyped\n";
+    ma.edited();
+    const saving = ma.session.save();
+    const edit = pool.editOnDisk(KEY, writer(page, "# A\n- [x] x\n\ntyped\n", log));
+    expect(await saving).toBe("saved");
+    expect(await edit).toBe("done");
+    expect(log).toEqual(["save", "write"]);
+    expect(a.text).toBe("# A\n- [x] x\n\ntyped\n");
+  });
+
+  it("unsaved edits in this window: nothing is written", async () => {
+    const { page, a, ma } = await oneEditor();
+    a.text = "# A\n- [ ] x\n\nunsaved\n";
+    ma.edited();
+    const write = vi.fn(writer(page, "# A\n- [x] x\n"));
+    expect(await pool.editOnDisk(KEY, write)).toBe("unsaved");
+    expect(write).not.toHaveBeenCalled();
+    expect(page.disk()).toBe("# A\n- [ ] x\n");
+    expect(a.text).toBe("# A\n- [ ] x\n\nunsaved\n");
+  });
+
+  it("an open conflict: nothing is written", async () => {
+    const { page, a, ma } = await oneEditor();
+    a.text = "# A\n\nmine\n";
+    ma.edited();
+    page.change("# A\n\ntheirs\n");
+    await ma.session.checkDisk();
+    expect(ma.session.getState().conflict).not.toBeNull();
+    const write = vi.fn(writer(page, "x"));
+    expect(await pool.editOnDisk(KEY, write)).toBe("unsaved");
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("after the write, a clean editor shows the new text", async () => {
+    const { page, a, ma } = await oneEditor();
+    const loads = a.loads;
+    expect(await pool.editOnDisk(KEY, writer(page, "# A\n- [x] x\n"))).toBe("done");
+    expect(a.loads).toBe(loads + 1);
+    expect(a.text).toBe("# A\n- [x] x\n");
+    expect(ma.session.known()).toBe("# A\n- [x] x\n");
+    // Typing on saves on the new version, with no conflict.
+    a.text = "# A\n- [x] x\n\nmore\n";
+    ma.edited();
+    expect(await ma.session.save()).toBe("saved");
+    expect(ma.session.getState().conflict).toBeNull();
+  });
+
+  it("panes are read-only during the write, editable after, even when the write throws", async () => {
+    const { page, a } = await oneEditor();
+    let during: boolean | null = null;
+    await pool.editOnDisk(KEY, async () => {
+      during = a.editable;
+      page.change("# A\n- [x] x\n");
+    });
+    expect(during).toBe(false);
+    expect(a.editable).toBe(true);
+    await expect(
+      pool.editOnDisk(KEY, async () => {
+        during = a.editable;
+        throw new Error("disk full");
+      }),
+    ).rejects.toThrow("disk full");
+    expect(during).toBe(false);
+    expect(a.editable).toBe(true);
+  });
+
+  it("another window with unsaved edits sees the conflict", async () => {
+    const { page } = await oneEditor();
+    const other = createSessionPool({ autosaveMs: 0, now: () => new Date(0), registerFlush: () => () => undefined });
+    const b = fakeEditor();
+    const mb = other.acquire(KEY, { store: page.store, editor: { current: b }, onWritten: () => undefined });
+    await settle();
+    b.text = "# A\n- [ ] x\n\nwindow B\n";
+    mb.edited();
+    expect(await pool.editOnDisk(KEY, writer(page, "# A\n- [x] x\n"))).toBe("done");
+    await mb.session.checkDisk();
+    expect(mb.session.getState().conflict?.mine).toBe("# A\n- [ ] x\n\nwindow B\n");
+    expect(b.text).toBe("# A\n- [ ] x\n\nwindow B\n");
   });
 });

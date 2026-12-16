@@ -147,6 +147,11 @@ export interface PageSession {
    * the page compares itself with the store again.
    */
   restore(source: string, by: Writer, options?: RestoreOptions): Promise<RestoreOutcome>;
+  /**
+   * Runs `write`, an edit made straight to the file (a tick from the Tasks view), behind any save already running, then
+   * loads the new version into the editors. "unsaved": a conflict or edits not yet saved here; `write` never ran.
+   */
+  editOnDisk<T>(write: () => Promise<T>): Promise<T | "unsaved">;
   dispose(): void;
 }
 
@@ -402,6 +407,24 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
     return outcome;
   };
 
+  const editOnDisk = <T>(write: () => Promise<T>): Promise<T | "unsaved"> =>
+    enqueue(async (): Promise<T | "unsaved"> => {
+      // Not shown (missing, failed, gone): nothing here to keep in step, the write checks the file itself.
+      if (disposed || !base || state.phase !== "ready") return write();
+      if (state.conflict || state.save === "dirty" || hasLocalEdits()) return "unsaved";
+      // Read-only in every pane until the new text is loaded, so nothing typed meanwhile is replaced by `editor.load`.
+      editor.setEditable(false);
+      try {
+        const result = await write();
+        const disk = await readDisk().catch(() => null);
+        if (!disk) set({ phase: "missing", save: "idle" });
+        else if (disk.hash !== base.hash) adopt(disk);
+        return result;
+      } finally {
+        if (!disposed && !state.conflict) editor.setEditable(state.editable);
+      }
+    });
+
   async function flush(): Promise<boolean> {
     if (state.conflict) return false;
     if (state.phase !== "ready" || !state.editable) return true;
@@ -431,6 +454,7 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
     flush,
     known: () => state.conflict?.mine ?? base?.source ?? null,
     restore,
+    editOnDisk,
     dispose() {
       disposed = true;
       clearTimer();
