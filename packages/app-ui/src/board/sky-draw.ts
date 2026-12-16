@@ -275,6 +275,16 @@ export const depthShift = (z: number, drift: { x: number; y: number }): [number,
 export const starDepth = (cls: number) => 0.2 + (cls - 1) * 0.2;
 const Z_MEMORY = 1.2;
 const Z_MOON = 0.5;
+/** Which way a mark drawn at (x, y) faces: toward its page (or the Moon) where `at` draws that, drift and all. */
+const knotAngle = (m: SkyMark, x: number, y: number, at: (wx: number, wy: number, z: number) => readonly [number, number]) => {
+  const to = m.near ?? { x: 0, y: 0, degree: -1 };
+  const [tx, ty] = at(to.x, to.y, to.degree < 0 ? Z_MOON : starDepth(starClass(to.degree)));
+  return Math.atan2(ty - y, tx - x);
+};
+/** How far past a mark's ring its knot (and a fresh one's spark on it) sits. */
+const KNOT_OUT = 1.6;
+/** A fresh memory's spark. */
+const SPARK_R = 3.2;
 const Z_DUST = -0.3;
 const Z_FAR = -0.6;
 const NO_DRIFT = { x: 0, y: 0 } as const;
@@ -373,12 +383,20 @@ export function pickAt(scene: SkyScene, cam: SkyCamera, f: SkyFrame, px: number,
     if ((inside && !bestIn) || (inside === bestIn && score < bestScore)) (best = hit), (bestIn = inside), (bestScore = score);
   };
   const [mdx, mdy] = depthShift(Z_MEMORY, drift);
-  // A mark's ring, its knot and a little ink round them.
-  // A fresh one's spark at the knot reaches about 5 px past the ring.
-  const markIn = 0.6 * markRadius(s) + 2.5;
+  // A mark's ring, its knot and a little ink round them; a fresh one's spark on the knot as well, on that side only.
+  const ringR = 0.6 * markRadius(s);
+  const placed = (wx: number, wy: number, z: number) => {
+    const [a, b] = depthShift(z, drift);
+    return [X(wx) + a, Y(wy) + b] as const;
+  };
   for (const m of scene.marks) {
-    const inner = m.fresh ? markIn + 2.5 : markIn;
-    offer({ kind: "memory", path: m.path }, Math.hypot(X(m.x) + mdx - px, Y(m.y) + mdy - py), inner, Math.max(inner, markRadius(s) + 5));
+    const [cx, cy] = [X(m.x) + mdx, Y(m.y) + mdy];
+    offer({ kind: "memory", path: m.path }, Math.hypot(cx - px, cy - py), ringR + 2.5, markRadius(s) + 5);
+    if (m.fresh) {
+      const th = knotAngle(m, cx, cy, placed);
+      const out = ringR + KNOT_OUT;
+      offer({ kind: "memory", path: m.path }, Math.hypot(cx + Math.cos(th) * out - px, cy + Math.sin(th) * out - py), SPARK_R + 2, SPARK_R + 5);
+    }
   }
   if (bestIn) return best;
   const cardsA = scrollsAlpha(s);
@@ -879,6 +897,18 @@ const DRAW_ON_MS = 600;
 /** The day each motion last pruned `since` on. */
 const sincePruned = new WeakMap<SkyMotion, number>();
 const DAY_MS = 864e5;
+/** Motions whose draw-ons were all marked done when motion stopped, and not started since. */
+const settled = new WeakSet<SkyMotion>();
+/**
+ * Every draw-on begun counts as done, also those of pages no frame draws now (filtered, off screen, in the Scrolls), and
+ * the current page's ticks and links: none resumes half drawn when motion comes back. Also called when the tab hides,
+ * since its frames (and the clock) stop then without a frame to say so.
+ */
+export function settleMotion(motion: SkyMotion): void {
+  for (const e of motion.since.values()) e.at = -Infinity;
+  motion.focusAt = -1e9;
+  settled.add(motion);
+}
 /**
  * A draw-on's progress (0 to 1) for `key`, from its entry in `since`, starting it now when there is none. With no motion
  * or no ambient clock it is shown complete and marked done, so it never plays again, nor partly when motion comes back.
@@ -1164,11 +1194,10 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     if (!live) {
       d.x = 0;
       d.y = 0;
-      // Every draw-on begun counts as done, also those of pages this frame skips (filtered, off screen, in the Scrolls)
-      // and the current page's ticks and links: none resumes half drawn when motion comes back.
-      for (const e of st.motion.since.values()) e.at = -Infinity;
-      st.motion.focusAt = -1e9;
+      // Once per stop: draw-ons this frame shows are marked done by drawOn too.
+      if (!settled.has(st.motion)) settleMotion(st.motion);
     } else {
+      settled.delete(st.motion);
       const k = 1 - scrollsAlpha(s);
       const [tx, ty] = st.pointer ? [clamp((st.pointer.x - W / 2) / (W / 2), -1, 1) * k, clamp((st.pointer.y - H / 2) / (H / 2), -1, 1) * k] : [0, 0];
       d.x += (tx - d.x) * 0.08;
@@ -2169,14 +2198,12 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
   // Memory marks: a shen ring in the kind's colour, its knot (a short bar) on the side facing its page, or the Moon for
   // one about no page, and a dot in the middle. Stale: dashed. Fading: open a quarter, faint. Fresh: an orange spark at
   // the knot, the ring drawing itself closed once and the dot breathing. Hovered or current: orange.
+  const placedAt = (wx: number, wy: number, z: number) => [X(wx) + DX(z), Y(wy) + DY(z)] as const;
   for (const m of scene.marks) {
     const [x, y] = [X(m.x) + DX(Z_MEMORY), Y(m.y) + DY(Z_MEMORY)];
     if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
     const r = 0.6 * markRadius(s);
-    // Toward where its page (or the Moon) is drawn: drift moves the mark and the page by their own depths.
-    const to = m.near ?? { x: 0, y: 0, degree: -1 };
-    const zt = to.degree < 0 ? Z_MOON : starDepth(starClass(to.degree));
-    const th0 = Math.atan2(Y(to.y) + DY(zt) - y, X(to.x) + DX(zt) - x);
+    const th0 = knotAngle(m, x, y, placedAt);
     const tone = th.star[m.color] ?? th.ink;
     const lit = m.path === st.current || m.path === st.hover;
     const col = lit ? th.accent : tone;
@@ -2203,7 +2230,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     ctx.stroke();
     if (m.stale) ctx.setLineDash([]);
     // The knot: a bar across the ring's radius toward its page, just outside the ring.
-    const [kx, ky] = [x + Math.cos(th0) * (r + 1.6), y + Math.sin(th0) * (r + 1.6)];
+    const [kx, ky] = [x + Math.cos(th0) * (r + KNOT_OUT), y + Math.sin(th0) * (r + KNOT_OUT)];
     const [tx, ty] = [-Math.sin(th0) * r * 0.75, Math.cos(th0) * r * 0.75];
     ctx.beginPath();
     ctx.moveTo(kx - tx, ky - ty);
@@ -2215,7 +2242,7 @@ export function paintSky(ctx: CanvasRenderingContext2D, scene: SkyScene, cam: Sk
     ctx.fill();
     if (m.fresh) {
       ctx.fillStyle = th.accent;
-      fourPoint(ctx, kx, ky, 3.2, 0);
+      fourPoint(ctx, kx, ky, SPARK_R, 0);
       ctx.fill();
     }
   }

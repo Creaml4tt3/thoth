@@ -1,7 +1,7 @@
 // Thoth's Sky, the drawing's pure parts (ADR-0066): the scroll on top is the one a click opens, and a scroll's last line
 // is cut at a word (Thai too) or, for one word too long for the line, between graphemes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { depthShift, DRIFT, ellipsize, FLARE_MS, fontsLoaded, hubGroups, MARK_APART, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
+import { depthShift, DRIFT, ellipsize, FLARE_MS, fontsLoaded, hubGroups, MARK_APART, MARK_CLEAR, markPlace, MAX_CREST, MAX_FLARES, MOON_R, moonPhase, paintSky, pickAt, placeMarks, readSkyTheme, ringAt, ringLabelAt, scrollBox, scrollOrder, settleMotion, skyMotion, skyScene, ringTicks, starClass, starRadius, toScreen, trimSegment, type SkyFrame, type SkyMark, type SkyPaintState, type SkyWords } from "../src/board/sky-draw.ts";
 import { daysSince, SKY, skyLayout, type SkyLayout, type SkyStar } from "../src/board/sky-model.ts";
 import { en } from "../src/strings/en.ts";
 import { th as thai } from "../src/strings/th.ts";
@@ -979,10 +979,24 @@ describe("the second review's fixes", () => {
     const motion = skyMotion();
     const now = Date.UTC(2026, 11, 16, 12);
     const frame = (scene: typeof shown, time: number, ambient: boolean) =>
-      paintSky(recorder().ctx, scene, { x: 0, y: 0, s: 0.5 }, f, readSkyTheme(null), { hover: null, current: null, hoverFolder: null, intro: 1, now, time, moving: true, ambient, motion }, words);
+      paintSky(recorder().ctx, scene, { x: 0, y: 0, s: 0.5 }, f, readSkyTheme(null), { hover: null, current: "T.md", hoverFolder: null, intro: 1, now, time, moving: true, ambient, motion }, words);
     frame(shown, 100, true);
+    // Begun, not done: the ray drawing out and the reticle growing.
+    expect([...motion.since.values()].map((e) => e.at)).toEqual([100]);
+    expect(motion.focusAt).toBe(100);
     frame(hidden, 150, false);
-    expect([...motion.since.values()].every((e) => e.at === -Infinity)).toBe(true);
+    expect([...motion.since.values()].map((e) => e.at)).toEqual([-Infinity]);
+    // Shown whole: far longer ago than the reticle's 500 ms.
+    expect(150 - motion.focusAt).toBeGreaterThanOrEqual(1e4);
+  });
+
+  it("a tab hidden mid draw-on, with no frame after, finishes it too", () => {
+    const today = { ...star("T.md", 0, 0, 4), days: 0.5 };
+    const scene = skyScene({ ...skyLayout([], [], 0), stars: [today] }, [], [], null, new Map());
+    const motion = skyMotion();
+    paintSky(recorder().ctx, scene, { x: 0, y: 0, s: 0.5 }, f, readSkyTheme(null), { hover: null, current: "T.md", hoverFolder: null, intro: 1, now: Date.UTC(2026, 11, 16, 12), time: 100, moving: true, ambient: true, motion }, words);
+    settleMotion(motion);
+    expect([...motion.since.values()].map((e) => e.at)).toEqual([-Infinity]);
     expect(motion.focusAt).toBe(-1e9);
   });
 
@@ -1008,8 +1022,22 @@ describe("the second review's fixes", () => {
   it("a fresh memory's spark is clickable over the scroll beneath it", () => {
     const p = star("P.md", 0, 0, 0);
     const scene = skyScene({ ...skyLayout([], [], 0), stars: [p] }, [], [], null, new Map(), [{ ...mk("M/f.md", 0, 0), fresh: true }]);
-    // At 0.94 the spark reaches about 10 px from the mark's centre; the scroll's paper is under it too.
-    expect(pickAt(scene, { x: 0, y: 0, s: 0.94 }, f, 409, 300)).toEqual({ kind: "memory", path: "M/f.md" });
+    const cam = { x: 0, y: 0, s: 0.94 };
+    // At 0.94 the spark sits 7 px right of the mark's centre (toward the Moon, here straight right); the scroll's paper is under it too.
+    expect(pickAt(scene, cam, f, 409, 300)).toEqual({ kind: "memory", path: "M/f.md" });
+    // Not fresh, or on the side with no spark: the scroll.
+    const plain = skyScene({ ...skyLayout([], [], 0), stars: [p] }, [], [], null, new Map(), [mk("M/f.md", 0, 0)]);
+    expect(pickAt(plain, cam, f, 409, 300)).not.toEqual({ kind: "memory", path: "M/f.md" });
+    expect(pickAt(scene, cam, f, 391, 300)).not.toEqual({ kind: "memory", path: "M/f.md" });
+  });
+
+  it("a fresh memory's spark is picked on the side facing its page", () => {
+    const p = star("P.md", 0, 0, 0);
+    const up = star("U.md", 0, -400, 0);
+    const scene = skyScene({ ...skyLayout([], [], 0), stars: [p, up] }, [], [], null, new Map(), [{ ...mk("M/f.md", 0, 0), fresh: true, near: up }]);
+    const cam = { x: 0, y: 0, s: 0.94 };
+    expect(pickAt(scene, cam, f, 400, 291)).toEqual({ kind: "memory", path: "M/f.md" });
+    expect(pickAt(scene, cam, f, 409, 300)).not.toEqual({ kind: "memory", path: "M/f.md" });
   });
 
   it("English never names a day the 29-tick dial does not have", () => {

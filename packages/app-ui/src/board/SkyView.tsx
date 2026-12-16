@@ -27,7 +27,7 @@ import { KIND_COLOR, track, type BoardActions, type MemoryLayerProps } from "./B
 import type { MemoryCard } from "./memory-model.ts";
 import { folderColor, type GraphLink } from "./model.ts";
 import { editedAgo, levelOf, levelScale, nearestInDirection, skyLayout, skySearch, SKY, type SkyDirection, type SkyLevel, type SkyStar } from "./sky-model.ts";
-import { fitScale, FOLDER_REACH, paintSky, pickAt, placeMarks, rankStars, readSkyTheme, releaseSkySprites, ringAt, scrollBox, scrollsAlpha, skyMotion, skyScene, starRadius, starsInView, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
+import { fitScale, FOLDER_REACH, paintSky, pickAt, placeMarks, rankStars, readSkyTheme, releaseSkySprites, ringAt, settleMotion, scrollBox, scrollsAlpha, skyMotion, skyScene, starRadius, starsInView, toScreen, toWorld, type SkyCamera, type SkyFrame, type SkyHit, type SkyMark, type SkyWords } from "./sky-draw.ts";
 
 export interface SkyPage { path: string; title: string; tags: readonly string[]; excerpt: string; modifiedMs: number }
 
@@ -508,13 +508,15 @@ export function SkyView({
       if (!pending.current) last.current = 0;
       if (animates()) schedule();
     };
-    const onVisible = () => ((last.current = 0), wake());
+    // Its frames stop with no frame to say so: what was drawing on counts as drawn, so none resumes half drawn.
+    const settle = () => settleMotion(motion.current);
+    const onVisible = () => (document.hidden && settle(), (last.current = 0), wake());
     const onFocus = () => ((focused.current = true), wake());
-    const onBlur = () => void (focused.current = false);
+    const onBlur = () => ((focused.current = false), settle());
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
-    const io = typeof IntersectionObserver === "function" && el ? new IntersectionObserver((es) => ((onScreen.current = es.some((e) => e.isIntersecting)), wake())) : null;
+    const io = typeof IntersectionObserver === "function" && el ? new IntersectionObserver((es) => ((onScreen.current = es.some((e) => e.isIntersecting)) || settle(), wake())) : null;
     if (el) io?.observe(el);
     const fonts = typeof document !== "undefined" ? document.fonts : undefined;
     fonts?.addEventListener?.("loadingdone", requestDraw);
