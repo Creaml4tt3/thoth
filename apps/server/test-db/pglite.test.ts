@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.ts";
-import { createDatabase, pgliteDir } from "../src/db.ts";
+import { FsBlobStore } from "../src/blob.ts";
+import { createDatabase, pgliteDir, type PgliteDatabase } from "../src/db.ts";
 import { startServer } from "../src/server.ts";
 import { serverlessConfig } from "../src/serverless.ts";
 import { TEST_DB } from "./helpers.ts";
@@ -33,7 +34,7 @@ describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
   let url: string;
   const cli = async (args: string[]) => {
     try {
-      const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH ?? "", DATABASE_URL: url } });
+      const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH ?? "", DATABASE_URL: url, BLOB_DIR: join(dir, "blobs") } });
       return { code: 0, stdout, stderr };
     } catch (error) {
       const e = error as { code: number; stdout: string; stderr: string };
@@ -83,6 +84,8 @@ describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
 
   it("backup and restore (rule 17): one file, refused while a server runs, restored only into an empty folder", async () => {
     const userId = (await cli(["create-user", "--name", "Backed Up"])).stdout.trim();
+    // An attachment's bytes (BLOB_STORE=fs): the one file holds them next to the database.
+    const blob = await new FsBlobStore(join(dir, "blobs")).put(new TextEncoder().encode("attached ไทย"));
     const out = join(dir, "backup.tar.gz");
     const made = await cli(["backup", "--out", out]);
     expect([made.code, made.stderr]).toEqual([0, ""]);
@@ -99,25 +102,52 @@ describe.skipIf(TEST_DB !== "pglite")("PGlite: one process, one folder", () => {
     }
 
     const into = join(dir, "restored");
-    const restored = await cli(["restore", "--from", out, "--into", into]);
+    // The file holds attachments, so restore needs a place for them, and says so before it writes anything.
+    expect((await cli(["restore", "--from", out, "--into", into])).stderr).toMatch(/--blobs-into/);
+    const blobsInto = join(dir, "restored-blobs");
+    const restored = await cli(["restore", "--from", out, "--into", into, "--blobs-into", blobsInto]);
     expect([restored.code, restored.stderr]).toEqual([0, ""]);
+    expect(restored.stdout).toMatch(/1 attachment/);
+    expect(await readFile(join(blobsInto, blob.hash.slice(0, 2), blob.hash.slice(2, 4), blob.hash), "utf8")).toBe("attached ไทย");
     const copy = createDatabase(`pglite://${into}`);
     try {
       expect((await copy.query<{ name: string }>("SELECT display_name AS name FROM users WHERE id = $1", [userId])).rows).toEqual([{ name: "Backed Up" }]);
     } finally {
       await copy.close();
     }
-    expect((await cli(["restore", "--from", out, "--into", into])).stderr).toMatch(/not empty/);
+    expect((await cli(["restore", "--from", out, "--into", into, "--blobs-into", join(dir, "other-blobs")])).stderr).toMatch(/not empty/);
     // A broken backup leaves no half folder behind: the target stays empty, so a retry works.
     const broken = join(dir, "broken.tar.gz");
     await writeFile(broken, (await readFile(out)).subarray(0, 4096));
     const half = join(dir, "half");
-    expect((await cli(["restore", "--from", broken, "--into", half])).stderr).toMatch(/not a complete backup/);
+    expect((await cli(["restore", "--from", broken, "--into", half, "--blobs-into", join(dir, "half-blobs")])).stderr).toMatch(/not a complete backup/);
     const notBackup = join(dir, "not-a-backup.tar.gz");
     await writeFile(notBackup, gzipSync("not a data folder"));
-    expect((await cli(["restore", "--from", notBackup, "--into", half])).code).not.toBe(0);
-    expect(await readdir(half)).toEqual([]);
-    expect((await cli(["restore", "--from", out, "--into", half])).code).toBe(0);
+    expect((await cli(["restore", "--from", notBackup, "--into", half, "--blobs-into", join(dir, "half-blobs")])).code).not.toBe(0);
+    expect(await readdir(half).catch(() => [])).toEqual([]); // absent or empty
+    expect(await readdir(dir)).not.toContain("half-blobs.restoring");
+    expect((await cli(["restore", "--from", out, "--into", half, "--blobs-into", join(dir, "half-blobs")])).code).toBe(0);
+
+    // An attachment changed inside the file is caught by its SHA-256; nothing is moved in.
+    const tar = gunzipSync(await readFile(out));
+    const at = tar.lastIndexOf(Buffer.from("attached ไทย"));
+    expect(at).toBeGreaterThan(0);
+    tar[at] = "A".charCodeAt(0);
+    const tampered = join(dir, "tampered.tar.gz");
+    await writeFile(tampered, gzipSync(tar));
+    expect((await cli(["restore", "--from", tampered, "--into", join(dir, "t-db"), "--blobs-into", join(dir, "t-blobs")])).stderr).toMatch(/damaged/);
+    expect((await readdir(dir)).filter((n) => n.startsWith("t-"))).toEqual([]);
+
+    // A 0.17.0 backup (the gzipped data folder alone) still restores.
+    const old = join(dir, "old.tar.gz");
+    const source = createDatabase(`pglite://${into}`) as PgliteDatabase;
+    try {
+      await writeFile(old, gzipSync(new Uint8Array(await (await source.dump()).arrayBuffer())));
+    } finally {
+      await source.close();
+    }
+    const fromOld = await cli(["restore", "--from", old, "--into", join(dir, "from-old")]);
+    expect([fromOld.code, fromOld.stderr]).toEqual([0, ""]);
   });
 
   it("a lock from another container (the same PID 1 in its own namespace) holds while its heartbeat is fresh", async () => {

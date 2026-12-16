@@ -241,7 +241,7 @@ export interface PgliteDatabase extends Database {
   readonly kind: "pglite";
   /** NOTIFY on `channel` reaches `callback` after the sending transaction commits (the change hub, rule 15). */
   listen(channel: string, callback: (payload: string) => void): Promise<() => Promise<void>>;
-  /** The whole data folder as one gzipped tar (`dumpDataDir`), taken between statements: writes wait meanwhile. */
+  /** The whole data folder as one tar (`dumpDataDir`, uncompressed: backup.ts gzips the file around it), taken between statements: writes wait meanwhile. */
   dump(): Promise<Blob>;
 }
 
@@ -331,7 +331,7 @@ function openPgliteInstance(dir: string, closing?: Promise<void>): PgliteDatabas
         }
       }),
     session: (fn) => serial(() => fn(raw)),
-    dump: () => serial(async () => (await ready).dumpDataDir("gzip")),
+    dump: () => serial(async () => (await ready).dumpDataDir("none")),
     // Through the queue, so LISTEN never lands inside another request's open transaction.
     listen: (channel, callback) => serial(async () => (await ready).listen(channel, callback)),
     close: () => serial(async () => (await ready).close()).catch(() => undefined).finally(() => unlock()),
