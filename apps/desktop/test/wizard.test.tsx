@@ -128,7 +128,8 @@ describe("import wizard", () => {
     expect(stepLine().current).toBe("Where");
     // Only something new: a new folder (the default) or a new Private Space. No per-file Keep both or Skip.
     expect(screen.getAllByRole("radio").map((r) => r.closest("label")!.querySelector("b")!.textContent)).toEqual([`A new folder in ${root.split("/").pop()}`, "A new Private Space"]);
-    expect(screen.queryByRole("radio", { name: /keep both|skip/i })).toBeNull();
+    // Anchored: the folder radio's name holds the random temp folder name, which can contain "skip".
+    expect(screen.queryByRole("radio", { name: /^(keep both|skip)\b/i })).toBeNull();
     expect((screen.getByRole("textbox", { name: "Folder name" }) as HTMLInputElement).value).toBe("Imports/obsidian-vault");
     await waitFor(() => expect(screen.getByText("Pages go into Imports / obsidian-vault.")).toBeTruthy());
     expect(screen.getByRole("checkbox", { name: /Add a Thoth ID/ })).toBeTruthy();

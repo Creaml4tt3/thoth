@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { REPO } from "../ports/harness.ts";
+import { GUARD_MS } from "../../packages/app-ui/src/ui/guards.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
@@ -150,6 +151,8 @@ test("an Obsidian folder: the note before it opens, then ![[…]] pictures show 
   await expect(note).toContainText("changes a file only when you edit it");
   await expect(note).toContainText("Thoth never changes Obsidian's settings.");
   await expectAccessible(fresh, ".modal");
+  // Open ignores a pointer click in its first 500 ms (ui/guards.ts), as in pick-space.ts; the check above can take less.
+  await fresh.waitForTimeout(GUARD_MS);
   await note.getByRole("button", { name: "Open", exact: true }).click();
 
   const tree = fresh.getByRole("tree", { name: "Pages in this Private Space" });
