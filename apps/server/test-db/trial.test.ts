@@ -6,7 +6,7 @@ import { loadConfig } from "../src/config.ts";
 import { migrate } from "../src/migrate.ts";
 import { startServer } from "../src/server.ts";
 import { createDatabase } from "../src/db.ts";
-import { createTestDatabase, startTestEnv, TEST_DB, type TestEnv, type TestPrincipal } from "./helpers.ts";
+import { createTestDatabase, startTestEnv, TEST_DB, type TestEnv, type TestPrincipal, windowRoom } from "./helpers.ts";
 import { createPage, createTransfer, uuid } from "./support.ts";
 
 const run = promisify(execFile);
@@ -90,12 +90,6 @@ describe.skipIf(TEST_DB === "pglite")("MIGRATE_ON_START=false", () => {
 });
 
 describe("rate limiting", () => {
-  /** A fixed window must not end mid-test: wait until at least `needSeconds` remain in the current one. */
-  const windowRoom = async (env: TestEnv, windowSeconds: number, needSeconds: number) => {
-    const left = Number((await env.db.query<{ s: string }>("SELECT $1::int - (floor(extract(epoch FROM now()))::bigint % $1::int) AS s", [windowSeconds])).rows[0]!.s);
-    if (left < needSeconds) await new Promise((r) => setTimeout(r, (left + 0.3) * 1000));
-  };
-
   describe("per account", () => {
     let env: TestEnv;
     let a: TestPrincipal;
@@ -104,7 +98,7 @@ describe("rate limiting", () => {
       env = await startTestEnv({ env: { RATE_LIMIT_PER_ACCOUNT: "3", RATE_LIMIT_WINDOW_SECONDS: "3600" } });
       a = await env.user("A");
       b = await env.user("B");
-      await windowRoom(env, 3600, 30);
+      await windowRoom(env.db, 3600);
     });
     afterAll(() => env.close());
 
@@ -121,6 +115,12 @@ describe("rate limiting", () => {
       expect((await env.api(null, "GET", "/capabilities")).status).toBe(200); // not an account-limited request
     });
 
+    it("windowRoom leaves at least the asked room in the current window (the database's clock)", async () => {
+      const left = async () => Number((await env.db.query<{ s: string }>("SELECT 5 - (floor(extract(epoch FROM now()))::bigint % 5) AS s")).rows[0]!.s);
+      await windowRoom(env.db, 5, 4);
+      expect(await left()).toBeGreaterThanOrEqual(3); // 4 asked, less the time this check itself takes
+    });
+
     it("an unauthenticated request is 401, not counted against any account", async () => {
       expect((await env.api({ headers: { authorization: "Bearer thoth_pat_nonexistentnonexistentnonexistent00" } } as TestPrincipal, "GET", "/me")).status).toBe(401);
     });
@@ -130,7 +130,7 @@ describe("rate limiting", () => {
     it("counts the socket address; spoofed forwarding headers do not evade the limit without TRUST_PROXY", async () => {
       const env = await startTestEnv({ env: { RATE_LIMIT_PER_IP: "2", RATE_LIMIT_WINDOW_SECONDS: "3600" } });
       try {
-        await windowRoom(env, 3600, 30);
+        await windowRoom(env.db, 3600);
         expect((await env.api(null, "GET", "/capabilities", { headers: { "x-forwarded-for": "9.9.9.1" } })).status).toBe(200);
         expect((await env.api(null, "GET", "/capabilities", { headers: { "x-forwarded-for": "9.9.9.2", "x-real-ip": "9.9.9.3" } })).status).toBe(200);
         const limited = await env.api(null, "GET", "/capabilities", { headers: { "x-forwarded-for": "9.9.9.4" } });
@@ -147,7 +147,7 @@ describe("rate limiting", () => {
     it("with TRUST_PROXY the forwarded client address is the key, so clients behind the proxy are limited separately", async () => {
       const env = await startTestEnv({ env: { RATE_LIMIT_PER_IP: "2", RATE_LIMIT_WINDOW_SECONDS: "3600", TRUST_PROXY: "true" } });
       try {
-        await windowRoom(env, 3600, 30);
+        await windowRoom(env.db, 3600);
         const as = (ip: string) => env.api(null, "GET", "/capabilities", { headers: { "x-forwarded-for": `1.1.1.1, ${ip}` } });
         expect((await as("8.8.8.8")).status).toBe(200);
         expect((await as("8.8.8.8")).status).toBe(200);
@@ -184,7 +184,7 @@ describe("rate limiting", () => {
     const env = await startTestEnv({ env: { RATE_LIMIT_PER_ACCOUNT: "5", RATE_LIMIT_WINDOW_SECONDS: "3600" } });
     try {
       const who = await env.user("C");
-      await windowRoom(env, 3600, 30);
+      await windowRoom(env.db, 3600);
       const results = await Promise.all(Array.from({ length: 20 }, () => env.api(who, "GET", "/me")));
       expect(results.filter((r) => r.status === 200)).toHaveLength(5);
       expect(results.filter((r) => r.status === 429)).toHaveLength(15);

@@ -133,3 +133,13 @@ export async function startTestEnv(options: { startOptions?: StartOptions; confi
   };
   return env;
 }
+
+/**
+ * Fixed rate-limit windows (`hit()` in ratelimit.ts) start at multiples of `windowSeconds` on the database's clock, so
+ * a test that counts up to a limit fails when a window ends mid-test. Pins the test to one window: waits until at least
+ * `needSeconds` remain in the current one.
+ */
+export async function windowRoom(db: Database, windowSeconds: number, needSeconds = 30): Promise<void> {
+  const left = Number((await db.query<{ s: string }>("SELECT $1::int - (floor(extract(epoch FROM now()))::bigint % $1::int) AS s", [windowSeconds])).rows[0]!.s);
+  if (left < needSeconds) await new Promise((r) => setTimeout(r, (left + 0.3) * 1000));
+}

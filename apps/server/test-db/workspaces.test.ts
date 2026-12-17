@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addMember } from "../src/admin.ts";
 import { runMaintenance } from "../src/maintenance.ts";
-import { startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
+import { startTestEnv, type TestEnv, type TestPrincipal, windowRoom } from "./helpers.ts";
 import { createPage, createTransfer, toWorkspacePlan, uploadAttachment, uuid } from "./support.ts";
 
 const DAY_MS = 86_400_000;
@@ -178,6 +178,7 @@ describe("workspaces: the owned-workspace limit and the daily creation guard", (
     const local = await startTestEnv({ configure: (c) => Object.assign(c, { maxWorkspacesPerAccount: 1, maxWorkspaceCreationsPerDay: 2 }) });
     try {
       const who = await local.user("Careful");
+      await windowRoom(local.db, 86_400); // the day's creations are counted per UTC day
       const first = await created(local, who, "One");
       for (let i = 0; i < 3; i++) expect((await create(local, who, { name: "Over" })).json.quota).toBe("workspacesPerAccount");
       expect((await local.api(who, "DELETE", `/workspaces/${first}`)).status).toBe(204);
