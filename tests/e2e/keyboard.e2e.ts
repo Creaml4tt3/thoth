@@ -183,7 +183,9 @@ test("with the keyboard only: create, rename, move, format, switch tab, change t
   expect(await exists(".thoth/order.json")).toBe(false); // renaming creates no order record
 
   // 3. Move it into the folder with Move to…: Down opens the list, Down again and Enter pick "Archive", Tab goes to
-  // the Move button (after Cancel), Enter presses it.
+  // the Move button (after Cancel), Enter presses it. The tree rereads the pages a moment after the rename, and it
+  // drops a Move to… for a page it does not list yet: wait until it shows Roadmap, as a person would.
+  await expect(page.getByRole("treeitem", { name: "Roadmap" })).toBeVisible();
   await command(page, "move to");
   const move = page.getByRole("dialog", { name: "Move “Roadmap” to…" });
   await expect(move).toBeVisible();
