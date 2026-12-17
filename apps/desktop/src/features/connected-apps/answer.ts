@@ -30,6 +30,8 @@ import {
 import type { McpAnswer, McpAnswerCode, McpRequest, MeaningSearch } from "@thoth/platform";
 import type { PageSummary } from "@thoth/domain";
 import { ProblemError } from "@thoth/workspace-client";
+import { TEMPLATES_FOLDER } from "@thoth/app-ui/templates/folder.ts";
+import { localDay } from "@thoth/app-ui/timeline/timeline.ts";
 import { planToday } from "../shell/today.ts";
 import { teamList, teamRecall, teamRemember, type TeamClient } from "./team.ts";
 
@@ -73,6 +75,13 @@ async function run(vault: Vault, request: McpRequest, now: Date, options: Answer
       const prefix = request.args.folder === "" ? "" : `${request.args.folder}/`;
       const pages = (await vault.listPages()).filter((p) => p.path.startsWith(prefix));
       return { pages: pages.slice(0, request.args.limit).map(summary), total: pages.length };
+    }
+    case "list_tasks": {
+      const { due, folder, limit, memoryFolder } = request.args;
+      // The window's local day: what "today" means to the person, as in the Tasks view.
+      const exclude = memoryFolder === null ? [TEMPLATES_FOLDER] : [TEMPLATES_FOLDER, memoryFolder];
+      const { rows, total } = await vault.listTasks({ today: localDay(now.getTime()), due, folder, exclude, limit });
+      return { tasks: rows.map((r) => ({ text: r.text, due: r.due, repeats: r.repeats, page: { id: r.pageId, path: r.path, title: r.title }, line: r.line, heading: r.heading })), total };
     }
     case "read_page": {
       let args = request.args;

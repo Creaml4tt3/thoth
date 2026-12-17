@@ -426,3 +426,17 @@ describe("the Board tab (ADR-0056)", () => {
     expect(shown(s)).toEqual(["A.md", "board:New.canvas"]);
   });
 });
+
+describe("the Tasks tab (0.18.0)", () => {
+  it("opens once, like Timeline, and comes back on restart", () => {
+    let s = initialTabs([{ kind: "page", path: "A.md" } as TabTarget]);
+    s = open(s, { kind: "tasks" });
+    s = open(s, { kind: "page", path: "B.md" }, { newTab: true });
+    s = open(s, { kind: "tasks" });
+    expect(s.tabs.filter((t) => t.target.kind === "tasks").length).toBe(1);
+    expect(activeTab(s).target).toEqual({ kind: "tasks" });
+    expect(sameTarget({ kind: "tasks" }, { kind: "tasks" })).toBe(true);
+    const back = parseTabs(serializeTabs(s))!;
+    expect(back.tabs.map((t) => t.target)).toEqual(s.tabs.map((t) => t.target));
+  });
+});

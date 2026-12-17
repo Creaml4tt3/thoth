@@ -667,6 +667,7 @@ export const th: Strings = {
       openToday: "เปิดหน้าของวันนี้", // REVIEW
       goHome: "ไปหน้าแรก", // REVIEW
       openTimeline: "เปิดไทม์ไลน์", // REVIEW
+      openTasks: "เปิดมุมมองงาน", // Codex 2026-12-16
       leaveSpace: "กลับไปที่ Private Space", // REVIEW
       showTour: "แสดงทัวร์", // REVIEW
       hideSidebar: "ซ่อนแถบด้านข้าง",
@@ -771,6 +772,9 @@ export const th: Strings = {
     },
   },
 
+  tasks: {
+    title: "งาน", // owner 2026-12-16
+  },
   timeline: {
     title: "ไทม์ไลน์", // REVIEW
     open: "เปิดไทม์ไลน์", // REVIEW

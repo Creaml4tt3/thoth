@@ -29,6 +29,8 @@ export type TabTarget =
   | { kind: "home" }
   /** Timeline (ADR-0051): pages by date. One tab at most, like Home. */
   | { kind: "timeline" }
+  /** Tasks (0.18.0): open checkboxes across the Private Space, by due date. One tab at most, like Timeline. */
+  | { kind: "tasks" }
   /** The Board (ADR-0056): no `path` is the Overview, else a `.canvas` file. One tab per board, like Timeline. */
   | { kind: "board"; path?: string }
   /** A new tab: it shows the Home view too, so a new tab is never empty. */
@@ -64,6 +66,7 @@ export const MAX_TABS = 30;
 export const BLANK: TabTarget = { kind: "blank" };
 export const HOME: TabTarget = { kind: "home" };
 export const TIMELINE: TabTarget = { kind: "timeline" };
+export const TASKS: TabTarget = { kind: "tasks" };
 
 const makeId = (seq: number): string => `t${seq}`;
 
@@ -102,6 +105,8 @@ export function sameTarget(a: TabTarget, b: TabTarget): boolean {
       return b.kind === "home";
     case "timeline":
       return b.kind === "timeline";
+    case "tasks":
+      return b.kind === "tasks";
     case "board":
       return b.kind === "board" && a.path === b.path;
     case "blank":
@@ -129,7 +134,7 @@ export function retarget(state: TabsState, id: string, target: TabTarget): TabsS
 
 /** Opens `target` in the current tab, or in a new one next to it. */
 export function open(state: TabsState, target: TabTarget, options: OpenOptions = {}): TabsState {
-  if (target.kind === "settings" || target.kind === "agent-run" || target.kind === "home" || target.kind === "timeline" || target.kind === "board") {
+  if (target.kind === "settings" || target.kind === "agent-run" || target.kind === "home" || target.kind === "timeline" || target.kind === "tasks" || target.kind === "board") {
     const existing = state.tabs.find((t) => (target.kind === "settings" ? t.target.kind === "settings" : sameTarget(t.target, target)));
     if (existing) return { ...retarget(state, existing.id, target), active: existing.id };
     const here = activeTab(state);
@@ -310,6 +315,8 @@ function storedTarget(target: TabTarget): unknown {
       return { k: "home" };
     case "timeline":
       return { k: "timeline" };
+    case "tasks":
+      return { k: "tasks" };
     case "board":
       return target.path === undefined ? { k: "board" } : { k: "board", path: target.path };
     case "blank":
@@ -334,6 +341,8 @@ function targetFromStored(value: unknown): TabTarget | null {
       return HOME;
     case "timeline":
       return TIMELINE;
+    case "tasks":
+      return TASKS;
     case "board":
       if (v["path"] === undefined) return { kind: "board" };
       return text(v["path"], 4096) && extname(v["path"]) === ".canvas" ? { kind: "board", path: v["path"] } : null;

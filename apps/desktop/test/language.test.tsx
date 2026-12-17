@@ -44,8 +44,9 @@ describe("desktop strings", () => {
     const leaves = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(leaves) : []);
     const english = new Set(leaves(en));
     // Product and format names stay as they are in both languages.
-    // The line Import copies for an agent stays English: the import skill's trigger is that phrase.
-    const same = new Set(["Thoth", "Private Space", "Agent Hub", "Claude Code", "Codex", "Claude Desktop", "Cursor", "Import my memories into Thoth"]);
+    // The line Import copies for an agent stays English: the import skill's trigger is that phrase. Tasks' empty state
+    // shows the Markdown to type, `- [ ]`.
+    const same = new Set(["Thoth", "Private Space", "Agent Hub", "Claude Code", "Codex", "Claude Desktop", "Cursor", "Import my memories into Thoth", "- [ ]"]);
     expect(leaves(th).filter((s) => english.has(s) && !same.has(s))).toEqual([]);
   });
 

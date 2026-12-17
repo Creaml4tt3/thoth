@@ -595,8 +595,8 @@ div.tree-empty > p { margin: 0 0 6px; }
 /* The desktop sidebar's Home / Timeline / Board switch (spec 5.2, Sidebar.tsx): three toggle buttons on a 2px inset, the
    current one under a raised pill. The pill slides on the spring only after a pointer click (data-slide); otherwise it
    is simply there. Home's icon is the filled Moon Ibis, Moon when Home is current. */
-.views { position: relative; flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-hover); }
-.views-pill { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 8px) / 3); border-radius: var(--thoth-radius-sm); background: var(--thoth-bg); box-shadow: var(--thoth-selected-shadow); transform: translateX(calc(var(--view, 0) * (100% + 2px))); opacity: 0; pointer-events: none; }
+.views { position: relative; flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-hover); }
+.views-pill { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 10px) / 4); border-radius: var(--thoth-radius-sm); background: var(--thoth-bg); box-shadow: var(--thoth-selected-shadow); transform: translateX(calc(var(--view, 0) * (100% + 2px))); opacity: 0; pointer-events: none; }
 .views[data-current] > .views-pill { opacity: 1; }
 .views[data-slide] > .views-pill { transition: transform var(--thoth-dur-base) var(--thoth-ease-spring); }
 .views > button { all: unset; box-sizing: border-box; position: relative; z-index: 1; min-width: 0; min-height: var(--thoth-row); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px var(--thoth-space-1); border-radius: var(--thoth-radius-sm); font: var(--thoth-text-small); color: var(--thoth-ink-secondary); text-align: center; transition: color var(--thoth-dur-hover) var(--thoth-ease-out), transform var(--thoth-dur-release) var(--thoth-ease-out); }

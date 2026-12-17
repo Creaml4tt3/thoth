@@ -130,7 +130,7 @@ test("import an Obsidian ZIP through the wizard, cancel a second import and resu
   // Second import: cancel mid-run, then resume from "Unfinished imports".
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Import notes" }).click();
-  await page.getByRole("button", { name: /import from notion or obsidian/i }).filter({ hasText: /import/i }).click();
+  await page.getByRole("tabpanel", { name: "Settings" }).getByRole("button", { name: "Import from Notion or Obsidian" }).click(); // the sidebar's empty-state button may still show until the tree sees the import
   // The first file landing in the destination (only the run phase writes there) is held, so the import is
   // provably still running when Cancel is clicked; without this a fast machine could finish first.
   let held: ReturnType<Bridge["holdNext"]> | undefined;
@@ -145,7 +145,7 @@ test("import an Obsidian ZIP through the wizard, cancel a second import and resu
 
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Import notes" }).click();
-  await page.getByRole("button", { name: /import from notion or obsidian/i }).filter({ hasText: /import/i }).click();
+  await page.getByRole("tabpanel", { name: "Settings" }).getByRole("button", { name: "Import from Notion or Obsidian" }).click(); // the sidebar's empty-state button may still show until the tree sees the import
   await expect(page.getByText("Unfinished imports")).toBeVisible();
   await page.getByRole("button", { name: /resume import of/i }).first().press("Enter");
   await expect(wizard.getByRole("heading", { name: "Import done" })).toBeVisible({ timeout: 60_000 });
@@ -164,7 +164,7 @@ test("import an Obsidian ZIP through the wizard, cancel a second import and resu
 
   // One Undo takes out the whole second import, both its runs, through the host: its folder goes, the first stays.
   const first = await list(join(vault, "Imports/First"));
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator(".toast", { hasText: "Second" }).getByRole("button", { name: "Undo" }).click(); // the first import's 8 s Undo toast can still be up on a fast machine
   await expect(page.getByText(/^Took out \d+ imported items\.$/)).toBeVisible({ timeout: 30_000 });
   expect((await readdir(join(vault, "Imports"))).sort()).toEqual(["First"]);
   expect(await list(join(vault, "Imports/First"))).toEqual(first);

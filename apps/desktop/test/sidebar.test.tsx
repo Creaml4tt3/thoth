@@ -102,7 +102,7 @@ describe("the sidebar's buttons (spec 5.2)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Where to next?" })).toBeTruthy();
   });
 
-  it("Home, Timeline and Board are one switch: toggle buttons with aria-pressed, each opening its view", async () => {
+  it("Home, Timeline, Board and Tasks are one switch: toggle buttons with aria-pressed, each opening its view", async () => {
     const app = await openApp(root);
     const tabNames = () => screen.queryAllByRole("tab").map((t) => t.textContent);
     await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
@@ -113,6 +113,7 @@ describe("the sidebar's buttons (spec 5.2)", () => {
       ["Home", "false"],
       ["Timeline", "false"],
       ["Board", "false"],
+      ["Tasks", "false"],
     ]);
     await app.user.click(button("Timeline"));
     await waitFor(() => expect(pressed()).toEqual(["Timeline"]));

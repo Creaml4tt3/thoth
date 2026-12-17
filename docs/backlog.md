@@ -41,16 +41,15 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
   Private Space). Still open: audio and video memories as modules; meaning in `remember`'s similar-memories check;
   the link hop with Thoth closed; an in-memory cache of page vectors for big Private Spaces; Team memory recall on the
   server learns `asks`, `replaces`, `until`, `project` and meaning.
-- **Server backup from /admin (M), ADR-0065 rule 17 follow-up.** A "Download backup" button on the admin page and one
-  backup file that holds the database and the attachments. Today the CLI `backup` and `restore` cover the database only
-  (`docs/deploy/self-host.md`). Owner, 2026-12-13: build it when self-hosters ask.
-- **`ADMIN_PAGE` on by default for PGlite installs (S), ADR-0065 follow-up.** Off by default in the first release with
-  the admin page (owner, 2026-12-13); consider turning it on for `compose.pglite.yaml` one release later if nothing
-  comes up.
 - **Agent memory Phase 3 (M), ADR-0061 follow-up.** A review list of replaced, ended and stale memories; spaced checks
   of old memories; "Ask once, every agent knows"; a memory checkup skill; pictures on the Board.
 
 ## Ideas not decided yet
+
+- **Tasks, later (0.18.0 non-goals, ADR-0068).** Not in the first Tasks view, each its own decision: quick add from
+  the list; done dates; a Done section; rolling overdue tasks to today; reminders; writing the next repeat when a
+  repeating task is ticked; priorities; start and scheduled dates; custom statuses (`[/]`, `[-]`); calendar and
+  kanban views; saved filters; tasks on Home; tasks in shared workspaces and the web app; tasks on the Board.
 
 **Writing and editing**
 - **Drop a `.md` file from Finder or File Explorer on a window to open it (S–M).** Planned for 0.12.4 (drag hints

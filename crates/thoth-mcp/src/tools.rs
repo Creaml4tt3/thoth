@@ -17,6 +17,7 @@ const REVIEWED: &str =
 pub const NAMES: &[&str] = &[
     "search",
     "list_pages",
+    "list_tasks",
     "read_page",
     "backlinks",
     "propose_create_page",
@@ -95,6 +96,22 @@ pub fn definitions() -> Value {
                 "additionalProperties": false
             },
             "annotations": read_only("List pages")
+        },
+        {
+            "name": "list_tasks",
+            "title": "List tasks",
+            "description": "Lists the open tasks (`- [ ]` lines) of the shared Private Spaces, overdue first, then by due date. Read-only. To tick or add a task, read_page the page in the Space returned, then propose_edit_page with expected set to its version and a replacement that is the whole task line (unique on the page), or propose_append; skip tasks that repeat; tell the user the change waits for their review.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "due": { "type": "string", "enum": ["overdue", "today", "upcoming", "none", "all"], "default": "all", "description": "Only tasks due before today, today, after today, or with no date. all: every open task." },
+                    "folder": { "type": "string", "description": "Only tasks in pages under this folder, such as Projects." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100, "description": "The most tasks to give; `truncated` says when there are more." },
+                    "space": { "type": "string", "description": SPACE }
+                },
+                "additionalProperties": false
+            },
+            "annotations": read_only("List tasks")
         },
         {
             "name": "read_page",

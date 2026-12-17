@@ -14,7 +14,7 @@
  * No React here; `usePageSession` holds a member per mounted editor.
  */
 import type { EditorBridge, PageSession, PageSessionDeps, PageStore } from "./page-session.ts";
-import { createPageSession } from "./page-session.ts";
+import { canType, createPageSession } from "./page-session.ts";
 
 export const SYNC_MS = 150;
 
@@ -70,6 +70,8 @@ interface MemberImpl extends Member {
 
 export interface SessionPool {
   acquire(key: string, options: MemberOptions): Member;
+  /** Runs `write` inside the page's session when the page is open here (see `PageSession.editOnDisk`), else at once. */
+  editOnDisk<T>(key: string, write: () => Promise<T>): Promise<T | "unsaved">;
   /** For tests: how many pages have a session now. */
   size(): number;
 }
@@ -192,7 +194,7 @@ export function createSessionPool(options: PoolOptions): SessionPool {
       const state = entry.session.getState();
       if (state.phase === "ready" && text !== null) {
         opts.editor.current?.load(text);
-        opts.editor.current?.setEditable(state.editable && state.conflict === null);
+        opts.editor.current?.setEditable(canType(state));
       }
     }
     entry.members.push(member);
@@ -202,7 +204,12 @@ export function createSessionPool(options: PoolOptions): SessionPool {
     return member;
   };
 
-  return { acquire, size: () => entries.size };
+  const editOnDisk = <T>(key: string, write: () => Promise<T>): Promise<T | "unsaved"> => {
+    const entry = entries.get(key);
+    return entry ? entry.session.editOnDisk(write) : write();
+  };
+
+  return { acquire, editOnDisk, size: () => entries.size };
 }
 
 /** One pool per window: keyed by its page host, which both clients make once per window. */
@@ -216,5 +223,11 @@ export function poolFor(host: object, options: PoolOptions): SessionPool {
   return pool;
 }
 
+/** This window's pool for `host`, if any: runs `write` in the page's session when it has one, else at once. */
+export function editPageOnDisk<T>(host: object, key: string, write: () => Promise<T>): Promise<T | "unsaved"> {
+  const pool = pools.get(host);
+  return pool ? pool.editOnDisk(key, write) : write();
+}
+
 /** The key of a page in the pool: where it lives and its mode key (Private Space folder and path; server, workspace, page). */
-export const pageKey = (store: PageStore, space: string, page: string): string => `${store.kind}\n${space}\n${page}`;
+export const pageKey = (store: Pick<PageStore, "kind">, space: string, page: string): string => `${store.kind}\n${space}\n${page}`;

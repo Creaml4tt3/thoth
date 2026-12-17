@@ -261,6 +261,9 @@ from before.
 markers, a malformed one, or a recurrence (`🔁` or `[repeat:: ]` / `(repeat:: )`; the tick is refused for these too,
 see 5.1).
 
+Owner 2026-12-16: 5.1 wins over 5.4 for repeating-task dates. A repeating task's date can be changed from the list;
+only its tick is refused. The Thai word for "tasks" is งาน.
+
 Tests for the helper are a release criterion. They check every byte outside the edit is unchanged, and they cover:
 - mixed lists and nested tasks;
 - CRLF, mixed line endings, no final newline, and a BOM;

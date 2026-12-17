@@ -68,8 +68,9 @@ describe("configuration", () => {
     expect(loadConfig(env({ EVENTS: "on" })).capabilities).toContain("events.sse");
   });
 
-  it("ADMIN_PAGE is off by default while the page is being built, on or off, never a stored setting (ADR-0065 rule 2)", () => {
-    expect(loadConfig(env()).adminPage).toBe(false);
+  it("ADMIN_PAGE is on by default, on or off, never a stored setting (ADR-0065 rule 2)", () => {
+    expect(loadConfig(env()).adminPage).toBe(true);
+    expect(loadConfig(env({ THOTH_PROFILE: "trial" })).adminPage).toBe(true);
     expect(loadConfig(env({ ADMIN_PAGE: "on" })).adminPage).toBe(true);
     expect(loadConfig(env({ ADMIN_PAGE: "off" })).adminPage).toBe(false);
     expect(loadConfig(env({ ADMIN_PAGE: "on" })).storedEnv).toEqual({});

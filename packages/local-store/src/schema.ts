@@ -4,7 +4,7 @@
  * Everything here is a cache derived from vault files and durable `.thoth/`
  * JSON records; a version mismatch simply drops and rebuilds the index.
  */
-export const INDEX_SCHEMA_VERSION = 5; // 5: the search body has an `asks` line (vault.ts upsertPage), so old rows must be rebuilt
+export const INDEX_SCHEMA_VERSION = 6; // 6: the tasks table (tasks across pages); 5: the search body has an `asks` line
 
 export const INDEX_DDL = `
 CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -43,6 +43,23 @@ CREATE TABLE IF NOT EXISTS blocks (
   end_line INTEGER NOT NULL,
   PRIMARY KEY (page_id, ord)
 );
+
+-- Checkbox list items (tasks across pages), from parseTasks. check_at is the full-source UTF-16 offset of the character
+-- between the brackets; a row's file hash is its page's content_hash, written in the same pass. Added in version 6.
+CREATE TABLE IF NOT EXISTS tasks (
+  page_id TEXT NOT NULL,
+  ord INTEGER NOT NULL,
+  line INTEGER NOT NULL,
+  check_at INTEGER NOT NULL,
+  done INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  due TEXT,
+  due_fixed INTEGER NOT NULL,
+  repeats INTEGER NOT NULL,
+  heading TEXT,
+  PRIMARY KEY (page_id, ord)
+);
+CREATE INDEX IF NOT EXISTS tasks_done_due ON tasks(done, due);
 
 CREATE TABLE IF NOT EXISTS refs (
   source_page_id TEXT NOT NULL,

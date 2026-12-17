@@ -2,11 +2,12 @@
  * A large Private Space in the real UI (0.17.0 speed work): the first open (indexing every page), a later open, search
  * in the palette, opening a page from the tree, typing in a long page, and a save. Numbers, not a pass/fail gate on
  * shared CI runners: run with SPACE_BENCH=1 (BENCH_PAGES=N, default 10,000; BENCH_HOST=target/release/thoth-host-stdio
- * for a release host); it prints what it measured as `[bench] name value unit`.
+ * for a release host); it prints what it measured as `[bench] name value unit`. BENCH_TASKS=1 (0.18.0) gives every fifth
+ * page 1 to 10 tasks, a third of them dated around today, and times the Tasks view: opening it, and a tick.
  */
 import { expect, test } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startBridge, type Bridge } from "./bridge.ts";
@@ -16,6 +17,17 @@ import { pickSpace } from "./pick-space.ts";
 test.skip(!process.env.SPACE_BENCH, "set SPACE_BENCH=1 to measure a large Private Space");
 
 const PAGES = Number(process.env.BENCH_PAGES ?? 10_000);
+const TASKS = Boolean(process.env.BENCH_TASKS);
+const pad = (n: number) => String(n).padStart(2, "0");
+/** The local day `offset` days from today, YYYY-MM-DD. */
+const day = (offset: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+/** BENCH_TASKS: page `i` ends with `1 + (i % 10)` tasks when `i % 5 === 0`, every third dated within 3 days of today. */
+const tasks = (i: number) =>
+  !TASKS || i % 5 !== 0 ? "" : Array.from({ length: 1 + (i % 10) }, (_, k) => `- [ ] Task ${i}.${k}${k % 3 === 0 ? ` 📅 ${day(((i + k) % 7) - 3)}` : ""}\n`).join("");
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const median = (ms: number[]) => [...ms].sort((a, b) => a - b)[Math.floor(ms.length / 2)]!;
 const log = (name: string, value: number, unit = "ms") => console.log(`[bench] ${name} ${value.toFixed(unit === "ms" ? 0 : 1)} ${unit}`);
@@ -50,7 +62,7 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 800 });
   };
   try {
-    for (let i = 0; i < PAGES; i++) await put(root, `F${i % 100}/Page ${i}.md`, note(i, 3));
+    for (let i = 0; i < PAGES; i++) await put(root, `F${i % 100}/Page ${i}.md`, note(i, 3) + tasks(i));
     await put(root, "Long.md", note(-1, 300));
 
     // 1. The first open: from the click to the tree, and to the index ready (search finds a word in the last page).
@@ -101,6 +113,47 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
       if (Date.now() - t0 > 1_800_000) throw new Error("the index never finished");
     }
     log("first_open_index_ready", Date.now() - t0);
+    // Compared with first_open_index_ready of a run without BENCH_TASKS (budget: at most 10 % more).
+    if (TASKS) log("rebuild-with-tasks", Date.now() - t0);
+
+    if (TASKS) {
+      // The Tasks view: from the click on the sidebar's switch to its first row (budget: under 150 ms).
+      const views = page.getByRole("group", { name: "Views" });
+      const firstRow = page.getByTestId("tasks").getByRole("listitem").first();
+      // Timed in the page, to the frame the first row is drawn in (expect's polling would round it up to 100 ms steps).
+      const openTasks = async () => {
+        const ms = await page.evaluate(
+          () =>
+            new Promise<number>((resolve) => {
+              const button = [...document.querySelectorAll<HTMLElement>('[role="group"][aria-label="Views"] button')].find((b) => b.textContent === "Tasks")!;
+              const start = performance.now();
+              button.click();
+              const look = () => (document.querySelector('[data-testid="tasks"] .tasks-row') ? resolve(performance.now() - start) : requestAnimationFrame(look));
+              look();
+            }),
+        );
+        await expect(firstRow).toBeVisible();
+        return ms;
+      };
+      log("tasks-open-cold", await openTasks());
+      await views.getByRole("button", { name: "Timeline" }).click();
+      await expect(page.getByTestId("tasks")).toBeHidden();
+      log("tasks-open-warm", await openTasks());
+      // A tick: from Space to the file holding [x] (polled every 5 ms; budget: under 100 ms), and to the row gone.
+      const text = (await firstRow.locator(".tasks-text").textContent())!;
+      const where = (await firstRow.locator(".tasks-page").textContent())!.split(" › ")[0]!;
+      const file = join(root, `${where.split(" / ").join("/")}.md`);
+      await firstRow.focus();
+      const start = Date.now();
+      await page.keyboard.press("Space");
+      while (!(await readFile(file, "utf8")).includes(`- [x] ${text}`)) {
+        if (Date.now() - start > 30_000) throw new Error(`the tick never reached ${file}`);
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      log("tick-to-file", Date.now() - start);
+      await expect(page.getByTestId("tasks").locator(".tasks-text", { hasText: new RegExp(`^${text.replace(/\./g, "\\.")}$`) })).toHaveCount(0, { timeout: 30_000 }); // no budget: a number, not a gate
+      log("tick-to-list", Date.now() - start);
+    }
 
     // 2. Search: five queries, each timed from the input to the first result drawn.
     const searches: number[] = [];

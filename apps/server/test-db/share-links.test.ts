@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { resolveShareLink } from "../src/share/resolve.ts";
 import { hashShareToken } from "../src/share/tokens.ts";
 import type { Queryable } from "../src/db.ts";
-import { startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
+import { startTestEnv, type TestEnv, type TestPrincipal, windowRoom } from "./helpers.ts";
 import { createPage, uuid } from "./support.ts";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -590,6 +590,7 @@ describe("configuration: off, the trial's limits, and rate limits that do not te
       const p = await createPage(env, owner, ws);
       const link = await share(env, owner, ws, p.id);
       const unknown = "U".repeat(32);
+      await windowRoom(env.db, 3600);
       for (let i = 0; i < 3; i++) {
         expect((await view(env, `/s/${link.token}`)).status).toBe(200);
         expect((await view(env, `/s/${unknown}`)).status).toBe(404);
@@ -617,6 +618,7 @@ describe("configuration: off, the trial's limits, and rate limits that do not te
       const ws = await env.workspace("W", { members: { [owner.userId]: "owner" } });
       const p = await createPage(env, owner, ws);
       const link = await share(env, owner, ws, p.id);
+      await windowRoom(env.db, 3600);
       for (const token of ["a", "b", "c"].map((c) => c.repeat(32))) expect((await view(env, `/s/${token}`)).status).toBe(404);
       expect((await view(env, `/s/${link.token}`)).status).toBe(200);
       const refused = await view(env, `/s/${link.token}`);
