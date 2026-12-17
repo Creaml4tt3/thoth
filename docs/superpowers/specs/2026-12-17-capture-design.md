@@ -1,7 +1,7 @@
 # Capture and the Inbox: design
 
 - **Date:** 2026-12-17
-- **Status:** draft for the owner's approval. The approach (C, below) was picked by the owner on 2026-12-17.
+- **Status:** approved by the owner on 2026-12-17 (approach C, below).
 - **Replaces:** the "Capture: not decided yet" items of `2026-11-19-second-brain-roadmap.md`. Its decision A (phone
   capture through an inbox folder in iCloud or Google Drive) stands and is part of this design.
 - **Releases:** 0.21.0 (Capture core), 0.22.0 (voice, screenshots, images, the weekly review), and the server doors
