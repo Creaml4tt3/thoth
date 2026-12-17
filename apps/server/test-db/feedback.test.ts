@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FEEDBACK_LIMITS } from "../src/feedback.ts";
 import { runMaintenance } from "../src/maintenance.ts";
-import { startTestEnv, type TestEnv } from "./helpers.ts";
+import { startTestEnv, type TestEnv, windowRoom } from "./helpers.ts";
 
 const SITE = "https://site.thoth.test";
 const WEB = "https://app.thoth.test";
@@ -124,6 +124,7 @@ describe("feedback (ADR-0033)", () => {
   });
 
   it(`limits one address to ${FEEDBACK_LIMITS.short.limit} per ${FEEDBACK_LIMITS.short.windowSeconds / 60} minutes: 429 with Retry-After, nothing stored`, async () => {
+    await windowRoom(env.db, FEEDBACK_LIMITS.short.windowSeconds);
     const headers = from();
     for (let i = 0; i < FEEDBACK_LIMITS.short.limit; i++) expect((await env.api(null, "POST", "/feedback", { headers, json: { kind: "idea", message: `ok ${i}` } })).status).toBe(204);
     const before = await count(env);
@@ -140,6 +141,8 @@ describe("feedback (ADR-0033)", () => {
 
   it("limits one account across addresses, and has a daily limit too", async () => {
     const grace = await env.user("Grace");
+    await windowRoom(env.db, FEEDBACK_LIMITS.short.windowSeconds);
+    await windowRoom(env.db, FEEDBACK_LIMITS.day.windowSeconds);
     for (let i = 0; i < FEEDBACK_LIMITS.short.limit; i++) expect((await env.api(grace, "POST", "/feedback", { headers: from(), json: { kind: "idea", message: `g ${i}` } })).status).toBe(204);
     expect((await env.api(grace, "POST", "/feedback", { headers: from(), json: { kind: "idea", message: "g again" } })).status).toBe(429);
     // The daily window: counters past the daily limit refuse even when the short window has room.

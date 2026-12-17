@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { startTestEnv, type ApiResult, type TestEnv, type TestPrincipal } from "./helpers.ts";
+import { startTestEnv, type ApiResult, type TestEnv, type TestPrincipal, windowRoom } from "./helpers.ts";
 import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
 
 const HTML = { accept: "text/html,application/xhtml+xml" };
@@ -312,6 +312,7 @@ describe("invite links: limits, rate limits and switching off", () => {
       const ws = await env.workspace("W", { members: { [owner.userId]: "owner" } });
       const link = await invite(env, owner, ws, { role: "viewer", maxUses: 10 });
       const someone = await env.user("Someone");
+      await windowRoom(env.db, 3600);
       for (let i = 0; i < 3; i++) expect((await accept(env, someone, "U".repeat(32))).status).toBe(404);
       const known = await accept(env, someone, link.token);
       expect([known.status, known.json.code]).toEqual([429, "rate_limited"]);
@@ -328,6 +329,7 @@ describe("invite links: limits, rate limits and switching off", () => {
       const owner = await env.user("Owner");
       const ws = await env.workspace("Wombat Works", { members: { [owner.userId]: "owner" } });
       const link = await invite(env, owner, ws);
+      await windowRoom(env.db, 3600);
       expect((await page(env, `/i/${"a".repeat(32)}`)).status).toBe(404);
       expect((await page(env, `/i/${link.token}`)).status).toBe(200);
       const refused = await page(env, `/i/${link.token}`);

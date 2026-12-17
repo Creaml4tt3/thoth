@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { request as httpRequest } from "node:http";
 import { AdminError, issueSetupLink, makeAdmin, removeAdmin } from "../src/admin.ts";
 import { startFakeIssuer } from "./fakes.ts";
-import { startTestEnv, TEST_DB, type TestEnv } from "./helpers.ts";
+import { startTestEnv, TEST_DB, type TestEnv, windowRoom } from "./helpers.ts";
 import { startServer } from "../src/server.ts";
 
 const sha256Hex = (v: string) => createHash("sha256").update(v).digest("hex");
@@ -174,6 +174,7 @@ describe("the review of the backup PR (findings 8 and 9)", () => {
       },
     });
     try {
+      await windowRoom(env.db, 3600);
       const before = Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM auth_requests")).rows[0]!.n);
       const statuses: number[] = [];
       for (let i = 0; i < 5; i++) statuses.push((await fetch(`${env.url}/admin/sign-in?provider=google`, { redirect: "manual" })).status);

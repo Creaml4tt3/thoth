@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { setDisabled } from "../src/admin.ts";
 import { runMaintenance } from "../src/maintenance.ts";
-import { startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
+import { startTestEnv, type TestEnv, type TestPrincipal, windowRoom } from "./helpers.ts";
 import { startFakeGithub, startFakeIssuer, type FakeGithub, type FakeIssuer } from "./fakes.ts";
 
 /**
@@ -862,6 +862,7 @@ describe("capabilities, maintenance", () => {
   it("/auth/* counts against the per-IP rate limit (an HTML 429 on navigations, OAuth JSON on the token endpoint)", async () => {
     const limited = await startTestEnv({ env: { PUBLIC_URL, OIDC_CLIENT_ID: "c", OIDC_CLIENT_SECRET: random(), OIDC_ISSUER: issuer.url, RATE_LIMIT_PER_IP: "3", RATE_LIMIT_WINDOW_SECONDS: "3600" } });
     try {
+      await windowRoom(limited.db, 3600);
       const statuses: number[] = [];
       for (let i = 0; i < 3; i++) statuses.push((await fetch(`${limited.url}/auth/authorize`, { redirect: "manual" })).status);
       expect(statuses).toEqual([400, 400, 400]);
