@@ -161,7 +161,8 @@ describe("Deleted pages", () => {
     await app.user.click(toastUndo);
     await waitFor(async () => expect(await exists("Gone.md")).toBe(false));
     const kept = history.versions.filter((v) => v.path === "Gone.md");
-    expect(kept.at(-1)).toMatchObject({ by: { kind: "beforeUndo" } });
+    // The whole sequence, so a failure shows whether the edit was saved late or twice (seen once on CI, 2026-12-16).
+    expect(kept.map((v) => v.by.kind)).toEqual(["restore", "beforeUndo"]);
     expect(kept.at(-1)!.text).toContain("Kept in history. An edit since.");
     expect(history.deletedPages[0]).toMatchObject({ path: "Gone.md", deletedBy: { kind: "restore", undo: true } });
   });
