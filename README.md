@@ -2,7 +2,7 @@
   <img src="design/brand/app-icon-dark.svg" width="96" height="96" alt="">
 </p>
 
-<h1 align="center">Thoth</h1>
+<h1 align="center">Thoth Notes</h1>
 
 <p align="center">
   Notes as Markdown files you own, shared when you choose, and remembered by your AI agents.<br>
