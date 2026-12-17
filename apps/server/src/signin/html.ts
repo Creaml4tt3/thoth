@@ -24,16 +24,17 @@ a.button:first-of-type{background:#e8590c;color:#1f1b14}a.button:hover{backgroun
 a.button:focus-visible{outline:2px solid #b64201;outline-offset:3px}
 @media (prefers-color-scheme:dark){body{background:#0e0c0b;color:#e8e2d8}main{background:#1a1715;border-color:rgb(255 255 255/.08)}p{color:#cdc6ba}a.button{background:#2b2722;color:#e8e2d8}a.button:hover{background:#3a342a}a.button:first-of-type{color:#0e0c0b}a.button:first-of-type:hover{background:#ff8c5f}a.button:focus-visible{outline-color:#ff8c5f}}`;
 
-function page(title: string, body: string): string {
+/** A sign-in page. `referrer` is `same-origin` only on pages with a credential form (ADR-0067 rule 4); `style` adds rules. */
+export function page(title: string, body: string, options: { referrer?: "no-referrer" | "same-origin"; style?: string } = {}): string {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="${options.referrer ?? "no-referrer"}">
 <meta name="color-scheme" content="light dark">
 <title>${escapeHtml(title)} - Thoth</title>
-<style>${STYLE}</style>
+<style>${STYLE}${options.style ?? ""}</style>
 </head>
 <body>
 <main>

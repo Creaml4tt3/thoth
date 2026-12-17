@@ -66,6 +66,15 @@ export async function lockDeleted(tx: Queryable, workspaceId: string, userId: st
 }
 
 /**
+ * The acting account's key lock, taken before the workspace by a soft-delete: `markDeleted` names the actor in
+ * `deleted_by` and the audit trail, whose foreign keys would otherwise take it after the workspace. A reset holds an
+ * admin's row while it waits for an account that a join holds while it waits for the workspace (review round 4).
+ */
+export async function lockActor(tx: Queryable, actorId: string): Promise<void> {
+  await tx.query("SELECT 1 FROM users WHERE id = $1 FOR KEY SHARE", [actorId]);
+}
+
+/**
  * Marks a workspace deleted (the caller holds its row lock and is an owner). Its active share and invite links are
  * revoked in the same transaction, so they stop at once and stay stopped after a restore.
  */

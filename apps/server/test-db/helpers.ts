@@ -75,7 +75,9 @@ export interface ApiResult {
 export async function startTestEnv(options: { startOptions?: StartOptions; configure?: (c: ServerConfig) => void; env?: Record<string, string> } = {}): Promise<TestEnv> {
   const database = await createTestDatabase();
   const blobDir = await mkdtemp(join(tmpdir(), "thoth-blobs-"));
-  const config = loadConfig({ DATABASE_URL: database.url, BLOB_DIR: blobDir, HOST: "127.0.0.1", PORT: "0", LOG_LEVEL: "silent", ...options.env });
+  // ADR-0067: password sign-in is on by default in production; tests that need it pass PASSWORD_SIGNIN=on, so the others
+  // keep their capabilities and 404s (config.test.ts pins the production default).
+  const config = loadConfig({ DATABASE_URL: database.url, BLOB_DIR: blobDir, HOST: "127.0.0.1", PORT: "0", LOG_LEVEL: "silent", PASSWORD_SIGNIN: "off", ...options.env });
   options.configure?.(config);
   const env = {} as TestEnv;
   let startOptions = options.startOptions ?? {};

@@ -105,7 +105,7 @@ export function liveBodyLimit(outer: number, limit: () => number) {
 }
 
 /** Runs a mutating handler through the transaction + idempotency machinery and sends its reply. */
-export async function mutate(deps: Deps, request: FastifyRequest, reply: FastifyReply, run: (tx: Tx, info: MutationInfo, now: Date) => Promise<Reply>): Promise<FastifyReply> {
+export async function mutate(deps: Deps, request: FastifyRequest, reply: FastifyReply, run: (tx: Tx, info: MutationInfo, now: Date) => Promise<Reply>, options: { retryDeadlock?: boolean } = {}): Promise<FastifyReply> {
   const principal = principalOf(request);
   const result = await runMutation(
     deps.db,
@@ -120,6 +120,7 @@ export async function mutate(deps: Deps, request: FastifyRequest, reply: Fastify
       requestId: request.id,
     },
     (tx, info) => run(tx, info, new Date()),
+    options,
   );
   return send(reply, result);
 }

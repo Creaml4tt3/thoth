@@ -42,7 +42,7 @@ describe("admin page limits (ADR-0065 rules 9 and 10)", () => {
 
 describe("admin page HTML", () => {
   it("escapes every value and ties errors to their field", () => {
-    const html = usersPage(signed, { message: "Created <x>" }, { users: [{ id: "usr_1", name: '<img src=x onerror="1">', email: "a@b.c", createdAt: new Date(0), admin: false, disabled: false }], page: 1, hasNext: false, errors: { "delete-usr_1": "Nope <b>" } });
+    const html = usersPage(signed, { message: "Created <x>" }, { users: [{ id: "usr_1", name: '<img src=x onerror="1">', username: null, tokens: 0, email: "a@b.c", createdAt: new Date(0), admin: false, disabled: false }], page: 1, hasNext: false, errors: { "delete-usr_1": "Nope <b>" } });
     expect(html).not.toContain("<img src=x");
     expect(html).toContain("&lt;img src=x onerror=&quot;1&quot;&gt;");
     expect(html).toContain("Created &lt;x&gt;");

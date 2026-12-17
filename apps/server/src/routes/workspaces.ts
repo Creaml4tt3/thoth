@@ -11,7 +11,7 @@ import { runMutation } from "../idempotency.ts";
 import { limitFrom } from "../pages.ts";
 import { RESTORABLE_OR_LIVE, quotaExceeded } from "../quota.ts";
 import { hit } from "../ratelimit.ts";
-import { lockDeleted, markDeleted, purgeWorkspaceIn, workspaceName, workspaceResource } from "../workspaces.ts";
+import { lockActor, lockDeleted, markDeleted, purgeWorkspaceIn, workspaceName, workspaceResource } from "../workspaces.ts";
 
 const DAY_SECONDS = 86_400;
 
@@ -64,10 +64,12 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: Deps): void 
   app.delete<{ Params: { workspaceId: string } }>(`${API_BASE_PATH}/workspaces/:workspaceId`, (request, reply) =>
     mutate(deps, request, reply, async (tx) => {
       const me = principalOf(request);
+      // The actor's account before the workspace, as a reset or a join takes them (review round 4).
+      await lockActor(tx, me.id);
       const ws = await workspaceAccess(tx, request.params.workspaceId, me.id, "administer", { lock: true });
       await markDeleted(tx, ws.id, me.id);
       return { status: 204, headers: {} };
-    }),
+    }, { retryDeadlock: true }),
   );
 
   app.get<{ Querystring: { cursor?: string; limit?: string } }>(`${API_BASE_PATH}/deleted-workspaces`, async (request, reply) => {

@@ -5,6 +5,8 @@ export interface RateDecision {
   allowed: boolean;
   /** Seconds until the window of the exhausted counter ends. */
   retryAfterSeconds: number;
+  /** This hit's place in the window (1 for the first). */
+  count: number;
 }
 
 /**
@@ -22,7 +24,7 @@ export async function hit(db: Queryable, key: string, limit: number, windowSecon
     [key, windowSeconds],
   );
   const row = rows[0]!;
-  return { allowed: row.count <= limit, retryAfterSeconds: Math.max(1, row.retry) };
+  return { allowed: row.count <= limit, retryAfterSeconds: Math.max(1, row.retry), count: row.count };
 }
 
 /** Deletes counters of finished windows. */

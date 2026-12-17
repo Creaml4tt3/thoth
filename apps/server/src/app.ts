@@ -24,6 +24,7 @@ import { ADMIN_HEADERS } from "./admin-page/html.ts";
 import { registerTransferRoutes } from "./routes/transfers.ts";
 import { registerFeedbackRoutes } from "./routes/feedback.ts";
 import { registerPresenceRoutes } from "./routes/presence.ts";
+import { servedSignIn } from "./signin/origin.ts";
 import { authErrorReply, isAuthCorsPath, isAuthPath, registerSignInRoutes } from "./signin/routes.ts";
 import type { CapabilityId } from "@thoth/workspace-protocol";
 
@@ -43,6 +44,8 @@ export const LOG_REDACT_PATHS = [
   "connectionString",
   "cronSecret",
   "*.cronSecret",
+  "adminBootstrap.password",
+  "*.adminBootstrap.password",
   // Sign-in: OAuth parameters and provider credentials, wherever a handler might put them.
   // `code` and `state` are common words (an error's `code`), so only where OAuth parameters would sit.
   "code",
@@ -166,6 +169,8 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
     if (preflight && config.corsOrigins.length > 0 && (path === API_BASE_PATH || path.startsWith(`${API_BASE_PATH}/`) || (auth && corsPath && config.signIn !== undefined))) return reply.code(204).send();
     // /auth/* is rate limited per IP like /api/v1, and needs no bearer credential (it is how one is obtained).
     if (auth) {
+      // ADR-0067 rule 3: no broker for this request (its Host, TRUST_PROXY, nothing listed): 404 like an unknown route.
+      if (config.signIn !== undefined && (await servedSignIn(request, deps)) === undefined) return send(reply, problemReply(new ApiError("not_found", "no such route"), request.id));
       if (limitedByIp && config.signIn !== undefined) await enforce(`ip:${clientIp(request.headers, request.socket.remoteAddress, config.trustProxy)}`, rateLimit.perIp!);
       return;
     }
@@ -202,6 +207,8 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
       // OAuth endpoints answer OAuth JSON or an HTML page, never a problem document; nothing about the request is logged.
       if (error instanceof ApiError) return authErrorReply(path, error, reply);
       const code = (error as FastifyError).code;
+      // The password forms' route limit (16 KiB) and the server's (1 MiB) answer 413, as the forms' own check does (review M1).
+      if (code === "FST_ERR_CTP_BODY_TOO_LARGE") return authErrorReply(path, new ApiError("payload_too_large", "the request body is too large"), reply);
       if (typeof code === "string" && code.startsWith("FST_ERR_CTP_")) return authErrorReply(path, new ApiError("validation_failed", "the request body is malformed"), reply);
       if (isUnavailable(error)) {
         request.log.error({ err: { code: (error as { code?: string }).code } }, "database unavailable");
@@ -254,7 +261,7 @@ export function buildApp(deps: Deps, options: BuildOptions = {}): FastifyInstanc
   // ADR-0065: on by default; with ADMIN_PAGE=off, /admin/* is 404 like any unknown route.
   const adminSetup = config.adminPage ? registerAdminSetupPages(app, deps) : undefined;
   const adminPages = config.adminPage ? registerAdminPages(app, deps) : undefined;
-  const broker = registerSignInRoutes(app, deps, { inviteSignedIn: invitePages.signedIn, ...(adminSetup ? { adminSetupSignedIn: adminSetup.signedIn } : {}), ...(adminPages ? { adminSignedIn: adminPages.signedIn } : {}) });
+  const broker = registerSignInRoutes(app, deps, { inviteSignedIn: invitePages.signedIn, ...(adminSetup ? { adminSetupProvider: adminSetup.providerSignedIn } : {}), ...(adminPages ? { adminSignedIn: adminPages.signedIn } : {}) });
   invitePages.useBroker(broker);
   adminSetup?.useBroker(broker);
   adminPages?.useBroker(broker);

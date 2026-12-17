@@ -37,6 +37,7 @@ import {
   writeRevision,
   type RevisionRow,
 } from "../pages.ts";
+import { servedSignIn } from "../signin/origin.ts";
 import { signInCapability } from "../signin/routes.ts";
 import { HIDDEN, assertVisible, assertVisibleParent, hasLimits, visibilityChanged } from "../visibility.ts";
 import pkg from "../../package.json" with { type: "json" };
@@ -57,8 +58,9 @@ export function registerCoreRoutes(app: FastifyInstance, deps: Deps): void {
   // ADR-0051: `tags` and `date` on tree nodes only when the server lists `page-tags`.
   const withTags = config.capabilities.includes("page-tags");
 
-  app.get(`${API_BASE_PATH}/capabilities`, { config: { public: true } }, async (_request, reply) =>
-    send(
+  app.get(`${API_BASE_PATH}/capabilities`, { config: { public: true } }, async (request, reply) => {
+    const served = await servedSignIn(request, deps);
+    return send(
       reply,
       jsonReply(200, {
         protocolVersion: PROTOCOL_VERSION,
@@ -77,11 +79,11 @@ export function registerCoreRoutes(app: FastifyInstance, deps: Deps): void {
           ...(config.inactiveAccountDays === undefined ? {} : { inactiveAccountDays: config.inactiveAccountDays }),
         },
         server: { name: config.serverName, version: pkg.version },
-        // Only when a provider is configured (docs/protocol/sign-in.md section 1).
-        ...(config.signIn === undefined ? {} : { signIn: signInCapability(config.signIn) }),
+        // Only where the broker serves this request (docs/protocol/sign-in.md section 1, ADR-0067 rule 3).
+        ...(served === undefined ? {} : { signIn: signInCapability(served) }),
       }),
-    ),
-  );
+    );
+  });
 
   app.get(`${API_BASE_PATH}/me`, async (request, reply) => {
     const me = principalOf(request);

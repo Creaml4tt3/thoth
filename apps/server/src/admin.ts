@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, link, open, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { generateToken, hashToken } from "./auth.ts";
-import type { Database, Queryable } from "./db.ts";
+import { txRetry, type Database, type Queryable, type Tx } from "./db.ts";
 import { assertCanAddMember, assertCanCreateAccount, assertCanOwnAnotherWorkspace, type Quotas } from "./quota.ts";
 import { opaqueId } from "./ids.ts";
 
@@ -30,7 +30,7 @@ export async function createUser(db: Database, input: { name: string; email?: st
   const name = input.name.trim();
   if (name.length < 1 || name.length > 200) throw new AdminError("name must be 1 to 200 characters");
   const id = opaqueId("usr");
-  await db.tx(async (tx) => {
+  await txRetry(db, async (tx) => {
     await assertCanCreateAccount(tx, quotas);
     await tx.query("INSERT INTO users (id, display_name, email) VALUES ($1, $2, $3)", [id, name, input.email ?? null]);
     await tx.query("INSERT INTO audit_events (actor_id, action, detail) VALUES ($2, 'user.created', $1)", [JSON.stringify({ userId: id }), options.actorId ?? null]);
@@ -177,15 +177,16 @@ export const SETUP_LINK_TTL_SECONDS = 3600;
 const SETUP_TOKEN_PREFIX = "thoth_setup_";
 
 /** No admin who can sign in: a disabled one does not count, like `lockAdmins`. */
-const NO_ADMIN = "NOT EXISTS (SELECT 1 FROM users WHERE is_server_admin AND disabled_at IS NULL)";
+export const NO_ADMIN = "NOT EXISTS (SELECT 1 FROM users WHERE is_server_admin AND disabled_at IS NULL)";
 
 /** `make-admin`: false when the account already is one (no second audit event). The CLI's event has no actor (rule 7). */
 export async function makeAdmin(db: Database, userId: string, options: ActorOptions = {}): Promise<boolean> {
-  return db.tx(async (tx) => {
-    // The setup link's lock: a link used at the same moment sees this admin and refuses, so there is one first admin.
-    await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
+  return txRetry(db, async (tx) => {
+    // The account first, then the setup link's lock: the order of the bootstrap and of an account deletion (review B1).
+    // The lock makes a link used at the same moment see this admin and refuse, so there is one first admin.
     const user = (await tx.query<{ is_server_admin: boolean; disabled: boolean }>("SELECT is_server_admin, disabled_at IS NOT NULL AS disabled FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", [userId])).rows[0];
     if (!user) throw new AdminError("no such user");
+    await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
     if (user.is_server_admin) return false;
     // A disabled admin could not sign in, yet would stop the setup link from being made.
     if (user.disabled) throw new AdminError("this account is disabled; enable it first");
@@ -200,10 +201,12 @@ const via = (options: ActorOptions) => (options.actorId === undefined ? "cli" : 
 /**
  * Locks every admin row, in id order, and returns the admins that can still sign in (not disabled). Removing, disabling
  * and deleting an admin all start here: a concurrent one waits, then counts what this one left, so the last usable admin
- * always stays.
+ * always stays. FOR NO KEY UPDATE, not FOR UPDATE: it serializes these paths the same, but leaves alone the key lock a
+ * foreign key check takes, so an admin's own workspace writes (deleted_by, created_by, ...) never wait on an admin's
+ * reset (review round 4). A deletion takes its target FOR UPDATE after this.
  */
 export async function lockAdmins(tx: Queryable): Promise<string[]> {
-  return (await tx.query<{ id: string; active: boolean }>("SELECT id, disabled_at IS NULL AS active FROM users WHERE is_server_admin ORDER BY id FOR UPDATE")).rows.filter((r) => r.active).map((r) => r.id);
+  return (await tx.query<{ id: string; active: boolean }>("SELECT id, disabled_at IS NULL AS active FROM users WHERE is_server_admin ORDER BY id FOR NO KEY UPDATE")).rows.filter((r) => r.active).map((r) => r.id);
 }
 
 /** True when `userId` is one of `active` and the only one: removing, disabling or deleting it would leave no admin. */
@@ -211,7 +214,7 @@ export const isLastAdmin = (active: string[], userId: string) => active.length <
 
 /** `remove-admin`: false when the account is not one. The last admin cannot be removed (ADR-0065 rule 6.2). */
 export async function removeAdmin(db: Database, userId: string, options: ActorOptions = {}): Promise<boolean> {
-  return db.tx(async (tx) => {
+  return txRetry(db, async (tx) => {
     const active = await lockAdmins(tx);
     const user = (await tx.query<{ is_server_admin: boolean }>("SELECT is_server_admin FROM users WHERE id = $1 AND deleted_at IS NULL", [userId])).rows[0];
     if (!user) throw new AdminError("no such user");
@@ -231,7 +234,7 @@ export async function removeAdmin(db: Database, userId: string, options: ActorOp
  * Neither the last admin nor the acting admin's own account can be disabled.
  */
 export async function setDisabled(db: Database, userId: string, disabled: boolean, options: ActorOptions = {}): Promise<boolean> {
-  return db.tx(async (tx) => {
+  return txRetry(db, async (tx) => {
     const active = await lockAdmins(tx);
     const user = (await tx.query<{ disabled: boolean }>("SELECT disabled_at IS NOT NULL AS disabled FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", [userId])).rows[0];
     if (!user) throw new AdminError("no such user");
@@ -260,7 +263,7 @@ export function assertMayDelete(active: string[], userId: string, actorId: strin
  * (only the SHA-256 is stored); `null` once an admin exists. The caller writes the link to the log and nowhere else.
  */
 export async function issueSetupLink(db: Database): Promise<string | null> {
-  return db.tx(async (tx) => {
+  return txRetry(db, async (tx) => {
     // Serializes with a grant (and with other instances starting): the last link issued is the one that works.
     await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
     if ((await tx.query(`SELECT 1 WHERE ${NO_ADMIN}`)).rowCount === 0) return null;
@@ -277,22 +280,46 @@ export async function liveSetupLink(db: Queryable, token: string): Promise<strin
   return rows[0]?.id ?? null;
 }
 
+/** A bootstrap that found the code dead or an admin already there; thrown inside the transaction to roll it back. */
+class BootstrapRefused extends Error {
+  readonly reason: "admin_exists" | "code_invalid";
+  constructor(reason: "admin_exists" | "code_invalid") {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
 /**
- * Makes `userId` the first server admin with the setup link `setupId`, and burns the link; false, with nothing changed,
- * when the link is used or expired, an admin exists, or the account is gone. One transaction under a table lock, so two
- * uses at once make one admin. The event names the new admin as its own actor (rule 7).
+ * ADR-0067 rule 18: the first admin, in one transaction under the grant lock. With `setupId` (the setup page) the code
+ * must be unused and live by `clock_timestamp()`; then no active admin may exist (`NO_ADMIN`); then `create(tx)` makes or
+ * finds the account, which becomes the admin, the code is burned and `admin.bootstrapped` written. Any refusal rolls all
+ * of it back, so of two bootstraps at once exactly one wins and the other leaves nothing behind. `existing(tx)` names an
+ * account that already exists (the pasted token's, the provider identity's), locked before the grant lock.
  */
-export async function grantAdminWithSetupLink(db: Database, setupId: string, userId: string): Promise<boolean> {
-  return db.tx(async (tx) => {
-    await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
-    const live = await tx.query(`SELECT 1 FROM admin_setup_tokens WHERE id = $1 AND used_at IS NULL AND expires_at > now() AND ${NO_ADMIN}`, [setupId]);
-    if (live.rowCount === 0) return false;
-    const granted = await tx.query("UPDATE users SET is_server_admin = true WHERE id = $1 AND deleted_at IS NULL AND disabled_at IS NULL", [userId]);
-    if (granted.rowCount === 0) return false;
-    await tx.query("UPDATE admin_setup_tokens SET used_at = now(), used_by = $2 WHERE id = $1", [setupId, userId]);
-    await tx.query("INSERT INTO audit_events (actor_id, action, detail) VALUES ($1, 'admin.granted', $2)", [userId, JSON.stringify({ userId, via: "setup-link" })]);
-    return true;
-  });
+export async function bootstrapAdmin(db: Database, input: { setupId?: string; via: "env" | "setup-code"; existing?: (tx: Tx) => Promise<string | undefined>; create: (tx: Tx) => Promise<string> }): Promise<{ ok: true; userId: string } | { ok: false; reason: "admin_exists" | "code_invalid" }> {
+  try {
+    const userId = await txRetry(db, async (tx) => {
+      // An existing account's row first, then the grant lock: the order of an account deletion, whose SET NULL on
+      // admin_setup_tokens.used_by needs that table while it holds the account (review: setup vs deletion).
+      const first = await input.existing?.(tx);
+      if (first !== undefined) await tx.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [first]);
+      await tx.query("LOCK TABLE admin_setup_tokens IN EXCLUSIVE MODE");
+      if (input.setupId !== undefined && (await tx.query("SELECT 1 FROM admin_setup_tokens WHERE id = $1 AND used_at IS NULL AND expires_at > clock_timestamp()", [input.setupId])).rowCount === 0) throw new BootstrapRefused("code_invalid");
+      if ((await tx.query(`SELECT 1 WHERE ${NO_ADMIN}`)).rowCount === 0) throw new BootstrapRefused("admin_exists");
+      const id = await input.create(tx);
+      // Re-checked under the locks: the account resolved now is the one locked first (or a new one when none existed).
+      if (input.existing !== undefined && first !== undefined && id !== first) throw new BootstrapRefused("code_invalid");
+      const granted = await tx.query("UPDATE users SET is_server_admin = true WHERE id = $1 AND deleted_at IS NULL AND disabled_at IS NULL", [id]);
+      if (granted.rowCount === 0) throw new BootstrapRefused("code_invalid");
+      if (input.setupId !== undefined) await tx.query("UPDATE admin_setup_tokens SET used_at = now(), used_by = $2 WHERE id = $1", [input.setupId, id]);
+      await tx.query("INSERT INTO audit_events (actor_id, action, detail) VALUES ($1, 'admin.bootstrapped', $2)", [id, JSON.stringify({ userId: id, via: input.via })]);
+      return id;
+    });
+    return { ok: true, userId };
+  } catch (error) {
+    if (error instanceof BootstrapRefused) return { ok: false, reason: error.reason };
+    throw error;
+  }
 }
 
 /** Maintenance: setup links used or expired more than a day ago. */

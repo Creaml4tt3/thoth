@@ -1,55 +1,22 @@
 /**
  * Server admins (ADR-0065 step 3) on PostgreSQL and on PGlite (THOTH_TEST_DB=pglite): migration 022, `make-admin` and
- * `remove-admin` with their audit events, and the one-time setup link (only with ADMIN_PAGE=on): stored as a SHA-256,
- * logged once, single use, expiring, refused once an admin exists, used with a pasted token or through the broker.
+ * `remove-admin` with their audit events, the admin page's transport rule, and the first admin from ADMIN_PASSWORD
+ * (ADR-0067 rules 18 and 19). The setup page itself is in admin-setup.test.ts.
  */
 import { createHash } from "node:crypto";
 import { createServer, type AddressInfo } from "node:net";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { request as httpRequest } from "node:http";
 import { AdminError, issueSetupLink, makeAdmin, removeAdmin } from "../src/admin.ts";
-import { startFakeIssuer, type FakeIssuer } from "./fakes.ts";
-import { startTestEnv, type TestEnv, windowRoom } from "./helpers.ts";
+import { startFakeIssuer } from "./fakes.ts";
+import { startTestEnv, TEST_DB, type TestEnv, windowRoom } from "./helpers.ts";
 import { startServer } from "../src/server.ts";
 
 const sha256Hex = (v: string) => createHash("sha256").update(v).digest("hex");
 const PUBLIC_URL = "https://api.thoth.test";
-const LINK = /\/admin\/setup\/(thoth_setup_[A-Za-z0-9_-]{43})\b/;
 
 const adminsOf = async (env: TestEnv) => (await env.db.query<{ id: string }>("SELECT id FROM users WHERE is_server_admin ORDER BY id")).rows.map((r) => r.id);
 const auditOf = async (env: TestEnv, action: string) => (await env.db.query<{ actor_id: string | null; detail: unknown }>("SELECT actor_id, detail FROM audit_events WHERE action = $1 ORDER BY id", [action])).rows;
-const dump = async (env: TestEnv, table: string) => (await env.db.query<{ row: string }>(`SELECT t::text AS row FROM ${table} t`)).rows.map((r) => r.row).join("\n");
-
-/** A browser that maps PUBLIC_URL onto the server's real address and keeps a cookie jar for it. */
-class Browser {
-  readonly cookies = new Map<string, string>();
-  private readonly env: () => TestEnv;
-  constructor(env: () => TestEnv) {
-    this.env = env;
-  }
-  async get(url: string, headers: Record<string, string> = {}) {
-    return this.request("GET", url, { headers });
-  }
-  async post(url: string, form: Record<string, string>, headers: Record<string, string> = { origin: PUBLIC_URL }) {
-    return this.request("POST", url, { headers: { "content-type": "application/x-www-form-urlencoded", ...headers }, body: new URLSearchParams(form).toString() });
-  }
-  async request(method: string, url: string, init: { headers?: Record<string, string>; body?: string } = {}) {
-    const base = this.env().url;
-    const target = url.startsWith(PUBLIC_URL) ? base + url.slice(PUBLIC_URL.length) : url.startsWith("/") ? base + url : url;
-    const ours = target.startsWith(base);
-    const cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
-    const res = await fetch(target, { method, redirect: "manual", headers: { accept: "text/html", ...(cookie && ours ? { cookie } : {}), ...(init.headers ?? {}) }, ...(init.body === undefined ? {} : { body: init.body }) });
-    if (ours) {
-      for (const line of res.headers.getSetCookie()) {
-        const [pair] = line.split(";");
-        const at = pair!.indexOf("=");
-        if (/Max-Age=0/i.test(line) || pair!.slice(at + 1) === "") this.cookies.delete(pair!.slice(0, at));
-        else this.cookies.set(pair!.slice(0, at), pair!.slice(at + 1));
-      }
-    }
-    return { status: res.status, headers: res.headers, text: await res.text(), location: res.headers.get("location") ?? undefined };
-  }
-}
 
 describe("migration 022 and the admin CLI helpers", () => {
   let env: TestEnv;
@@ -146,221 +113,6 @@ describe("migration 022 and the admin CLI helpers", () => {
   });
 });
 
-describe("the setup link (ADMIN_PAGE=on)", () => {
-  let env: TestEnv;
-  let issuer: FakeIssuer;
-  const logLines: string[] = [];
-  const logs = () => logLines.join("\n");
-
-  beforeAll(async () => {
-    issuer = await startFakeIssuer();
-    env = await startTestEnv({
-      startOptions: { logStream: { write: (line: string) => void logLines.push(line) } },
-      env: { ADMIN_PAGE: "on", PUBLIC_URL, OIDC_GOOGLE_CLIENT_ID: issuer.clientId, OIDC_GOOGLE_CLIENT_SECRET: issuer.clientSecret },
-      configure: (c) => {
-        c.logLevel = "info";
-        for (const p of c.signIn!.providers) if (p.kind === "oidc") p.issuer = issuer.url;
-      },
-    });
-  });
-  afterAll(async () => {
-    await env?.close();
-    await issuer?.close();
-  });
-  beforeEach(() => issuer.reset());
-
-  /** No admin, then a restart: the token of the link the server logged. */
-  async function freshLink(): Promise<string> {
-    await env.db.query("UPDATE users SET is_server_admin = false");
-    const before = logLines.length;
-    await env.restart();
-    const lines = logLines.slice(before).filter((l) => LINK.test(l));
-    expect(lines).toHaveLength(1);
-    return LINK.exec(lines[0]!)![1]!;
-  }
-
-  it("logs one link at start while no admin exists: in the message only, stored only as its SHA-256, for an hour", async () => {
-    const lines = logLines.filter((l) => l.includes("/admin/setup/thoth_setup_"));
-    expect(lines).toHaveLength(1);
-    const line = JSON.parse(lines[0]!) as { level: number; msg: string };
-    expect(line.level).toBe(40);
-    const token = LINK.exec(line.msg)![1]!;
-    expect(line.msg).toContain(`${PUBLIC_URL}/admin/setup/${token}`);
-    expect(JSON.stringify({ ...line, msg: undefined })).not.toContain(token);
-    const rows = await env.db.query<{ token_hash: string; ttl: number; used_at: string | null }>("SELECT token_hash, extract(epoch FROM expires_at - created_at)::int AS ttl, used_at FROM admin_setup_tokens");
-    expect(rows.rows).toEqual([{ token_hash: sha256Hex(token), ttl: 3600, used_at: null }]);
-    expect(await dump(env, "admin_setup_tokens")).not.toContain(token);
-
-    // A restart replaces the unused link: the old one stops working.
-    const next = await freshLink();
-    expect(next).not.toBe(token);
-    expect((await fetch(`${env.url}/admin/setup/${token}`)).status).toBe(404);
-    expect((await env.db.query("SELECT 1 FROM admin_setup_tokens")).rowCount).toBe(1);
-  });
-
-  it("the setup page: sign-in buttons and the token form, strict headers, the token redacted from request logs", async () => {
-    const token = await freshLink();
-    const res = await new Browser(() => env).get(`/admin/setup/${token}`);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
-    expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-    expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
-    expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(res.text).toContain(`href="/admin/setup/${token}/sign-in?provider=google"`);
-    expect(res.text).toContain("Sign in with Google");
-    expect(res.text).toContain('<form method="post" action="/admin/setup">');
-    expect(res.text).not.toContain("<script");
-    expect(logs()).toContain('"url":"/admin/setup/[token]"');
-    expect(logs().split(token).length - 1).toBe(1);
-  });
-
-  it("a pasted personal access token makes that account the admin, once; the token is never stored or logged", async () => {
-    const token = await freshLink();
-    const ada = await env.user("Ada Admin");
-    const browser = new Browser(() => env);
-    const done = await browser.post("/admin/setup", { setup: token, token: ada.token });
-    expect(done.status, done.text).toBe(200);
-    expect(done.text).toContain("You are now this server&#39;s admin");
-    expect(done.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-    expect(await adminsOf(env)).toEqual([ada.userId]);
-    const row = (await env.db.query<{ used_by: string; used: boolean }>("SELECT used_by, used_at IS NOT NULL AS used FROM admin_setup_tokens")).rows;
-    expect(row).toEqual([{ used_by: ada.userId, used: true }]);
-    expect((await auditOf(env, "admin.granted")).at(-1)).toEqual({ actor_id: ada.userId, detail: { userId: ada.userId, via: "setup-link" } });
-    for (const table of ["admin_setup_tokens", "audit_events"]) expect(await dump(env, table)).not.toContain(ada.token);
-    expect(logs()).not.toContain(ada.token);
-
-    // Single use, and refused once an admin exists.
-    const bea = await env.user("Bea");
-    expect((await browser.post("/admin/setup", { setup: token, token: bea.token })).status).toBe(404);
-    expect((await browser.get(`/admin/setup/${token}`)).status).toBe(404);
-    expect(await adminsOf(env)).toEqual([ada.userId]);
-    // An admin exists: a restart makes no link.
-    const before = logLines.length;
-    await env.restart();
-    expect(logLines.slice(before).join("\n")).not.toContain("/admin/setup/thoth_setup_");
-    expect((await env.db.query("SELECT 1 FROM admin_setup_tokens WHERE used_at IS NULL")).rowCount).toBe(0);
-  });
-
-  it("an admin who is disabled does not count: a restart still logs a link, and it cannot make a disabled account the admin", async () => {
-    const old = await env.user("Old Admin");
-    await env.db.query("UPDATE users SET is_server_admin = false");
-    await env.db.query("UPDATE users SET is_server_admin = true, disabled_at = now() WHERE id = $1", [old.userId]);
-    const before = logLines.length;
-    await env.restart();
-    expect(logLines.slice(before).filter((l) => LINK.test(l))).toHaveLength(1);
-    await env.db.query("UPDATE users SET is_server_admin = false, disabled_at = NULL WHERE id = $1", [old.userId]);
-  });
-
-  it("a live link stops working once an admin is made some other way (make-admin)", async () => {
-    const token = await freshLink();
-    const cli = await env.user("Cli Admin");
-    await makeAdmin(env.db, cli.userId);
-    const other = await env.user("Other");
-    expect((await new Browser(() => env).get(`/admin/setup/${token}`)).status).toBe(404);
-    expect((await new Browser(() => env).post("/admin/setup", { setup: token, token: other.token })).status).toBe(404);
-    expect(await adminsOf(env)).toEqual([cli.userId]);
-  });
-
-  it("an expired, unknown or used link, a wrong Origin, a bad form or a dead token is the same 404 and changes nothing", async () => {
-    const token = await freshLink();
-    const user = await env.user("Eve");
-    const browser = new Browser(() => env);
-    const reference = await browser.get(`/admin/setup/thoth_setup_${"Q".repeat(43)}`);
-    expect(reference.status).toBe(404);
-    expect(reference.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-    const same = (r: { status: number; text: string }) => expect([r.status, r.text]).toEqual([404, reference.text]);
-
-    same(await browser.post("/admin/setup", { setup: token, token: user.token }, { origin: "https://evil.example" }));
-    same(await browser.post("/admin/setup", { setup: token, token: user.token }, {}));
-    same(await browser.post("/admin/setup", { setup: token, token: user.token }, { origin: "null", "sec-fetch-site": "cross-site" }));
-    same(await browser.request("POST", "/admin/setup", { headers: { origin: PUBLIC_URL, "content-type": "text/plain" }, body: `setup=${token}&token=${user.token}` }));
-    same(await browser.post("/admin/setup", { setup: token, token: user.token, pad: "x".repeat(5000) }));
-    same(await browser.post("/admin/setup", { setup: token, token: "thoth_pat_not-a-real-token-at-all" }));
-    await env.db.query("UPDATE access_tokens SET revoked_at = now() WHERE id = $1", [user.tokenId]);
-    same(await browser.post("/admin/setup", { setup: token, token: user.token }));
-    expect(await adminsOf(env)).toEqual([]);
-
-    // None of those burnt the link; an expired one is refused.
-    const fresh = await env.user("Fay");
-    await env.db.query("UPDATE admin_setup_tokens SET expires_at = now() - interval '1 second'");
-    same(await browser.get(`/admin/setup/${token}`));
-    same(await browser.get(`/admin/setup/${token}/sign-in?provider=google`));
-    same(await browser.post("/admin/setup", { setup: token, token: fresh.token }));
-    expect(await adminsOf(env)).toEqual([]);
-    // The browser's Fetch Metadata stands in for an `Origin: null`.
-    await env.db.query("UPDATE admin_setup_tokens SET expires_at = now() + interval '1 hour'");
-    expect((await browser.post("/admin/setup", { setup: token, token: fresh.token }, { origin: "null", "sec-fetch-site": "same-origin" })).status).toBe(200);
-    expect(await adminsOf(env)).toEqual([fresh.userId]);
-  });
-
-  it("two uses at once make exactly one admin", async () => {
-    const token = await freshLink();
-    const users = await Promise.all(["P1", "P2", "P3", "P4"].map((n) => env.user(n)));
-    const results = await Promise.all(users.map((u) => new Browser(() => env).post("/admin/setup", { setup: token, token: u.token })));
-    expect(results.map((r) => r.status).sort()).toEqual([200, 404, 404, 404]);
-    expect((await adminsOf(env)).length).toBe(1);
-  });
-
-  it("signing in through the broker makes that account the admin; the sign-in issues no code or session", async () => {
-    const token = await freshLink();
-    issuer.reset({ sub: "sub-admin", name: "Sam Signin" });
-    const browser = new Browser(() => env);
-    const sessionsBefore = Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM sessions")).rows[0]!.n);
-    expect((await browser.get(`/admin/setup/${token}/sign-in?provider=nope`)).status).toBe(404);
-    const start = await browser.get(`/admin/setup/${token}/sign-in?provider=google`);
-    expect(start.status, start.text).toBe(302);
-    const pending = await env.db.query<{ client_id: string; invite_id: string | null; admin_setup_id: string }>("SELECT client_id, invite_id, admin_setup_id FROM auth_requests WHERE admin_setup_id IS NOT NULL");
-    const setupId = (await env.db.query<{ id: string }>("SELECT id FROM admin_setup_tokens WHERE used_at IS NULL")).rows[0]!.id;
-    expect(pending.rows).toEqual([{ client_id: "thoth-admin-setup", invite_id: null, admin_setup_id: setupId }]);
-    const atProvider = await browser.get(start.location!);
-    expect(atProvider.location!.startsWith(`${PUBLIC_URL}/auth/callback/google`)).toBe(true);
-    const back = await browser.get(atProvider.location!);
-    expect(back.status, back.text).toBe(200);
-    expect(back.text).toContain("You are now this server&#39;s admin");
-    const userId = (await env.db.query<{ user_id: string }>("SELECT user_id FROM identities WHERE subject = 'sub-admin'")).rows[0]!.user_id;
-    expect(await adminsOf(env)).toEqual([userId]);
-    expect((await auditOf(env, "admin.granted")).at(-1)).toEqual({ actor_id: userId, detail: { userId, via: "setup-link" } });
-    expect((await env.db.query("SELECT 1 FROM auth_codes WHERE user_id = $1", [userId])).rowCount).toBe(0);
-    expect(Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM sessions")).rows[0]!.n)).toBe(sessionsBefore);
-    expect(logs().split(token).length - 1).toBe(1);
-  });
-
-  it("maintenance removes setup links used or expired more than a day ago", async () => {
-    await freshLink();
-    const { runMaintenance } = await import("../src/maintenance.ts");
-    await env.db.query("INSERT INTO admin_setup_tokens (id, token_hash, expires_at, used_at) VALUES ('ast_old', $1, now() - interval '3 days', now() - interval '2 days'), ('ast_exp', $2, now() - interval '2 days', NULL)", ["a".repeat(64), "b".repeat(64)]);
-    const result = await runMaintenance(env.db, { revisionRetentionDays: undefined, blobs: env.server.deps.blobs });
-    expect(result.adminSetupLinksDeleted).toBeGreaterThanOrEqual(2);
-    expect((await env.db.query<{ id: string }>("SELECT id FROM admin_setup_tokens WHERE id IN ('ast_old', 'ast_exp')")).rowCount).toBe(0);
-    expect((await env.db.query("SELECT 1 FROM admin_setup_tokens WHERE used_at IS NULL AND expires_at > now()")).rowCount).toBe(1);
-  });
-});
-
-describe("the setup link without PUBLIC_URL or sign-in providers", () => {
-  let env: TestEnv;
-  const logLines: string[] = [];
-  beforeAll(async () => {
-    env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, configure: (c) => void (c.logLevel = "info") }); // ADMIN_PAGE unset: on by default (rule 2)
-  });
-  afterAll(() => env.close());
-
-  it("names the listen address, offers only the token form, and takes a POST whose Origin is the address the browser reached", async () => {
-    const token = LINK.exec(logLines.find((l) => LINK.test(l))!)![1]!;
-    expect(logLines.join("\n")).toContain(`${env.url}/admin/setup/${token}`);
-    const page = await fetch(`${env.url}/admin/setup/${token}`);
-    const text = await page.text();
-    expect(page.status).toBe(200);
-    expect(text).not.toContain("/sign-in?provider=");
-    expect((await fetch(`${env.url}/admin/setup/${token}/sign-in?provider=google`)).status).toBe(404);
-    const user = await env.user("Solo");
-    const post = (origin: string) => fetch(`${env.url}/admin/setup`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ setup: token, token: user.token }).toString() });
-    expect((await post("http://evil.example:1234")).status).toBe(404);
-    expect((await post(env.url)).status).toBe(200);
-    expect(await adminsOf(env)).toEqual([user.userId]);
-  });
-});
-
 describe("the review of the backup PR (findings 8 and 9)", () => {
   /** A plain request with any Host (fetch() cannot set one), as if the server were reached at that address. */
   const raw = (url: string, host: string, method = "GET", body?: string) =>
@@ -378,16 +130,16 @@ describe("the review of the backup PR (findings 8 and 9)", () => {
     const env = await startTestEnv({ env: { ADMIN_PAGE: "on" } });
     try {
       await env.db.query("UPDATE users SET is_server_admin = false");
-      const token = (await issueSetupLink(env.db))!;
+      const code = (await issueSetupLink(env.db))!;
       const ada = await env.user("Ada Lan");
-      const lan = await raw(`${env.url}/admin/setup/${token}`, "192.168.1.20:8080");
+      const lan = await raw(`${env.url}/admin/setup`, "192.168.1.20:8080");
       expect(lan.status).toBe(403);
       expect(lan.text).toContain("needs HTTPS");
-      const post = await raw(`${env.url}/admin/setup`, "192.168.1.20:8080", "POST", new URLSearchParams({ setup: token, token: ada.token }).toString());
+      const post = await raw(`${env.url}/admin/setup`, "192.168.1.20:8080", "POST", new URLSearchParams({ code, method: "token", token: ada.token }).toString());
       expect(post.status).toBe(403);
       expect(await adminsOf(env)).toEqual([]);
       // From this machine it works as before.
-      expect((await raw(`${env.url}/admin/setup/${token}`, "127.0.0.1:8080")).status).toBe(200);
+      expect((await raw(`${env.url}/admin/setup`, "127.0.0.1:8080")).status).toBe(200);
     } finally {
       await env.close();
     }
@@ -397,13 +149,15 @@ describe("the review of the backup PR (findings 8 and 9)", () => {
     const env = await startTestEnv({ env: { ADMIN_PAGE: "on", PUBLIC_URL } });
     try {
       await env.db.query("UPDATE users SET is_server_admin = false");
-      const token = (await issueSetupLink(env.db))!;
-      const lan = await raw(`${env.url}/admin/setup/${token}`, "192.168.1.20:8080");
+      await issueSetupLink(env.db);
+      const lan = await raw(`${env.url}/admin/setup`, "192.168.1.20:8080");
       expect(lan.status).toBe(403);
       expect(lan.text).toContain("needs HTTPS");
       expect((await raw(`${env.url}/admin`, "192.168.1.20:8080")).status).toBe(403);
-      // Addressed to PUBLIC_URL's host (a TLS proxy in front), or from this machine: as before.
-      expect((await raw(`${env.url}/admin/setup/${token}`, "API.thoth.test")).status).toBe(200);
+      // The setup page holds the code: a Host naming PUBLIC_URL is no proof of TLS without TRUST_PROXY, and on loopback its
+      // forms would post from an origin that is not PUBLIC_URL's (review I3). The admin page keeps ADR-0065 rule 5.
+      expect((await raw(`${env.url}/admin/setup`, "API.thoth.test")).status).toBe(403);
+      expect((await raw(`${env.url}/admin/setup`, "127.0.0.1:8080")).status).toBe(403);
       expect((await raw(`${env.url}/admin`, "api.thoth.test")).status).toBe(200);
       expect((await raw(`${env.url}/admin`, "127.0.0.1:8080")).status).toBe(200);
     } finally {
@@ -426,12 +180,142 @@ describe("the review of the backup PR (findings 8 and 9)", () => {
       for (let i = 0; i < 5; i++) statuses.push((await fetch(`${env.url}/admin/sign-in?provider=google`, { redirect: "manual" })).status);
       expect(statuses.slice(3)).toEqual([429, 429]);
       expect(Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM auth_requests")).rows[0]!.n)).toBeLessThanOrEqual(before + 3);
-      // The setup link's start goes through the same counted start (a dead link is refused before it, with no row).
+      // The old setup link's start is gone (ADR-0067 rule 20): a 404 with no row.
       expect((await fetch(`${env.url}/admin/setup/thoth_setup_${"A".repeat(43)}/sign-in?provider=google`, { redirect: "manual" })).status).toBe(404);
       expect(Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM auth_requests")).rows[0]!.n)).toBeLessThanOrEqual(before + 3);
     } finally {
       await env.close();
       await issuer.close();
+    }
+  });
+});
+
+// ------------------------------------------------------------------ ADR-0067 rules 18 and 19
+
+describe("the first admin from ADMIN_PASSWORD", () => {
+  const GOOD = "a long and unusual passphrase";
+  const secretBits = (value: string) => [value, value.slice(-8)];
+
+  it("ADMIN_PASSWORD creates the admin before listen", async () => {
+    const logLines: string[] = [];
+    const env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, env: { PASSWORD_SIGNIN: "on", ADMIN_PASSWORD: GOOD }, configure: (c) => void (c.logLevel = "info") });
+    try {
+      // startServer resolves once listening; the account was made before that.
+      const row = (await env.db.query<{ id: string; is_server_admin: boolean; must_change: boolean; temp: Date | null; display_name: string }>(
+        "SELECT u.id, u.is_server_admin, u.display_name, c.must_change, c.temp_expires_at AS temp FROM users u JOIN password_credentials c ON c.user_id = u.id WHERE c.username = 'admin'",
+      )).rows[0]!;
+      expect(row).toMatchObject({ is_server_admin: true, must_change: true, temp: null, display_name: "admin" });
+      expect((await auditOf(env, "admin.bootstrapped")).at(-1)).toEqual({ actor_id: row.id, detail: { userId: row.id, via: "env" } });
+      expect((await env.db.query("SELECT 1 FROM memberships WHERE user_id = $1 AND role = 'owner'", [row.id])).rowCount).toBe(1);
+      // No setup code: an admin exists.
+      expect((await env.db.query("SELECT 1 FROM admin_setup_tokens")).rowCount).toBe(0);
+      const log = logLines.join("\n");
+      expect(log).toContain('Created the admin account \\"admin\\" from ADMIN_PASSWORD. Sign in to set its password, then remove ADMIN_PASSWORD from your env file and run \\"docker compose up -d\\".');
+      expect(log).not.toContain("admin setup code");
+      for (const bit of secretBits(GOOD)) expect(log).not.toContain(bit);
+
+      // Rule 19: an admin exists, so a restart ignores the variable and says so; Grant admin still works (rule 18).
+      const before = logLines.length;
+      await env.restart();
+      expect(logLines.slice(before).join("\n")).toContain("ADMIN_PASSWORD is ignored: an admin exists. Remove it.");
+      expect(Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM password_credentials")).rows[0]!.n)).toBe(1);
+      const other = await env.user("Second Admin");
+      expect(await makeAdmin(env.db, other.userId)).toBe(true);
+    } finally {
+      await env.close();
+    }
+  });
+
+  it("fails startup for each bad case without printing the value", async () => {
+    const logLines: string[] = [];
+    const env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, env: { PASSWORD_SIGNIN: "on", ADMIN_PAGE: "off" }, configure: (c) => void (c.logLevel = "info") });
+    try {
+      await env.db.query("INSERT INTO users (id, display_name) VALUES ('usr_taken', 'Taken')");
+      await env.db.query("INSERT INTO password_credentials (user_id, username, hash) VALUES ('usr_taken', 'taken', 'scrypt$x')");
+      const cases: [Partial<typeof env.config>, RegExp, string][] = [
+        [{ adminBootstrap: { username: "admin", password: "password123456789" } }, /^ADMIN_PASSWORD does not meet the password rules: This password is too common/, "password123456789"],
+        [{ adminBootstrap: { username: "admin", password: "fourteen-chars" } }, /^ADMIN_PASSWORD does not meet the password rules: Use at least 15 characters/, "fourteen-chars"],
+        [{ adminBootstrap: { username: "x", password: GOOD } }, /^ADMIN_USERNAME is not a valid username/, GOOD],
+        [{ adminBootstrap: { username: "Taken", password: GOOD } }, /^ADMIN_USERNAME names an existing account/, GOOD],
+        [{ adminBootstrap: { username: "admin", password: GOOD }, passwordSignIn: false }, /^ADMIN_PASSWORD needs password sign-in/, GOOD],
+      ];
+      for (const [change, message, value] of cases) {
+        const error = await startServer({ ...env.config, ...change, port: 0 }, { logStream: { write: (line: string) => void logLines.push(line) } }).then(
+          () => null,
+          (e: Error) => e,
+        );
+        expect(error?.message, JSON.stringify(change.adminBootstrap?.username)).toMatch(message);
+        for (const bit of secretBits(value)) expect(error!.message).not.toContain(bit);
+      }
+      expect(await adminsOf(env)).toEqual([]);
+      expect((await env.db.query("SELECT 1 FROM password_credentials WHERE username <> 'taken'")).rowCount).toBe(0);
+      for (const value of ["password123456789", "fourteen-chars", GOOD]) for (const bit of secretBits(value)) expect(logLines.join("\n")).not.toContain(bit);
+    } finally {
+      await env.close();
+    }
+  });
+
+  it("ignored with a warning on the trial", async () => {
+    const logLines: string[] = [];
+    const env = await startTestEnv({ startOptions: { logStream: { write: (line: string) => void logLines.push(line) } }, env: { THOTH_PROFILE: "trial", ADMIN_PASSWORD: GOOD, ADMIN_PAGE: "off" }, configure: (c) => void (c.logLevel = "info") });
+    try {
+      expect(logLines.join("\n")).toContain("ADMIN_PASSWORD and ADMIN_USERNAME are ignored on the trial.");
+      expect(await adminsOf(env)).toEqual([]);
+    } finally {
+      await env.close();
+    }
+  });
+
+  it.runIf(TEST_DB === "postgres")("a serverless host makes the admin from ADMIN_PASSWORD on its first request (no setup code there)", async () => {
+    const env = await startTestEnv({ env: { ADMIN_PAGE: "off" } });
+    const { createHandler } = await import("../src/serverless.ts");
+    const { createServer: createHttpServer } = await import("node:http");
+    const handler = createHandler({ DATABASE_URL: env.databaseUrl, MIGRATE_ON_START: "false", EVENTS: "off", PASSWORD_SIGNIN: "on", ADMIN_PASSWORD: GOOD, ADMIN_USERNAME: "ops", LOG_LEVEL: "silent", BLOB_STORE: "postgres" });
+    const server = createHttpServer((req, res) => void handler(req, res));
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const { port } = server.address() as AddressInfo;
+      expect((await fetch(`http://127.0.0.1:${port}/api/v1/capabilities`)).status).toBe(200);
+      const row = (await env.db.query<{ is_server_admin: boolean; must_change: boolean }>("SELECT u.is_server_admin, c.must_change FROM users u JOIN password_credentials c ON c.user_id = u.id WHERE c.username = 'ops'")).rows;
+      expect(row).toEqual([{ is_server_admin: true, must_change: true }]);
+      expect((await env.db.query("SELECT 1 FROM admin_setup_tokens")).rowCount).toBe(0);
+    } finally {
+      await new Promise<void>((done) => server.close(() => done()));
+      await env.close();
+    }
+  });
+
+  it.runIf(TEST_DB === "postgres")("two processes bootstrap at once: env+code and code+code make one admin, nothing orphaned", async () => {
+    const env = await startTestEnv({ env: { PASSWORD_SIGNIN: "on", ADMIN_PAGE: "off" } });
+    try {
+      const { bootstrapAdmin } = await import("../src/admin.ts");
+      const { insertPasswordAccount } = await import("../src/password-accounts.ts");
+      const { hashPassword } = await import("../src/password.ts");
+      const hash = await hashPassword(GOOD);
+      const create = (username: string) => (tx: Parameters<Parameters<typeof bootstrapAdmin>[1]["create"]>[0]) => insertPasswordAccount(tx, { username, displayName: username, hash, mustChange: false, temporary: false, actorId: null });
+      // A second process: its own pool on the same database.
+      const other = (await import("../src/db.ts")).createDatabase(env.databaseUrl, { max: 2 });
+      try {
+        for (const pair of ["env+code", "code+code"]) {
+          await env.db.query("UPDATE users SET is_server_admin = false");
+          const code = (await issueSetupLink(env.db))!;
+          const setupId = (await env.db.query<{ id: string }>("SELECT id FROM admin_setup_tokens WHERE token_hash = $1", [sha256Hex(code)])).rows[0]!.id;
+          const a = pair === "env+code" ? bootstrapAdmin(env.db, { via: "env", create: create(`a-${pair.replace("+", "")}`) }) : bootstrapAdmin(env.db, { setupId, via: "setup-code", create: create(`a-${pair.replace("+", "")}`) });
+          const b = bootstrapAdmin(other, { setupId, via: "setup-code", create: create(`b-${pair.replace("+", "")}`) });
+          const results = await Promise.all([a, b]);
+          expect(results.filter((r) => r.ok), pair).toHaveLength(1);
+          expect(results.find((r) => !r.ok), pair).toMatchObject({ ok: false });
+          expect((await adminsOf(env)).length, pair).toBe(1);
+          // The loser left no account, credential or workspace.
+          const names = (await env.db.query<{ username: string }>("SELECT username FROM password_credentials WHERE username LIKE $1", [`%-${pair.replace("+", "")}`])).rows;
+          expect(names, pair).toHaveLength(1);
+          expect(Number((await env.db.query<{ n: string }>("SELECT count(*) AS n FROM users u WHERE NOT EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id)")).rows[0]!.n), pair).toBe(0);
+        }
+      } finally {
+        await other.close();
+      }
+    } finally {
+      await env.close();
     }
   });
 });

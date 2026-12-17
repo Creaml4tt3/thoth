@@ -26,6 +26,19 @@ export interface Authenticator {
   revalidate?(principal: Principal): Promise<boolean>;
 }
 
+/**
+ * The pasted-token forms (admin sign-in, admin setup): the same lookup as an API request with `token` (live, unrevoked,
+ * unexpired, account not disabled), then personal access tokens only, as both forms say. A sign-in session's access token
+ * dies with its session (a password reset ends it); an admin session or admin grant made from it would outlive it
+ * (review I1, N4). Never stored.
+ */
+export async function personalTokenPrincipal(authenticator: Authenticator, db: Queryable, token: string): Promise<Principal | null> {
+  if (token === "") return null;
+  const found = await authenticator.authenticate({ headers: { authorization: `Bearer ${token}` } });
+  if (found?.credentialId === undefined) return null;
+  return ((await db.query("SELECT 1 FROM access_tokens WHERE id = $1 AND session_id IS NULL", [found.credentialId])).rowCount ?? 0) > 0 ? found : null;
+}
+
 export const TOKEN_PREFIX = "thoth_pat_";
 
 /** A fresh random token: 256 bits, URL-safe. Shown once to its owner, stored only as a hash. */

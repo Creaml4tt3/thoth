@@ -46,6 +46,11 @@ services:
       PUBLIC_URL: ${THOTH_PUBLIC_URL:-}
       # true only when that proxy is the only way in: client IPs and https come from its X-Forwarded-* headers.
       TRUST_PROXY: ${THOTH_TRUST_PROXY:-}
+      # Username and password sign-in (ADR-0067): on unless THOTH_PASSWORD_SIGNIN=off.
+      PASSWORD_SIGNIN: ${THOTH_PASSWORD_SIGNIN:-}
+      # Optional first admin, made at start while there is none; remove THOTH_ADMIN_PASSWORD afterwards (docs/deploy/self-host.md).
+      ADMIN_USERNAME: ${THOTH_ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${THOTH_ADMIN_PASSWORD:-}
     ports:
       - "127.0.0.1:${THOTH_PORT:-8080}:8080"
     volumes:

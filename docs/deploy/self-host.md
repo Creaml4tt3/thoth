@@ -15,8 +15,8 @@ Docker and Podman both work. Every command below says `docker compose`; with Pod
 
 | You have | Use | Sign-in |
 | --- | --- | --- |
-| A household or a small team, and you want the least to look after | [`compose.pglite.yaml`](../../compose.pglite.yaml): one container, one volume, no database password | Access tokens from the admin CLI, or any provider below |
-| A team, or you want to grow later | [`compose.yaml`](../../compose.yaml): the server and its own PostgreSQL | Access tokens from the admin CLI, or any provider below |
+| A household or a small team, and you want the least to look after | [`compose.pglite.yaml`](../../compose.pglite.yaml): one container, one volume, no database password | Usernames and passwords, access tokens, or any provider below |
+| A team, or you want to grow later | [`compose.yaml`](../../compose.yaml): the server and its own PostgreSQL | Usernames and passwords, access tokens, or any provider below |
 | Your own PostgreSQL (managed or not) and an OpenID Connect provider | [`compose.external.yaml`](../../compose.external.yaml): the server alone | Your provider (Keycloak, Authentik, Zitadel, Entra ID...), Google or GitHub |
 | A Node.js host and no containers | `node apps/server/src/main.ts` from a checkout | Same as above |
 
@@ -61,6 +61,8 @@ docker compose -f compose.pglite.yaml up -d
 curl http://127.0.0.1:8080/api/v1/capabilities      # the server answers
 ```
 
+Then make yourself the admin: see [Your first sign-in](#your-first-sign-in).
+
 The database, its lock file and the attachments are all in the `data` volume (`/data`). To create users and tokens
 from the CLI, stop the server, run the command in a one-off container, and start it again:
 
@@ -86,7 +88,8 @@ docker compose up -d
 curl http://127.0.0.1:8080/api/v1/capabilities      # the server answers
 ```
 
-Then create a user, a workspace and an access token:
+Then make yourself the admin: see [Your first sign-in](#your-first-sign-in). Or, without the admin page, create a
+user, a workspace and an access token:
 
 ```sh
 docker compose exec server node src/cli.ts create-user --name "Ada"                 # prints the user ID
@@ -98,6 +101,80 @@ docker compose cp server:/data/ada.token ./ada.token                            
 
 In the desktop app: **Settings → Servers → Add server**, the server's address, and the token. To let people sign
 in with an account instead, add the sign-in settings from Option 2 to the `server` service's `environment:`.
+
+## Your first sign-in
+
+With `compose.yaml` or `compose.pglite.yaml` and no other settings, on the machine that runs the server:
+
+1. Find the setup code in the log: `docker compose logs server | grep "admin setup code"` (add
+   `-f compose.pglite.yaml` for that file). The line reads
+   `admin setup code (single use, 1 hour): <code>. Open http://127.0.0.1:8080/admin/setup and enter it.`
+2. Open `http://127.0.0.1:8080/admin/setup` in a browser on the same machine, enter the code, and create a username
+   and password (or sign in with a provider, or paste a personal access token). That account is the server admin. The log
+   always says port 8080, the port inside the container: if you set `THOTH_PORT` in `.env`, use that port instead.
+3. In the desktop app on the same machine: **Settings → Servers → Add server**, `http://127.0.0.1:8080` (or your
+   `THOTH_PORT`), then **Sign in** with that username and password.
+
+The code works once, for an hour, and each start makes a new one while there is no admin. Whoever can read the
+server's log can use it, so treat the log as private until you have an admin. A wrong or used code gets the same
+answer every time, and setup attempts are limited per IP address.
+
+**The page says "The setup page needs HTTPS here"?** It holds the setup code, so it opens only on the server's own
+machine (plain HTTP at `127.0.0.1` or `localhost`, with no `PUBLIC_URL`) or over HTTPS through a proxy the server
+trusts. With an https `PUBLIC_URL`, set `TRUST_PROXY=true` behind your TLS proxy (see [HTTPS](#https)), restart, and
+open `https://<your server>/admin/setup`. The page is then not offered at `http://127.0.0.1`, because its form would
+post from another address. Or skip the page: set `ADMIN_PASSWORD` (below), or use the CLI (`make-admin`, see
+[The admin page](#the-admin-page)).
+
+For everyone else, create accounts on the admin page's **Users** tab with a username: the page shows a temporary
+password once, which works for 72 hours, and they choose their own password when they first sign in. To reset a
+forgotten password, use **Reset password** on the same tab; an admin's password is reset only on the host (see
+[Locked out](#locked-out)). Passwords are 15 to 256 characters, and common passwords are refused.
+
+Over plain HTTP, password sign-in works only on the machine that runs the server (`127.0.0.1` or `localhost`).
+Other devices need HTTPS: see [HTTPS](#https). To turn password sign-in off, set `THOTH_PASSWORD_SIGNIN=off` in
+`.env` (`PASSWORD_SIGNIN=off` in `server.env` with `compose.external.yaml`) and run `docker compose up -d`.
+
+### Skip the code: `ADMIN_PASSWORD`
+
+To have the admin before the first request, put this in `.env` before the first start (with `compose.external.yaml`:
+`ADMIN_USERNAME` and `ADMIN_PASSWORD` in `server.env`):
+
+```sh
+THOTH_ADMIN_USERNAME=ada          # optional; the default is admin
+THOTH_ADMIN_PASSWORD=<a password of 15 or more characters>
+```
+
+At start, before it answers anyone, the server creates that account as the admin and logs
+`Created the admin account "ada" from ADMIN_PASSWORD. ...`. Sign in with it: you choose a new password at once, and
+the one in `.env` stops working. The server does not start, and names the setting (never its value), when the
+password is too short, too long or too common, when the username is invalid or belongs to an account that is not an
+admin, or when password sign-in is off. Once an admin exists the setting is ignored, and the log says
+`ADMIN_PASSWORD is ignored: an admin exists. Remove it.`
+
+Afterwards, remove it:
+
+1. Delete the line from `.env` or `server.env`.
+2. Run `docker compose up -d` (with your `-f` file), which recreates the container (`restart` keeps the old
+   environment).
+3. Check without printing the value:
+   `docker compose exec server sh -c '[ -z "${ADMIN_PASSWORD:-}" ] && echo "ADMIN_PASSWORD is not set" || echo "ADMIN_PASSWORD is still set"'`.
+
+### Locked out
+
+If you forgot an admin's username or password, reset it on the host. `list-admins` prints each admin's ID, display
+name and username (never an email); `reset-password` writes a temporary password to a file and ends that account's
+sign-ins. With PGlite (only one process can open the folder):
+
+1. `docker compose stop server`
+2. `docker compose run --rm server node src/cli.ts list-admins`
+3. `docker compose run --rm server node src/cli.ts reset-password --username <name> --out /data/reset.txt`
+4. Read the file (`docker compose run --rm server cat /data/reset.txt`), then delete it
+   (`docker compose run --rm server rm /data/reset.txt`).
+5. `docker compose start server`
+
+Add `-f compose.pglite.yaml` to each. With PostgreSQL, run the same commands with `exec` instead of `run --rm` while
+the server runs, and skip steps 1 and 5. Then sign in with the temporary password and choose a new one.
 
 ## Option 2: your PostgreSQL and your sign-in provider
 
@@ -137,36 +214,68 @@ The server speaks plain HTTP on `127.0.0.1:8080`. Put a reverse proxy in front o
 
 - `PUBLIC_URL=https://thoth.example.org`, the address people use. Share and invite links, sign-in and the admin
   page's cookies and form checks are built from it.
-- `TRUST_PROXY=true`, so the per-IP limits see the real client, and the admin page trusts the proxy's
-  `X-Forwarded-Proto: https` for its cookies. Set it only when a proxy you run is the only way in.
+- `TRUST_PROXY=true`, so the per-IP limits see the real client and the server trusts the proxy's
+  `X-Forwarded-Proto: https`. Password sign-in, the setup page and the admin page need it behind a TLS proxy: an
+  `https` `PUBLIC_URL` alone is no proof, because the server could also be reached over plain HTTP. Set it only when
+  a proxy you run is the only way in.
 
 With `compose.yaml` or `compose.pglite.yaml`, put them in the `.env` file next to it as `THOTH_PUBLIC_URL` and
 `THOTH_TRUST_PROXY`; they are passed on as `PUBLIC_URL` and `TRUST_PROXY`. With `compose.external.yaml`, they go
 in `server.env`. Apply a change with `docker compose up -d` (add your `-f` file), which recreates the container;
 `restart` keeps the old environment.
 
+Keep the compose files' `127.0.0.1` port mapping as it is, so the proxy is the only way in. **The proxy must
+terminate TLS and redirect plain HTTP to HTTPS before it forwards anything**, so that no password or setup code
+crosses the network in clear text. It also overwrites `X-Real-IP` with the client's address: with `TRUST_PROXY=true`
+the server takes that header as it is.
+
 Live updates use server-sent events; the server already sends `X-Accel-Buffering: no` for nginx. With
-[Caddy](https://caddyserver.com), which gets the certificate itself and sends `X-Forwarded-Proto` and
-`X-Forwarded-For` on its own:
+[Caddy](https://caddyserver.com), which gets the certificate itself, redirects HTTP and sends `X-Forwarded-Proto` on
+its own:
 
 ```caddyfile
 thoth.example.org {
-	reverse_proxy 127.0.0.1:8080
+	reverse_proxy 127.0.0.1:8080 {
+		header_up X-Real-IP {remote_host}
+	}
 }
 ```
 
-With nginx, send the headers yourself, and keep live updates open:
+With nginx, write the redirect and the headers yourself, and keep live updates open. Replace
+`https://thoth.example.org` in the redirect with your `PUBLIC_URL`'s address written out, port included if it is not
+443 (for example `https://thoth.example.org:8443`); never `$host`, which drops the port:
 
 ```nginx
-location / {
-	proxy_pass http://127.0.0.1:8080;
-	proxy_set_header Host $host;
-	proxy_set_header X-Forwarded-Proto $scheme;
-	proxy_set_header X-Forwarded-For $remote_addr;   # the client, not a list the client could add to
-	proxy_buffering off;
-	proxy_read_timeout 1h;
+server {
+	listen 80;
+	listen [::]:80;
+	server_name thoth.example.org;
+	return 301 https://thoth.example.org$request_uri;
+}
+
+server {
+	listen 443 ssl;
+	listen [::]:443 ssl;
+	server_name thoth.example.org;
+	ssl_certificate /etc/letsencrypt/live/thoth.example.org/fullchain.pem;
+	ssl_certificate_key /etc/letsencrypt/live/thoth.example.org/privkey.pem;
+
+	location / {
+		proxy_pass http://127.0.0.1:8080;
+		proxy_set_header Host $http_host;              # the address the browser sent, port included
+		proxy_set_header X-Forwarded-Proto https;
+		proxy_set_header X-Real-IP $remote_addr;       # the client, not a value the client sent
+		proxy_buffering off;
+		proxy_read_timeout 1h;
+	}
 }
 ```
+
+**Changing `PUBLIC_URL` signs some people out.** Each sign-in remembers the address it was made at. Desktop apps
+signed in at the old `PUBLIC_URL` follow the new one; apps signed in at `http://127.0.0.1:...` before you set
+`PUBLIC_URL` sign in again. If you remove `PUBLIC_URL`, apps signed in at the old one sign in again at
+`http://127.0.0.1:<port>`. Personal access tokens keep working either way. Without `PUBLIC_URL`, only username and
+password sign-in is offered, and only on the machine that runs the server; Google, GitHub and OIDC need it.
 
 ## The admin page
 
@@ -183,25 +292,23 @@ It is on by default. To turn it off, set `ADMIN_PAGE=off` in the server's enviro
 a proxy, set `PUBLIC_URL` (see HTTPS). Over plain HTTP the page works only on `127.0.0.1` or `localhost`; from any
 other address it asks for HTTPS.
 
-**The first admin**, either way:
+**The first admin**, any of these ways:
 
-- **The setup link.** While no account is a server admin, the server writes a one-time link to its log at start, at
-  `warn` level: `docker compose -f compose.pglite.yaml logs server | grep "admin setup link"` (or your compose file). Open it within an hour and sign in, or
-  paste an access token of the account that should be admin. It works once; a restart makes a new one while there
-  is still no admin. Like the admin page, it works over HTTPS, or over plain HTTP only on `127.0.0.1` or `localhost`.
-  Whoever can read the server's log can use the link, so treat the log as private while there is no admin.
+- **The setup code** or **`ADMIN_PASSWORD`**: see [Your first sign-in](#your-first-sign-in). The setup page works
+  over HTTPS behind a TLS proxy with `TRUST_PROXY=true`, or over plain HTTP only on `127.0.0.1` or `localhost`
+  without `PUBLIC_URL`. Anywhere else, use `ADMIN_PASSWORD` or the CLI.
 - **The CLI.** With PostgreSQL, `docker compose exec server node src/cli.ts make-admin --user <user-id>`. With
   PGlite, stop the server first, then
   `docker compose -f compose.pglite.yaml run --rm server node src/cli.ts make-admin --user <user-id>` and `up -d`.
-  `remove-admin` takes it away; the last admin cannot be removed. On a serverless host there is no setup link, so
-  the CLI is the only way.
+  `remove-admin` takes it away; the last admin cannot be removed. On a serverless host there is no setup code, so
+  the CLI or `ADMIN_PASSWORD` is the way.
 
 **Upgrading a server that has no admin yet:** the admin page is on by default from this release, so the first start
-after the upgrade writes a setup link to the log, and anyone who can read that log can make an account the server
+after the upgrade writes a setup code to the log, and anyone who can read that log can make an account the server
 admin within the hour. Before you upgrade, make your own account the admin with `make-admin` (above), or set
 `ADMIN_PAGE=off` first and turn it on once you have.
 
-Sign in at `https://<your server>/admin` with a sign-in provider or a pasted access token. The admin session lasts
+Sign in at `https://<your server>/admin` with a username and password, a sign-in provider or a pasted personal access token (a sign-in session's token is refused). The admin session lasts
 an hour and stays in the browser only as a cookie.
 
 ## Maintenance
@@ -360,6 +467,10 @@ Some updates also ask you to run a command once after the migration; `migrate` p
 0.7.0, `node src/cli.ts backfill-tags` fills in the tags and dates of pages written earlier, for workspace Timelines
 (`docker compose exec server node src/cli.ts backfill-tags`; safe to repeat and to run while the server is serving).
 A PGlite database is newer than those updates, so it never needs one.
+
+**Username and password sign-in on a server you already had.** A desktop app keeps the sign-in options it saw when
+the server was added. To see **Sign in** on a server that used only access tokens, remove the server in **Settings →
+Servers** and add it again. Upgrading changes nothing for anyone until an admin creates a password account.
 
 ## A web client for your server
 

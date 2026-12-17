@@ -50,7 +50,10 @@ export type Errors = Record<string, string>;
 const date = (d: Date | null) => (d === null ? "—" : `<time datetime="${esc(d.toISOString())}">${esc(d.toISOString().slice(0, 16).replace("T", " "))} UTC</time>`);
 const csrfField = (csrf: string) => `<input type="hidden" name="csrf" value="${esc(csrf)}">`;
 
-function shell(input: { title: string; section?: SectionId; signed?: Signed; flash?: Flash | null; errors?: Errors | undefined; body: string; refresh?: string }): string {
+/** ADR-0067 rule 4: a page with a credential form sends `same-origin`, so the browser's form POST carries `Origin`. */
+export type Referrer = "no-referrer" | "same-origin";
+
+function shell(input: { title: string; section?: SectionId; signed?: Signed; flash?: Flash | null; errors?: Errors | undefined; body: string; refresh?: string; referrer?: Referrer }): string {
   const { title, section, signed, flash, errors } = input;
   const nav = signed
     ? `<nav class="admin-nav" aria-label="Admin sections"><ul>${SECTIONS.map((s) => `<li><a href="${s.path}"${s.id === section ? ' aria-current="page"' : ""}>${esc(s.label)}</a></li>`).join("")}</ul></nav>`
@@ -66,7 +69,7 @@ function shell(input: { title: string; section?: SectionId; signed?: Signed; fla
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="${input.referrer ?? "no-referrer"}">
 ${input.refresh ? `<meta http-equiv="refresh" content="0; url=${esc(input.refresh)}">\n` : ""}<title>${esc(title)} · Thoth server admin</title>
 <link rel="stylesheet" href="/assets/share/share.css">
 <link rel="stylesheet" href="/assets/share/admin.css">
@@ -195,22 +198,56 @@ ${stat("Sign-in providers", o.providers.length === 0 ? "None (personal access to
 export interface UserRow {
   id: string;
   name: string;
+  username: string | null;
+  /** Live personal access tokens: a password reset leaves them working (ADR-0067 rule 9). */
+  tokens: number;
   email: string | null;
   createdAt: Date;
   admin: boolean;
   disabled: boolean;
 }
 
-export function usersPage(signed: Signed & { userId: string }, flash: Flash | null, input: { users: UserRow[]; page: number; hasNext: boolean; errors?: Errors; values?: Record<string, string> }): string {
+/** A temporary password, shown once in the answer to the POST that made it (ADR-0067 rules 7 and 9). */
+export interface ShownPassword {
+  kind: "created" | "reset";
+  name: string;
+  username: string;
+  password: string;
+  tokens: number;
+}
+
+/** Rule 9: said before and after a reset. */
+const tokensKeepWorking = (n: number) => `Personal access tokens of this account keep working (${n} active); revoke them on the <a href="/admin/tokens">Tokens page</a>.`;
+
+function shownPassword(shown: ShownPassword): string {
+  return `<section class="admin-created" aria-labelledby="created-title"><h2 id="created-title">${shown.kind === "created" ? "Temporary password" : "New temporary password"} for ${esc(shown.username)}</h2>
+<p>Give it to ${esc(shown.name)}. It is shown only this once. It works for 72 hours, and the first sign-in asks for a new password.</p>${shown.kind === "reset" ? `\n<p class="admin-warning" role="note">${tokensKeepWorking(shown.tokens)}</p>` : ""}
+<div class="admin-copy"><label class="visually-hidden" for="new-password">Temporary password</label><input id="new-password" type="text" readonly value="${esc(shown.password)}" spellcheck="false" autocomplete="off">
+<button type="button" class="button small" data-copy="new-password" data-copied="The temporary password is copied to the clipboard." hidden>Copy</button></div><p class="visually-hidden" role="status" id="copy-status"></p></section>`;
+}
+
+/** Rule 10: the page resets only accounts that are not admins; the reset re-checks that when it runs. */
+function resetForm(u: UserRow, csrf: string): string {
+  return `<details class="admin-danger"><summary>Reset password…</summary><form method="post" action="/admin/users/${esc(u.id)}/reset-password">${csrfField(csrf)}
+<p class="field-hint">A new temporary password for ${esc(u.username ?? "")}. Its sign-in sessions end. ${tokensKeepWorking(u.tokens)}</p>
+<button type="submit" class="button small danger">Reset password</button></form></details>`;
+}
+
+/**
+ * The users section. With `password` (password sign-in on, served over a transport rule 4 allows), the create form has a
+ * username field and non-admin password accounts a reset form; the page then sends `same-origin`.
+ */
+export function usersPage(signed: Signed & { userId: string }, flash: Flash | null, input: { users: UserRow[]; page: number; hasNext: boolean; password?: boolean; shown?: ShownPassword; errors?: Errors; values?: Record<string, string> }): string {
   const { csrf } = signed;
   const rows = input.users.map((u) => {
     const self = u.id === signed.userId;
     const actions = [
       u.disabled ? action(`/admin/users/${u.id}/enable`, csrf, "Enable") : self ? "" : action(`/admin/users/${u.id}/disable`, csrf, "Disable"),
       u.admin ? action(`/admin/users/${u.id}/remove-admin`, csrf, "Remove admin") : action(`/admin/users/${u.id}/grant-admin`, csrf, "Make admin"),
+      input.password && u.username !== null && !u.admin ? resetForm(u, csrf) : "",
       self ? "" : deleteForm(`/admin/users/${u.id}/delete`, csrf, `delete-${u.id}`, u.name, input.errors, "user"),
     ].join("");
-    return [`${esc(u.name)}${self ? ' <span class="admin-tag">you</span>' : ""}<span class="admin-id">${esc(u.id)}</span>`, u.email ? esc(u.email) : "—", date(u.createdAt), u.admin ? "Admin" : "—", u.disabled ? '<span class="admin-tag warn">Disabled</span>' : "Active", `<div class="admin-actions">${actions}</div>`];
+    return [`${esc(u.name)}${self ? ' <span class="admin-tag">you</span>' : ""}<span class="admin-id">${esc(u.id)}</span>${u.username === null ? "" : `<span class="admin-id">username ${esc(u.username)}</span>`}`, u.email ? esc(u.email) : "—", date(u.createdAt), u.admin ? "Admin" : "—", u.disabled ? '<span class="admin-tag warn">Disabled</span>' : "Active", `<div class="admin-actions">${actions}</div>`];
   });
   const v = input.values ?? {};
   return shell({
@@ -219,12 +256,14 @@ export function usersPage(signed: Signed & { userId: string }, flash: Flash | nu
     signed,
     flash,
     errors: input.errors,
-    body: `${table("users-list", "Accounts", ["Name", "Email", "Created", "Server admin", "Status", "Actions"], rows, "No accounts yet.")}
+    ...(input.password ? { referrer: "same-origin" as const } : {}),
+    body: `${input.shown ? shownPassword(input.shown) : ""}${table("users-list", "Accounts", ["Name", "Email", "Created", "Server admin", "Status", "Actions"], rows, "No accounts yet.")}
 ${pager("/admin/users", input.page, input.hasNext)}
 <h2 id="create-user">Create a user</h2>
 <form class="admin-form" method="post" action="/admin/users" aria-labelledby="create-user">${csrfField(csrf)}
 ${field({ id: "user-name", name: "name", label: "Display name", value: v.name, errors: input.errors, required: true })}
 ${field({ id: "user-email", name: "email", label: "Email (optional)", type: "email", value: v.email, errors: input.errors })}
+${input.password ? field({ id: "user-username", name: "username", label: "Username (optional)", value: v.username, errors: input.errors, hint: "For signing in with a username and password: 3 to 64 characters of a-z, 0-9, dot, underscore and hyphen. The server makes a temporary password for you to give to the user." }) : ""}
 <button type="submit" class="button primary">Create user</button></form>`,
   });
 }

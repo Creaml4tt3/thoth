@@ -1,6 +1,6 @@
 import { timingSafeEqual, createHash } from "node:crypto";
 import { AdminError, assertMayDelete, isLastAdmin, lockAdmins, purgeAdminSetupTokens } from "./admin.ts";
-import type { Database, Queryable } from "./db.ts";
+import { cleanupStatement, txRetry, type Database, type Queryable } from "./db.ts";
 import { purgeFeedback } from "./feedback.ts";
 import { purgeIdempotencyRecords } from "./idempotency.ts";
 import { purgePresence } from "./presence.ts";
@@ -77,7 +77,7 @@ const ALONE_OWNS_SHARED = `EXISTS (SELECT 1 FROM memberships m WHERE m.user_id =
   AND EXISTS (SELECT 1 FROM memberships x WHERE x.workspace_id = m.workspace_id AND x.user_id <> u.id))`;
 
 /** Rows that belong to the account alone and go with it (most would cascade, but a kept anonymous row needs them gone too). */
-const ACCOUNT_ROWS = ["identities", "sessions", "auth_codes", "access_tokens", "invite_tickets", "team_members", "page_presence", "memberships", "admin_sessions"];
+const ACCOUNT_ROWS = ["identities", "sessions", "auth_codes", "access_tokens", "invite_tickets", "team_members", "page_presence", "memberships", "admin_sessions", "password_credentials"];
 
 /**
  * Deletes accounts inactive for `days` days (ADR-0014, privacy notice "Inactive accounts"), one transaction each,
@@ -92,20 +92,17 @@ export async function deleteInactiveAccounts(db: Database, blobs: BlobStore, day
   const { rows } = await db.query<{ id: string }>(`SELECT u.id FROM users u WHERE ${INACTIVE} AND NOT ${ALONE_OWNS_SHARED} ORDER BY u.last_seen_at LIMIT 100`, [days]);
   let deleted = 0;
   for (const { id } of rows) {
-    const hashes = await db.tx(async (tx) => {
+    // Returns what happened instead of counting inside: the callback may run again after a deadlock.
+    const hashes = await txRetry(db, async (tx) => {
       // The admins' lock first, like the admin page's delete: the last server admin is never removed (ADR-0065 rule 6.2).
       const active = await lockAdmins(tx);
       const locked = await tx.query(`SELECT 1 FROM users u WHERE u.id = $2 AND ${INACTIVE} FOR UPDATE SKIP LOCKED`, [days, id]);
       if (locked.rowCount === 0) return null;
-      if (isLastAdmin(active, id)) {
-        skipped++;
-        return null;
-      }
-      const hashes = await removeAccountIn(tx, id, { actorId: null, reason: "inactive" });
-      if (hashes === null) skipped++;
-      return hashes;
+      if (isLastAdmin(active, id)) return "skipped" as const;
+      return (await removeAccountIn(tx, id, { actorId: null, reason: "inactive" })) ?? ("skipped" as const);
     });
-    if (hashes === null) continue;
+    if (hashes === "skipped") skipped++;
+    if (hashes === null || hashes === "skipped") continue;
     deleted++;
     await releaseBlobs(db, blobs, hashes);
   }
@@ -153,7 +150,7 @@ async function removeAccountIn(tx: Queryable, id: string, event: { actorId: stri
  * Serialized with removing and disabling admins by their lock.
  */
 export async function deleteAccount(db: Database, blobs: BlobStore, userId: string, actorId: string): Promise<void> {
-  const hashes = await db.tx(async (tx) => {
+  const hashes = await txRetry(db, async (tx) => {
     const active = await lockAdmins(tx);
     if ((await tx.query("SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", [userId])).rowCount === 0) throw new AdminError("no such user");
     assertMayDelete(active, userId, actorId);
@@ -181,8 +178,13 @@ export async function runMaintenance(db: Database, options: { revisionRetentionD
     feedbackDeleted: await purgeFeedback(db),
     presenceRowsDeleted: await purgePresence(db),
     adminSetupLinksDeleted: await purgeAdminSetupTokens(db),
-    adminSessionsDeleted: (await db.query("DELETE FROM admin_sessions WHERE expires_at <= now()")).rowCount ?? 0,
+    adminSessionsDeleted: await purgeAdminSessions(db),
   };
+}
+
+/** Removes expired admin page sessions, retried on its own like the sign-in cleanup (review re-check 4). Returns the number deleted. */
+export async function purgeAdminSessions(db: Queryable): Promise<number> {
+  return cleanupStatement(db, "DELETE FROM admin_sessions WHERE expires_at <= now()");
 }
 
 /** Constant-time comparison of `Authorization: Bearer <secret>` against the configured secret (compares fixed-size digests). */

@@ -7,6 +7,7 @@ import { ConfigError, loadConfig, type ServerConfig } from "./config.ts";
 import { createDatabase } from "./db.ts";
 import type { Deps } from "./deps.ts";
 import { Settings } from "./settings.ts";
+import { adminFromEnv } from "./password-accounts.ts";
 import { ApiError, problemReply } from "./errors.ts";
 
 /**
@@ -40,11 +41,20 @@ export function createHandler(env: NodeJS.ProcessEnv = process.env): (req: Incom
       hub: null,
       log: lazyLog,
     };
-    const app = buildApp(deps);
-    log = app.log;
-    // Never an admin setup link here (ADR-0065 rule 4): every cold start would replace it; use `make-admin` instead.
-    await app.ready();
-    return app;
+    try {
+      const app = buildApp(deps);
+      log = app.log;
+      // Never an admin setup code here (ADR-0065 rule 4): every cold start would replace it. ADMIN_PASSWORD works (ADR-0067
+      // rule 19), and so do `create-user` and `make-admin`.
+      const firstAdmin = await adminFromEnv(db, config);
+      if (firstAdmin !== undefined) app.log.warn(firstAdmin);
+      await app.ready();
+      return app;
+    } catch (error) {
+      // The next request boots again with a pool of its own; this one must not keep connections open (review I4).
+      await db.close().catch(() => undefined);
+      throw error;
+    }
   };
   return async (req, res) => {
     let app: FastifyInstance;

@@ -59,6 +59,8 @@ export async function startReferenceServer(options: { issuer?: boolean; env?: Re
       LOG_LEVEL: "silent",
       BLOB_STORE: "postgres",
       PUBLIC_URL: url,
+      // ADR-0067: off unless a test asks for it, so the provider list the desktop tests expect is unchanged.
+      PASSWORD_SIGNIN: "off",
       ...(issuer ? { OIDC_GOOGLE_CLIENT_ID: issuer.clientId, OIDC_GOOGLE_CLIENT_SECRET: issuer.clientSecret } : {}),
       ...options.env,
     });
