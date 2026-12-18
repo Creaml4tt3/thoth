@@ -56,8 +56,11 @@ async function whileBusy<T>(step: () => Promise<T>, endless?: () => Promise<bool
       return await step();
     } catch (error) {
       if (!isIndexBusy(error)) throw error;
-      const pause = endless && (await endless()) ? OPEN_BUSY_BACKOFF_MS.at(-1) : OPEN_BUSY_BACKOFF_MS[attempt];
+      const waiting = endless !== undefined && (await endless());
+      const pause = waiting ? OPEN_BUSY_BACKOFF_MS.at(-1) : OPEN_BUSY_BACKOFF_MS[attempt];
       if (pause === undefined) throw new IndexBusyError({ cause: error });
+      // Once another window's first open commits, the ordinary budget starts fresh (its checkpoint may still hold the lock).
+      if (waiting) attempt = -1;
       await new Promise((resolve) => setTimeout(resolve, pause));
     }
   }

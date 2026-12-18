@@ -552,6 +552,38 @@ describe("Vault first open", () => {
     }
   }, 15_000);
 
+  it("a window that waited out another's first open gets a fresh busy budget when that open commits and still holds the lock", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-first-"));
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    const index = join(dir, ".thoth", "index.sqlite");
+    await fs.mkdirp(".thoth");
+    await (await Vault.open({ fs, sql: new NodeSqlDriver(index) })).vault.close();
+    for (const n of ["A", "B", "C"]) await writeFile(join(dir, `${n}.md`), `# ${n}\n`);
+    // The other window's first open runs past the budget, commits its pages, then holds the lock again (its checkpoint).
+    const other = new NodeSqlDriver(index);
+    await other.exec("BEGIN IMMEDIATE");
+    const gone = new Promise((resolve) => setTimeout(resolve, 2500)).then(async () => {
+      await other.run(
+        "INSERT INTO pages (id, claimed_id, path, path_key, title, content_hash, size, mtime_ms, stable_id, indexed_at) VALUES ('x', 'x', 'Gone.md', 'gone.md', 'Gone', 'h', 1, 1, 0, 1)",
+      );
+      await other.exec("COMMIT");
+      await other.exec("BEGIN IMMEDIATE");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await other.exec("ROLLBACK");
+    });
+    const r = await Vault.open({ fs, sql: new NodeSqlDriver(index, { busyTimeoutMs: 50 }), onWait: () => {} });
+    try {
+      await gone;
+      expect((await r.vault.listPages()).map((p) => p.path)).toEqual(["A.md", "B.md", "C.md"]);
+    } finally {
+      await r.vault.close();
+      await other.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
   it("a busy index that has pages still gives up after the busy budget", async () => {
     const dir = await fresh();
     const { Vault, IndexBusyError } = await import("../src/index.ts");
