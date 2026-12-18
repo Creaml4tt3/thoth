@@ -161,6 +161,9 @@ Other numbers:
   15.4 s of a 21.4 s later open in an instrumented run. Likely why it was bimodal (not proven): when the page typed into
   before the close was saved first, that write restarted the log and recovery stopped early. A reconcile that changes
   256 pages or more now ends with `PRAGMA wal_checkpoint(TRUNCATE)`. At 10k the later open went from 4 to 6 s to 1.0 s.
+  The checkpoint runs with no busy timeout (final review): when another window's reader holds an older snapshot it
+  copies what it can and leaves the log, rather than holding the write lock for 5 s; alone on the index it empties the
+  log as measured here.
 - Later open after 5,000 of 10,000 files changed: 62 s before task 5b, 8.8 s after (measured then, not part of the bench).
 - `resolveAllReferences` (re-resolves every link when the file set changes) at 50,000 pages with 4 links each, after
   adding one page and reconciling (Node SQLite driver, not the desktop host): 1,375 ms of a 3,440 ms reconcile. The first
