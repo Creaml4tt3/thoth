@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isStableId, newStableId, provisionalPageId, sha256Hex } from "@thoth/domain";
 import { LinkResolver, NotEditableError } from "@thoth/content";
-import { claimOwner, ConflictError, entryNameProblem, JOURNAL_DIR, journalTempPath, safePageName, TEMP_DIR, Vault, type SqlDriver } from "../src/index.ts";
+import { claimOwner, ConflictError, entryNameProblem, JOURNAL_DIR, journalTempPath, parseOne, safePageName, TEMP_DIR, Vault, type ParsePool, type SqlDriver } from "../src/index.ts";
 import { NodeSqlDriver, NodeVaultFs, openNodeVault } from "../src/node/index.ts";
 
 let root: string;
@@ -923,6 +923,77 @@ describe("the index's write-ahead log after a big reconcile", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe("page reads on a reconcile", () => {
+  const MiB = 1024 * 1024;
+  const CAP = 32 * MiB; // the Rust host's most bytes in one fs.readMany
+
+  /**
+   * NodeVaultFs over tiny files that reports each page as `size` bytes and reads it as that many, with the host's batch
+   * limit; parsing (a stand-in pool) takes a moment, as workers do, so the next read lands while a chunk parses. `held`
+   * is the page bytes read and not yet handed to the pool; `peak` its most.
+   */
+  async function bigPages(sizes: Record<string, number>) {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-big-"));
+    for (const path of Object.keys(sizes)) await writeFile(join(dir, path), "x");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const reads: string[][] = [];
+    let held = 0;
+    let peak = 0;
+    const read = (path: string) => {
+      const bytes = new Uint8Array(sizes[path]!);
+      held += bytes.length;
+      peak = Math.max(peak, held);
+      return bytes;
+    };
+    const big = Object.create(fs) as typeof fs;
+    const scan = fs.scan.bind(fs);
+    const readFile = fs.readFile.bind(fs);
+    big.scan = async (skip, stats) => (await scan(skip, stats)).map((e) => (sizes[e.path] === undefined ? e : { ...e, size: sizes[e.path]! }));
+    big.readFile = async (path) => (sizes[path] === undefined ? readFile(path) : (reads.push([path]), read(path)));
+    big.readFiles = async (paths) => {
+      reads.push([...paths]);
+      if (paths.reduce((n, p) => n + sizes[p]!, 0) > CAP) throw new Error("TOO_LARGE");
+      return paths.map(read);
+    };
+    const parse: ParsePool = {
+      async parse(inputs) {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        for (const input of inputs) held -= input.bytes.length;
+        return inputs.map((input) => parseOne({ path: input.path, bytes: new TextEncoder().encode("# page\n") }));
+      },
+      close() {},
+    };
+    const opened = await Vault.open({ fs: big, sql: new NodeSqlDriver(join(dir, ".thoth", "index.sqlite")), parse });
+    return { dir, opened, reads, peak };
+  }
+
+  it("holds at most two 32 MiB chunks of pages at a time, however big the pages", async () => {
+    const sizes: Record<string, number> = {};
+    for (let i = 0; i < 600; i++) sizes[`P${String(i).padStart(3, "0")}.md`] = 400 * 1024;
+    const { dir, opened, peak } = await bigPages(sizes);
+    try {
+      expect((await opened.vault.listPages()).length).toBe(600);
+      expect(peak).toBeLessThanOrEqual(2 * CAP);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("reads a page bigger than a chunk alone", async () => {
+    const sizes: Record<string, number> = { "A.md": 1024, "Big.md": 40 * MiB, "C.md": 1024 };
+    const { dir, opened, reads } = await bigPages(sizes);
+    try {
+      expect((await opened.vault.listPages()).map((p) => p.path)).toEqual(["A.md", "Big.md", "C.md"]);
+      expect(reads.filter((r) => r.includes("Big.md"))).toEqual([["Big.md"]]);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 describe("attachments on a reconcile", () => {

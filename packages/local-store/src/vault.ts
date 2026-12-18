@@ -213,8 +213,15 @@ export interface Backlink {
 
 /** Paths per `readFiles` call (the host takes at most 256). */
 const READ_MANY = 256;
-/** Bytes of attachments per `readFiles` call. */
-const ATTACHMENT_CHUNK_BYTES = 32 * 1024 * 1024;
+/** Bytes of files per `readFiles` call: the Rust host's most in one call, and what a reconcile holds per chunk. */
+const READ_CHUNK_BYTES = 32 * 1024 * 1024;
+
+/** Where the read chunk that starts at `i` ends: at `READ_MANY` files or `READ_CHUNK_BYTES` of them, with at least one. */
+function chunkEnd(files: readonly { stat: FileStat }[], i: number): number {
+  let end = i;
+  for (let bytes = 0; end < files.length && end - i < READ_MANY && (end === i || bytes + files[end]!.stat.size <= READ_CHUNK_BYTES); end++) bytes += files[end]!.stat.size;
+  return end;
+}
 
 export interface ReadResult {
   path: string;
@@ -630,19 +637,24 @@ export class Vault {
         unreadable(path, error);
       }
     }
-    // Read `READ_MANY` at a time where the port can (one host call instead of one per file); a file the batch could not
-    // read is read alone, so its warning says why.
+    // Read a chunk at a time (`chunkEnd`) where the port can (one host call instead of one per file); a file the batch
+    // could not read is read alone, so its warning says why.
     const writes = this.writes();
     let lastProgress = Date.now();
     // Progress counts against every page the scan found (what `onScan` showed): those already indexed are settled.
     const settled = markdown.length - changed.length;
-    // The host reads the next chunk while the pool parses this one: at most two chunks' bytes are held.
-    const readChunk = (i: number) => (this.fs.readFiles && i < changed.length ? this.fs.readFiles(changed.slice(i, i + READ_MANY).map((c) => c.path)).catch(() => null) : Promise.resolve(null));
-    let next = readChunk(0);
-    for (let i = 0; i < changed.length; i += READ_MANY) {
-      const chunk = changed.slice(i, i + READ_MANY);
+    // The host reads the next chunk while the pool parses this one: at most two chunks' bytes are held. A file bigger than
+    // a chunk is a chunk alone, and read alone: the host would refuse it in a batch.
+    const readChunk = (from: number, to: number) =>
+      this.fs.readFiles && from < to && (to - from > 1 || changed[from]!.stat.size <= READ_CHUNK_BYTES)
+        ? this.fs.readFiles(changed.slice(from, to).map((c) => c.path)).catch(() => null)
+        : Promise.resolve(null);
+    let end = chunkEnd(changed, 0);
+    let next = readChunk(0, end);
+    for (let i = 0; i < changed.length; i = end, end = chunkEnd(changed, end)) {
+      const chunk = changed.slice(i, end);
       const many = await next;
-      next = readChunk(i + READ_MANY);
+      next = readChunk(end, chunkEnd(changed, end));
       // Read the whole chunk, then parse what changed in one pool call; a file that could not be read keeps its place.
       const outs: (ParseOutput | "unchanged" | undefined)[] = [];
       const inputs: ParseInput[] = [];
@@ -680,7 +692,7 @@ export class Vault {
           unreadable(path, error);
         }
       }
-      const done = Math.min(i + READ_MANY, changed.length);
+      const done = end;
       if (options.onProgress && done < changed.length && Date.now() - lastProgress >= 100) {
         lastProgress = Date.now();
         options.onProgress(settled + done, markdown.length);
@@ -736,11 +748,9 @@ export class Vault {
         unreadable(path, error);
       }
     }
-    // A chunk ends at `READ_MANY` paths or `ATTACHMENT_CHUNK_BYTES` of files (at least one), so big media is not all held at once.
+    // Chunked by `chunkEnd`, so big media is not all held at once.
     for (let i = 0; i < attachmentsChanged.length; ) {
-      let end = i;
-      let bytes = 0;
-      while (end < attachmentsChanged.length && end - i < READ_MANY && (end === i || bytes + attachmentsChanged[end]!.stat.size <= ATTACHMENT_CHUNK_BYTES)) bytes += attachmentsChanged[end++]!.stat.size;
+      const end = chunkEnd(attachmentsChanged, i);
       const chunk = attachmentsChanged.slice(i, end);
       i = end;
       const many = this.fs.readFiles ? await this.fs.readFiles(chunk.map((c) => c.path)).catch(() => null) : null;
