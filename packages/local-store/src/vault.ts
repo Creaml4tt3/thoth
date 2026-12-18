@@ -806,19 +806,27 @@ export class Vault {
    */
   private async startIds(parsed: readonly ParsedPage[], removed: ReadonlySet<string>): Promise<Map<string, string>> {
     const claims = new Map<string, string[]>();
-    for (const { path, doc } of parsed) if (doc.thothId !== undefined) claims.set(doc.thothId, [...(claims.get(doc.thothId) ?? []), path]);
+    const add = (to: Map<string, string[]>, key: string, path: string) => void (to.get(key) ?? to.set(key, []).get(key)!).push(path);
+    for (const { path, doc } of parsed) if (doc.thothId !== undefined) add(claims, doc.thothId, path);
     const ids = new Map<string, string>();
     if (claims.size === 0) return ids;
     const reparsed = new Set(parsed.map((p) => p.path));
-    // A row holding a claimed ID claims it too (a page's ID is its claimed ID or its own provisional one).
+    const wanted = JSON.stringify([...claims.keys()]);
     const rows = await this.sql.all<{ path: string; id: string; claimed_id: string }>(
-      "SELECT path, id, claimed_id FROM pages WHERE claimed_id IN (SELECT value FROM json_each(?))",
-      [JSON.stringify([...claims.keys()])],
+      "SELECT path, id, claimed_id FROM pages WHERE claimed_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?))",
+      [wanted, wanted],
     );
+    // Grouped once: a checkout re-parsing thousands of claimed pages would otherwise scan every row per claim.
+    const claimants = new Map<string, string[]>();
+    const holders = new Map<string, string[]>();
+    for (const { path, id, claimed_id } of rows) {
+      if (removed.has(path)) continue;
+      if (!reparsed.has(path) && claims.has(claimed_id)) add(claimants, claimed_id, path);
+      if (claims.has(id)) add(holders, id, path);
+    }
     for (const [claimed, paths] of claims) {
-      const others = rows.filter((r) => r.claimed_id === claimed && !removed.has(r.path));
-      const owner = claimOwner([...paths, ...others.filter((r) => !reparsed.has(r.path)).map((r) => r.path)]);
-      if (paths.includes(owner) && others.every((r) => r.id !== claimed || r.path === owner)) ids.set(owner, claimed);
+      const owner = claimOwner([...paths, ...(claimants.get(claimed) ?? [])]);
+      if (paths.includes(owner) && (holders.get(claimed) ?? []).every((path) => path === owner)) ids.set(owner, claimed);
     }
     return ids;
   }

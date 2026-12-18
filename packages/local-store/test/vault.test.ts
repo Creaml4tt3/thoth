@@ -619,27 +619,33 @@ describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
     }
   });
 
-  it("claims: random adds, edits, removes and renames leave every page under the id the claim rule gives it", async () => {
+  it("claims: random adds, edits, removes and renames, by reconcile or by save, leave every page under the id the claim rule gives it", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thoth-claims-random-"));
     let seed = 7;
     const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
     const pool = [newStableId(), newStableId(), newStableId()];
     const paths = ["A.md", "B.md", "a/A.md", "a/B.md", "Long name.md", "x/y/A.md"];
     const files = new Map<string, string | undefined>(); // path → claimed thoth_id (undefined: none)
+    const text = (id: string | undefined, n: number) => `${id ? `---\nthoth_id: ${id}\n---\n` : ""}# T\n\nstep${n}\n`;
     const write = async (path: string, id: string | undefined, n: number) => {
       await mkdir(join(dir, path, ".."), { recursive: true });
-      await writeFile(join(dir, path), `${id ? `---\nthoth_id: ${id}\n---\n` : ""}# T\n\nstep${n}\n`);
+      await writeFile(join(dir, path), text(id, n));
       files.set(path, id);
     };
+    const hashOf = async (path: string) => sha256Hex(new Uint8Array(await readFile(join(dir, path))));
     for (const path of paths.slice(0, 3)) await write(path, pool[rand(3)], 0);
     const opened = await openNodeVault(dir);
+    const saves = vi.spyOn(Vault.prototype as unknown as { reconcilePathsNow(): Promise<unknown> }, "reconcilePathsNow");
     try {
       for (let step = 1; step <= 150; step++) {
         let wrote: string | undefined;
         const path = paths[rand(paths.length)]!;
         const op = rand(4);
+        // Half the adds, edits and removes go through the save path (a reconcile of just that path).
+        const save = rand(2) === 0 && op !== 1;
         if (op === 0 && files.has(path)) {
-          await rm(join(dir, path));
+          if (save) await opened.vault.deleteFileAtomic(path, { expectedHash: await hashOf(path) });
+          else await rm(join(dir, path));
           files.delete(path);
         } else if (op === 1 && files.has(path)) {
           const to = paths[rand(paths.length)]!;
@@ -650,10 +656,14 @@ describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
             files.delete(path);
           }
         } else {
-          await write(path, rand(4) === 0 ? undefined : pool[rand(3)], step);
+          const id = rand(4) === 0 ? undefined : pool[rand(3)];
+          if (save) {
+            await opened.vault.writePage(path, text(id, step), { expectedHash: files.has(path) ? await hashOf(path) : null });
+            files.set(path, id);
+          } else await write(path, id, step);
           wrote = path;
         }
-        await opened.vault.reconcile();
+        if (!save) await opened.vault.reconcile();
         for (const [p, claimed] of files) {
           const group = [...files].filter(([, c]) => claimed !== undefined && c === claimed).map(([q]) => q);
           const want = claimed !== undefined && claimOwner(group) === p ? claimed : provisionalPageId(p);
@@ -662,6 +672,42 @@ describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
         // Search rows carry their page's id.
         if (wrote) expect((await opened.vault.search(`step${step}`)).map((h) => h.id)).toEqual([(await opened.vault.pageByPath(wrote))?.id]);
       }
+      expect(saves.mock.calls.length).toBeGreaterThan(30);
+    } finally {
+      saves.mockRestore();
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("claims: a reconcile that re-parses 2,000 claimed pages reads each claimant row a few times, not once per claim", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-claims-reparse-"));
+    const ids = Array.from({ length: 2000 }, () => newStableId());
+    for (let i = 0; i < 2000; i++) {
+      await mkdir(join(dir, `f${i % 20}`), { recursive: true });
+      await writeFile(join(dir, `f${i % 20}`, `Page ${i}.md`), `---\nthoth_id: ${ids[i]}\n---\n# Page ${i}\n`);
+    }
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let reads = 0;
+    const sql = Object.create(real) as SqlDriver;
+    sql.all = async <T extends Record<string, unknown>>(q: string, params?: readonly unknown[]) => {
+      const rows = (await real.all(q, params as never)) as T[];
+      if (!/^SELECT path, id, claimed_id FROM pages WHERE/.test(q)) return rows;
+      // Counts every read of a row: a per-claim scan of all rows reads them claims x rows times.
+      return new Proxy(rows, { get: (t, key, r) => (typeof key === "string" && /^\d+$/.test(key) && reads++, Reflect.get(t, key, r)) });
+    };
+    const opened = await Vault.open({ fs, sql });
+    try {
+      // A checkout or a sync touches every page: all 2,000 are re-parsed, each holding the id it claims.
+      for (let i = 0; i < 2000; i++) await writeFile(join(dir, `f${i % 20}`, `Page ${i}.md`), `---\nthoth_id: ${ids[i]}\n---\n# Page ${i}\n\nchanged\n`);
+      reads = 0;
+      const report = await opened.vault.reconcile();
+      expect(report.updated).toHaveLength(2000);
+      expect(reads).toBeGreaterThanOrEqual(2000);
+      expect(reads).toBeLessThan(10 * 2000);
+      expect((await opened.vault.pageByPath("f3/Page 3.md"))?.id).toBe(ids[3]);
     } finally {
       await opened.vault.close();
       await rm(dir, { recursive: true, force: true });
