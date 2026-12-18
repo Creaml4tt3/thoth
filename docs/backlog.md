@@ -113,10 +113,19 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 **Quality**
 - A CI budget for the 10k and 50k-page benchmark (the benchmark itself shipped in 0.19.0, `docs/performance.md`); a bundle-size budget; a typing-latency test (M).
-- First open of 10k pages takes 46 s to be ready (target 15 s) and 50k takes 348 s (S to M), `docs/performance.md`.
+- First open: 10k pages are ready in about 12 s and 50k in 68 s (0.19.0, `docs/performance.md`). The next cut (M):
+  write each chunk's page and search rows while the workers parse the next chunk; today parsing (3 to 6 s at 10k) and
+  writing (about 9 s) run one after the other in `reconcileFiles`. It needs the search-row deletes read up front (one scan
+  per table, as `searchRows` does now), `startIds` per chunk (its holder check then sees earlier chunks' rows), and care
+  that deletes still come before inserts, or FTS5 rowids (bm25 tie order) can change on a later reconcile. Also worth
+  trying there: send each search body once (the trigram row copied in SQL from the content row; one quick, noisy try
+  showed no gain).
 - Palette search takes 176 ms at 10k pages (target 100 ms) and 306 ms at 50k (target 150 ms) (M).
 - Every added or removed page re-resolves all links: 1.4 s at 50k pages (S), `resolveAllReferences` in `packages/local-store/src/vault.ts`.
-- Later open of a 50k Space takes 34 s in some runs and 8 s in others (S): find out why.
+- The host exits without closing its SQLite connections (the bench's stdio host leaves `index.sqlite-wal` and
+  `history.sqlite-wal` behind). 0.19.0 empties the index's log after a big reconcile, so a later open no longer pays for
+  it, but a clean close would make that unnecessary (S), `crates/thoth-host/src/bin/thoth-host-stdio.rs`; check the
+  desktop shell's quit too.
 - The meaning index reads at most 20,000 pages, so a 50k Space is only 40% covered (M), `MAX_PAGES` in `crates/thoth-host/src/page_meaning.rs`.
 - At 50k pages the exact title "Page 25000" was missing from the palette results entirely in 2 of 3 recorded runs (S): prefix match plus the result limit; Task 4 of `docs/superpowers/plans/2026-12-18-0.19.0-thai-search.md` fixes it, then make the bench step fail again (`open_page_not_found` in `tests/e2e/space-bench.e2e.ts`).
 - ImportWizard still parses files on the main thread (S).

@@ -48,16 +48,26 @@ Before the runs `ps` showed Spotlight's `mds_stores` at about 113% CPU and `medi
 the bench, not stopped); the machine was not otherwise idle, so the "ready" times carry that noise. Each row is the
 median of three runs; the three values are in the line below each table.
 
+"0.19.0 after task 10" rows: release host binary, commit 7b9efa80 (task 10: no page-id moves on a first open, search
+rows in one run, read-ahead, write-ahead log emptied after a big reconcile), Apple M4, 2026-12-19, runs under
+`caffeinate -i`. `ps` before each run: 10k run 1 `contactsd` 59% and `AddressBookManager` 57%; runs 2 and 3
+`fseventsd` 126% and 120% (the bench had just written 10,000 files); the 50k run idle (nothing over 12%). An earlier set of
+10k runs was dropped: the Mac went to sleep for 169 s inside one of them (`pmset -g log`), which read as a 189 s open.
+
 ## 10,000 pages
 
 | run | first_open_visible | first_open_ready | search_median | scroll_max_frame | later_open |
 | --- | --- | --- | --- | --- | --- |
 | baseline (0.18.0), valid `thoth_id`s | 491,693 ms | 494,062 ms | 318 ms | 33 ms (`scroll_during_indexing` true) | 5,353 ms |
 | 0.19.0 (median of 3) | 874 ms | 46,187 ms | 176 ms | 33 ms (`scroll_during_indexing` true) | 5,672 ms |
+| 0.19.0 after task 10 (median of 3) | 896 ms | 11,634 ms | 130 ms | 50 ms (`scroll_during_indexing` true) | 1,042 ms |
 
 0.19.0 runs: visible 872 / 874 / 909 ms; ready 48,970 / 46,187 / 37,612 ms; search 166 / 218 / 176 ms; later open
 5,753 / 5,672 / 4,223 ms. Page-id matching no longer rescans the search index per page (task 5): the 10k first open
 went from about 490 s to about 30 s when measured alone; in these runs, with Spotlight busy, it took 38 to 49 s.
+
+After task 10: visible 896 / 873 / 901 ms; ready 11,634 / 13,630 / 11,620 ms; search 120 / 137 / 130 ms; scroll
+50 / 33 / 117 ms; later open 1,048 / 1,030 / 1,042 ms. The 117 ms frame was in the third run, with `fseventsd` at 120%.
 
 ## 50,000 pages
 
@@ -65,10 +75,12 @@ went from about 490 s to about 30 s when measured alone; in these runs, with Spo
 | --- | --- | --- | --- | --- | --- |
 | baseline (0.18.0), old v4 `thoth_id`s | 204,455 ms | 212,496 ms | 171 ms | 650 ms | 21,264 ms |
 | 0.19.0 (median of 3), valid `thoth_id`s | 1,539 ms | 348,151 ms | 306 ms | 33 ms (`scroll_during_indexing` true) | 34,150 ms |
+| 0.19.0 after task 10 (one run) | 1,551 ms | 68,243 ms | 154 ms | 33 ms (`scroll_during_indexing` true) | 4,063 ms |
 
 0.19.0 runs: visible 1,519 / 1,539 / 1,557 ms; ready 278,698 / 348,151 / 376,646 ms; search 306 / 328 / 279 ms; later
 open 34,235 / 34,150 / 7,966 ms (the last run is much lower; the later open at 50k is not steady, see below). Each run
-took 6 to 7.5 min in all.
+took 6 to 7.5 min in all. After task 10 the 50k run took 1.6 min in all; the write-ahead log was 0 bytes before the
+later open (1.1 GB without task 10's checkpoint).
 
 The baseline row of the 50k table is not comparable (invalid ids, old scroll clock); a valid-id 0.18.0 run at 50k would
 have taken over an hour. The 0.19.0 50k row is the first with valid ids.
@@ -81,20 +93,64 @@ builds. 0.19.0 is measured against these rows.
 | target | result | met? |
 | --- | --- | --- |
 | 10k: pages visible within 3 s | 0.87 s | yes |
-| 10k: index ready within 15 s | 46 s (38 to 49 s) | no |
-| 50k: pages visible within 8 s | 1.5 s | yes |
-| 50k: index ready finishes | 348 s (about 5.8 min) | yes |
-| Tree scrolling during indexing: no frame over 50 ms | 33 ms at 10k and 50k | yes |
-| Search median within 100 ms at 10k | 176 ms | no |
-| Search median within 150 ms at 50k | 306 ms | no |
+| 10k: index ready within 15 s | 11.6 s (11.6 to 13.6 s) after task 10; 46 s before | yes |
+| 50k: pages visible within 8 s | 1.6 s | yes |
+| 50k: index ready finishes | 68 s after task 10; 348 s (about 5.8 min) before | yes |
+| Tree scrolling during indexing: no frame over 50 ms | 50 ms median at 10k (one run of three 117 ms, `fseventsd` busy), 33 ms at 50k | borderline |
+| Search median within 100 ms at 10k | 130 ms (176 ms before task 10) | no |
+| Search median within 150 ms at 50k | 154 ms (306 ms before task 10) | no |
 
-Missed targets go to `docs/backlog.md`. The 10k first open is still 3 times over its target and 50k takes about 6 min;
-the page-id fix removed the quadratic part, and what is left grows with the page count.
+Missed targets go to `docs/backlog.md`.
+
+## Where a 10k first open goes (task 10)
+
+Measured with temporary timing logs in `Vault.open` and `reconcileFiles` (browser side, through the bench's bridge) and
+per host call in the bridge, release host, one 10k run each. CPU noise differs from run to run (shown), so compare the
+shape more than single numbers.
+
+| phase | before task 10 (e92da411; Spotlight 104%) | after all task 10 changes (idle) |
+| --- | --- | --- |
+| scan, known rows, stat | 0.1 s | 0.1 s |
+| read pages (`fs.readMany`, 42 calls) | 2.6 s | 0.02 s waited (read while the previous chunk parses) |
+| parse in 4 workers (micromark) | 7.5 s | 3.1 s (6.0 s in a busier run) |
+| page rows and search rows (`sql.batch`) | 21.9 s | 8.9 s (page rows 1.7 s, search rows 7.2 s) |
+| `settleClaims` | 15.3 s (of it 10.1 s rewriting search rows, 3.2 s other rows, 1.8 s finding them) | 0.2 s |
+| `resolveAllReferences` (20,502 links) | 0.9 s | 0.4 s |
+| attachments | 0.2 s | 0.2 s |
+| COMMIT (includes the WAL checkpoint) | 3.0 s | 1.2 s |
+| `Vault.open` in all | 51.6 s | 14.1 s |
+| bench `first_open_ready` | 54.6 s | 15.9 s (11.6 s median in the runs above) |
+
+What task 10 changed, biggest first:
+
+1. Every page with a `thoth_id` went in under its provisional id, and `settleClaims` then moved it to its claimed id,
+   rewriting both of its search rows (an FTS5 update re-tokenizes the body). Pages now go in under the id they end
+   with when no other row holds it; on a first open nothing moves. 15.3 s to 0.2 s.
+2. FTS5 keeps new rows in memory and writes them out as a segment whenever another statement of the transaction opens a
+   savepoint (a multi-row INSERT does). Search rows went in between each page's other rows, so each page made its own
+   segment in both tables. They now go in after all other rows, in one run: page and search writes 22 s to 8 s (host
+   `sql.batch` 17 s to 5 s).
+3. The host reads the next chunk while the workers parse this one (2.1 to 2.6 s of reads hidden).
+
+What is left is the parse (micromark's tokenizer, about 1.6 ms per 3 KB page on one core, no local hot spot) and the
+search-row writes (FTS5 tokenizing about 30 MB twice, plus sending each body twice). They run one after the other: the
+proposal in `docs/backlog.md` overlaps them.
+
+The 50k first open (one instrumented run, before the checkpoint change): `Vault.open` 91.7 s, of it parse 32.6 s, page
+rows 8.4 s, search rows 28.3 s, COMMIT 7.1 s, `resolveAllReferences` 2.5 s, `settleClaims` 2.1 s.
+
+Parsing is linear for prose (a 300 KB note like the bench's Long.md: 143 ms; 3 KB: 1.7 ms, Node) and mildly
+superlinear for pages full of tasks and links (the parity test's 347 KB page with 4,000 tasks: 1.0 s; 33 KB: 45 ms).
+It does not matter for the bench's pages.
 
 Other numbers:
 
-- Later open at 50k is 34 s in two of three runs and 8 s in the third; at 10k it is 4 to 6 s (0.18.0: 5.4 s at 10k,
-  21 s at 50k with the old ids). Not yet explained.
+- Later open at 50k was 34 s in two of three runs and 8 s in the third before task 10; 4.1 s after. Cause: after a
+  first open the index's write-ahead log was as big as the index (1.1 GB at 50k). The bench's host exits without closing
+  the index, so the log stayed, and the next open's first write (the schema check) recovered it and copied it again:
+  15.4 s of a 21.4 s later open in an instrumented run. Likely why it was bimodal (not proven): when the page typed into
+  before the close was saved first, that write restarted the log and recovery stopped early. A reconcile that changes
+  256 pages or more now ends with `PRAGMA wal_checkpoint(TRUNCATE)`. At 10k the later open went from 4 to 6 s to 1.0 s.
 - Later open after 5,000 of 10,000 files changed: 62 s before task 5b, 8.8 s after (measured then, not part of the bench).
 - `resolveAllReferences` (re-resolves every link when the file set changes) at 50,000 pages with 4 links each, after
   adding one page and reconciling (Node SQLite driver, not the desktop host): 1,375 ms of a 3,440 ms reconcile. The first
