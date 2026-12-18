@@ -1,11 +1,11 @@
-import { chmod, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile, mkdir, readdir } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rename, rm, stat, symlink, utimes, writeFile, mkdir, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isStableId, newStableId, sha256Hex } from "@thoth/domain";
+import { isStableId, newStableId, provisionalPageId, sha256Hex } from "@thoth/domain";
 import { NotEditableError } from "@thoth/content";
-import { ConflictError, entryNameProblem, JOURNAL_DIR, journalTempPath, safePageName, TEMP_DIR, type Vault } from "../src/index.ts";
-import { NodeSqlDriver, openNodeVault } from "../src/node/index.ts";
+import { ConflictError, entryNameProblem, JOURNAL_DIR, journalTempPath, safePageName, TEMP_DIR, Vault, type SqlDriver } from "../src/index.ts";
+import { NodeSqlDriver, NodeVaultFs, openNodeVault } from "../src/node/index.ts";
 
 let root: string;
 let vault: Vault;
@@ -532,4 +532,97 @@ describe("Vault first open", () => {
     await r.vault.close();
     await rm(dir, { recursive: true, force: true });
   });
+});
+
+describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
+  it("claims: owners and warnings are unchanged", async () => {
+    const id = newStableId();
+    for (const [path, word] of [["a/Note.md", "alpha"], ["Note.md", "bravo"], ["b/c/Note.md", "charlie"]] as const)
+      await put(path, `---\nthoth_id: ${id}\n---\n# Note\n\n${word}\n`);
+    await vault.close();
+    const reopened = await openNodeVault(root);
+    vault = reopened.vault;
+    expect((await vault.pageByPath("Note.md"))?.id).toBe(id);
+    expect((await vault.pageByPath("a/Note.md"))?.id).toBe(provisionalPageId("a/Note.md"));
+    expect((await vault.pageByPath("b/c/Note.md"))?.id).toBe(provisionalPageId("b/c/Note.md"));
+    expect(reopened.report.warnings.filter((w) => w.code === "duplicate_id").sort((x, y) => x.path.localeCompare(y.path))).toEqual([
+      { path: "a/Note.md", code: "duplicate_id", message: `thoth_id ${id} is also used by Note.md` },
+      { path: "b/c/Note.md", code: "duplicate_id", message: `thoth_id ${id} is also used by Note.md` },
+    ]);
+    // Search rows moved with their pages.
+    expect((await vault.search("bravo")).map((h) => h.id)).toEqual([id]);
+    expect((await vault.search("alpha")).map((h) => h.id)).toEqual([provisionalPageId("a/Note.md")]);
+
+    await mkdir(join(root, "zz/yy/xx"), { recursive: true });
+    await rename(join(root, "Note.md"), join(root, "zz/yy/xx/Note.md"));
+    const report = await vault.reconcile();
+    expect((await vault.pageByPath("a/Note.md"))?.id).toBe(id);
+    expect((await vault.pageByPath("b/c/Note.md"))?.id).toBe(provisionalPageId("b/c/Note.md"));
+    expect((await vault.pageByPath("zz/yy/xx/Note.md"))?.id).toBe(provisionalPageId("zz/yy/xx/Note.md"));
+    expect(report.warnings.filter((w) => w.code === "duplicate_id").map((w) => [w.path, w.message]).sort()).toEqual([
+      ["b/c/Note.md", `thoth_id ${id} is also used by a/Note.md`],
+      ["zz/yy/xx/Note.md", `thoth_id ${id} is also used by a/Note.md`],
+    ]);
+    expect((await vault.search("alpha")).map((h) => h.id)).toEqual([id]);
+    expect((await vault.search("bravo")).map((h) => h.id)).toEqual([provisionalPageId("zz/yy/xx/Note.md")]);
+  });
+
+  it("claims: 1,000 claimed pages settle in under 20 host calls, with no per-page scan of the search tables", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-claims-"));
+    for (let i = 0; i < 1000; i++) {
+      await mkdir(join(dir, `f${i % 10}`), { recursive: true });
+      await writeFile(join(dir, `f${i % 10}`, `Page ${i}.md`), `---\nthoth_id: ${newStableId()}\n---\n# Page ${i}\n\nw${i}end\n`);
+    }
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let settling = false;
+    const calls: string[] = [];
+    const statements: string[] = [];
+    const sql = new Proxy(real, {
+      get(t, key, receiver) {
+        const value = Reflect.get(t, key, receiver);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (settling) {
+            calls.push(String(key));
+            if (key === "batch") for (const [s] of args[0] as [string][]) statements.push(s);
+            else statements.push(String(args[0]));
+          }
+          return value.apply(t, args);
+        };
+      },
+    }) as SqlDriver;
+    const proto = Vault.prototype as unknown as { settleClaims(): Promise<void> };
+    const settle = proto.settleClaims;
+    const spy = vi.spyOn(proto, "settleClaims").mockImplementation(async function (this: unknown) {
+      settling = true;
+      try {
+        await settle.call(this);
+      } finally {
+        settling = false;
+      }
+    });
+    const opened = await Vault.open({ fs, sql });
+    spy.mockRestore();
+    try {
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.length).toBeLessThan(20);
+      // The cause of the superlinear first open: search_content/search_trigram index page_id nowhere, so a statement
+      // that finds rows by page_id scans the whole table. At most one such scan per table, however many pages move.
+      const fullScans: string[] = [];
+      for (const s of new Set(statements)) {
+        const plan = await real.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${s}`, Array.from({ length: (s.match(/\?/g) ?? []).length }, () => null));
+        if (plan.some((r) => /SCAN search_(content|trigram) VIRTUAL TABLE INDEX 0:$/.test(r.detail))) fullScans.push(s);
+      }
+      expect(fullScans.length).toBeLessThanOrEqual(2);
+      expect(statements.filter((s) => fullScans.includes(s)).length).toBeLessThanOrEqual(2);
+      const page = await opened.vault.pageByPath("f3/Page 3.md");
+      expect(isStableId(page!.id)).toBe(true);
+      expect((await opened.vault.search("w3end")).map((h) => h.id)).toEqual([page!.id]);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

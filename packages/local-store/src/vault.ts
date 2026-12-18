@@ -720,33 +720,48 @@ export class Vault {
    * other claimant is indexed under its provisional ID and warned about.
    */
   private async settleClaims(): Promise<void> {
-    await this.sql.run("DELETE FROM index_warnings WHERE code = 'duplicate_id'");
+    const writes = this.writes();
+    await writes.run("DELETE FROM index_warnings WHERE code = 'duplicate_id'", []);
     const rows = await this.sql.all<{ path: string; claimed_id: string; id: string }>("SELECT path, claimed_id, id FROM pages ORDER BY claimed_id");
     const groups = new Map<string, string[]>();
     for (const row of rows) groups.set(row.claimed_id, [...(groups.get(row.claimed_id) ?? []), row.path]);
     const current = new Map(rows.map((r) => [r.path, r.id]));
     // Demote first so the claimed ID is free before the owner takes it.
-    const owners: [string, string][] = [];
+    const demotes: [string, string][] = [];
+    const promotes: [string, string][] = [];
+    const warnings: [string, string][] = [];
     for (const [claimed, paths] of groups) {
       const owner = claimOwner(paths);
       for (const path of paths) {
         if (path === owner) continue;
-        if (current.get(path) !== provisionalPageId(path)) await this.reassignPageId(path, provisionalPageId(path));
-        await this.sql.run("INSERT INTO index_warnings (path, code, message) VALUES (?, 'duplicate_id', ?)", [path, `thoth_id ${claimed} is also used by ${owner}`]);
+        if (current.get(path) !== provisionalPageId(path)) demotes.push([path, provisionalPageId(path)]);
+        warnings.push([path, `thoth_id ${claimed} is also used by ${owner}`]);
       }
-      owners.push([owner, claimed]);
+      if (current.get(owner) !== claimed) promotes.push([owner, claimed]);
     }
-    for (const [owner, claimed] of owners) if (current.get(owner) !== claimed) await this.reassignPageId(owner, claimed);
+    const moves = [...demotes, ...promotes];
+    for (const [path, newId] of moves) await this.reassignPageId(current.get(path)!, path, newId, writes);
+    // The search tables index page_id nowhere, so finding a page's rows by it scans the whole table: once per table here,
+    // then each row moves by rowid (one scan per moved page made a first open with thoth_ids quadratic).
+    if (moves.length > 0) {
+      const newIds = new Map(moves.map(([path, newId]) => [current.get(path)!, newId]));
+      const oldIds = JSON.stringify([...newIds.keys()]);
+      for (const table of ["search_content", "search_trigram"])
+        for (const row of await this.sql.all<{ rowid: number; page_id: string }>(
+          `SELECT rowid, page_id FROM ${table} WHERE page_id IN (SELECT value FROM json_each(?))`,
+          [oldIds],
+        ))
+          await writes.run(`UPDATE ${table} SET page_id = ? WHERE rowid = ?`, [newIds.get(row.page_id)!, row.rowid]);
+    }
+    for (const [path, message] of warnings) await writes.run("INSERT INTO index_warnings (path, code, message) VALUES (?, 'duplicate_id', ?)", [path, message]);
+    await writes.flush();
   }
 
-  /** Moves every index row of a page to a new ID (used when a duplicate thoth_id changes owner). */
-  private async reassignPageId(path: string, newId: string): Promise<void> {
-    const row = await this.sql.get<{ id: string }>("SELECT id FROM pages WHERE path = ?", [path]);
-    if (!row || row.id === newId) return;
-    for (const table of ["page_aliases", "page_tags", "blocks", "tasks", "search_content", "search_trigram"])
-      await this.sql.run(`UPDATE ${table} SET page_id = ? WHERE page_id = ?`, [newId, row.id]);
-    await this.sql.run("UPDATE refs SET source_page_id = ? WHERE source_page_id = ?", [newId, row.id]);
-    await this.sql.run("UPDATE pages SET id = ?, stable_id = ? WHERE path = ?", [newId, isStableId(newId) ? 1 : 0, path]);
+  /** Queues the moves of every index row of a page but its search rows to a new ID (when a duplicate thoth_id changes owner). */
+  private async reassignPageId(oldId: string, path: string, newId: string, writes: Writes): Promise<void> {
+    for (const table of ["page_aliases", "page_tags", "blocks", "tasks"]) await writes.run(`UPDATE ${table} SET page_id = ? WHERE page_id = ?`, [newId, oldId]);
+    await writes.run("UPDATE refs SET source_page_id = ? WHERE source_page_id = ?", [newId, oldId]);
+    await writes.run("UPDATE pages SET id = ?, stable_id = ? WHERE path = ?", [newId, isStableId(newId) ? 1 : 0, path]);
   }
 
   private async deletePageRows(id: string, writes: Writes): Promise<void> {
