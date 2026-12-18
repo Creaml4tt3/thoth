@@ -42,7 +42,7 @@ const note = (i: number, kb: number) => {
   return lines.join("\n") + "\n";
 };
 
-async function put(root: string, path: string, body: string) {
+async function put(root: string, path: string, body: string | Buffer) {
   await mkdir(dirname(join(root, path)), { recursive: true });
   await writeFile(join(root, path), body);
 }

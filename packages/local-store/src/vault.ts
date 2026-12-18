@@ -269,12 +269,18 @@ export class Vault {
     const { recovered, invalid } = options.recover === false ? { recovered: 0, invalid: [] } : await vault.recoverJournal();
     // First open: the index has no pages yet. Scan once, tell the caller, then reconcile from that same scan.
     const first = (options.onScan || options.onProgress) && ((await vault.sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM pages"))?.n ?? 0) === 0;
+    // These are UI notifications: one that throws must not fail the open. A busy retry restarts progress (but not onScan).
+    let notified = false;
+    const onProgress = options.onProgress && ((done: number, total: number) => { try { options.onProgress?.(done, total); } catch { /* ignored */ } });
     const report = await whileBusy(() =>
       first
         ? vault.exclusive(async () => {
             const scanned = await vault.scanNow();
-            options.onScan?.(scanned.files.filter(isMarkdownPath));
-            return vault.reconcileNow(options.onProgress ? { onProgress: options.onProgress } : {}, scanned);
+            if (!notified) {
+              notified = true;
+              try { options.onScan?.(scanned.files.filter(isMarkdownPath)); } catch { /* ignored */ }
+            }
+            return vault.reconcileNow(onProgress ? { onProgress } : {}, scanned);
           })
         : vault.reconcile(),
     );

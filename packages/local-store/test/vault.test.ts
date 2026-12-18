@@ -507,4 +507,29 @@ describe("Vault first open", () => {
     await r.vault.close();
     await rm(dir, { recursive: true, force: true });
   });
+
+  it("onScan fires once when the open retries on a busy index, and a throwing callback does not fail the open", async () => {
+    const dir = await fresh();
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let failed = false;
+    const sql = Object.create(real) as typeof real;
+    sql.exec = async (q: string) => {
+      if (q === "BEGIN IMMEDIATE" && !failed) {
+        failed = true;
+        throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" });
+      }
+      return real.exec(q);
+    };
+    let scans = 0;
+    const r = await Vault.open({ fs, sql, onScan: () => (scans++, (() => { throw new Error("ui"); })()), onProgress: () => { throw new Error("ui"); } });
+    expect(failed).toBe(true);
+    expect(scans).toBe(1);
+    expect(r.report.added).toHaveLength(3);
+    await r.vault.close();
+    await rm(dir, { recursive: true, force: true });
+  });
 });
