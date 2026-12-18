@@ -668,10 +668,11 @@ export class Vault {
       report.removed.push(path);
       structureChanged = true;
     }
+    const ids = await this.startIds(parsed, new Set(known.keys()));
     for (const p of parsed) {
       if (p.prevId === undefined) touch(p.path);
       for (const alias of p.doc.aliases) for (const key of linkKeys(alias)) changedKeys.add(key);
-      await this.upsertPage(p, writes);
+      await this.upsertPage(p, ids.get(p.path) ?? provisionalPageId(p.path), writes);
       (p.prevId === undefined ? report.added : report.updated).push(p.path);
     }
     await writes.flush();
@@ -782,6 +783,31 @@ export class Vault {
     await writes.flush();
   }
 
+  /**
+   * The re-parsed pages that can go in under their claimed ID at once: the owner `settleClaims` would pick among every
+   * page claiming it, when no row that is still there by the owner's insert holds that ID (only `removed` pages' rows and
+   * the owner's own are deleted before it). Then `settleClaims` moves nothing for them: on a first open, no page, where it
+   * used to move every page with a thoth_id, rewriting its search rows. The rest go in under their provisional ID.
+   */
+  private async startIds(parsed: readonly ParsedPage[], removed: ReadonlySet<string>): Promise<Map<string, string>> {
+    const claims = new Map<string, string[]>();
+    for (const { path, doc } of parsed) if (doc.thothId !== undefined) claims.set(doc.thothId, [...(claims.get(doc.thothId) ?? []), path]);
+    const ids = new Map<string, string>();
+    if (claims.size === 0) return ids;
+    const reparsed = new Set(parsed.map((p) => p.path));
+    // A row holding a claimed ID claims it too (a page's ID is its claimed ID or its own provisional one).
+    const rows = await this.sql.all<{ path: string; id: string; claimed_id: string }>(
+      "SELECT path, id, claimed_id FROM pages WHERE claimed_id IN (SELECT value FROM json_each(?))",
+      [JSON.stringify([...claims.keys()])],
+    );
+    for (const [claimed, paths] of claims) {
+      const others = rows.filter((r) => r.claimed_id === claimed && !removed.has(r.path));
+      const owner = claimOwner([...paths, ...others.filter((r) => !reparsed.has(r.path)).map((r) => r.path)]);
+      if (paths.includes(owner) && others.every((r) => r.id !== claimed || r.path === owner)) ids.set(owner, claimed);
+    }
+    return ids;
+  }
+
   /** Queues the moves of every index row of a page but its search rows to a new ID (when a duplicate thoth_id changes owner). */
   private async reassignPageId(oldId: string, path: string, newId: string, writes: Writes): Promise<void> {
     for (const table of ["page_aliases", "page_tags", "blocks", "tasks"]) await writes.run(`UPDATE ${table} SET page_id = ? WHERE page_id = ?`, [newId, oldId]);
@@ -810,13 +836,11 @@ export class Vault {
     await writes.run("DELETE FROM pages WHERE id = ?", [id]);
   }
 
-  /** `prevId`: the page's row as `reconcileFiles` read it under the write lock, replaced here. */
-  private async upsertPage({ path, prevId, doc, tasks, hash, size, mtimeMs }: ParsedPage, writes: Writes): Promise<void> {
+  /** `prevId`: the page's row as `reconcileFiles` read it under the write lock, replaced here; `id`: from `startIds`. */
+  private async upsertPage({ path, prevId, doc, tasks, hash, size, mtimeMs }: ParsedPage, id: string, writes: Writes): Promise<void> {
     if (prevId !== undefined) await this.deletePageRows(prevId, writes);
     await writes.run("DELETE FROM index_warnings WHERE path = ?", [path]);
     const claimed = this.pageIdFor(doc);
-    // Insert under a provisional ID; `settleClaims` assigns the claimed ID afterwards.
-    const id = provisionalPageId(path);
     await writes.run(
       "INSERT INTO pages (id, claimed_id, path, path_key, title, content_hash, size, mtime_ms, page_date, stable_id, frontmatter_error, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [id, claimed, path, collisionKey(path), doc.title, hash, size, mtimeMs, doc.date ?? null, isStableId(id) ? 1 : 0, doc.frontmatterError ?? null, this.now()],

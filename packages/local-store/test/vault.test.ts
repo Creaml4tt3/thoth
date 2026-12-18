@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isStableId, newStableId, provisionalPageId, sha256Hex } from "@thoth/domain";
 import { LinkResolver, NotEditableError } from "@thoth/content";
-import { ConflictError, entryNameProblem, JOURNAL_DIR, journalTempPath, safePageName, TEMP_DIR, Vault, type SqlDriver } from "../src/index.ts";
+import { claimOwner, ConflictError, entryNameProblem, JOURNAL_DIR, journalTempPath, safePageName, TEMP_DIR, Vault, type SqlDriver } from "../src/index.ts";
 import { NodeSqlDriver, NodeVaultFs, openNodeVault } from "../src/node/index.ts";
 
 let root: string;
@@ -586,11 +586,94 @@ describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
     expect((await vault.search("bravo")).map((h) => h.id)).toEqual([provisionalPageId("zz/yy/xx/Note.md")]);
   });
 
-  it("claims: 1,000 claimed pages settle in under 20 host calls, with no per-page scan of the search tables", async () => {
+  it("claims: a first open, an edit or a rename puts each page under the id it ends with: no page moves (a move rewrites its search rows)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-claims-first-"));
+    const shared = newStableId();
+    const ids: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      ids.push(newStableId());
+      await writeFile(join(dir, `P${i}.md`), `---\nthoth_id: ${ids[i]}\n---\n# P${i}\n\nword${i}x\n`);
+    }
+    for (const path of ["Dup.md", "D.md", "Dupe.md"]) await writeFile(join(dir, path), `---\nthoth_id: ${shared}\n---\n# ${path}\n`);
+    await writeFile(join(dir, "Plain.md"), "# Plain\n");
+    const moves = vi.spyOn(Vault.prototype as unknown as { reassignPageId(): Promise<void> }, "reassignPageId");
+    const opened = await openNodeVault(dir);
+    try {
+      expect(moves).not.toHaveBeenCalled();
+      for (let i = 0; i < 30; i++) expect((await opened.vault.search(`word${i}x`)).map((h) => h.id)).toEqual([ids[i]]);
+      expect((await opened.vault.pageByPath("D.md"))?.id).toBe(shared);
+      expect((await opened.vault.pageByPath("Dup.md"))?.id).toBe(provisionalPageId("Dup.md"));
+      expect((await opened.vault.pageByPath("Plain.md"))?.id).toBe(provisionalPageId("Plain.md"));
+      expect(opened.report.warnings.filter((w) => w.code === "duplicate_id").map((w) => w.path).sort()).toEqual(["Dup.md", "Dupe.md"]);
+      // Nor does an edit of an owner (its old row goes first), or a rename (the old path's row is removed first).
+      await writeFile(join(dir, "P0.md"), `---\nthoth_id: ${ids[0]}\n---\n# P0\n\nedited\n`);
+      await rename(join(dir, "P1.md"), join(dir, "Q1.md"));
+      await opened.vault.reconcile();
+      expect(moves).not.toHaveBeenCalled();
+      expect((await opened.vault.search("edited")).map((h) => h.id)).toEqual([ids[0]]);
+      expect((await opened.vault.pageByPath("Q1.md"))?.id).toBe(ids[1]);
+    } finally {
+      moves.mockRestore();
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("claims: random adds, edits, removes and renames leave every page under the id the claim rule gives it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-claims-random-"));
+    let seed = 7;
+    const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+    const pool = [newStableId(), newStableId(), newStableId()];
+    const paths = ["A.md", "B.md", "a/A.md", "a/B.md", "Long name.md", "x/y/A.md"];
+    const files = new Map<string, string | undefined>(); // path → claimed thoth_id (undefined: none)
+    const write = async (path: string, id: string | undefined, n: number) => {
+      await mkdir(join(dir, path, ".."), { recursive: true });
+      await writeFile(join(dir, path), `${id ? `---\nthoth_id: ${id}\n---\n` : ""}# T\n\nstep${n}\n`);
+      files.set(path, id);
+    };
+    for (const path of paths.slice(0, 3)) await write(path, pool[rand(3)], 0);
+    const opened = await openNodeVault(dir);
+    try {
+      for (let step = 1; step <= 150; step++) {
+        let wrote: string | undefined;
+        const path = paths[rand(paths.length)]!;
+        const op = rand(4);
+        if (op === 0 && files.has(path)) {
+          await rm(join(dir, path));
+          files.delete(path);
+        } else if (op === 1 && files.has(path)) {
+          const to = paths[rand(paths.length)]!;
+          if (!files.has(to)) {
+            await mkdir(join(dir, to, ".."), { recursive: true });
+            await rename(join(dir, path), join(dir, to));
+            files.set(to, files.get(path));
+            files.delete(path);
+          }
+        } else {
+          await write(path, rand(4) === 0 ? undefined : pool[rand(3)], step);
+          wrote = path;
+        }
+        await opened.vault.reconcile();
+        for (const [p, claimed] of files) {
+          const group = [...files].filter(([, c]) => claimed !== undefined && c === claimed).map(([q]) => q);
+          const want = claimed !== undefined && claimOwner(group) === p ? claimed : provisionalPageId(p);
+          expect([step, p, (await opened.vault.pageByPath(p))?.id]).toEqual([step, p, want]);
+        }
+        // Search rows carry their page's id.
+        if (wrote) expect((await opened.vault.search(`step${step}`)).map((h) => h.id)).toEqual([(await opened.vault.pageByPath(wrote))?.id]);
+      }
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("claims: 1,000 page-id moves settle in under 20 host calls, with no per-page scan of the search tables", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thoth-claims-"));
-    for (let i = 0; i < 1000; i++) {
+    const ids = Array.from({ length: 500 }, () => newStableId());
+    for (let i = 0; i < 500; i++) {
       await mkdir(join(dir, `f${i % 10}`), { recursive: true });
-      await writeFile(join(dir, `f${i % 10}`, `Page ${i}.md`), `---\nthoth_id: ${newStableId()}\n---\n# Page ${i}\n\nw${i}end\n`);
+      await writeFile(join(dir, `f${i % 10}`, `Page ${i}.md`), `---\nthoth_id: ${ids[i]}\n---\n# Page ${i}\n\nw${i}end\n`);
     }
     const fs = new NodeVaultFs(dir);
     await fs.mkdirp(".thoth");
@@ -612,6 +695,9 @@ describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
         };
       },
     }) as SqlDriver;
+    const opened = await Vault.open({ fs, sql });
+    // A copy of each page at a shorter path takes its thoth_id over: 500 pages demoted, 500 promoted.
+    for (let i = 0; i < 500; i++) await writeFile(join(dir, `p${i}.md`), `---\nthoth_id: ${ids[i]}\n---\n# Copy ${i}\n\nc${i}end\n`);
     const proto = Vault.prototype as unknown as { settleClaims(): Promise<void> };
     const settle = proto.settleClaims;
     const spy = vi.spyOn(proto, "settleClaims").mockImplementation(async function (this: unknown) {
@@ -622,7 +708,7 @@ describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
         settling = false;
       }
     });
-    const opened = await Vault.open({ fs, sql });
+    await opened.vault.reconcile();
     spy.mockRestore();
     try {
       expect(calls.length).toBeGreaterThan(0);
@@ -632,9 +718,9 @@ describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
       const scans = await searchScans(real, statements);
       expect(scans.length).toBe(2);
       expect(statements.filter((s) => scans.includes(s)).length).toBe(2);
-      const page = await opened.vault.pageByPath("f3/Page 3.md");
-      expect(isStableId(page!.id)).toBe(true);
-      expect((await opened.vault.search("w3end")).map((h) => h.id)).toEqual([page!.id]);
+      expect((await opened.vault.pageByPath("p3.md"))?.id).toBe(ids[3]);
+      expect((await opened.vault.search("c3end")).map((h) => h.id)).toEqual([ids[3]]);
+      expect((await opened.vault.search("w3end")).map((h) => h.id)).toEqual([provisionalPageId("f3/Page 3.md")]);
     } finally {
       await opened.vault.close();
       await rm(dir, { recursive: true, force: true });
