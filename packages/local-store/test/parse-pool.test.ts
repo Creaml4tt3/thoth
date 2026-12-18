@@ -138,6 +138,33 @@ describe("inThreadPool", () => {
 });
 
 describe("Vault.open with a parse pool", () => {
+  it("reads the next chunk while the pool parses this one", async () => {
+    const root = await mkdtemp(join(tmpdir(), "thoth-parse-overlap-"));
+    try {
+      for (let i = 0; i < 600; i++) await writeFile(join(root, `P${i}.md`), `# P${i}\n`);
+      const fs = new NodeVaultFs(root);
+      await fs.mkdirp(".thoth");
+      let reads = 0;
+      const counted = Object.create(fs) as NodeVaultFs;
+      counted.readFiles = (paths: readonly string[]) => (reads++, fs.readFiles(paths));
+      const readsAtParse: number[] = [];
+      const parse = {
+        parse: async (inputs: readonly ParseInput[]) => (readsAtParse.push(reads), inputs.map(parseOne)),
+        close: () => undefined,
+      };
+      const { vault, report } = await Vault.open({ fs: counted, sql: new NodeSqlDriver(join(fs.root, ".thoth", "index.sqlite")), parse });
+      try {
+        // 600 pages: three chunks of `READ_MANY` (256); each parse starts with the next chunk's read already asked for.
+        expect(readsAtParse).toEqual([2, 3, 3]);
+        expect(report.added).toHaveLength(600);
+      } finally {
+        await vault.close();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("parses every page read through the pool given, and a page it could not parse gets a warning", async () => {
     const root = await mkdtemp(join(tmpdir(), "thoth-parse-pool-"));
     try {

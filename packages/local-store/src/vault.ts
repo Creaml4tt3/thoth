@@ -602,9 +602,13 @@ export class Vault {
     // read is read alone, so its warning says why.
     const writes = this.writes();
     let lastProgress = Date.now();
+    // The host reads the next chunk while the pool parses this one: at most two chunks' bytes are held.
+    const readChunk = (i: number) => (this.fs.readFiles && i < changed.length ? this.fs.readFiles(changed.slice(i, i + READ_MANY).map((c) => c.path)).catch(() => null) : Promise.resolve(null));
+    let next = readChunk(0);
     for (let i = 0; i < changed.length; i += READ_MANY) {
       const chunk = changed.slice(i, i + READ_MANY);
-      const many = this.fs.readFiles ? await this.fs.readFiles(chunk.map((c) => c.path)).catch(() => null) : null;
+      const many = await next;
+      next = readChunk(i + READ_MANY);
       // Read the whole chunk, then parse what changed in one pool call; a file that could not be read keeps its place.
       const outs: (ParseOutput | "unchanged" | undefined)[] = [];
       const inputs: ParseInput[] = [];
