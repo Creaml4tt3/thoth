@@ -704,7 +704,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
           <FolderColorName color={colorOf(node.path)} />
         </button>
         <TreeGroup open={expanded} count={node.children.length}>
-          {node.children.map((child, i) => row(child, depth + 1, i + 1, node.children.length))}
+          {() => node.children.map((child, i) => row(child, depth + 1, i + 1, node.children.length))}
         </TreeGroup>
       </li>
     );

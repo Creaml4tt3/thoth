@@ -16,12 +16,16 @@ function ownerOf(group: HTMLElement): HTMLElement | null {
   return group.closest("li")?.querySelector<HTMLElement>(':scope > [role="treeitem"], :scope > .tree-row > [role="treeitem"]') ?? null;
 }
 
+/** A folder with more rows than this skips layout and paint of its off-screen rows (`.tree-group--big` in shell.css). */
+export const TREE_BIG = 200;
+
 interface Props {
   open: boolean;
   /** How many rows the group holds directly; a long group does not animate. */
   count: number;
   label?: string | undefined;
-  children: ReactNode;
+  /** A function is called only while the group is shown (open or still closing), so a closed folder never builds its rows. */
+  children: ReactNode | (() => ReactNode);
 }
 
 /**
@@ -42,8 +46,8 @@ export function TreeGroup({ open, count, label, children }: Props) {
   if (!present) return null;
   return (
     <div ref={ref} className="tree-collapse" data-state={state}>
-      <ul role="group" aria-label={label} inert={state === "closed" ? true : undefined} aria-hidden={state === "closed" ? true : undefined}>
-        {children}
+      <ul role="group" aria-label={label} className={count > TREE_BIG ? "tree-group--big" : undefined} inert={state === "closed" ? true : undefined} aria-hidden={state === "closed" ? true : undefined}>
+        {typeof children === "function" ? children() : children}
       </ul>
     </div>
   );

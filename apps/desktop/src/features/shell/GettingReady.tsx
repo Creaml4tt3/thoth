@@ -138,7 +138,7 @@ export function GettingReady({ root, paths, done, total, readFile, onOpen, openE
             <span className="tree-label">{node.name}</span>
           </button>
           <TreeGroup open={isOpen} count={node.children.length}>
-            {node.children.map((child, i) => row(child, depth + 1, i + 1, node.children.length))}
+            {() => node.children.map((child, i) => row(child, depth + 1, i + 1, node.children.length))}
           </TreeGroup>
         </li>
       );
