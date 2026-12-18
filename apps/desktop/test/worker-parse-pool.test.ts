@@ -12,6 +12,8 @@ class FakeWorker {
   static mode: Mode = "reply";
   /** Reply delays by worker index, to make later sub-chunks answer first. */
   static delays: number[] = [];
+  /** How a worker answers these inputs, over `mode`: lets one sub-chunk's worker hang while its peers answer. */
+  static modeOf: ((inputs: ParseInput[]) => Mode | undefined) | undefined;
   readonly index = FakeWorker.all.length;
   readonly received: { id: number; inputs: ParseInput[] }[] = [];
   terminated = false;
@@ -40,7 +42,7 @@ class FakeWorker {
   }
   postMessage(data: { id: number; inputs: ParseInput[] }) {
     this.received.push(data);
-    const mode = FakeWorker.mode;
+    const mode = FakeWorker.modeOf?.(data.inputs) ?? FakeWorker.mode;
     if (mode === "silent") return;
     setTimeout(
       () => {
@@ -65,6 +67,7 @@ beforeEach(() => {
   FakeWorker.all = [];
   FakeWorker.mode = "reply";
   FakeWorker.delays = [];
+  FakeWorker.modeOf = undefined;
   vi.stubGlobal("Worker", FakeWorker);
   vi.stubGlobal("navigator", { hardwareConcurrency: 4 });
 });
@@ -187,6 +190,27 @@ describe("workerParsePool", () => {
     }
     expect(FakeWorker.all).toHaveLength(5);
     expect(FakeWorker.all.at(-1)!.received).toHaveLength(1);
+    pool.close();
+  });
+
+  it("a silent worker next to a healthy one still trips the breaker: 3 chunks of 30 s, then in thread", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", { hardwareConcurrency: 3 });
+    // Two slots: the first sub-chunk's worker never answers (nor does its replacement), the second answers at once.
+    FakeWorker.modeOf = (inputs) => (inputs[0]?.path === "Page 0.md" ? "silent" : "reply");
+    const pool = workerParsePool();
+    const inputs = pages(4);
+    for (let i = 0; i < 3; i++) {
+      const out = pool.parse(inputs);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(JSON.stringify(await out)).toBe(inThread(inputs));
+    }
+    const workers = FakeWorker.all.length;
+    let result: string | undefined;
+    void pool.parse(inputs).then((out) => (result = JSON.stringify(out)));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result).toBe(inThread(inputs)); // no 30 s wait: the pool gave up on workers
+    expect(FakeWorker.all).toHaveLength(workers);
     pool.close();
   });
 });

@@ -2,7 +2,10 @@ import { parseOne, type ParseInput, type ParseOutput, type ParsePool } from "@th
 
 /** No reply in this long: the worker is stuck, and the main thread parses its pages. */
 const REPLY_MS = 30_000;
-/** This many worker failures in a row: workers do not work here (they never load), so the pool stays in thread. */
+/**
+ * This many worker failures with no fully answered chunk between them: workers do not work here (they never load, or
+ * one hangs), so the pool stays in thread.
+ */
 const GIVE_UP_AFTER = 3;
 
 /**
@@ -56,7 +59,6 @@ export function workerParsePool(): ParsePool {
       const onMessage = (event: MessageEvent<{ id: number; outputs: ParseOutput[] }>) => {
         if (event.data?.id !== id) return;
         if (!Array.isArray(event.data.outputs) || event.data.outputs.length !== inputs.length) return fail("a reply of the wrong length");
-        failures = 0;
         settle(event.data.outputs);
       };
       const timer = setTimeout(() => fail(`no reply in ${REPLY_MS / 1000} s`), REPLY_MS);
@@ -75,8 +77,12 @@ export function workerParsePool(): ParsePool {
       if (closed || failures >= GIVE_UP_AFTER || inputs.length === 0 || typeof Worker === "undefined") return inputs.map(parseOne);
       const per = Math.ceil(inputs.length / size);
       const parts: Promise<ParseOutput[]>[] = [];
+      const before = failures;
       for (let i = 0; i < inputs.length; i += per) parts.push(run(parts.length, inputs.slice(i, i + per)));
-      return (await Promise.all(parts)).flat();
+      const outputs = (await Promise.all(parts)).flat();
+      // Only a chunk every worker answered starts the count again: a healthy worker must not hide a silent one (30 s a chunk).
+      if (failures === before) failures = 0;
+      return outputs;
     },
     close() {
       closed = true;
