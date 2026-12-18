@@ -642,6 +642,39 @@ describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
   }, 60_000);
 });
 
+describe("attachments on a reconcile", () => {
+  it("attachments: 500 images index in under 10 host calls, and an unreadable one warns", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-att-"));
+    for (let i = 0; i < 500; i++) await writeFile(join(dir, `img${i}.png`), `png${i}`);
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let calls = 0;
+    const tally = <T extends object>(target: T, keys: string[]) =>
+      new Proxy(target, {
+        get(t, key, receiver) {
+          const value = Reflect.get(t, key, receiver);
+          if (typeof value !== "function" || !keys.includes(String(key))) return typeof value === "function" ? value.bind(t) : value;
+          return (...args: unknown[]) => (calls++, value.apply(t, args));
+        },
+      });
+    // The one unreadable file: the batch reports it as null, and the single read then throws.
+    const broken = Object.create(fs) as typeof fs;
+    const readFile = fs.readFile.bind(fs);
+    broken.readFile = (p: string) => (p === "img7.png" ? Promise.reject(new Error("denied")) : readFile(p));
+    broken.readFiles = (ps: readonly string[]) => Promise.all(ps.map((p) => broken.readFile(p).catch(() => null)));
+    const opened = await Vault.open({ fs: tally(broken, ["readFile", "readFiles", "stat"]), sql: tally(real, ["run", "batch"]) as SqlDriver });
+    try {
+      expect(calls).toBeLessThan(10);
+      expect(opened.report.warnings.filter((w) => w.code === "unreadable_file").map((w) => [w.path, w.message])).toEqual([["img7.png", "Not indexed: denied"]]);
+      expect((await real.all<{ n: number }>("SELECT count(*) AS n FROM attachments"))[0]!.n).toBe(499);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
 describe("search rows on a reconcile that updates and removes pages", () => {
   it("search finds exactly the pages and words now on disk", async () => {
     await put("Projects/Thoth/Architecture.md", "# Architecture\n\nNow about quartzline only.\n");

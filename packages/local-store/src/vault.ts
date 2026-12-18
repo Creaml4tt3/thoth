@@ -663,33 +663,40 @@ export class Vault {
     }
     await writes.flush();
 
+    // Attachments follow the pages' pattern: stat all, read the changed in `READ_MANY` chunks, write through the batcher.
+    const attachmentsChanged: { path: string; prev: { size: number; mtime_ms: number } | undefined; stat: FileStat }[] = [];
     for (const path of others) {
       const prev = knownAttachments.get(path);
       knownAttachments.delete(path);
-      let stat;
-      let hash: string;
       try {
-        stat = await statOf(path);
+        const stat = await statOf(path);
         if (!stat) continue;
         if (!options.full && prev && prev.size === stat.size && prev.mtime_ms === stat.mtimeMs) continue;
-        hash = sha256Hex(await this.fs.readFile(path));
+        attachmentsChanged.push({ path, prev, stat });
       } catch (error) {
-        report.warnings.push({ path, code: "unreadable_file", message: `Not indexed: ${(error as Error).message}` });
-        continue;
+        unreadable(path, error);
       }
-      await this.sql.run("INSERT OR REPLACE INTO attachments (path, hash, size, mtime_ms, mime_type) VALUES (?, ?, ?, ?, ?)", [
-        path,
-        hash,
-        stat.size,
-        stat.mtimeMs,
-        mimeTypeFor(path),
-      ]);
-      if (!prev) structureChanged = true;
+    }
+    for (let i = 0; i < attachmentsChanged.length; i += READ_MANY) {
+      const chunk = attachmentsChanged.slice(i, i + READ_MANY);
+      const many = this.fs.readFiles ? await this.fs.readFiles(chunk.map((c) => c.path)).catch(() => null) : null;
+      for (const [j, { path, prev, stat }] of chunk.entries()) {
+        let hash: string;
+        try {
+          hash = sha256Hex(many?.[j] ?? (await this.fs.readFile(path)));
+        } catch (error) {
+          unreadable(path, error);
+          continue;
+        }
+        await writes.run("INSERT OR REPLACE INTO attachments (path, hash, size, mtime_ms, mime_type) VALUES (?, ?, ?, ?, ?)", [path, hash, stat.size, stat.mtimeMs, mimeTypeFor(path)]);
+        if (!prev) structureChanged = true;
+      }
     }
     for (const path of knownAttachments.keys()) {
-      await this.sql.run("DELETE FROM attachments WHERE path = ?", [path]);
+      await writes.run("DELETE FROM attachments WHERE path = ?", [path]);
       structureChanged = true;
     }
+    await writes.flush();
 
     if (structureChanged || options.full) await this.settleClaims();
     // Link targets depend on the whole file set, so re-resolve when it changes.
