@@ -108,7 +108,7 @@ Measured with temporary timing logs in `Vault.open` and `reconcileFiles` (browse
 per host call in the bridge, release host, one 10k run each. CPU noise differs from run to run (shown), so compare the
 shape more than single numbers.
 
-| phase | before task 10 (e92da411; Spotlight 104%) | after all task 10 changes (idle) |
+| phase | before task 10 (e92da411; Spotlight 104%) | after the first three changes (8d614101; idle) |
 | --- | --- | --- |
 | scan, known rows, stat | 0.1 s | 0.1 s |
 | read pages (`fs.readMany`, 42 calls) | 2.6 s | 0.02 s waited (read while the previous chunk parses) |
@@ -117,7 +117,7 @@ shape more than single numbers.
 | `settleClaims` | 15.3 s (of it 10.1 s rewriting search rows, 3.2 s other rows, 1.8 s finding them) | 0.2 s |
 | `resolveAllReferences` (20,502 links) | 0.9 s | 0.4 s |
 | attachments | 0.2 s | 0.2 s |
-| COMMIT (includes the WAL checkpoint) | 3.0 s | 1.2 s |
+| COMMIT | 3.0 s | 1.2 s |
 | `Vault.open` in all | 51.6 s | 14.1 s |
 | bench `first_open_ready` | 54.6 s | 15.9 s (11.6 s median in the runs above) |
 
