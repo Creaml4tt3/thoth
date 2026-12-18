@@ -648,6 +648,9 @@ export class Vault {
     }
     options.onProgress?.(changed.length, changed.length);
 
+    // Removed and re-parsed pages lose their search rows first, by rowid, found in one scan of each table (`searchRows`).
+    const replaced = [...[...known.values()].map((row) => row.id), ...parsed.flatMap((p) => (p.prevId === undefined ? [] : [p.prevId]))];
+    for (const { table, rowid } of await this.searchRows(replaced)) await writes.run(`DELETE FROM ${table} WHERE rowid = ?`, [rowid]);
     for (const [path, row] of known) {
       await this.deletePageRows(row.id, writes);
       await writes.run("DELETE FROM index_warnings WHERE path = ?", [path]);
@@ -741,18 +744,11 @@ export class Vault {
     }
     const moves = [...demotes, ...promotes];
     for (const [path, newId] of moves) await this.reassignPageId(current.get(path)!, path, newId, writes);
-    // The search tables index page_id nowhere, so finding a page's rows by it scans the whole table: once per table here,
-    // then each row moves by rowid (one scan per moved page made a first open with thoth_ids quadratic).
-    if (moves.length > 0) {
-      const newIds = new Map(moves.map(([path, newId]) => [current.get(path)!, newId]));
-      const oldIds = JSON.stringify([...newIds.keys()]);
-      for (const table of ["search_content", "search_trigram"])
-        for (const row of await this.sql.all<{ rowid: number; page_id: string }>(
-          `SELECT rowid, page_id FROM ${table} WHERE page_id IN (SELECT value FROM json_each(?))`,
-          [oldIds],
-        ))
-          await writes.run(`UPDATE ${table} SET page_id = ? WHERE rowid = ?`, [newIds.get(row.page_id)!, row.rowid]);
-    }
+    // Search rows move by rowid from the ids read above, not one after another: safe, as a move's target is never another
+    // pending move's source (each old id is one page's, pages.id is the primary key, and that page moves once).
+    const newIds = new Map(moves.map(([path, newId]) => [current.get(path)!, newId]));
+    for (const { table, rowid, page_id } of await this.searchRows([...newIds.keys()]))
+      await writes.run(`UPDATE ${table} SET page_id = ? WHERE rowid = ?`, [newIds.get(page_id)!, rowid]);
     for (const [path, message] of warnings) await writes.run("INSERT INTO index_warnings (path, code, message) VALUES (?, 'duplicate_id', ?)", [path, message]);
     await writes.flush();
   }
@@ -764,11 +760,24 @@ export class Vault {
     await writes.run("UPDATE pages SET id = ?, stable_id = ? WHERE path = ?", [newId, isStableId(newId) ? 1 : 0, path]);
   }
 
+  /**
+   * The search rows of these pages. Both search tables index page_id nowhere, so finding rows by it scans the whole
+   * table: here once per table for all of them (once per page made a first open with thoth_ids, and a reconcile of
+   * thousands of changed files, quadratic). Nothing is read for no pages.
+   */
+  private async searchRows(ids: readonly string[]): Promise<{ table: string; rowid: number; page_id: string }[]> {
+    if (ids.length === 0) return [];
+    const rows: { table: string; rowid: number; page_id: string }[] = [];
+    for (const table of ["search_content", "search_trigram"])
+      for (const row of await this.sql.all<{ rowid: number; page_id: string }>(`SELECT rowid, page_id FROM ${table} WHERE page_id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]))
+        rows.push({ table, ...row });
+    return rows;
+  }
+
+  /** Every index row of a page but its search rows, which the caller deletes by rowid (`searchRows`). */
   private async deletePageRows(id: string, writes: Writes): Promise<void> {
     for (const table of ["page_aliases", "page_tags", "blocks", "tasks"]) await writes.run(`DELETE FROM ${table} WHERE page_id = ?`, [id]);
     await writes.run("DELETE FROM refs WHERE source_page_id = ?", [id]);
-    await writes.run("DELETE FROM search_content WHERE page_id = ?", [id]);
-    await writes.run("DELETE FROM search_trigram WHERE page_id = ?", [id]);
     await writes.run("DELETE FROM pages WHERE id = ?", [id]);
   }
 

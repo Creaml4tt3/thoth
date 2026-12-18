@@ -118,9 +118,10 @@ describe("parseOne", () => {
     expect(inputs.at(-1)!.bytes.length).toBeGreaterThan(300_000);
   });
 
+  // About 3.5 s alone (the 300 KB page, parsed twice): over the 5 s default while other test files load the machine.
   it("gives exactly what the inline parse gave, for every page in the corpus", () => {
     for (const input of inputs) expect(JSON.stringify(parseOne(input)), input.path).toBe(JSON.stringify(reference(input)));
-  });
+  }, 30_000);
 
   it("gives output that survives structuredClone (a worker reply)", () => {
     for (const input of inputs) {

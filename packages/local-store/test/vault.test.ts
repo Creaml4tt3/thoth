@@ -266,12 +266,18 @@ describe("Vault robustness", () => {
   });
 
   it("keeps duplicate thoth_id ownership stable across index rebuilds and clears fixed warnings", async () => {
-    const { id } = await vault.createPage("Z.md", "# Z\n");
-    await put("A.md", await readFile(join(root, "Z.md"), "utf8"));
+    const { id } = await vault.createPage("Z.md", "# Z\n\nzebraword\n");
+    await put("A.md", (await readFile(join(root, "Z.md"), "utf8")).replace("zebraword", "appleword"));
+    // One settle demotes the unchanged owner Z.md and promotes A.md (same length, first by name): search rows follow.
     await vault.reconcile();
     const owner = (await vault.listPages()).find((p) => p.id === id)!.path;
+    expect(owner).toBe("A.md");
+    expect((await vault.search("appleword")).map((h) => h.id)).toEqual([id]);
+    expect((await vault.search("zebraword")).map((h) => h.id)).toEqual([provisionalPageId("Z.md")]);
     await vault.rebuildIndex();
     expect((await vault.listPages()).find((p) => p.id === id)!.path).toBe(owner);
+    expect((await vault.search("appleword")).map((h) => h.id)).toEqual([id]);
+    expect((await vault.search("zebraword")).map((h) => h.id)).toEqual([provisionalPageId("Z.md")]);
     const loser = owner === "A.md" ? "Z.md" : "A.md";
     await rm(join(root, loser));
     const report = await vault.reconcile();
@@ -534,6 +540,19 @@ describe("Vault first open", () => {
   });
 });
 
+/**
+ * The statements in `statements` that scan a whole search table: search_content/search_trigram index page_id nowhere,
+ * so a statement finding rows by page_id reads every row (once per page made a first open, and a big reconcile, quadratic).
+ */
+async function searchScans(sql: SqlDriver, statements: readonly string[]): Promise<string[]> {
+  const scans: string[] = [];
+  for (const s of new Set(statements)) {
+    const plan = await sql.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${s}`, Array.from({ length: (s.match(/\?/g) ?? []).length }, () => null));
+    if (plan.some((r) => /SCAN search_(content|trigram) VIRTUAL TABLE INDEX 0:$/.test(r.detail))) scans.push(s);
+  }
+  return scans;
+}
+
 describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
   it("claims: owners and warnings are unchanged", async () => {
     const id = newStableId();
@@ -610,16 +629,76 @@ describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
       expect(calls.length).toBeLessThan(20);
       // The cause of the superlinear first open: search_content/search_trigram index page_id nowhere, so a statement
       // that finds rows by page_id scans the whole table. At most one such scan per table, however many pages move.
-      const fullScans: string[] = [];
-      for (const s of new Set(statements)) {
-        const plan = await real.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${s}`, Array.from({ length: (s.match(/\?/g) ?? []).length }, () => null));
-        if (plan.some((r) => /SCAN search_(content|trigram) VIRTUAL TABLE INDEX 0:$/.test(r.detail))) fullScans.push(s);
-      }
-      expect(fullScans.length).toBeLessThanOrEqual(2);
-      expect(statements.filter((s) => fullScans.includes(s)).length).toBeLessThanOrEqual(2);
+      const scans = await searchScans(real, statements);
+      expect(scans.length).toBe(2);
+      expect(statements.filter((s) => scans.includes(s)).length).toBe(2);
       const page = await opened.vault.pageByPath("f3/Page 3.md");
       expect(isStableId(page!.id)).toBe(true);
       expect((await opened.vault.search("w3end")).map((h) => h.id)).toEqual([page!.id]);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+describe("search rows on a reconcile that updates and removes pages", () => {
+  it("search finds exactly the pages and words now on disk", async () => {
+    await put("Projects/Thoth/Architecture.md", "# Architecture\n\nNow about quartzline only.\n");
+    await rm(join(root, "Inbox/Welcome.md"));
+    await vault.reconcile();
+    expect(await vault.search("quartzline")).toEqual([
+      { id: (await vault.pageByPath("Projects/Thoth/Architecture.md"))!.id, path: "Projects/Thoth/Architecture.md", title: "Architecture", snippet: "Architecture\n\n\nArchitecture\nNow about [quartzline] only." },
+    ]);
+    expect(await vault.search("Nowhere")).toEqual([]);
+    // Only the page that links to it, not the deleted page itself.
+    expect((await vault.search("Welcome")).map((h) => h.path)).toEqual(["บันทึก/การประชุม 🚀.md"]);
+    expect(await vault.search("diagram")).toEqual([]);
+    expect((await vault.search("สถาปัตยกรรม")).map((h) => h.path)).toEqual(["บันทึก/การประชุม 🚀.md"]);
+    expect((await vault.search("Overview")).map((h) => h.path)).toEqual(["Projects/Thoth/Overview.md"]);
+  });
+
+  it("1,000 changed and 100 removed pages cost one scan of each search table", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-changed-"));
+    const page = (i: number, word: string) => join(dir, `f${i % 10}`, `Page ${i}.md`);
+    for (let i = 0; i < 1100; i++) {
+      await mkdir(join(dir, `f${i % 10}`), { recursive: true });
+      await writeFile(page(i, ""), `# Page ${i}\n\nold${i}word\n`);
+    }
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let recording = false;
+    const statements: string[] = [];
+    const sql = new Proxy(real, {
+      get(t, key, receiver) {
+        const value = Reflect.get(t, key, receiver);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (recording) {
+            if (key === "batch") for (const [s] of args[0] as [string][]) statements.push(s);
+            else statements.push(String(args[0]));
+          }
+          return value.apply(t, args);
+        };
+      },
+    }) as SqlDriver;
+    const opened = await Vault.open({ fs, sql });
+    try {
+      for (let i = 0; i < 1000; i++) await writeFile(page(i, ""), `# Page ${i}\n\nnew${i}word, longer now\n`);
+      for (let i = 1000; i < 1100; i++) await rm(page(i, ""));
+      recording = true;
+      const report = await opened.vault.reconcile();
+      recording = false;
+      expect([report.updated.length, report.removed.length]).toEqual([1000, 100]);
+      const scans = await searchScans(real, statements);
+      expect(scans.length).toBe(2);
+      expect(statements.filter((s) => scans.includes(s)).length).toBe(2);
+      expect((await opened.vault.search("new7word")).map((h) => h.path)).toEqual(["f7/Page 7.md"]);
+      expect(await opened.vault.search("old7word")).toEqual([]);
+      expect(await opened.vault.search("old1050word")).toEqual([]);
+      expect(Number((await real.get<{ n: number }>("SELECT count(*) AS n FROM search_content"))!.n)).toBe(1000);
+      expect(Number((await real.get<{ n: number }>("SELECT count(*) AS n FROM search_trigram"))!.n)).toBe(1000);
     } finally {
       await opened.vault.close();
       await rm(dir, { recursive: true, force: true });
