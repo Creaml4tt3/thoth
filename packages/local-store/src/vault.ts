@@ -291,6 +291,15 @@ export class Vault {
           })
         : vault.reconcile(),
     );
+    if (first) {
+      // The first open read every page before one transaction wrote them all (a minute at 50,000 pages), and no watcher
+      // runs until the window shows the space: files added, deleted or edited meanwhile are settled now, by size and mtime.
+      const after = await whileBusy(() => vault.reconcile());
+      report.added.push(...after.added);
+      report.updated.push(...after.updated);
+      report.removed.push(...after.removed);
+      report.warnings = after.warnings;
+    }
     report.recoveredJournalEntries = recovered;
     for (const path of invalid) report.warnings.push({ path, code: "invalid_journal_entry", message: "Journal file ignored: it is malformed or names a path outside Thoth's temp directory" });
     return { vault, report };

@@ -4,7 +4,8 @@
  * page say why they wait. Then the normal tree comes, with frontmatter titles, and the page opened in the view is
  * editable, read fresh from disk (Review Focus 3: it was changed by another app while the view showed).
  *
- * Indexing is held, not slowed by a timer: the bridge holds the first index write of the pages (`holdNext`, a
+ * Pages added and deleted while it is held are in the index when it is ready (the first open settles them before it
+ * resolves). Indexing is held, not slowed by a timer: the bridge holds the first index write of the pages (`holdNext`, a
  * `sql.batch` with `INSERT INTO pages`), which comes after the scan and the reads, until the test releases it.
  */
 import { expect, test } from "@playwright/test";
@@ -80,6 +81,9 @@ test("a first open shows the pages read only until the index is ready", async ({
   await writeFile(file, (await readFile(file, "utf8")).replace("Original text.", "Changed elsewhere."));
   const later = new Date(Date.now() + 5000);
   await utimes(file, later, later);
+  // And a page comes and one goes, after the first open read them all: the index has both when it is ready.
+  await writeFile(join(vault, "Came meanwhile.md"), "# Came meanwhile\n");
+  await rm(join(vault, "Folder 0", "Page 0.md"));
 
   held.release();
 
@@ -89,4 +93,8 @@ test("a first open shows the pages read only until the index is ready", async ({
   await expect(bar).toHaveCount(0);
   await expect(box).toContainText("Changed elsewhere.");
   await expect(box).toHaveAttribute("contenteditable", "true");
+  await expect(reading.getByRole("treeitem", { name: "Came meanwhile" })).toBeVisible();
+  await reading.getByRole("treeitem", { name: "Folder 0" }).click();
+  await expect(reading.getByRole("treeitem", { name: "Page 1", exact: true })).toBeVisible();
+  await expect(reading.getByRole("treeitem", { name: "Page 0", exact: true })).toHaveCount(0);
 });

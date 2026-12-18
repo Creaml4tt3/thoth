@@ -495,6 +495,35 @@ describe("Vault first open", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it("files added, deleted or edited after the first open read them are in the index when it resolves", async () => {
+    const dir = await fresh();
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const { unlinkSync, utimesSync, writeFileSync } = await import("node:fs");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    let changed = false;
+    // Every page is read and parsed when progress reaches the total; the index is written after it.
+    const onProgress = (done: number, total: number) => {
+      if (changed || done < total) return;
+      changed = true;
+      writeFileSync(join(dir, "New.md"), "# New\n");
+      unlinkSync(join(dir, "C.md"));
+      writeFileSync(join(dir, "A.md"), "# A\n\nedited elsewhere\n");
+      const later = new Date(Date.now() + 5000);
+      utimesSync(join(dir, "A.md"), later, later);
+    };
+    const r = await Vault.open({ fs, sql: new NodeSqlDriver(join(dir, ".thoth", "index.sqlite")), onProgress });
+    try {
+      expect(changed).toBe(true);
+      expect((await r.vault.listPages()).map((p) => p.path)).toEqual(["A.md", "B.md", "New.md"]);
+      expect((await r.vault.search("edited")).map((h) => h.path)).toEqual(["A.md"]);
+    } finally {
+      await r.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("the first open still recovers the journal before the scan", async () => {
     const dir = await fresh();
     const id = newStableId();
