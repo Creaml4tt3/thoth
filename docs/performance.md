@@ -68,6 +68,7 @@ rows in one run, read-ahead, write-ahead log emptied after a big reconcile), App
 | baseline (0.18.0), valid `thoth_id`s | 491,693 ms | 494,062 ms | 318 ms | 33 ms (the ready Shell, see above) | 5,353 ms |
 | 0.19.0 (median of 3) | 874 ms | 46,187 ms | 176 ms | 33 ms (`scroll_during_indexing` true) | 5,672 ms |
 | 0.19.0 after task 10 (median of 3) | 896 ms | 11,634 ms | 130 ms | 50 ms (`scroll_during_indexing` true) | 1,042 ms |
+| 0.19.0 after the final-review fixes (median of 3) | 876 ms | 14,634 ms | 125 ms | 33 ms | 1,032 ms |
 
 0.19.0 runs: visible 872 / 874 / 909 ms; ready 48,970 / 46,187 / 37,612 ms; search 166 / 218 / 176 ms; later open
 5,753 / 5,672 / 4,223 ms. Page-id matching no longer rescans the search index per page (task 5): the 10k first open
@@ -77,6 +78,11 @@ After task 10: visible 896 / 873 / 901 ms; ready 11,634 / 13,630 / 11,620 ms; se
 50 / 33 / 117 ms; later open 1,048 / 1,030 / 1,042 ms. The 117 ms frame was in the third run, with `fseventsd` at 120%. A
 fourth run on an idle machine (nothing over 15% before it), commit 582febff: scroll 50 ms, ready 11,739 ms, later
 open 1,026 ms; the 117 ms frame did not repeat.
+
+After the final-review fixes (07bfd777): visible 876 / 866 / 896 ms; ready 14,752 / 14,634 / 13,785 ms; search 152 /
+124 / 125 ms; scroll 33 ms each; later open 1,048 / 1,026 / 1,032 ms. The first run had a review running beside it. A
+first open now ends with one ordinary reconcile, so files changed while it indexed are in the index: about 3 s at 10k,
+more than a later open's 1 s, not profiled yet (backlog). It was not measured at 50k.
 
 ## 50,000 pages
 
@@ -103,11 +109,11 @@ an index builds. 0.19.0 is measured against these rows.
 | target | result | met? |
 | --- | --- | --- |
 | 10k: pages visible within 3 s | 0.87 s | yes |
-| 10k: index ready within 15 s | 11.6 s (11.6 to 13.6 s) after task 10; 46 s before | yes |
+| 10k: index ready within 15 s | 14.6 s (13.8 to 14.8 s) after the final-review fixes; 11.6 s after task 10; 46 s before | yes, barely |
 | 50k: pages visible within 8 s | 1.6 s | yes |
 | 50k: index ready finishes | 68 s after task 10; 348 s (about 5.8 min) before | yes |
 | Tree scrolling during indexing: no frame over 50 ms | 50 ms median at 10k (one run of three 117 ms, `fseventsd` busy), 33 ms at 50k; 100 closed folders only, large open lists not measured | borderline |
-| Search median within 100 ms at 10k | 130 ms (176 ms before task 10) | no |
+| Search median within 100 ms at 10k | 125 ms after the final-review fixes; 130 ms after task 10; 176 ms before | no |
 | Search median within 150 ms at 50k | 154 ms (306 ms before task 10) | no |
 
 Missed targets go to `docs/backlog.md`.

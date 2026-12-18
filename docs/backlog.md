@@ -135,6 +135,12 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
   (`docs/performance.md`). Then decide whether the tree needs windowing (0.19.0 skips off-screen rows with
   `content-visibility` only).
 - Tabs restored from the last session do not open while the Getting-ready view shows (S).
+- The reconcile that ends a first open (files changed while it indexed) costs about 3 s at 10k, more than a later
+  open (S): profile it, and measure it at 50k. Option: buffer watcher events during the first open instead.
+- A second window waiting out another window's first open re-walks the whole folder on each retry and has no cancel if
+  that window hangs (S).
+- A connected app's request to a window still in Getting ready is lost and times out after 15 s (S): the host routes it
+  before the window listens. Let the router see readiness, hold the request, or answer "retry".
 - Checks in a real window that no person has done yet (S), listed in the ADRs and implementation-plan.md.
 - Inline suggestions as you type (bring your own key) (M): researched, no decision.
 - Quit: a window whose opening was already under way after the Quit's last look at the windows can be missed and outlive it (S) (`apps/desktop/src-tauri/src/lib.rs`, `QuitDone` and `refuse_while_quitting`).
