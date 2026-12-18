@@ -6,13 +6,13 @@
  * page 1 to 10 tasks, a third of them dated around today, and times the Tasks view: opening it, and a tick.
  */
 import { expect, test } from "@playwright/test";
-import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
-import { pickSpace } from "./pick-space.ts";
+import { pickSpace, START } from "./pick-space.ts";
 
 test.skip(!process.env.SPACE_BENCH, "set SPACE_BENCH=1 to measure a large Private Space");
 
@@ -62,7 +62,15 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 800 });
   };
   try {
-    for (let i = 0; i < PAGES; i++) await put(root, `F${i % 100}/Page ${i}.md`, note(i, 3) + tasks(i));
+    // Realistic pages: 90% carry a thoth_id in frontmatter, every 20th shows a 2 KB image. Written 500 at a time.
+    const png = Buffer.concat([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"), Buffer.alloc(2048 - 70)]);
+    const write = async (i: number) => {
+      const image = i % 20 === 0;
+      const id = i % 10 === 9 ? "" : `---\nthoth_id: ${randomUUID()}\n---\n`;
+      await put(root, `F${i % 100}/Page ${i}.md`, id + note(i, 3) + (image ? `\n![](img-${i}.png)\n` : "") + tasks(i));
+      if (image) await put(root, `F${i % 100}/img-${i}.png`, png);
+    };
+    for (let i = 0; i < PAGES; i += 500) await Promise.all(Array.from({ length: Math.min(500, PAGES - i) }, (_, k) => write(i + k)));
     await put(root, "Long.md", note(-1, 300));
 
     // 1. The first open: from the click to the tree, and to the index ready (search finds a word in the last page).
@@ -70,8 +78,36 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
     await page.goto(bridge!.url);
     let t0 = Date.now();
     await pickSpace(page);
-    await expect(page.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible({ timeout: 600_000 });
-    log("first_open_tree", Date.now() - t0);
+    // The first real row (the getting-ready view's rows use the same role), not just the empty tree.
+    const tree = page.getByRole("tree", { name: "Pages in this Private Space" });
+    await expect(tree.getByRole("treeitem").first()).toBeVisible({ timeout: 600_000 });
+    const visible = Date.now() - t0;
+    log("first_open_visible", visible);
+    log("first_open_tree", visible);
+    // Smoothness while indexing: scroll the tree 5 s with the wheel; the longest frame (rAF delta) is what a user feels.
+    const frames = page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const begin = performance.now();
+          let last = begin;
+          let max = 0;
+          const tick = (now: number) => {
+            max = Math.max(max, now - last);
+            last = now;
+            if (now - begin < 5_000) requestAnimationFrame(tick);
+            else resolve(max);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    const box = (await tree.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height, 400) / 2);
+    for (const end = Date.now() + 5_000; Date.now() < end; ) {
+      await page.mouse.wheel(0, 300);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const scrollMax = await frames;
+    log("scroll_max_frame", scrollMax);
     const lastWord = `river${(PAGES - 1) % 97}`;
     const search = async (words: string, expectOption = true) => {
       await page.keyboard.press("ControlOrMeta+k");
@@ -101,7 +137,6 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
       return ms;
     };
     // The index is ready once a word only the newest pages hold is found.
-    t0 = Date.now();
     for (;;) {
       await page.keyboard.press("ControlOrMeta+k");
       const palette = page.getByRole("dialog", { name: "Search" });
@@ -112,9 +147,11 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
       if (found) break;
       if (Date.now() - t0 > 1_800_000) throw new Error("the index never finished");
     }
-    log("first_open_index_ready", Date.now() - t0);
-    // Compared with first_open_index_ready of a run without BENCH_TASKS (budget: at most 10 % more).
-    if (TASKS) log("rebuild-with-tasks", Date.now() - t0);
+    const ready = Date.now() - t0; // the same t0 as first_open_visible: the click to the index ready
+    log("first_open_ready", ready);
+    log("first_open_index_ready", ready);
+    // Compared with first_open_ready of a run without BENCH_TASKS (budget: at most 10 % more).
+    if (TASKS) log("rebuild-with-tasks", ready);
 
     if (TASKS) {
       // The Tasks view: from the click on the sidebar's switch to its first row (budget: under 150 ms).
@@ -158,7 +195,8 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
     // 2. Search: five queries, each timed from the input to the first result drawn.
     const searches: number[] = [];
     for (const words of ["harbour7", lastWord, "Section 3", "topic12", "Page 4242"]) searches.push(await search(words));
-    log("search_median", median(searches));
+    const searchMedian = median(searches);
+    log("search_median", searchMedian);
     log("search_max", Math.max(...searches));
 
     // 3. Opening pages from the palette: to the editor showing the page's heading.
@@ -223,9 +261,19 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
     await second.setViewportSize({ width: 1200, height: 800 });
     t0 = Date.now();
     await second.goto(bridge.url);
-    await pickSpace(second);
-    await expect(second.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible({ timeout: 600_000 });
-    log("later_open", Date.now() - t0);
+    // Not pickSpace: its 20 s wait for the first screen is too short once 50,000 pages are scanned. A host that lists recent spaces shows "Where to next?".
+    const again = second.getByRole("button", { name: START });
+    const rows = second.getByRole("tree", { name: "Pages in this Private Space" }).getByRole("treeitem").first();
+    await expect(again.or(rows)).toBeVisible({ timeout: 600_000 });
+    if (await again.isVisible()) await again.click();
+    await expect(second.getByRole("tree", { name: "Pages in this Private Space" }).getByRole("treeitem").first()).toBeVisible({ timeout: 600_000 });
+    const laterOpen = Date.now() - t0;
+    log("later_open", laterOpen);
+    if (process.env.BENCH_OUT)
+      await appendFile(
+        process.env.BENCH_OUT,
+        JSON.stringify({ pages: PAGES, date: new Date().toISOString(), host: basename(binary), first_open_visible: visible, first_open_ready: ready, search_median: searchMedian, scroll_max_frame: scrollMax, later_open: laterOpen }) + "\n",
+      );
   } finally {
     await bridge?.close();
     await rm(scratch, { recursive: true, force: true });
