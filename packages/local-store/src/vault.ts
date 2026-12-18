@@ -652,14 +652,25 @@ export class Vault {
 
     // Removed and re-parsed pages lose their search rows first, by rowid, found in one scan of each table (`searchRows`).
     const replaced = [...[...known.values()].map((row) => row.id), ...parsed.flatMap((p) => (p.prevId === undefined ? [] : [p.prevId]))];
+    // A link resolves differently only if a file, folder or alias it can match came or went: their keys (`linkKeys`).
+    const changedKeys = new Set<string>();
+    const touch = (path: string) => {
+      for (let p = path; p !== ""; p = dirname(p)) for (const key of linkKeys(p)) changedKeys.add(key);
+    };
+    if (replaced.length > 0)
+      for (const { alias } of await this.sql.all<{ alias: string }>("SELECT alias FROM page_aliases WHERE page_id IN (SELECT value FROM json_each(?))", [JSON.stringify(replaced)]))
+        for (const key of linkKeys(alias)) changedKeys.add(key);
     for (const { table, rowid } of await this.searchRows(replaced)) await writes.run(`DELETE FROM ${table} WHERE rowid = ?`, [rowid]);
     for (const [path, row] of known) {
+      touch(path);
       await this.deletePageRows(row.id, writes);
       await writes.run("DELETE FROM index_warnings WHERE path = ?", [path]);
       report.removed.push(path);
       structureChanged = true;
     }
     for (const p of parsed) {
+      if (p.prevId === undefined) touch(p.path);
+      for (const alias of p.doc.aliases) for (const key of linkKeys(alias)) changedKeys.add(key);
       await this.upsertPage(p, writes);
       (p.prevId === undefined ? report.added : report.updated).push(p.path);
     }
@@ -696,18 +707,22 @@ export class Vault {
           continue;
         }
         await writes.run("INSERT OR REPLACE INTO attachments (path, hash, size, mtime_ms, mime_type) VALUES (?, ?, ?, ?, ?)", [path, hash, stat.size, stat.mtimeMs, mimeTypeFor(path)]);
-        if (!prev) structureChanged = true;
+        if (!prev) {
+          structureChanged = true;
+          touch(path);
+        }
       }
     }
     for (const path of knownAttachments.keys()) {
+      touch(path);
       await writes.run("DELETE FROM attachments WHERE path = ?", [path]);
       structureChanged = true;
     }
     await writes.flush();
 
     if (structureChanged || options.full) await this.settleClaims();
-    // Link targets depend on the whole file set, so re-resolve when it changes.
-    if (structureChanged || options.full) await this.resolveAllReferences();
+    // Link targets depend on the whole file set, so re-resolve when it changes: the links the change can affect.
+    if (structureChanged || options.full) await this.resolveAllReferences(options.full ? undefined : { keys: changedKeys, pages: new Set(parsed.map((p) => p.path)) });
     await this.flagDuplicateIds(report);
     return report;
   }
@@ -865,28 +880,44 @@ export class Vault {
     };
   }
 
-  private async resolveAllReferences(): Promise<void> {
+  /**
+   * Resolves every link, or with `changed` only those it can affect: the links of the re-parsed `pages`, and those whose
+   * target shares a key with a file, folder or alias that came or went (`targetKeys`). No other link resolves differently,
+   * so a change to the resolution rules needs an `INDEX_SCHEMA_VERSION` bump: stored links are no longer all re-resolved.
+   */
+  private async resolveAllReferences(changed?: { keys: ReadonlySet<string>; pages: ReadonlySet<string> }): Promise<void> {
     const writes = this.writes();
     const pages = await this.sql.all<{ id: string; path: string }>("SELECT id, path FROM pages");
-    const attachments = await this.sql.all<{ path: string }>("SELECT path FROM attachments");
-    const aliasRows = await this.sql.all<{ page_id: string; alias: string }>("SELECT page_id, alias FROM page_aliases");
     const pathById = new Map(pages.map((p) => [p.id, p.path]));
-    const aliases = new Map<string, string[]>();
-    for (const row of aliasRows) {
-      const path = pathById.get(row.page_id);
-      if (path) aliases.set(path, [...(aliases.get(path) ?? []), row.alias]);
-    }
-    const resolver = new LinkResolver(
-      [...pages.map((p) => p.path), ...attachments.map((a) => a.path)],
-      pages.map((p) => ({ path: p.path, aliases: aliases.get(p.path) ?? [] })),
-    );
-    const refs = await this.sql.all<{ source_page_id: string; ord: number; syntax: string; target: string; external: number; resolution: string; target_path: string | null }>(
-      "SELECT source_page_id, ord, syntax, target, external, resolution, target_path FROM refs",
-    );
-    for (const ref of refs) {
+    // An external link and a same-page one (`[[#heading]]`) resolve without the file set.
+    const local = (ref: { external: number; target: string }) => ref.external === 0 && ref.target !== "";
+    const refs = (
+      await this.sql.all<{ source_page_id: string; ord: number; syntax: string; target: string; external: number; resolution: string; target_path: string | null }>(
+        "SELECT source_page_id, ord, syntax, target, external, resolution, target_path FROM refs",
+      )
+    ).flatMap((ref) => {
       const from = pathById.get(ref.source_page_id);
-      if (!from) continue;
-      const result = resolver.resolve(from, {
+      if (!from) return [];
+      if (changed && !changed.pages.has(from) && !(local(ref) && (targetKeys(ref.target)?.some((key) => changed.keys.has(key)) ?? true))) return [];
+      return [{ ...ref, from }];
+    });
+    if (refs.length === 0) return;
+    // The resolver needs only the files and aliases that share a key with these links (no other can match them), and
+    // every folder; with a link that can match any, or every link to resolve, all of them.
+    const linked = refs.filter(local).map((ref) => targetKeys(ref.target));
+    const keys = changed && !linked.includes(undefined) ? new Set(linked.flatMap((of) => of ?? [])) : undefined;
+    const wanted = (path: string) => !keys || linkKeys(path).some((key) => keys.has(key));
+    const files = [...pages.map((p) => p.path), ...(await this.sql.all<{ path: string }>("SELECT path FROM attachments")).map((a) => a.path)];
+    const folders = new Set<string>();
+    for (const path of files) for (let d = dirname(path); d !== "" && !folders.has(d); d = dirname(d)) folders.add(d);
+    const aliases = new Map<string, string[]>();
+    for (const row of await this.sql.all<{ page_id: string; alias: string }>("SELECT page_id, alias FROM page_aliases")) {
+      const path = pathById.get(row.page_id);
+      if (path && wanted(row.alias)) aliases.set(path, [...(aliases.get(path) ?? []), row.alias]);
+    }
+    const resolver = new LinkResolver(files.filter(wanted), [...aliases].map(([path, of]) => ({ path, aliases: of })), [...folders]);
+    for (const ref of refs) {
+      const result = resolver.resolve(ref.from, {
         syntax: ref.syntax as "wikilink",
         target: ref.target,
         external: ref.external === 1,
@@ -1689,6 +1720,27 @@ export class Vault {
     await this.writePage(current.path, updateFrontmatter(current.source, { thoth_id: id }), { expectedHash: current.hash });
     return id;
   }
+}
+
+/**
+ * The keys a file, folder or alias is found by in link resolution (`LinkResolver`): its last segment's, with and without
+ * its extension. Every way a link matches one (whole or relative path, basename, path suffix, alias, folder) needs the
+ * link's last segment to match it, and a key is per segment: no case mapping's context crosses "/". A new way to match
+ * in `LinkResolver` must keep this true, or `resolveAllReferences` misses links it changes.
+ */
+function linkKeys(path: string): string[] {
+  const base = basename(path);
+  return [collisionKey(base), collisionKey(stripExtension(base))];
+}
+
+/** The keys a link target shares with any file, folder or alias it can match (`linkKeys`); undefined: it can match any. */
+function targetKeys(target: string): string[] | undefined {
+  const name = basename(target.replace(/\/+$/, ""));
+  // `.` and `..` name a folder of the linking page.
+  if (name === "" || name === "." || name === "..") return undefined;
+  const key = collisionKey(name);
+  // `[[Note]]` also looks for `Note.md`, by whole key or path suffix; a key is not per character (final sigma).
+  return [key, `${key}.md`, collisionKey(`${name}.md`)];
 }
 
 /**

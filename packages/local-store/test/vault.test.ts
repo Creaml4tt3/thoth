@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isStableId, newStableId, provisionalPageId, sha256Hex } from "@thoth/domain";
-import { NotEditableError } from "@thoth/content";
+import { LinkResolver, NotEditableError } from "@thoth/content";
 import { ConflictError, entryNameProblem, JOURNAL_DIR, journalTempPath, safePageName, TEMP_DIR, Vault, type SqlDriver } from "../src/index.ts";
 import { NodeSqlDriver, NodeVaultFs, openNodeVault } from "../src/node/index.ts";
 
@@ -756,6 +756,112 @@ describe("search rows on a reconcile that updates and removes pages", () => {
       expect(await opened.vault.search("old1050word")).toEqual([]);
       expect(Number((await real.get<{ n: number }>("SELECT count(*) AS n FROM search_content"))!.n)).toBe(1000);
       expect(Number((await real.get<{ n: number }>("SELECT count(*) AS n FROM search_trigram"))!.n)).toBe(1000);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+describe("links after an add or remove", () => {
+  it("adding one page re-resolves only refs whose target names it", async () => {
+    const resolve = vi.spyOn(LinkResolver.prototype, "resolve");
+    try {
+      await put("Inbox/Nowhere.md", "# Nowhere\n\nBack to [[Welcome]].\n");
+      await vault.reconcile();
+      // The new page's own link, and the link that named it while it did not exist; no other link is looked at again.
+      expect(resolve.mock.calls.map(([from, ref]) => [from, ref.target]).sort()).toEqual([
+        ["Inbox/Nowhere.md", "Welcome"],
+        ["Projects/Thoth/Architecture.md", "Nowhere"],
+      ]);
+    } finally {
+      resolve.mockRestore();
+    }
+    expect(await vault.unresolvedLinks()).toEqual([]);
+    expect((await vault.backlinks("Inbox/Nowhere.md")).map((b) => b.sourcePath)).toEqual(["Projects/Thoth/Architecture.md"]);
+  });
+
+  it("random adds, removes, renames and alias changes leave every link as a full re-resolve would", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-links-"));
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const sql = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    const opened = await Vault.open({ fs, sql });
+    const full = opened.vault as unknown as { resolveAllReferences(): Promise<void> };
+    // Seeded, so a failure replays: mulberry32.
+    let seed = 0x5eed;
+    const random = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+    const folders = ["", "a", "a/b", "c", "Ab", "b"];
+    const names = ["Alpha", "alpha", "Note", "ΑΣ", "ασ", "Beta.md", "x", "Café", "Home", "a", "b"];
+    const aliases = ["Home", "home", "Note", "ΑΣ", "a/Alpha", "Zed", "x"];
+    const links = [
+      "[[Alpha]]", "[[alpha.md]]", "[[a/Alpha]]", "[[b/Note]]", "[[Note]]", "[[ΑΣ]]", "[[ας]]", "[[a/]]", "[[b/]]", "[[Ab/]]", "[[a/b/]]",
+      "[[../Note]]", "[[./x]]", "[[..]]", "[[../]]", "[[Home]]", "[[Zed]]", "[[img.png]]", "![[img.png]]", "[t](Note.md)", "[t](../a/Alpha.md)",
+      "[t](/c/x.md)", "[t](b/)", "[[#top]]", "[[Alpha#h]]", "[[Beta]]", "[[Beta.md]]", "[[x]]", "[[café]]", "[[/Note]]", "[[b]]", "[[a/b]]",
+    ];
+    const join2 = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
+    const pagePath = () => join2(pick(folders), `${pick(names)}${pick([".md", ".md", ".MD", ".markdown"])}`);
+    const page = () => {
+      const as = aliases.filter(() => random() < 0.15);
+      const body = Array.from({ length: Math.floor(random() * 5) }, () => pick(links)).join(" ");
+      return `${as.length ? `---\naliases: [${as.map((a) => JSON.stringify(a)).join(", ")}]\n---\n` : ""}# Page\n\n${body}\n`;
+    };
+    const write = async (path: string, body: string) => {
+      await mkdir(join(dir, path, ".."), { recursive: true });
+      await writeFile(join(dir, path), body);
+      // A later mtime each step: a rewrite of the same size within a millisecond still counts as changed.
+      await utimes(join(dir, path), clock, clock);
+    };
+    let clock = Date.now() / 1000;
+    const snapshot = () => sql.all("SELECT source_page_id, ord, resolution, target_path FROM refs ORDER BY source_page_id, ord");
+    const log: string[] = [];
+    try {
+      for (let step = 0; step < 400; step++) {
+        clock += 2;
+        const pages = (await opened.vault.listPages()).map((p) => p.path);
+        const files = [...pages, ...(await opened.vault.listAttachments()).map((a) => a.path)];
+        const r = random();
+        // About 3 to 10 pages: few enough that links keep turning resolved, ambiguous and unresolved.
+        if (r < 0.35 || pages.length < 3) {
+          const path = pagePath();
+          log.push(`write ${path}`);
+          await write(path, page());
+        } else if (r < 0.6 || pages.length > 10) {
+          const path = pick(pages);
+          log.push(`remove ${path}`);
+          await rm(join(dir, path));
+        } else if (r < 0.75) {
+          const from = pick(pages);
+          const to = pagePath();
+          log.push(`rename ${from} ${to}`);
+          await mkdir(join(dir, to, ".."), { recursive: true });
+          await rename(join(dir, from), join(dir, to));
+          await utimes(join(dir, to), clock, clock);
+        } else if (r < 0.85) {
+          const path = join2(pick(folders), pick(["img.png", "Note.png", "x"]));
+          log.push(`attach ${path}`);
+          await write(path, "png");
+        } else if (r < 0.9) {
+          const path = pick(files);
+          log.push(`remove ${path}`);
+          await rm(join(dir, path));
+        } else {
+          const path = pick(pages);
+          log.push(`rewrite ${path}`);
+          await write(path, page());
+        }
+        await opened.vault.reconcile();
+        const incremental = await snapshot();
+        await full.resolveAllReferences();
+        expect(incremental, log.join("\n")).toEqual(await snapshot());
+      }
+      expect((await snapshot()).length).toBeGreaterThan(10);
     } finally {
       await opened.vault.close();
       await rm(dir, { recursive: true, force: true });
