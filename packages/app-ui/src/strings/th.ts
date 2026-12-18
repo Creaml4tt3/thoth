@@ -1315,4 +1315,8 @@ export const th: Strings = {
     use: (name) => `ใช้ ${name}`, // REVIEW
     keys: "↑ ↓ เลือกแม่แบบ · Enter ใช้ · Esc ปิด", // REVIEW
   },
+  gettingReady: {
+    progress: (pages, percent) => `กำลังเตรียมหน้าของคุณ ${pages.toLocaleString()} หน้า… ${percent}%`, // REVIEW
+    busy: "Thoth กำลังเตรียมหน้าของคุณ อีกสักครู่จะใช้ได้", // REVIEW
+  },
 };

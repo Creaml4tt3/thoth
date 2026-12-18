@@ -1,0 +1,9 @@
+/* The Getting ready view (GettingReady.tsx): the sidebar's tree, read only, under a bar that says how far the index is.
+   The bar's fill is set as it goes and never animates (no transition), so Reduce motion has nothing to turn off. */
+.getting-ready-status { display: flex; flex-direction: column; gap: var(--thoth-space-2); padding: 0 var(--thoth-space-2) var(--thoth-space-2); color: var(--thoth-ink-secondary); }
+.getting-ready-status p { margin: 0; }
+.getting-ready-bar { height: 4px; border-radius: var(--thoth-radius-sm); background: var(--thoth-bg-hover); overflow: hidden; }
+.getting-ready-bar > span { display: block; height: 100%; background: var(--thoth-moon); }
+@media (forced-colors: active) { .getting-ready-bar { border: 1px solid CanvasText; } .getting-ready-bar > span { background: Highlight; } }
+.getting-ready-tree { flex: 1; min-height: 0; overflow: auto; }
+.getting-ready .main .page-scroll { flex: 1; min-height: 0; }

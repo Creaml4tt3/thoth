@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Vault } from "@thoth/local-store";
+import { decodeText } from "@thoth/content";
 import type { Platform, VaultConnection } from "@thoth/platform";
 import { STRINGS, StringsContext } from "@thoth/app-ui/strings/index.ts";
 import { DESKTOP_STRINGS, DesktopStringsContext, LangPreferenceContext, langPreference, resolveLang, setLangPreference, systemLanguages, type LangPreference } from "../strings/index.ts";
 import { Onboarding } from "../features/onboarding/Onboarding.tsx";
+import { GettingReady } from "../features/shell/GettingReady.tsx";
 import type { WorkspaceChoice } from "../features/onboarding/WhereNext.tsx";
 import { openImportSource } from "../features/import/open-source.ts";
 import { STARTER_SERVER } from "@thoth/app-ui/workspace/starter.ts";
@@ -33,6 +35,12 @@ export const DEFAULT_OPTIONS: AppOptions = {
   backupDelayMs: 120_000,
   backupIntervalMs: 3_600_000,
 };
+
+/**
+ * A first open shows the Getting ready view only from this many pages: a smaller space indexes in a second or two, and
+ * the view would only flash by.
+ */
+const GETTING_READY_MIN = 1000;
 
 interface Host {
   connection: VaultConnection;
@@ -87,17 +95,29 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
   /** The Private Space this window just left (ADR-0029, amendment of 2026-10-28): the picker lists it first. */
   const [left, setLeft] = useState<string | null>(null);
   const hostRef = useRef<Host | null>(null);
+  /** A first open (the index has no pages): what the scan found, and how far the index is. Read only until it resolves. */
+  const [preparing, setPreparing] = useState<{ root: string; connection: VaultConnection; paths: readonly string[]; done: number; total: number } | null>(null);
+  /** The page read in that view: the Shell opens it, fresh from disk, once the space is ready. */
+  const [reading, setReading] = useState<string | null>(null);
   const merged: AppOptions = { ...DEFAULT_OPTIONS, ...options };
 
   const openRoot = useCallback(
     async (root: string) => {
       setBusy(true);
       setError(null);
+      setReading(null);
       let connection: VaultConnection | undefined;
       try {
         connection = await platform.openVault(root);
         // Another window has this folder open (ADR-0019): it ran recovery, and what is in `.thoth/tmp` is its work in flight.
-        const { vault } = await Vault.open({ fs: connection.fs, sql: connection.sql, recover: connection.shared !== true });
+        const opening = connection;
+        const { vault } = await Vault.open({
+          fs: connection.fs,
+          sql: connection.sql,
+          recover: connection.shared !== true,
+          onScan: (paths) => paths.length >= GETTING_READY_MIN && setPreparing({ root, connection: opening, paths, done: 0, total: paths.length }),
+          onProgress: (done, total) => setPreparing((p) => p && { ...p, done, total }),
+        });
         const empty = (await vault.listPages()).length === 0;
         const next = { connection, vault, empty };
         hostRef.current = next;
@@ -107,6 +127,7 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
         await connection?.close().catch(() => undefined);
         setError(e instanceof Error ? e.message : String(e));
       } finally {
+        setPreparing(null);
         setBusy(false);
       }
     },
@@ -177,6 +198,17 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
     [],
   );
 
+  if (!host && preparing)
+    return (
+      <GettingReady
+        root={preparing.root}
+        paths={preparing.paths}
+        done={preparing.done}
+        total={preparing.total}
+        readFile={(path) => preparing.connection.fs.readFile(path).then((bytes) => decodeText(bytes).text)}
+        onOpen={setReading}
+      />
+    );
   if (!host)
     return (
       <Onboarding
@@ -203,7 +235,7 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
         switchVault={switchVault}
         windowId={launch.id}
         startTabs={host.connection.root === launch.root ? launchTabs : null}
-        startPage={host.connection.root === launch.root ? (launch.page ?? null) : null}
+        startPage={reading ?? (host.connection.root === launch.root ? (launch.page ?? null) : null)}
         startWorkspace={startWorkspace}
         onStarted={() => {
           setLaunchTabs(null);

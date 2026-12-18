@@ -1468,6 +1468,12 @@ export const en = {
     /** Under the list; the keys are shown, not read (the combobox says how it works). */
     keys: "↑ ↓ to move · Enter to use · Esc to close",
   },
+  /** The first open of a Private Space with no index yet (0.19.0): its pages, read only, until the index is ready. */
+  gettingReady: {
+    progress: (pages: number, percent: number) => `Getting your ${plural(pages, "page")} ready… ${percent}%`,
+    /** A toast for what waits until the index is ready (search, a new page). */
+    busy: "Thoth is getting your pages ready. This works in a moment.",
+  },
 };
 
 export type Strings = typeof en;
