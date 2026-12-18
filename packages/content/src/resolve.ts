@@ -24,6 +24,10 @@ export type Resolution =
  * A wikilink whose target ends in `/` names a folder (ADR-0049): `[[Projects/2026/]]`. It resolves to the folder's
  * path with a trailing `/`, by exact path, then relative to the linking file, then a unique path suffix. Folders are
  * the given ones plus every folder that holds a file.
+ *
+ * Every match must need the target's last segment to match the key of a file's, folder's or alias's last segment
+ * (local-store `linkKeys`/`targetKeys` re-resolve only those links); a change to these rules needs a local-store
+ * `INDEX_SCHEMA_VERSION` bump, or stored links keep their old resolution.
  */
 export class LinkResolver {
   private readonly exact = new Map<string, string>();

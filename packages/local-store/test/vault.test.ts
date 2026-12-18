@@ -799,11 +799,13 @@ describe("links after an add or remove", () => {
     const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
     const folders = ["", "a", "a/b", "c", "Ab", "b"];
     const names = ["Alpha", "alpha", "Note", "ΑΣ", "ασ", "Beta.md", "x", "Café", "Home", "a", "b"];
-    const aliases = ["Home", "home", "Note", "ΑΣ", "a/Alpha", "Zed", "x"];
+    // "Cafe\u0301" is NFD (Café spelt with a combining accent), as macOS and some editors write it.
+    const aliases = ["Home", "home", "Note", "ΑΣ", "a/Alpha", "Zed", "x", "Note.md", "Cafe\u0301"];
     const links = [
       "[[Alpha]]", "[[alpha.md]]", "[[a/Alpha]]", "[[b/Note]]", "[[Note]]", "[[ΑΣ]]", "[[ας]]", "[[a/]]", "[[b/]]", "[[Ab/]]", "[[a/b/]]",
       "[[../Note]]", "[[./x]]", "[[..]]", "[[../]]", "[[Home]]", "[[Zed]]", "[[img.png]]", "![[img.png]]", "[t](Note.md)", "[t](../a/Alpha.md)",
       "[t](/c/x.md)", "[t](b/)", "[[#top]]", "[[Alpha#h]]", "[[Beta]]", "[[Beta.md]]", "[[x]]", "[[café]]", "[[/Note]]", "[[b]]", "[[a/b]]",
+      "[[Cafe\u0301]]", "[t](Cafe\u0301.md)", "[[a/..]]", "[[.]]", "[[Note.md]]",
     ];
     const join2 = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
     const pagePath = () => join2(pick(folders), `${pick(names)}${pick([".md", ".md", ".MD", ".markdown"])}`);
@@ -822,7 +824,7 @@ describe("links after an add or remove", () => {
     const snapshot = () => sql.all("SELECT source_page_id, ord, resolution, target_path FROM refs ORDER BY source_page_id, ord");
     const log: string[] = [];
     try {
-      for (let step = 0; step < 400; step++) {
+      for (let step = 0; step < 500; step++) {
         clock += 2;
         const pages = (await opened.vault.listPages()).map((p) => p.path);
         const files = [...pages, ...(await opened.vault.listAttachments()).map((a) => a.path)];

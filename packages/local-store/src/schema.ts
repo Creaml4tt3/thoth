@@ -4,6 +4,7 @@
  * Everything here is a cache derived from vault files and durable `.thoth/`
  * JSON records; a version mismatch simply drops and rebuilds the index.
  */
+// Bump it too when link resolution (`LinkResolver`) changes: a reconcile re-resolves only the links a change can affect.
 export const INDEX_SCHEMA_VERSION = 6; // 6: the tasks table (tasks across pages); 5: the search body has an `asks` line
 
 export const INDEX_DDL = `
