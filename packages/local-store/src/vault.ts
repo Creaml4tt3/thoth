@@ -274,7 +274,7 @@ export class Vault {
         ? vault.exclusive(async () => {
             const scanned = await vault.scanNow();
             options.onScan?.(scanned.files.filter(isMarkdownPath));
-            return vault.reconcileNow({ onProgress: options.onProgress }, scanned);
+            return vault.reconcileNow(options.onProgress ? { onProgress: options.onProgress } : {}, scanned);
           })
         : vault.reconcile(),
     );
