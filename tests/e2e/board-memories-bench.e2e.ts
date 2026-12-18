@@ -64,6 +64,8 @@ async function run(page: Page, memories: boolean, live?: (vault: string, page: P
     await page.goto(bridge.url);
     await pickSpace(page);
     await expect(page.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible({ timeout: 300_000 });
+    // The Shell's sidebar, not the Getting ready view's tree (same name): the clock starts once the space is ready.
+    await expect(page.getByRole("complementary", { name: "Sidebar" })).toBeVisible({ timeout: 300_000 });
     const ms = await firstOverview(page, memories);
     await live?.(vault, page);
     return ms;

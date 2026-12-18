@@ -207,6 +207,7 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
         total={preparing.total}
         readFile={(path) => preparing.connection.fs.readFile(path).then((bytes) => decodeText(bytes).text)}
         onOpen={setReading}
+        openExternal={(url) => void platform.links?.open(url).catch(() => undefined)}
       />
     );
   if (!host)
@@ -235,7 +236,8 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
         switchVault={switchVault}
         windowId={launch.id}
         startTabs={host.connection.root === launch.root ? launchTabs : null}
-        startPage={reading ?? (host.connection.root === launch.root ? (launch.page ?? null) : null)}
+        startPage={host.connection.root === launch.root ? (launch.page ?? null) : null}
+        readPage={reading}
         startWorkspace={startWorkspace}
         onStarted={() => {
           setLaunchTabs(null);

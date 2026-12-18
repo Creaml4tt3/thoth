@@ -8,6 +8,11 @@ import { userEvent } from "@testing-library/user-event";
 import { STRINGS, StringsContext } from "@thoth/app-ui/strings/index.ts";
 import { dismissAllToasts } from "@thoth/app-ui/ui/toast.ts";
 import { GettingReady } from "../src/features/shell/GettingReady.tsx";
+import { initialTabs, serializeTabs } from "@thoth/app-ui/tabs/model.ts";
+import { tabsKey } from "../src/app/tabs-store.ts";
+import { openApp } from "./support/render.tsx";
+import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
+import { seed } from "./support/fixtures.ts";
 
 const PATHS = ["Zeta.md", "Notes/beta.md", "alpha.md", "Notes/Deep/gamma.md", "Archive/old.md", "Page 10.md", "Page 9.md"];
 const HINT = "Thoth is getting your pages ready. This works in a moment.";
@@ -16,7 +21,7 @@ function show(extra: { lang?: "en" | "th"; onOpen?: (path: string) => void } = {
   const readFile = vi.fn(async (path: string) => `# ${path}\n\nRead only text.\n\n![pic](pic.png)\n`);
   render(
     <StringsContext.Provider value={STRINGS[extra.lang ?? "en"]}>
-      <GettingReady root="/vault" paths={PATHS} done={3200} total={10_000} readFile={readFile} onOpen={extra.onOpen ?? (() => undefined)} />
+      <GettingReady root="/vault" paths={PATHS} done={3200} total={10_000} readFile={readFile} onOpen={extra.onOpen ?? (() => undefined)} openExternal={() => undefined} />
     </StringsContext.Provider>,
   );
   return { readFile, user: userEvent.setup() };
@@ -106,5 +111,48 @@ describe("Getting ready", () => {
     dismissAllToasts();
     await user.keyboard("{Control>}n{/Control}");
     await waitFor(() => expect(document.body.textContent).toContain(HINT));
+  });
+});
+
+describe("Getting ready in the app", () => {
+  const dirs = tempDirs();
+  afterEach(async () => {
+    localStorage.clear();
+    await dirs.cleanup();
+  });
+
+  it("keeps the window's saved tabs, and opens the page read in the view over them", { timeout: 60_000 }, async () => {
+    const root = await dirs.dir();
+    const files: Record<string, string> = { "Alpha.md": "# Alpha\n", "Beta.md": "# Beta\n", "Read me.md": "Read in the view.\n" };
+    for (let i = 0; i < 1000; i++) files[`Many/Page ${i}.md`] = `Page ${i}.\n`;
+    await seed(root, files);
+    localStorage.setItem(tabsKey(root), serializeTabs(initialTabs([{ kind: "page", path: "Alpha.md" }, { kind: "page", path: "Beta.md" }])));
+    // The index's first page rows wait for the test, so the view stays up.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const platform = createNodePlatform({ vault: root });
+    const openVault = platform.openVault.bind(platform);
+    platform.openVault = async (at) => {
+      const connection = await openVault(at);
+      const batch = connection.sql.batch!.bind(connection.sql);
+      connection.sql.batch = async (statements) => {
+        if (statements.some(([sql]) => sql.startsWith("INSERT INTO pages "))) await gate;
+        return batch(statements);
+      };
+      return connection;
+    };
+    const app = await openApp(root, {}, platform);
+
+    await screen.findByRole("progressbar", {}, { timeout: 20_000 });
+    await app.user.click(screen.getByRole("treeitem", { name: "Read me" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Page content" }).textContent).toContain("Read in the view."));
+    release();
+
+    // Opened as any page opens: next to the current tab (Alpha).
+    const tabNames = () => [...document.querySelectorAll<HTMLElement>(".tablist [role=tab]")].map((tab) => tab.textContent?.trim());
+    await waitFor(() => expect(tabNames()).toEqual(["Alpha", "Read me", "Beta"]), { timeout: 20_000 });
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(document.querySelector(".tablist [role=tab][aria-selected=true]")?.textContent?.trim()).toBe("Read me");
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(tabsKey(root))!).panes[0].tabs).toEqual([{ k: "page", path: "Alpha.md" }, { k: "page", path: "Read me.md" }, { k: "page", path: "Beta.md" }]));
   });
 });
