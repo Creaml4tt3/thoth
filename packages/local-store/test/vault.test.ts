@@ -524,6 +524,76 @@ describe("Vault first open", () => {
     }
   });
 
+  it("a second window waits out another window's first open, past the busy budget, and takes over when it goes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-first-"));
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    const index = join(dir, ".thoth", "index.sqlite");
+    await fs.mkdirp(".thoth");
+    await (await Vault.open({ fs, sql: new NodeSqlDriver(index) })).vault.close();
+    for (const n of ["A", "B", "C"]) await writeFile(join(dir, `${n}.md`), `# ${n}\n`);
+    // The other window's first open: the write lock held, no page committed yet, far longer than the busy budget (1.4 s).
+    const other = new NodeSqlDriver(index);
+    await other.exec("BEGIN IMMEDIATE");
+    const gone = new Promise((resolve) => setTimeout(resolve, 3000)).then(() => other.exec("ROLLBACK"));
+    let waits = 0;
+    const started = Date.now();
+    const r = await Vault.open({ fs, sql: new NodeSqlDriver(index, { busyTimeoutMs: 50 }), onWait: () => waits++ });
+    try {
+      await gone;
+      expect(Date.now() - started).toBeGreaterThanOrEqual(2900);
+      expect(waits).toBeGreaterThan(0);
+      expect((await r.vault.listPages()).map((p) => p.path)).toEqual(["A.md", "B.md", "C.md"]);
+    } finally {
+      await r.vault.close();
+      await other.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  it("a busy index that has pages still gives up after the busy budget", async () => {
+    const dir = await fresh();
+    const { Vault, IndexBusyError } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    const index = join(dir, ".thoth", "index.sqlite");
+    await fs.mkdirp(".thoth");
+    await (await Vault.open({ fs, sql: new NodeSqlDriver(index) })).vault.close();
+    const other = new NodeSqlDriver(index);
+    await other.exec("BEGIN IMMEDIATE");
+    let waits = 0;
+    try {
+      await expect(Vault.open({ fs, sql: new NodeSqlDriver(index, { busyTimeoutMs: 50 }), onWait: () => waits++ })).rejects.toBeInstanceOf(IndexBusyError);
+      expect(waits).toBe(0);
+    } finally {
+      await other.exec("ROLLBACK");
+      await other.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  it("progress counts against the scan's pages even when the index got them after the first-open check", async () => {
+    const dir = await fresh();
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    const index = join(dir, ".thoth", "index.sqlite");
+    await fs.mkdirp(".thoth");
+    await (await Vault.open({ fs, sql: new NodeSqlDriver(index) })).vault.close();
+    // Another window committed the pages just after this one counted none (it waited for that window's lock).
+    const real = new NodeSqlDriver(index);
+    const sql = Object.create(real) as typeof real;
+    sql.get = (async (q: string, params?: readonly never[]) => (q === "SELECT COUNT(*) AS n FROM pages" ? { n: 0 } : real.get(q, params))) as typeof real.get;
+    let scanned = -1;
+    const calls: [number, number][] = [];
+    const r = await Vault.open({ fs, sql, onScan: (p) => (scanned = p.length), onProgress: (d, t) => calls.push([d, t]) });
+    expect(scanned).toBe(3);
+    expect(calls.at(-1)).toEqual([3, 3]);
+    await r.vault.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
   it("the first open still recovers the journal before the scan", async () => {
     const dir = await fresh();
     const id = newStableId();

@@ -4,6 +4,9 @@
 .getting-ready-status p { margin: 0; }
 .getting-ready-bar { height: 4px; border-radius: var(--thoth-radius-sm); background: var(--thoth-bg-hover); overflow: hidden; }
 .getting-ready-bar > span { display: block; height: 100%; background: var(--thoth-moon); }
+.getting-ready-bar[data-indeterminate] > span { width: 30%; animation: getting-ready-run 1.4s ease-in-out infinite; }
+@keyframes getting-ready-run { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .getting-ready-bar[data-indeterminate] > span { animation: none; width: 100%; opacity: 0.4; } }
 @media (forced-colors: active) { .getting-ready-bar { border: 1px solid CanvasText; } .getting-ready-bar > span { background: Highlight; } }
 .getting-ready-tree { flex: 1; min-height: 0; overflow: auto; }
 .getting-ready .main .page-scroll { flex: 1; min-height: 0; }

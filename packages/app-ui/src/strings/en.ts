@@ -1471,6 +1471,8 @@ export const en = {
   /** The first open of a Private Space with no index yet (0.19.0): its pages, read only, until the index is ready. */
   gettingReady: {
     progress: (pages: number, percent: number) => `Getting your ${plural(pages, "page")} ready… ${percent}%`,
+    /** Before there is a count: another window of this Private Space is getting it ready first. */
+    waiting: "Getting your pages ready…",
     /** A toast for what waits until the index is ready (search, a new page). */
     busy: "Thoth is getting your pages ready. This works in a moment.",
   },

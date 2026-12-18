@@ -64,6 +64,18 @@ describe("Getting ready", () => {
     expect(bar.getAttribute("aria-labelledby")).toBe(screen.getByText("Getting your 10,000 pages ready… 32%").id);
   });
 
+  it("waiting for another window's first open: no count yet, so the bar runs without a value", () => {
+    render(
+      <StringsContext.Provider value={STRINGS.en}>
+        <GettingReady root="/vault" paths={[]} done={0} total={0} readFile={async () => ""} onOpen={() => undefined} openExternal={() => undefined} />
+      </StringsContext.Provider>,
+    );
+    const bar = screen.getByRole("progressbar");
+    expect(bar.hasAttribute("aria-valuenow")).toBe(false);
+    expect(bar.hasAttribute("aria-valuemax")).toBe(false);
+    expect(screen.getByText("Getting your pages ready…")).toBeTruthy();
+  });
+
   it("says it in Thai too, every Thai string marked for review", () => {
     show({ lang: "th" });
     expect(screen.getByRole("progressbar")).toBeTruthy();

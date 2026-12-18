@@ -122,6 +122,8 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
           recover: connection.shared !== true,
           onScan: (paths) => paths.length >= GETTING_READY_MIN && setPreparing({ root, connection: opening, paths, done: 0, total: paths.length }),
           onProgress: (done, total) => setPreparing((p) => p && { ...p, done, total }),
+          // Another window is getting this space ready first: the view, without pages or a count, until it is done.
+          onWait: () => setPreparing((p) => p ?? { root, connection: opening, paths: [], done: 0, total: 0 }),
           parse,
         });
         const empty = (await vault.listPages()).length === 0;

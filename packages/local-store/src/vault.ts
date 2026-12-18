@@ -46,14 +46,17 @@ const CONFIG_VERSION = 1;
  */
 const OPEN_BUSY_BACKOFF_MS = [250, 1000];
 
-/** Runs `step` again, after a pause, while it fails only because the index is busy; then `IndexBusyError`. */
-async function whileBusy<T>(step: () => Promise<T>): Promise<T> {
+/**
+ * Runs `step` again, after a pause, while it fails only because the index is busy; then `IndexBusyError`. While
+ * `endless` says so (another window's first open, which holds the index as long as it indexes), it never gives up.
+ */
+async function whileBusy<T>(step: () => Promise<T>, endless?: () => Promise<boolean>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await step();
     } catch (error) {
       if (!isIndexBusy(error)) throw error;
-      const pause = OPEN_BUSY_BACKOFF_MS[attempt];
+      const pause = endless && (await endless()) ? OPEN_BUSY_BACKOFF_MS.at(-1) : OPEN_BUSY_BACKOFF_MS[attempt];
       if (pause === undefined) throw new IndexBusyError({ cause: error });
       await new Promise((resolve) => setTimeout(resolve, pause));
     }
@@ -127,8 +130,17 @@ export interface VaultOptions {
   recover?: boolean;
   /** First open only (the index has no pages): every page path the scan found, before anything is read. */
   onScan?(pages: readonly string[]): void;
-  /** During that first reconcile: Markdown files read and parsed so far, of `total`. At most every 100 ms and at the end. */
+  /**
+   * During that first reconcile: Markdown files settled so far (read and parsed, or already indexed), of `total`, the
+   * page count `onScan` gave. At most every 100 ms and at the end.
+   */
   onProgress?(done: number, total: number): void;
+  /**
+   * Another window holds the index and it has no pages yet: that window's first open, which can take a minute. This
+   * open waits for it as long as it takes, then has its index (or indexes itself, if that window went). Called before
+   * each wait.
+   */
+  onWait?(): void;
   /** Where the reconcile hashes and parses the pages it reads: on this thread unless given (the desktop app's Web Workers). */
   parse?: ParsePool;
 }
@@ -271,8 +283,14 @@ export class Vault {
   static async open(options: VaultOptions): Promise<{ vault: Vault; report: ReconcileReport }> {
     const vault = new Vault(options);
     await vault.ensureLayout();
+    // A busy index with no pages committed is another window's first open: wait it out (it has the lock till it ends).
+    const firstElsewhere = async () => {
+      if ((await vault.sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM pages").catch(() => undefined))?.n !== 0) return false;
+      try { options.onWait?.(); } catch { /* ignored */ }
+      return true;
+    };
     // Another window may be writing the index right now (ADR-0019): wait for it a little, then say so.
-    await whileBusy(() => vault.ensureIndexSchema());
+    await whileBusy(() => vault.ensureIndexSchema(), firstElsewhere);
     const { recovered, invalid } = options.recover === false ? { recovered: 0, invalid: [] } : await vault.recoverJournal();
     // First open: the index has no pages yet. Scan once, tell the caller, then reconcile from that same scan.
     const first = (options.onScan || options.onProgress) && ((await vault.sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM pages"))?.n ?? 0) === 0;
@@ -290,11 +308,12 @@ export class Vault {
             return vault.reconcileNow(onProgress ? { onProgress } : {}, scanned);
           })
         : vault.reconcile(),
+      firstElsewhere,
     );
     if (first) {
       // The first open read every page before one transaction wrote them all (a minute at 50,000 pages), and no watcher
       // runs until the window shows the space: files added, deleted or edited meanwhile are settled now, by size and mtime.
-      const after = await whileBusy(() => vault.reconcile());
+      const after = await whileBusy(() => vault.reconcile(), firstElsewhere);
       report.added.push(...after.added);
       report.updated.push(...after.updated);
       report.removed.push(...after.removed);
@@ -615,6 +634,8 @@ export class Vault {
     // read is read alone, so its warning says why.
     const writes = this.writes();
     let lastProgress = Date.now();
+    // Progress counts against every page the scan found (what `onScan` showed): those already indexed are settled.
+    const settled = markdown.length - changed.length;
     // The host reads the next chunk while the pool parses this one: at most two chunks' bytes are held.
     const readChunk = (i: number) => (this.fs.readFiles && i < changed.length ? this.fs.readFiles(changed.slice(i, i + READ_MANY).map((c) => c.path)).catch(() => null) : Promise.resolve(null));
     let next = readChunk(0);
@@ -662,10 +683,10 @@ export class Vault {
       const done = Math.min(i + READ_MANY, changed.length);
       if (options.onProgress && done < changed.length && Date.now() - lastProgress >= 100) {
         lastProgress = Date.now();
-        options.onProgress(done, changed.length);
+        options.onProgress(settled + done, markdown.length);
       }
     }
-    options.onProgress?.(changed.length, changed.length);
+    options.onProgress?.(markdown.length, markdown.length);
 
     // Removed and re-parsed pages lose their search rows first, by rowid, found in one scan of each table (`searchRows`).
     const replaced = [...[...known.values()].map((row) => row.id), ...parsed.flatMap((p) => (p.prevId === undefined ? [] : [p.prevId]))];

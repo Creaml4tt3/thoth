@@ -154,10 +154,17 @@ export function GettingReady({ root, paths, done, total, readFile, onOpen, openE
       </div>
       <nav className="sidebar" aria-label={root.split(/[\\/]/).filter(Boolean).pop() ?? root}>
         <div className="getting-ready-status">
-          <p id="getting-ready-progress">{t.progress(total, percent)}</p>
-          <div className="getting-ready-bar" role="progressbar" aria-labelledby="getting-ready-progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
-            <span style={{ width: `${percent}%` }} />
-          </div>
+          <p id="getting-ready-progress">{total > 0 ? t.progress(total, percent) : t.waiting}</p>
+          {/* No count yet (another window indexes first): a bar with no value, which assistive tech reads as busy. */}
+          {total > 0 ? (
+            <div className="getting-ready-bar" role="progressbar" aria-labelledby="getting-ready-progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+              <span style={{ width: `${percent}%` }} />
+            </div>
+          ) : (
+            <div className="getting-ready-bar" role="progressbar" aria-labelledby="getting-ready-progress" data-indeterminate="">
+              <span />
+            </div>
+          )}
         </div>
         <div className="getting-ready-tree">
           {treeList}
