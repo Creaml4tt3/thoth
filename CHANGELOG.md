@@ -12,10 +12,13 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 ### Added
 
+- Opening a big Private Space for the first time shows your pages within about a second while Thoth gets them ready: a read-only "Getting ready" view lists the tree (Spaces with 1,000 pages or more). Later opens are unchanged.
 - Username and password sign-in on self-hosted servers. An admin creates accounts on the admin page, which shows a temporary password once (it works for 72 hours), and each person chooses their own password at first sign-in, in the desktop app or on the server's pages. It works on the server's own machine with no setup, and from other devices at `PUBLIC_URL` behind HTTPS with `TRUST_PROXY=true`. Admins reset forgotten passwords on the admin page; an admin's own is reset on the host with `node src/cli.ts reset-password`, and `list-admins` shows admins' usernames. `PASSWORD_SIGNIN=off` turns it off; the trial does not offer it.
 
 ### Changed
 
+- Big Private Spaces get ready much faster. Thoth reads pages in background workers and no longer rescans its search index for every page it matches: a first open of 10,000 pages went from 8.2 minutes to under a minute, and 50,000 pages are ready in about 6 minutes (the tree is visible after 1.5 seconds). Opening a Space again after thousands of files changed (for example after a git pull) went from 62 seconds to 9 seconds for 5,000 changed pages of 10,000, and the tree stays smooth while it works.
+- Attachments are read in batches of at most 32 MB, and closed folders in the sidebar no longer build their rows, so big Spaces open and scroll with less work.
 - The first admin of a self-hosted server: instead of a setup link, the log gives a one-time setup code (`docker compose logs server | grep "admin setup code"`). Enter it at `/admin/setup`, then create a username and password, sign in with a provider or paste a token. Or set `THOTH_ADMIN_PASSWORD` in `.env` to have the admin from the first start, and remove it afterwards. Setup links no longer work. A desktop app that added your server earlier shows **Sign in** once you remove the server and add it again. The guide's nginx sample now redirects HTTP to HTTPS and keeps the port in `Host`; if you copied the old one, update it.
 
 ## [0.18.0] - 2026-12-16

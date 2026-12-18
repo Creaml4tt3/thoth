@@ -112,7 +112,16 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - The search-index cleanup and a privacy note about the index in the app data folder (S), ADR-0046.
 
 **Quality**
-- A benchmark with 10k and 50k-page Private Spaces and a CI budget; a bundle-size budget; a typing-latency test (M).
+- A CI budget for the 10k and 50k-page benchmark (the benchmark itself shipped in 0.19.0, `docs/performance.md`); a bundle-size budget; a typing-latency test (M).
+- First open of 10k pages takes 46 s to be ready (target 15 s) and 50k takes 348 s (S to M), `docs/performance.md`.
+- Palette search takes 176 ms at 10k pages (target 100 ms) and 306 ms at 50k (target 150 ms) (M).
+- Every added or removed page re-resolves all links: 1.4 s at 50k pages (S), `resolveAllReferences` in `packages/local-store/src/vault.ts`.
+- Later open of a 50k Space takes 34 s in some runs and 8 s in others (S): find out why.
+- The meaning index reads at most 20,000 pages, so a 50k Space is only 40% covered (M), `MAX_PAGES` in `crates/thoth-host/src/page_meaning.rs`.
+- The palette does not list an exact page title first at 50k pages ("Page 25000" was missing in 2 of 3 runs) (S).
+- ImportWizard still parses files on the main thread (S).
+- The workspace tree still builds the rows of closed folders (S).
+- Tabs restored from the last session do not open while the Getting-ready view shows (S).
 - Checks in a real window that no person has done yet (S), listed in the ADRs and implementation-plan.md.
 - Inline suggestions as you type (bring your own key) (M): researched, no decision.
 - Quit: a window whose opening was already under way after the Quit's last look at the windows can be missed and outlive it (S) (`apps/desktop/src-tauri/src/lib.rs`, `QuitDone` and `refuse_while_quitting`).
