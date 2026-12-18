@@ -124,6 +124,10 @@ export interface VaultOptions {
    * (ADR-0019): its temp files and journal entries are work in flight, not what a crash left.
    */
   recover?: boolean;
+  /** First open only (the index has no pages): every page path the scan found, before anything is read. */
+  onScan?(pages: readonly string[]): void;
+  /** During that first reconcile: Markdown files read and parsed so far, of `total`. At most every 100 ms and at the end. */
+  onProgress?(done: number, total: number): void;
 }
 
 export interface ReconcileReport {
@@ -263,7 +267,17 @@ export class Vault {
     // Another window may be writing the index right now (ADR-0019): wait for it a little, then say so.
     await whileBusy(() => vault.ensureIndexSchema());
     const { recovered, invalid } = options.recover === false ? { recovered: 0, invalid: [] } : await vault.recoverJournal();
-    const report = await whileBusy(() => vault.reconcile());
+    // First open: the index has no pages yet. Scan once, tell the caller, then reconcile from that same scan.
+    const first = (options.onScan || options.onProgress) && ((await vault.sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM pages"))?.n ?? 0) === 0;
+    const report = await whileBusy(() =>
+      first
+        ? vault.exclusive(async () => {
+            const scanned = await vault.scanNow();
+            options.onScan?.(scanned.files.filter(isMarkdownPath));
+            return vault.reconcileNow({ onProgress: options.onProgress }, scanned);
+          })
+        : vault.reconcile(),
+    );
     report.recoveredJournalEntries = recovered;
     for (const path of invalid) report.warnings.push({ path, code: "invalid_journal_entry", message: "Journal file ignored: it is malformed or names a path outside Thoth's temp directory" });
     return { vault, report };
@@ -449,8 +463,8 @@ export class Vault {
     return run;
   }
 
-  private async reconcileNow(options: { full?: boolean } = {}): Promise<ReconcileReport> {
-    const scanned = await this.scanNow();
+  private async reconcileNow(options: { full?: boolean; onProgress?(done: number, total: number): void } = {}, scan?: Scanned): Promise<ReconcileReport> {
+    const scanned = scan ?? (await this.scanNow());
     return this.inIndexTransaction(() => this.reconcileFiles(scanned, options));
   }
 
@@ -526,7 +540,7 @@ export class Vault {
    * The body of a reconcile, inside the caller's transaction. What the index knows is read here, under the write lock:
    * another window's reconcile that committed just before cannot leave this one working from rows that changed.
    */
-  private async reconcileFiles({ files, skipped, stats }: Scanned, options: { full?: boolean }, only?: readonly string[]): Promise<ReconcileReport> {
+  private async reconcileFiles({ files, skipped, stats }: Scanned, options: { full?: boolean; onProgress?(done: number, total: number): void }, only?: readonly string[]): Promise<ReconcileReport> {
     const report: ReconcileReport = { added: [], updated: [], removed: [], unchanged: 0, warnings: [], recoveredJournalEntries: 0 };
     for (const s of skipped) report.warnings.push({ path: s.path, code: "skipped_entry", message: s.reason });
 
@@ -574,6 +588,7 @@ export class Vault {
     // Read `READ_MANY` at a time where the port can (one host call instead of one per file); a file the batch could not
     // read is read alone, so its warning says why.
     const writes = this.writes();
+    let lastProgress = Date.now();
     for (let i = 0; i < changed.length; i += READ_MANY) {
       const chunk = changed.slice(i, i + READ_MANY);
       const many = this.fs.readFiles ? await this.fs.readFiles(chunk.map((c) => c.path)).catch(() => null) : null;
@@ -594,7 +609,13 @@ export class Vault {
           unreadable(path, error);
         }
       }
+      const done = Math.min(i + READ_MANY, changed.length);
+      if (options.onProgress && done < changed.length && Date.now() - lastProgress >= 100) {
+        lastProgress = Date.now();
+        options.onProgress(done, changed.length);
+      }
     }
+    options.onProgress?.(changed.length, changed.length);
 
     for (const [path, row] of known) {
       await this.deletePageRows(row.id, writes);

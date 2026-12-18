@@ -441,3 +441,70 @@ describe("createUniquePage and safePageName (New page, Turn into a page)", () =>
     expect(new TextEncoder().encode(`${safePageName("ก".repeat(200), "x")}.md`).length).toBeLessThanOrEqual(255);
   });
 });
+
+describe("Vault first open", () => {
+  async function fresh(extra: (r: string) => Promise<void> = async () => {}) {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-first-"));
+    for (const n of ["C", "A", "B"]) await writeFile(join(dir, `${n}.md`), `# ${n}\n`);
+    await extra(dir);
+    return dir;
+  }
+
+  it("open reports the scanned pages before reading them, only on a first open", async () => {
+    const dir = await fresh();
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const sql = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let reads = 0;
+    const count = <T extends (...a: never[]) => unknown>(f: T) => ((...a: Parameters<T>) => (reads++, f.apply(fs, a))) as T;
+    const counted = Object.create(fs) as typeof fs;
+    counted.readFile = count(fs.readFile);
+    if (fs.readFiles) counted.readFiles = count(fs.readFiles);
+    const seen: string[][] = [];
+    let readsAtScan = -1;
+    const a = await Vault.open({ fs: counted, sql, onScan: (p) => (seen.push([...p]), (readsAtScan = reads)) });
+    expect(seen).toEqual([["A.md", "B.md", "C.md"]]);
+    expect(readsAtScan).toBe(0);
+    await a.vault.close();
+    const sql2 = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    const b = await Vault.open({ fs, sql: sql2, onScan: (p) => seen.push([...p]) });
+    expect(seen).toHaveLength(1);
+    await b.vault.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("open reports progress ending at total", async () => {
+    const dir = await fresh();
+    const calls: [number, number][] = [];
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const r = await Vault.open({ fs, sql: new NodeSqlDriver(join(dir, ".thoth", "index.sqlite")), onProgress: (d, t) => calls.push([d, t]) });
+    expect(calls.at(-1)).toEqual([3, 3]);
+    expect(calls.map((c) => c[0])).toEqual([...calls.map((c) => c[0])].sort((x, y) => x - y));
+    await r.vault.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("the first open still recovers the journal before the scan", async () => {
+    const dir = await fresh();
+    const id = newStableId();
+    await mkdir(join(dir, JOURNAL_DIR), { recursive: true });
+    await mkdir(join(dir, TEMP_DIR), { recursive: true });
+    await writeFile(join(dir, journalTempPath(id)), "# Gone\n");
+    await writeFile(join(dir, JOURNAL_DIR, `${id}.json`), JSON.stringify({ id, kind: "delete-file", path: "Gone.md", tempPath: journalTempPath(id), expectedHash: null, newHash: null, createdAt: 1 }));
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    let pages: string[] = [];
+    const r = await Vault.open({ fs, sql: new NodeSqlDriver(join(dir, ".thoth", "index.sqlite")), onScan: (p) => (pages = [...p]) });
+    expect(r.report.recoveredJournalEntries).toBe(1);
+    expect(pages).toContain("Gone.md");
+    await r.vault.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+});
