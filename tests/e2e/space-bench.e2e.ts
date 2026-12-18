@@ -89,8 +89,12 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
     const probe = async () => {
       await page.keyboard.press("ControlOrMeta+k");
       const palette = page.getByRole("dialog", { name: "Search" });
-      // While the Getting ready view shows, the palette does not open (it says why instead): not ready yet.
-      if (!(await palette.getByRole("combobox").fill(`Page ${PAGES - 1}`, { timeout: 1_000 }).then(() => true, () => false))) return false;
+      // While the Getting ready view shows, the palette does not open (it says why instead): not ready yet. Escape all
+      // the same, so a palette that opened late is not closed by the next probe's Cmd+K.
+      if (!(await palette.getByRole("combobox").fill(`Page ${PAGES - 1}`, { timeout: 1_000 }).then(() => true, () => false))) {
+        await page.keyboard.press("Escape");
+        return false;
+      }
       // waitFor, not isVisible: isVisible ignores its timeout and answers before the palette's 80 ms search delay.
       const found = await palette.getByRole("option", { name: new RegExp(`^Page ${PAGES - 1}\\b`) }).first().waitFor({ timeout: 400 }).then(() => true, () => false);
       await page.keyboard.press("Escape");

@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { decodeText, parsePageTree, parseTasks } from "@thoth/content";
 import { sha256Hex } from "@thoth/domain";
-import { inThreadPool, parseOne, type ParseInput } from "../src/parse-pool.ts";
+import { inThreadPool, parseOne, type ParseInput, type ParsePool } from "../src/parse-pool.ts";
 import { Vault } from "../src/vault.ts";
 import { NodeSqlDriver, NodeVaultFs } from "../src/node/index.ts";
 
@@ -125,7 +125,7 @@ describe("parseOne", () => {
   it("gives output that survives structuredClone (a worker reply)", () => {
     for (const input of inputs) {
       const out = parseOne(input);
-      expect(structuredClone(out), input.path).toEqual(out);
+      expect(JSON.stringify(structuredClone(out)), input.path).toBe(JSON.stringify(out));
     }
   });
 });
@@ -161,6 +161,31 @@ describe("Vault.open with a parse pool", () => {
       } finally {
         await vault.close();
       }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("never sends a page whose mtime changed but content did not to the pool (a sync tool, a checkout)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "thoth-parse-pool-"));
+    try {
+      await writeFile(join(root, "A.md"), "# A\n\nSee [[B]].\n");
+      await writeFile(join(root, "B.md"), "# B\n");
+      const open = async (parse: ParsePool) => {
+        const fs = new NodeVaultFs(root);
+        await fs.mkdirp(".thoth");
+        return Vault.open({ fs, sql: new NodeSqlDriver(join(fs.root, ".thoth", "index.sqlite")), parse });
+      };
+      await (await open(inThreadPool)).vault.close();
+      await utimes(join(root, "A.md"), new Date(2020, 0, 1), new Date(2020, 0, 1));
+      await writeFile(join(root, "B.md"), "# B changed\n");
+      const seen: string[] = [];
+      const counting: ParsePool = { parse: async (inputs) => (seen.push(...inputs.map((i) => i.path)), inputs.map(parseOne)), close: () => undefined };
+      const { vault, report } = await open(counting);
+      await vault.close();
+      expect(seen).toEqual(["B.md"]);
+      expect(report.updated).toEqual(["B.md"]);
+      expect(report.unchanged).toBe(1);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

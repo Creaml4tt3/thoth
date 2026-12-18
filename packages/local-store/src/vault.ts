@@ -603,13 +603,19 @@ export class Vault {
     for (let i = 0; i < changed.length; i += READ_MANY) {
       const chunk = changed.slice(i, i + READ_MANY);
       const many = this.fs.readFiles ? await this.fs.readFiles(chunk.map((c) => c.path)).catch(() => null) : null;
-      // Read the whole chunk, then hash and parse it in one pool call; a file that could not be read keeps its place.
-      const outs: (ParseOutput | undefined)[] = [];
+      // Read the whole chunk, then parse what changed in one pool call; a file that could not be read keeps its place.
+      const outs: (ParseOutput | "unchanged" | undefined)[] = [];
       const inputs: ParseInput[] = [];
       const at: number[] = [];
-      for (const [j, { path }] of chunk.entries()) {
+      for (const [j, { path, prev }] of chunk.entries()) {
         try {
-          inputs.push({ path, bytes: many?.[j] ?? (await this.fs.readFile(path)) });
+          const bytes = many?.[j] ?? (await this.fs.readFile(path));
+          // Touched but not changed (a sync tool, a checkout, a restore): hashed here, never parsed.
+          if (!options.full && prev && prev.content_hash === sha256Hex(bytes)) {
+            outs[j] = "unchanged";
+            continue;
+          }
+          inputs.push({ path, bytes });
           at.push(j);
         } catch (error) {
           outs[j] = { path, error: String((error as Error).message) };
@@ -618,12 +624,12 @@ export class Vault {
       for (const [k, out] of (await this.parse.parse(inputs)).entries()) outs[at[k]!] = out;
       for (const [j, { path, prev, stat }] of chunk.entries()) {
         const out = outs[j]!;
-        if ("error" in out) {
+        if (out !== "unchanged" && "error" in out) {
           unreadable(path, { message: out.error });
           continue;
         }
         try {
-          if (!options.full && prev && prev.content_hash === out.hash) {
+          if (out === "unchanged") {
             await writes.run("UPDATE pages SET mtime_ms = ?, size = ? WHERE path = ?", [stat.mtimeMs, stat.size, path]);
             report.unchanged++;
             continue;

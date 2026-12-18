@@ -2,6 +2,8 @@ import { parseOne, type ParseInput, type ParseOutput, type ParsePool } from "@th
 
 /** No reply in this long: the worker is stuck, and the main thread parses its pages. */
 const REPLY_MS = 30_000;
+/** This many worker failures in a row: workers do not work here (they never load), so the pool stays in thread. */
+const GIVE_UP_AFTER = 3;
 
 /**
  * Hashes and parses the pages a reconcile reads in up to four module Web Workers, a `READ_MANY` chunk split evenly
@@ -13,6 +15,18 @@ export function workerParsePool(): ParsePool {
   const workers: (Worker | undefined)[] = [];
   let seq = 0;
   let closed = false;
+  let failures = 0;
+  let warned = false;
+
+  /** One sub-chunk on the main thread, after a worker failed; said once per pool, so a broken worker is noticed. */
+  const fallback = (inputs: ParseInput[], why: unknown) => {
+    if (!warned) {
+      warned = true;
+      console.warn("Thoth: a page parse worker failed; parsing on the main thread instead.", why);
+    }
+    failures++;
+    return inputs.map(parseOne);
+  };
 
   // The bytes are copied (structured clone), not transferred: the fallback needs them, and a transferred buffer is empty.
   const run = (slot: number, inputs: ParseInput[]) =>
@@ -20,8 +34,8 @@ export function workerParsePool(): ParsePool {
       let worker: Worker;
       try {
         worker = workers[slot] ??= new Worker(new URL("./parse.worker.ts", import.meta.url), { type: "module" });
-      } catch {
-        resolve(inputs.map(parseOne));
+      } catch (error) {
+        resolve(fallback(inputs, error));
         return;
       }
       const id = ++seq;
@@ -32,32 +46,33 @@ export function workerParsePool(): ParsePool {
         worker.removeEventListener("messageerror", fail);
         resolve(outputs);
       };
-      const fail = () => {
+      const fail = (why: unknown) => {
         if (workers[slot] === worker) {
           worker.terminate();
           workers[slot] = undefined;
         }
-        settle(inputs.map(parseOne));
+        settle(fallback(inputs, why));
       };
       const onMessage = (event: MessageEvent<{ id: number; outputs: ParseOutput[] }>) => {
         if (event.data?.id !== id) return;
-        if (Array.isArray(event.data.outputs) && event.data.outputs.length === inputs.length) settle(event.data.outputs);
-        else fail();
+        if (!Array.isArray(event.data.outputs) || event.data.outputs.length !== inputs.length) return fail("a reply of the wrong length");
+        failures = 0;
+        settle(event.data.outputs);
       };
-      const timer = setTimeout(fail, REPLY_MS);
+      const timer = setTimeout(() => fail(`no reply in ${REPLY_MS / 1000} s`), REPLY_MS);
       worker.addEventListener("message", onMessage);
       worker.addEventListener("error", fail);
       worker.addEventListener("messageerror", fail);
       try {
         worker.postMessage({ id, inputs });
-      } catch {
-        fail();
+      } catch (error) {
+        fail(error);
       }
     });
 
   return {
     async parse(inputs) {
-      if (closed || inputs.length === 0 || typeof Worker === "undefined") return inputs.map(parseOne);
+      if (closed || failures >= GIVE_UP_AFTER || inputs.length === 0 || typeof Worker === "undefined") return inputs.map(parseOne);
       const per = Math.ceil(inputs.length / size);
       const parts: Promise<ParseOutput[]>[] = [];
       for (let i = 0; i < inputs.length; i += per) parts.push(run(parts.length, inputs.slice(i, i + per)));

@@ -20,7 +20,9 @@ function fontLicenses(): Plugin {
 
 /**
  * Web Workers have no `document`: in a worker, the page parser's entity decoder takes its own worker build (its `worker`
- * export), not the `browser` one, which decodes with `document.createElement`.
+ * export), not the `browser` one, which decodes with `document.createElement`. Build only: in dev (`vite`, `tauri dev`)
+ * workers share the page's module graph and optimized deps, so the parse worker fails to load there and the pool parses
+ * on the main thread (correct, just not off the main thread).
  */
 function workerEntities(): Plugin {
   return {
