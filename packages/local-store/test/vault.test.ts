@@ -1269,6 +1269,8 @@ describe("links after an add or remove", () => {
     let clock = Date.now() / 1000;
     const snapshot = () => sql.all("SELECT source_page_id, ord, resolution, target_path FROM refs ORDER BY source_page_id, ord");
     const log: string[] = [];
+    // The most refs any step held: the run must exercise links (its end state differs on case-sensitive file systems).
+    let most = 0;
     try {
       for (let step = 0; step < 500; step++) {
         clock += 2;
@@ -1308,8 +1310,9 @@ describe("links after an add or remove", () => {
         const incremental = await snapshot();
         await full.resolveAllReferences();
         expect(incremental, log.join("\n")).toEqual(await snapshot());
+        most = Math.max(most, incremental.length);
       }
-      expect((await snapshot()).length).toBeGreaterThan(10);
+      expect(most).toBeGreaterThan(10);
     } finally {
       await opened.vault.close();
       await rm(dir, { recursive: true, force: true });
