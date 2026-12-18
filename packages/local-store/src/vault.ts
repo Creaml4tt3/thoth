@@ -542,6 +542,10 @@ export class Vault {
       await this.sql.exec("ROLLBACK").catch(() => undefined);
       throw error;
     }
+    // A big reconcile leaves a write-ahead log as big as what it wrote (as big as the index on a first open). Emptied
+    // here, an exit that never closes the index cannot leave it for the next open's first write to recover and copy
+    // again. Best effort: a reader still on an older snapshot can make it fail, and that changes nothing else.
+    if (report.added.length + report.updated.length + report.removed.length >= READ_MANY) await this.sql.exec("PRAGMA wal_checkpoint(TRUNCATE)").catch(() => undefined);
     const fmErrors = await this.sql.all<{ path: string; frontmatter_error: string }>(
       "SELECT path, frontmatter_error FROM pages WHERE frontmatter_error IS NOT NULL",
     );

@@ -758,6 +758,28 @@ describe("search rows on a first open", () => {
   });
 });
 
+describe("the index's write-ahead log after a big reconcile", () => {
+  // SQLite keeps what a transaction wrote in index.sqlite-wal until the last connection closes cleanly. After a first
+  // open that log is as big as the index (1.1 GB at 50,000 pages); a host that exits without closing left it, and the
+  // next open's first write recovered and copied all of it again (15 s of a 21 s later open at 50,000 pages).
+  it("wal: is emptied after a reconcile of many pages, and a small one leaves it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-wal-"));
+    for (let i = 0; i < 300; i++) await writeFile(join(dir, `P${i}.md`), `# P${i}\n\n${"words and more words ".repeat(50)}${i}\n`);
+    const opened = await openNodeVault(dir);
+    const wal = join(dir, ".thoth", "index.sqlite-wal");
+    try {
+      expect((await stat(wal)).size).toBe(0);
+      await writeFile(join(dir, "P1.md"), "# P1\n\nchanged\n");
+      await opened.vault.reconcile();
+      expect((await stat(wal)).size).toBeGreaterThan(0);
+      expect((await opened.vault.search("changed")).map((h) => h.path)).toEqual(["P1.md"]);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("attachments on a reconcile", () => {
   it("attachments: 500 images index in under 10 host calls, and an unreadable one warns", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thoth-att-"));
