@@ -52,6 +52,11 @@ describe("paths", () => {
     expect(collisionKey("Notes/Readme.md")).toBe(collisionKey("notes/README.md"));
   });
 
+  it("collision keys match en-US lowercasing, final sigma and dotted I included", () => {
+    for (const name of ["ΑΣ.md", "Σ/ΟΔΟΣ", "İstanbul", "Straße", "ǅ", "Café", "บันทึก", "🚀 Ω"])
+      expect(collisionKey(name)).toBe(name.normalize("NFC").toLocaleLowerCase("en-US"));
+  });
+
   it("resolves and relativizes links", () => {
     expect(resolveRelative("a/b/c.md", "../d/e.md")).toBe("a/d/e.md");
     expect(resolveRelative("a.md", "../x.md")).toBeUndefined();

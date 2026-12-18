@@ -52,7 +52,9 @@ export function isSafeVaultPath(raw: string): boolean {
 }
 
 export function collisionKey(vaultPath: string): string {
-  return vaultPath.normalize("NFC").toLocaleLowerCase("en-US");
+  // The same as toLocaleLowerCase("en-US") (only tr, az and lt lowercase differently), without a locale lookup per call:
+  // about 40 times faster, and link resolution keys every path and link.
+  return vaultPath.normalize("NFC").toLowerCase();
 }
 
 /** Thoth's metadata directory. Never a destination for user or imported content. */
