@@ -728,6 +728,36 @@ describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
   }, 60_000);
 });
 
+describe("search rows on a first open", () => {
+  // FTS5 keeps new rows in memory, and writes them out as a new segment whenever another statement of the transaction
+  // opens a savepoint (a multi-row INSERT does): rows written between search rows made a segment per page, a 10k first
+  // open spent seconds writing and merging them.
+  it("search rows: go in after every other row of the pages, in one run", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-search-run-"));
+    for (let i = 0; i < 300; i++) await writeFile(join(dir, `P${i}.md`), `${i % 2 ? `---\nthoth_id: ${newStableId()}\n---\n` : ""}# P${i}\n\nOne [[P${i + 1}]].\n\nTwo #t${i}\n\nword${i}x\n`);
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    const statements: string[] = [];
+    const sql = Object.create(real) as SqlDriver;
+    sql.batch = async (list) => {
+      for (const [s] of list) statements.push(s);
+      return real.batch(list);
+    };
+    sql.run = async (s, params) => (statements.push(s), real.run(s, params));
+    const opened = await Vault.open({ fs, sql });
+    try {
+      const at = statements.flatMap((s, i) => (/^INSERT INTO search_/.test(s) ? [i] : []));
+      expect(at.length).toBe(600);
+      expect(at.at(-1)! - at[0]! + 1).toBe(at.length);
+      for (const i of [0, 151, 299]) expect((await opened.vault.search(`word${i}x`)).map((h) => h.id)).toEqual([(await opened.vault.pageByPath(`P${i}.md`))!.id]);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("attachments on a reconcile", () => {
   it("attachments: 500 images index in under 10 host calls, and an unreadable one warns", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thoth-att-"));

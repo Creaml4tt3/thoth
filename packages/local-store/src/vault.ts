@@ -675,6 +675,13 @@ export class Vault {
       await this.upsertPage(p, ids.get(p.path) ?? provisionalPageId(p.path), writes);
       (p.prevId === undefined ? report.added : report.updated).push(p.path);
     }
+    // After every other row: a statement between two search rows makes FTS5 write out what it holds (`searchable`).
+    for (const p of parsed) {
+      const id = ids.get(p.path) ?? provisionalPageId(p.path);
+      const text = searchable(p.doc);
+      await writes.run("INSERT INTO search_content (page_id, title, body) VALUES (?, ?, ?)", [id, p.doc.title, text]);
+      await writes.run("INSERT INTO search_trigram (page_id, title, body) VALUES (?, ?, ?)", [id, p.doc.title, text]);
+    }
     await writes.flush();
 
     // Attachments follow the pages' pattern: stat all, read the changed in `READ_MANY` chunks, write through the batcher.
@@ -836,7 +843,7 @@ export class Vault {
     await writes.run("DELETE FROM pages WHERE id = ?", [id]);
   }
 
-  /** `prevId`: the page's row as `reconcileFiles` read it under the write lock, replaced here; `id`: from `startIds`. */
+  /** `prevId`: the page's row as `reconcileFiles` read it under the write lock, replaced here; `id`: from `startIds`. Its search rows are the caller's. */
   private async upsertPage({ path, prevId, doc, tasks, hash, size, mtimeMs }: ParsedPage, id: string, writes: Writes): Promise<void> {
     if (prevId !== undefined) await this.deletePageRows(prevId, writes);
     await writes.run("DELETE FROM index_warnings WHERE path = ?", [path]);
@@ -863,11 +870,6 @@ export class Vault {
       "tasks (page_id, ord, line, check_at, done, text, due, due_fixed, repeats, heading)",
       tasks.map((t, ord) => [id, ord, t.line, t.check, t.done ? 1 : 0, t.text, t.due, t.dueFixed ? 1 : 0, t.repeats ? 1 : 0, t.heading]),
     );
-    // graph() relies on this layout: `title \n aliases \n asks \n plainText`. Change both together.
-    // `asks` (agents' memory, ADR-0061) are searched like aliases but never resolve links: they are not in page_aliases.
-    const searchable = [doc.title, doc.aliases.join(" "), stringList(doc.frontmatter["asks"]).join(" "), doc.plainText].join("\n");
-    await writes.run("INSERT INTO search_content (page_id, title, body) VALUES (?, ?, ?)", [id, doc.title, searchable]);
-    await writes.run("INSERT INTO search_trigram (page_id, title, body) VALUES (?, ?, ?)", [id, doc.title, searchable]);
   }
 
   /** `INSERT INTO <into> VALUES (…), (…)…`, `INSERT_BATCH` rows per statement, in order. */
@@ -1195,7 +1197,7 @@ export class Vault {
     for (const a of await this.sql.all<{ page_id: string; alias: string }>("SELECT page_id, alias FROM page_aliases ORDER BY rowid"))
       aliases.set(a.page_id, [...(aliases.get(a.page_id) ?? []), a.alias]);
     const pages = rows.map((r): GraphPage => {
-      // The search body is `title \n aliases \n asks \n plainText` (upsertPage); drop the title and aliases, skip the asks
+      // The search body is `title \n aliases \n asks \n plainText` (searchable); drop the title and aliases, skip the asks
       // line, then take the first non-empty line.
       const head = `${r.title}\n${(aliases.get(r.id) ?? []).join(" ")}\n`.length;
       const rest = (r.body ?? "").slice(head);
@@ -1744,6 +1746,17 @@ export class Vault {
     await this.writePage(current.path, updateFrontmatter(current.source, { thoth_id: id }), { expectedHash: current.hash });
     return id;
   }
+}
+
+/**
+ * A page's search body. graph() relies on this layout: `title \n aliases \n asks \n plainText`; change both together.
+ * `asks` (agents' memory, ADR-0061) are searched like aliases but never resolve links: they are not in page_aliases.
+ * FTS5 holds new rows in memory and writes them out as a segment when another statement of the transaction opens a
+ * savepoint (a multi-row INSERT does), so a reconcile writes all search rows in one run: a segment per page made a
+ * 10k first open seconds slower.
+ */
+function searchable(doc: PageDocument): string {
+  return [doc.title, doc.aliases.join(" "), stringList(doc.frontmatter["asks"]).join(" "), doc.plainText].join("\n");
 }
 
 /**
