@@ -52,7 +52,7 @@ interface Props {
   startTabs?: string | null;
   /** A page the system asked this window to open (Open With, ADR-0057): opened as a tab once; null for none. */
   startPage?: string | null;
-  /** The page read in the Getting ready view (0.19.0): opened, and current, over this window's restored tabs. */
+  /** The page read in the Getting ready view (0.19.0): opened, and current, over this window's restored tabs or `startPage`. */
   readPage?: string | null;
   /** A workspace chosen on Where to next?: shown in the sidebar once the servers are listed; once. */
   startWorkspace?: WorkspaceChoice | null;
@@ -121,7 +121,11 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   // space of the current tab it was opened with, else the space it showed last (a window the app opened, ADR-0019).
   const root = connection.root;
   const [start] = useState(() => {
-    if (startPage) return { space: null, layout: parseDesktopLayout(serializeTabs(initialTabs([{ kind: "page", path: startPage }]))) ?? emptyLayout() };
+    if (startPage) {
+      const layout = parseDesktopLayout(serializeTabs(initialTabs([{ kind: "page", path: startPage }]))) ?? emptyLayout();
+      // The page read in the Getting ready view comes after it, current (or is it).
+      return { space: null, layout: readPage ? openOrFocusIn(layout, { kind: "page", path: readPage }) : layout };
+    }
     const given = startTabs !== null ? parseDesktopLayout(startTabs) : null;
     const space = (given ? spaceOf(activeTabOf(given).target) : undefined) ?? loadSpace(root, windowId);
     const layout = given ? settleTabs(root, windowId, space, given) : loadTabs(root, windowId, space);

@@ -10,7 +10,8 @@ import { dismissAllToasts } from "@thoth/app-ui/ui/toast.ts";
 import { GettingReady } from "../src/features/shell/GettingReady.tsx";
 import { initialTabs, serializeTabs } from "@thoth/app-ui/tabs/model.ts";
 import { tabsKey } from "../src/app/tabs-store.ts";
-import { openApp } from "./support/render.tsx";
+import { openApp, TEST_OPTIONS } from "./support/render.tsx";
+import { App, DEFAULT_OPTIONS } from "../src/app/App.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { seed } from "./support/fixtures.ts";
 
@@ -133,13 +134,12 @@ describe("Getting ready in the app", () => {
     await dirs.cleanup();
   });
 
-  it("keeps the window's saved tabs, and opens the page read in the view over them", { timeout: 60_000 }, async () => {
+  /** A Private Space of 1,000+ pages whose index's first page rows wait for `release`, so the view stays up. */
+  async function held() {
     const root = await dirs.dir();
     const files: Record<string, string> = { "Alpha.md": "# Alpha\n", "Beta.md": "# Beta\n", "Read me.md": "Read in the view.\n" };
     for (let i = 0; i < 1000; i++) files[`Many/Page ${i}.md`] = `Page ${i}.\n`;
     await seed(root, files);
-    localStorage.setItem(tabsKey(root), serializeTabs(initialTabs([{ kind: "page", path: "Alpha.md" }, { kind: "page", path: "Beta.md" }])));
-    // The index's first page rows wait for the test, so the view stays up.
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const platform = createNodePlatform({ vault: root });
@@ -153,18 +153,41 @@ describe("Getting ready in the app", () => {
       };
       return connection;
     };
-    const app = await openApp(root, {}, platform);
-
+    return { root, platform, release };
+  }
+  const tabNames = () => [...document.querySelectorAll<HTMLElement>(".tablist [role=tab]")].map((tab) => tab.textContent?.trim());
+  const currentTab = () => document.querySelector(".tablist [role=tab][aria-selected=true]")?.textContent?.trim();
+  /** Reads "Read me" in the view, then lets the index finish. */
+  async function readInView(release: () => void) {
     await screen.findByRole("progressbar", {}, { timeout: 20_000 });
-    await app.user.click(screen.getByRole("treeitem", { name: "Read me" }));
+    await userEvent.setup().click(screen.getByRole("treeitem", { name: "Read me" }));
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Page content" }).textContent).toContain("Read in the view."));
     release();
+  }
+
+  it("keeps the window's saved tabs, and opens the page read in the view over them", { timeout: 60_000 }, async () => {
+    const { root, platform, release } = await held();
+    localStorage.setItem(tabsKey(root), serializeTabs(initialTabs([{ kind: "page", path: "Alpha.md" }, { kind: "page", path: "Beta.md" }])));
+    await openApp(root, {}, platform);
+    await readInView(release);
 
     // Opened as any page opens: next to the current tab (Alpha).
-    const tabNames = () => [...document.querySelectorAll<HTMLElement>(".tablist [role=tab]")].map((tab) => tab.textContent?.trim());
     await waitFor(() => expect(tabNames()).toEqual(["Alpha", "Read me", "Beta"]), { timeout: 20_000 });
     expect(screen.queryByRole("progressbar")).toBeNull();
-    expect(document.querySelector(".tablist [role=tab][aria-selected=true]")?.textContent?.trim()).toBe("Read me");
+    expect(currentTab()).toBe("Read me");
     await waitFor(() => expect(JSON.parse(localStorage.getItem(tabsKey(root))!).panes[0].tabs).toEqual([{ k: "page", path: "Alpha.md" }, { k: "page", path: "Read me.md" }, { k: "page", path: "Beta.md" }]));
   });
+
+  // A window the system opened on a page (Open With, ADR-0057) that went through the view: both pages, the one read current.
+  for (const [name, page, tabs] of [
+    ["keeps the page the window was opened on (Open With) and opens the page read in the view after it, current", "Alpha.md", ["Alpha", "Read me"]],
+    ["opens one tab when the page read in the view is the one the window was opened on", "Read me.md", ["Read me"]],
+  ] as const)
+    it(name, { timeout: 60_000 }, async () => {
+      const { root, platform, release } = await held();
+      render(<App platform={platform} launch={{ id: "space-0000000000000009", root, tabs: null, page }} options={{ ...DEFAULT_OPTIONS, ...TEST_OPTIONS }} />);
+      await readInView(release);
+      await waitFor(() => expect(tabNames()).toEqual(tabs), { timeout: 20_000 });
+      expect(currentTab()).toBe("Read me");
+    });
 });
