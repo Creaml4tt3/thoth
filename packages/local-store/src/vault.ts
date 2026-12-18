@@ -201,6 +201,8 @@ export interface Backlink {
 
 /** Paths per `readFiles` call (the host takes at most 256). */
 const READ_MANY = 256;
+/** Bytes of attachments per `readFiles` call. */
+const ATTACHMENT_CHUNK_BYTES = 32 * 1024 * 1024;
 
 export interface ReadResult {
   path: string;
@@ -677,8 +679,13 @@ export class Vault {
         unreadable(path, error);
       }
     }
-    for (let i = 0; i < attachmentsChanged.length; i += READ_MANY) {
-      const chunk = attachmentsChanged.slice(i, i + READ_MANY);
+    // A chunk ends at `READ_MANY` paths or `ATTACHMENT_CHUNK_BYTES` of files (at least one), so big media is not all held at once.
+    for (let i = 0; i < attachmentsChanged.length; ) {
+      let end = i;
+      let bytes = 0;
+      while (end < attachmentsChanged.length && end - i < READ_MANY && (end === i || bytes + attachmentsChanged[end]!.stat.size <= ATTACHMENT_CHUNK_BYTES)) bytes += attachmentsChanged[end++]!.stat.size;
+      const chunk = attachmentsChanged.slice(i, end);
+      i = end;
       const many = this.fs.readFiles ? await this.fs.readFiles(chunk.map((c) => c.path)).catch(() => null) : null;
       for (const [j, { path, prev, stat }] of chunk.entries()) {
         let hash: string;

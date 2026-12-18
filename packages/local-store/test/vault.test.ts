@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, rename, rm, stat, symlink, utimes, writeFile, mkdir, readdir } from "node:fs/promises";
+import { chmod, truncate, mkdtemp, readFile, rename, rm, stat, symlink, utimes, writeFile, mkdir, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -668,6 +668,30 @@ describe("attachments on a reconcile", () => {
       expect(calls).toBeLessThan(10);
       expect(opened.report.warnings.filter((w) => w.code === "unreadable_file").map((w) => [w.path, w.message])).toEqual([["img7.png", "Not indexed: denied"]]);
       expect((await real.all<{ n: number }>("SELECT count(*) AS n FROM attachments"))[0]!.n).toBe(499);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+describe("attachment chunks", () => {
+  it("attachments: big files are read in separate batches, small ones together", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-attbig-"));
+    for (let i = 0; i < 3; i++) await writeFile(join(dir, `big${i}.mp4`), ""), await truncate(join(dir, `big${i}.mp4`), 20 * 1024 * 1024);
+    for (let i = 0; i < 500; i++) await writeFile(join(dir, `s${i}.png`), `png${i}`);
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const sizes: number[] = [];
+    const bigs: number[] = [];
+    const counted = Object.create(fs) as typeof fs;
+    counted.readFiles = (ps: readonly string[]) => (sizes.push(ps.length), bigs.push(ps.filter((p) => p.startsWith("big")).length), fs.readFiles!(ps));
+    const opened = await Vault.open({ fs: counted, sql: new NodeSqlDriver(join(dir, ".thoth", "index.sqlite")) });
+    try {
+      // 20 MB files under a 32 MB budget never share a call; the 500 small ones need only 2 more.
+      expect(Math.max(...bigs)).toBe(1);
+      expect(sizes.reduce((a, b) => a + b, 0)).toBe(503);
+      expect(sizes.length).toBeLessThanOrEqual(5);
     } finally {
       await opened.vault.close();
       await rm(dir, { recursive: true, force: true });
