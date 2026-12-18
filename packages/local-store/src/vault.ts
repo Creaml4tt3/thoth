@@ -580,12 +580,28 @@ export class Vault {
     // A big reconcile leaves a write-ahead log as big as what it wrote (as big as the index on a first open). Emptied
     // here, an exit that never closes the index cannot leave it for the next open's first write to recover and copy
     // again. Best effort: a reader still on an older snapshot can make it fail, and that changes nothing else.
-    if (report.added.length + report.updated.length + report.removed.length >= READ_MANY) await this.sql.exec("PRAGMA wal_checkpoint(TRUNCATE)").catch(() => undefined);
+    if (report.added.length + report.updated.length + report.removed.length >= READ_MANY) await this.checkpointNow().catch(() => undefined);
     const fmErrors = await this.sql.all<{ path: string; frontmatter_error: string }>(
       "SELECT path, frontmatter_error FROM pages WHERE frontmatter_error IS NOT NULL",
     );
     for (const row of fmErrors) report.warnings.push({ path: row.path, code: "malformed_frontmatter", message: row.frontmatter_error });
     return report;
+  }
+
+  /**
+   * Copies the write-ahead log into the index and empties it, without waiting: with no busy timeout, another window's
+   * reader on an older snapshot makes TRUNCATE copy what it can and stop (as PASSIVE does), where waiting for that reader
+   * would hold the write lock for the whole busy timeout, stalling this open and failing that window's writes.
+   */
+  private async checkpointNow(): Promise<void> {
+    const was = (await this.sql.get<{ timeout: number }>("PRAGMA busy_timeout"))?.timeout;
+    if (!Number.isSafeInteger(was)) return;
+    await this.sql.exec("PRAGMA busy_timeout = 0");
+    try {
+      await this.sql.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    } finally {
+      await this.sql.exec(`PRAGMA busy_timeout = ${was}`);
+    }
   }
 
   /**

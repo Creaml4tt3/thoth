@@ -925,6 +925,66 @@ describe("the index's write-ahead log after a big reconcile", () => {
   });
 });
 
+describe("the write-ahead log checkpoint with another window on the index", () => {
+  // Another window's reader on an older snapshot: a TRUNCATE checkpoint that waits for it holds the write lock all the
+  // while (SQLite's busy timeout, 5 s), so the open stalls and that window's writes fail with "database is locked".
+  it("wal: a pinned reader neither stalls the checkpoint nor locks out another window's write", async () => {
+    const { Worker } = await import("node:worker_threads");
+    const dir = await mkdtemp(join(tmpdir(), "thoth-wal-"));
+    for (let i = 0; i < 300; i++) await writeFile(join(dir, `P${i}.md`), `# P${i}\n`);
+    const index = join(dir, ".thoth", "index.sqlite");
+    await mkdir(join(dir, ".thoth"));
+    const real = new NodeSqlDriver(index);
+    const flag = new Int32Array(new SharedArrayBuffer(4));
+    // The other window's writer, on its own thread: told when the checkpoint starts, it writes 200 ms later, waiting 1 s.
+    const writer = new Worker(
+      `const { workerData, parentPort } = require("node:worker_threads");
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(workerData.index);
+      db.exec("PRAGMA busy_timeout = 1000");
+      Atomics.wait(workerData.flag, 0, 0);
+      Atomics.wait(workerData.flag, 0, 1, 200);
+      try { db.exec("BEGIN IMMEDIATE; INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('probe', '1'); COMMIT"); parentPort.postMessage("written"); }
+      catch (e) { parentPort.postMessage(String(e.message)); }
+      db.close();`,
+      { eval: true, workerData: { index, flag } },
+    );
+    const wrote = new Promise<string>((resolve) => writer.once("message", resolve));
+    let checkpointMs = -1;
+    let armed = false;
+    const sql = Object.create(real) as typeof real;
+    sql.exec = async (q: string) => {
+      if (!armed || !q.startsWith("PRAGMA wal_checkpoint")) return real.exec(q);
+      Atomics.store(flag, 0, 1);
+      Atomics.notify(flag, 0);
+      const started = Date.now();
+      try {
+        return await real.exec(q);
+      } finally {
+        checkpointMs = Date.now() - started;
+      }
+    };
+    const opened = await Vault.open({ fs: new NodeVaultFs(dir), sql });
+    const reader = new NodeSqlDriver(index);
+    try {
+      armed = true;
+      await reader.exec("BEGIN");
+      await reader.get("SELECT count(*) AS n FROM pages");
+      for (let i = 0; i < 300; i++) await writeFile(join(dir, `P${i}.md`), `# P${i}\n\nchanged\n`);
+      await opened.vault.reconcile();
+      expect(await wrote).toBe("written");
+      expect(checkpointMs).toBeGreaterThanOrEqual(0);
+      expect(checkpointMs).toBeLessThan(1000);
+    } finally {
+      await reader.exec("ROLLBACK").catch(() => undefined);
+      await reader.close();
+      await writer.terminate();
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
+
 describe("page reads on a reconcile", () => {
   const MiB = 1024 * 1024;
   const CAP = 32 * MiB; // the Rust host's most bytes in one fs.readMany
