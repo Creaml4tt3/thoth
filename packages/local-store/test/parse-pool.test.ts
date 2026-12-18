@@ -132,9 +132,10 @@ describe("parseOne", () => {
 });
 
 describe("inThreadPool", () => {
+  // The 300 KB page parsed twice, as in the parity test above: over the 5 s default under a full-suite load.
   it("maps parseOne, in input order", async () => {
     expect(JSON.stringify(await inThreadPool.parse(inputs))).toBe(JSON.stringify(inputs.map(reference)));
-  });
+  }, 30_000);
 });
 
 describe("Vault.open with a parse pool", () => {
