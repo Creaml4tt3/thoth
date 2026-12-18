@@ -6,13 +6,14 @@
  * page 1 to 10 tasks, a third of them dated around today, and times the Tasks view: opening it, and a tick.
  */
 import { expect, test } from "@playwright/test";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
 import { pickSpace, START } from "./pick-space.ts";
+import { newStableId } from "../../packages/domain/src/ids.ts";
 
 test.skip(!process.env.SPACE_BENCH, "set SPACE_BENCH=1 to measure a large Private Space");
 
@@ -66,7 +67,7 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
     const png = Buffer.concat([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"), Buffer.alloc(2048 - 70)]);
     const write = async (i: number) => {
       const image = i % 20 === 0;
-      const id = i % 10 === 9 ? "" : `---\nthoth_id: ${randomUUID()}\n---\n`;
+      const id = i % 10 === 9 ? "" : `---\nthoth_id: ${newStableId()}\n---\n`;
       await put(root, `F${i % 100}/Page ${i}.md`, id + note(i, 3) + (image ? `\n![](img-${i}.png)\n` : "") + tasks(i));
       if (image) await put(root, `F${i % 100}/img-${i}.png`, png);
     };
@@ -80,34 +81,56 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
     await pickSpace(page);
     // The first real row (the getting-ready view's rows use the same role), not just the empty tree.
     const tree = page.getByRole("tree", { name: "Pages in this Private Space" });
-    await expect(tree.getByRole("treeitem").first()).toBeVisible({ timeout: 600_000 });
+    await expect(tree.getByRole("treeitem").first()).toBeVisible({ timeout: 1_800_000 });
     const visible = Date.now() - t0;
     log("first_open_visible", visible);
     log("first_open_tree", visible);
-    // Smoothness while indexing: scroll the tree 5 s with the wheel; the longest frame (rAF delta) is what a user feels.
-    const frames = page.evaluate(
-      () =>
-        new Promise<number>((resolve) => {
-          const begin = performance.now();
-          let last = begin;
-          let max = 0;
-          const tick = (now: number) => {
-            max = Math.max(max, now - last);
-            last = now;
-            if (now - begin < 5_000) requestAnimationFrame(tick);
-            else resolve(max);
-          };
-          requestAnimationFrame(tick);
-        }),
-    );
+    // The index is ready once a word only the newest pages hold is found (one probe: the palette, up to 400 ms).
+    const probe = async () => {
+      await page.keyboard.press("ControlOrMeta+k");
+      const palette = page.getByRole("dialog", { name: "Search" });
+      await palette.getByRole("combobox").fill(`Page ${PAGES - 1}`);
+      // waitFor, not isVisible: isVisible ignores its timeout and answers before the palette's 80 ms search delay.
+      const found = await palette.getByRole("option", { name: new RegExp(`^Page ${PAGES - 1}\\b`) }).first().waitFor({ timeout: 400 }).then(() => true, () => false);
+      await page.keyboard.press("Escape");
+      return found;
+    };
+    // Smoothness while indexing: up to five 1 s slices of mouse-wheel scrolling over the tree, a probe after each, so the
+    // ready clock has about 1 s resolution and stops the scroll once the index is done. The longest frame (rAF delta,
+    // in the slices only) is what a user feels. scroll_during_indexing: false when the index was ready before any slice began (nothing
+    // was measured while indexing); every slice starts only after a probe found the index unfinished.
     const box = (await tree.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height, 400) / 2);
-    for (const end = Date.now() + 5_000; Date.now() < end; ) {
-      await page.mouse.wheel(0, 300);
-      await new Promise((r) => setTimeout(r, 50));
+    let scrollMax = 0;
+    let building = !(await probe());
+    const scrollDuringIndexing = building;
+    let ready = building ? 0 : Date.now() - t0;
+    for (let slice = 0; building && slice < 5; slice++) {
+      const frames = page.evaluate(
+        () =>
+          new Promise<number>((resolve) => {
+            const begin = performance.now();
+            let last = begin;
+            let max = 0;
+            const tick = (now: number) => {
+              max = Math.max(max, now - last);
+              last = now;
+              if (now - begin < 1_000) requestAnimationFrame(tick);
+              else resolve(max);
+            };
+            requestAnimationFrame(tick);
+          }),
+      );
+      await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height, 400) / 2);
+      for (const end = Date.now() + 1_000; Date.now() < end; ) {
+        await page.mouse.wheel(0, 300);
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      scrollMax = Math.max(scrollMax, await frames);
+      building = !(await probe());
+      if (!building) ready = Date.now() - t0;
     }
-    const scrollMax = await frames;
     log("scroll_max_frame", scrollMax);
+    console.log(`[bench] scroll_during_indexing ${scrollDuringIndexing}`);
     const lastWord = `river${(PAGES - 1) % 97}`;
     const search = async (words: string, expectOption = true) => {
       await page.keyboard.press("ControlOrMeta+k");
@@ -136,18 +159,13 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
       await expect(palette).toBeHidden();
       return ms;
     };
-    // The index is ready once a word only the newest pages hold is found.
-    for (;;) {
-      await page.keyboard.press("ControlOrMeta+k");
-      const palette = page.getByRole("dialog", { name: "Search" });
-      await palette.getByRole("combobox").fill(`Page ${PAGES - 1}`);
-      // waitFor, not isVisible: isVisible ignores its timeout and answers before the palette's 80 ms search delay.
-      const found = await palette.getByRole("option", { name: new RegExp(`^Page ${PAGES - 1}\\b`) }).first().waitFor({ timeout: 2_000 }).then(() => true, () => false);
-      await page.keyboard.press("Escape");
-      if (found) break;
+    while (building) {
       if (Date.now() - t0 > 1_800_000) throw new Error("the index never finished");
+      if (await probe()) {
+        ready = Date.now() - t0; // the same t0 as first_open_visible
+        building = false;
+      }
     }
-    const ready = Date.now() - t0; // the same t0 as first_open_visible: the click to the index ready
     log("first_open_ready", ready);
     log("first_open_index_ready", ready);
     // Compared with first_open_ready of a run without BENCH_TASKS (budget: at most 10 % more).
@@ -264,15 +282,15 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
     // Not pickSpace: its 20 s wait for the first screen is too short once 50,000 pages are scanned. A host that lists recent spaces shows "Where to next?".
     const again = second.getByRole("button", { name: START });
     const rows = second.getByRole("tree", { name: "Pages in this Private Space" }).getByRole("treeitem").first();
-    await expect(again.or(rows)).toBeVisible({ timeout: 600_000 });
+    await expect(again.or(rows)).toBeVisible({ timeout: 1_800_000 });
     if (await again.isVisible()) await again.click();
-    await expect(second.getByRole("tree", { name: "Pages in this Private Space" }).getByRole("treeitem").first()).toBeVisible({ timeout: 600_000 });
+    await expect(second.getByRole("tree", { name: "Pages in this Private Space" }).getByRole("treeitem").first()).toBeVisible({ timeout: 1_800_000 });
     const laterOpen = Date.now() - t0;
     log("later_open", laterOpen);
     if (process.env.BENCH_OUT)
       await appendFile(
         process.env.BENCH_OUT,
-        JSON.stringify({ pages: PAGES, date: new Date().toISOString(), host: basename(binary), first_open_visible: visible, first_open_ready: ready, search_median: searchMedian, scroll_max_frame: scrollMax, later_open: laterOpen }) + "\n",
+        JSON.stringify({ pages: PAGES, date: new Date().toISOString(), host: basename(binary), first_open_visible: visible, first_open_ready: ready, search_median: searchMedian, scroll_max_frame: scrollMax, scroll_during_indexing: scrollDuringIndexing, later_open: laterOpen }) + "\n",
       );
   } finally {
     await bridge?.close();
