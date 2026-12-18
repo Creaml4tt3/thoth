@@ -18,10 +18,27 @@ function fontLicenses(): Plugin {
   };
 }
 
+/**
+ * Web Workers have no `document`: in a worker, the page parser's entity decoder takes its own worker build (its `worker`
+ * export), not the `browser` one, which decodes with `document.createElement`.
+ */
+function workerEntities(): Plugin {
+  return {
+    name: "thoth-worker-entities",
+    enforce: "pre",
+    async resolveId(source, importer, options) {
+      if (source !== "decode-named-character-reference") return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      return resolved && { ...resolved, id: resolved.id.replace(/index\.dom\.js$/, "index.js") };
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [react(), fontLicenses(), thirdPartyLicenses()],
   clearScreen: false,
   envPrefix: ["VITE_", "TAURI_ENV_"],
   server: { port: 1420, strictPort: true },
   build: { outDir: "dist", emptyOutDir: true, target: "safari15" },
+  worker: { plugins: () => [workerEntities()] },
 });

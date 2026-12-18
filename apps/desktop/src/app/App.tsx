@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Vault } from "@thoth/local-store";
+import { Vault, type ParsePool } from "@thoth/local-store";
 import { decodeText } from "@thoth/content";
 import type { Platform, VaultConnection } from "@thoth/platform";
 import { STRINGS, StringsContext } from "@thoth/app-ui/strings/index.ts";
@@ -15,6 +15,7 @@ import type { AppOptions, CloseFlush } from "./context.ts";
 import { CloseUnsaved, useCloseRequests } from "./close.tsx";
 import { MAIN_WINDOW, type Launch } from "./windows.ts";
 import { loadLastSpace, saveLastSpace } from "./last-space.ts";
+import { workerParsePool } from "./worker-parse-pool.ts";
 import "./app.css";
 
 export const DEFAULT_OPTIONS: AppOptions = {
@@ -45,12 +46,15 @@ const GETTING_READY_MIN = 1000;
 interface Host {
   connection: VaultConnection;
   vault: Vault;
+  /** The Web Workers the vault parses pages in; closed with it. */
+  parse: ParsePool;
   /** True when the vault had no pages when it was opened: offer onboarding's import step. */
   empty: boolean;
 }
 
 async function closeHost(host: Host): Promise<void> {
   await host.vault.close().catch(() => undefined);
+  host.parse.close();
   await host.connection.close().catch(() => undefined);
 }
 
@@ -107,6 +111,7 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
       setError(null);
       setReading(null);
       let connection: VaultConnection | undefined;
+      const parse = workerParsePool();
       try {
         connection = await platform.openVault(root);
         // Another window has this folder open (ADR-0019): it ran recovery, and what is in `.thoth/tmp` is its work in flight.
@@ -117,13 +122,15 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
           recover: connection.shared !== true,
           onScan: (paths) => paths.length >= GETTING_READY_MIN && setPreparing({ root, connection: opening, paths, done: 0, total: paths.length }),
           onProgress: (done, total) => setPreparing((p) => p && { ...p, done, total }),
+          parse,
         });
         const empty = (await vault.listPages()).length === 0;
-        const next = { connection, vault, empty };
+        const next = { connection, vault, parse, empty };
         hostRef.current = next;
         setHost(next);
         if (launch.id === MAIN_WINDOW) saveLastSpace(root);
       } catch (e) {
+        parse.close();
         await connection?.close().catch(() => undefined);
         setError(e instanceof Error ? e.message : String(e));
       } finally {

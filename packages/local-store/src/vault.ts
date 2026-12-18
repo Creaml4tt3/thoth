@@ -1,4 +1,4 @@
-import { decodeText, encodeText, LinkResolver, NotEditableError, parsePage, parsePageTree, parseTasks, rewriteTargets, stringList, updateFrontmatter, type PageDocument, type ParsedTask, type ParsedReference, type TargetEdit } from "@thoth/content";
+import { decodeText, encodeText, LinkResolver, NotEditableError, parsePage, rewriteTargets, stringList, updateFrontmatter, type PageDocument, type ParsedTask, type ParsedReference, type TargetEdit } from "@thoth/content";
 import {
   collisionKey,
   isMarkdownPath,
@@ -30,6 +30,7 @@ import {
 } from "./journal.ts";
 import { fuse } from "./memory-meaning.ts";
 import { mimeTypeFor } from "./mime.ts";
+import { inThreadPool, type ParseInput, type ParseOutput, type ParsePool } from "./parse-pool.ts";
 import type { FileStat, ScanEntry, SqlDriver, SqlValue, VaultFs, Writer } from "./ports.ts";
 import { scanByListing } from "./scan.ts";
 import { INDEX_DDL, INDEX_SCHEMA_VERSION } from "./schema.ts";
@@ -128,6 +129,8 @@ export interface VaultOptions {
   onScan?(pages: readonly string[]): void;
   /** During that first reconcile: Markdown files read and parsed so far, of `total`. At most every 100 ms and at the end. */
   onProgress?(done: number, total: number): void;
+  /** Where the reconcile hashes and parses the pages it reads: on this thread unless given (the desktop app's Web Workers). */
+  parse?: ParsePool;
 }
 
 export interface ReconcileReport {
@@ -248,6 +251,7 @@ export class Vault {
   readonly fs: VaultFs;
   readonly sql: SqlDriver;
   private readonly now: () => number;
+  private readonly parse: ParsePool;
   /** Serializes index mutations: the SQL port is one connection, and BEGIN/COMMIT must not interleave. */
   private queue: Promise<unknown> = Promise.resolve();
   private closed = false;
@@ -258,6 +262,7 @@ export class Vault {
     this.fs = options.fs;
     this.sql = options.sql;
     this.now = options.now ?? Date.now;
+    this.parse = options.parse ?? inThreadPool;
   }
 
   /** Opens (or initializes) a vault, recovers the journal, and reconciles the index. */
@@ -598,18 +603,32 @@ export class Vault {
     for (let i = 0; i < changed.length; i += READ_MANY) {
       const chunk = changed.slice(i, i + READ_MANY);
       const many = this.fs.readFiles ? await this.fs.readFiles(chunk.map((c) => c.path)).catch(() => null) : null;
-      for (const [j, { path, prev, stat }] of chunk.entries()) {
+      // Read the whole chunk, then hash and parse it in one pool call; a file that could not be read keeps its place.
+      const outs: (ParseOutput | undefined)[] = [];
+      const inputs: ParseInput[] = [];
+      const at: number[] = [];
+      for (const [j, { path }] of chunk.entries()) {
         try {
-          const bytes = many?.[j] ?? (await this.fs.readFile(path));
-          const hash = sha256Hex(bytes);
-          if (!options.full && prev && prev.content_hash === hash) {
+          inputs.push({ path, bytes: many?.[j] ?? (await this.fs.readFile(path)) });
+          at.push(j);
+        } catch (error) {
+          outs[j] = { path, error: String((error as Error).message) };
+        }
+      }
+      for (const [k, out] of (await this.parse.parse(inputs)).entries()) outs[at[k]!] = out;
+      for (const [j, { path, prev, stat }] of chunk.entries()) {
+        const out = outs[j]!;
+        if ("error" in out) {
+          unreadable(path, { message: out.error });
+          continue;
+        }
+        try {
+          if (!options.full && prev && prev.content_hash === out.hash) {
             await writes.run("UPDATE pages SET mtime_ms = ?, size = ? WHERE path = ?", [stat.mtimeMs, stat.size, path]);
             report.unchanged++;
             continue;
           }
-          const text = decodeText(bytes).text;
-          const { doc, tree } = parsePageTree(path, text);
-          parsed.push({ path, prevId: prev?.id, doc, tasks: parseTasks(text, { tree, bodyOffset: doc.bodyOffset }), hash, size: stat.size, mtimeMs: stat.mtimeMs });
+          parsed.push({ path, prevId: prev?.id, doc: out.doc, tasks: out.tasks, hash: out.hash, size: stat.size, mtimeMs: stat.mtimeMs });
           structureChanged = true;
         } catch (error) {
           unreadable(path, error);
