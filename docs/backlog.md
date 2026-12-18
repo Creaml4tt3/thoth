@@ -118,7 +118,7 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - Every added or removed page re-resolves all links: 1.4 s at 50k pages (S), `resolveAllReferences` in `packages/local-store/src/vault.ts`.
 - Later open of a 50k Space takes 34 s in some runs and 8 s in others (S): find out why.
 - The meaning index reads at most 20,000 pages, so a 50k Space is only 40% covered (M), `MAX_PAGES` in `crates/thoth-host/src/page_meaning.rs`.
-- The palette does not list an exact page title first at 50k pages ("Page 25000" was missing in 2 of 3 runs) (S).
+- At 50k pages the exact title "Page 25000" was missing from the palette results entirely in 2 of 3 recorded runs (S): prefix match plus the result limit; Task 4 of `docs/superpowers/plans/2026-12-18-0.19.0-thai-search.md` fixes it, then make the bench step fail again (`open_page_not_found` in `tests/e2e/space-bench.e2e.ts`).
 - ImportWizard still parses files on the main thread (S).
 - The workspace tree still builds the rows of closed folders (S).
 - Tabs restored from the last session do not open while the Getting-ready view shows (S).

@@ -70,10 +70,6 @@ went from about 490 s to about 30 s when measured alone; in these runs, with Spo
 open 34,235 / 34,150 / 7,966 ms (the last run is much lower; the later open at 50k is not steady, see below). Each run
 took 6 to 7.5 min in all.
 
-The 50k row was measured before the ids got the UUIDv7 shape and with the old scroll clock (one 5 s window), so it is not
-comparable with the 10k row; it is to be re-run (about 1 h or more with valid ids at the 10k rate, which grows faster than
-linearly) before 0.19.0 is compared at 50k. The 10k row took 8.8 min.
-
 The baseline row of the 50k table is not comparable (invalid ids, old scroll clock); a valid-id 0.18.0 run at 50k would
 have taken over an hour. The 0.19.0 50k row is the first with valid ids.
 
@@ -105,6 +101,9 @@ Other numbers:
   full reconcile of the same Space took 66 s. Every added or removed page pays that second.
 - Meaning search reads at most 20,000 pages per build (`MAX_PAGES` in `crates/thoth-host/src/page_meaning.rs`), so in a
   50k Space the meaning index covers 40% of the pages. The bench does not build it.
-- At 50k the palette did not list "Page 25000" within 5 s in 2 of 3 runs (it did in the third), so the bench's
-  open-page step now logs `open_page_not_found` instead of failing. Exact titles do not rank first (see the `shortcut`
-  note in the bench).
+- Search gap at 50k: in 2 of the 3 recorded runs the exact title "Page 25000" was missing from the palette's results
+  entirely (not just ranked low); the third run found it. (A first attempt before the bench change, not recorded,
+  failed the same way and is not counted.) The bench now only logs `open_page_not_found` for that step. Likely cause: the
+  word search's prefix match on "25000" plus the result limit lets other pages fill the list before the exact title.
+  Task 4 of `docs/superpowers/plans/2026-12-18-0.19.0-thai-search.md` pins exact titles before the limit; the bench step
+  should go back to failing once that lands.
