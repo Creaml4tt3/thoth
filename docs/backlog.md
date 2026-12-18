@@ -130,6 +130,10 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - At 50k pages the exact title "Page 25000" was missing from the palette results entirely in 2 of 3 recorded runs (S): prefix match plus the result limit; Task 4 of `docs/superpowers/plans/2026-12-18-0.19.0-thai-search.md` fixes it, then make the bench step fail again (`open_page_not_found` in `tests/e2e/space-bench.e2e.ts`).
 - ImportWizard still parses files on the main thread (S).
 - The workspace tree still builds the rows of closed folders (S).
+- Measure scrolling a large open list: a flat Space with thousands of pages at the top level, and a folder of thousands
+  opened, during Getting ready and in the Shell (S); the space bench only scrolled 100 closed folders
+  (`docs/performance.md`). Then decide whether the tree needs windowing (0.19.0 skips off-screen rows with
+  `content-visibility` only).
 - Tabs restored from the last session do not open while the Getting-ready view shows (S).
 - Checks in a real window that no person has done yet (S), listed in the ADRs and implementation-plan.md.
 - Inline suggestions as you type (bring your own key) (M): researched, no decision.

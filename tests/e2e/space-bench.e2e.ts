@@ -102,14 +102,16 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
     };
     // Smoothness while indexing: up to five 1 s slices of mouse-wheel scrolling over the tree, a probe after each, so the
     // ready clock has about 1 s resolution and stops the scroll once the index is done. The longest frame (rAF delta,
-    // in the slices only) is what a user feels. scroll_during_indexing: false when the index was ready before any slice began (nothing
-    // was measured while indexing); every slice starts only after a probe found the index unfinished.
+    // in the slices only) is what a user feels. A slice counts only when the Getting ready view (its progress bar) shows
+    // at both its ends: a probe can miss after the Shell is up, and that is not indexing. scroll_during_indexing: false
+    // when no slice counted (nothing was measured while indexing).
     const box = (await tree.boundingBox())!;
+    const gettingReady = page.getByRole("progressbar");
     let scrollMax = 0;
     let building = !(await probe());
-    const scrollDuringIndexing = building;
+    let scrollDuringIndexing = false;
     let ready = building ? 0 : Date.now() - t0;
-    for (let slice = 0; building && slice < 5; slice++) {
+    for (let slice = 0; building && slice < 5 && (await gettingReady.isVisible()); slice++) {
       const frames = page.evaluate(
         () =>
           new Promise<number>((resolve) => {
@@ -130,7 +132,11 @@ test(`a Private Space of ${PAGES.toLocaleString()} pages`, async ({ page }) => {
         await page.mouse.wheel(0, 300);
         await new Promise((r) => setTimeout(r, 50));
       }
-      scrollMax = Math.max(scrollMax, await frames);
+      const frame = await frames;
+      if (await gettingReady.isVisible()) {
+        scrollMax = Math.max(scrollMax, frame);
+        scrollDuringIndexing = true;
+      }
       building = !(await probe());
       if (!building) ready = Date.now() - t0;
     }

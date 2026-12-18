@@ -26,10 +26,17 @@ What the lines mean:
   probes after each 1 s scroll slice, so it has about 1 s resolution, and it is not tied to the scroll.
 - `scroll_max_frame`: while indexing, up to five 1 s slices of mouse-wheel scrolling over the tree, a probe after each;
   the longest frame (`requestAnimationFrame` delta) inside the slices. 16 ms is smooth, 100 ms and more is a visible stall.
-- `scroll_during_indexing`: `true` when the index was still unfinished when the first scroll slice began, so
-  `scroll_max_frame` really measured scrolling during indexing. `false` means the index was ready before any scroll
-  (`scroll_max_frame` is 0 and says nothing about smoothness). The baseline is `false` everywhere: nothing shows before
-  the index is done.
+  A slice counts only when the Getting ready view (its progress bar) shows at both its ends.
+- `scroll_during_indexing`: `true` when at least one slice counted, so `scroll_max_frame` really measured scrolling
+  while the index was built. `false` means none did (`scroll_max_frame` is 0 and says nothing about smoothness).
+- What the scroll measured: the bench spreads its pages over 100 folders (`F0` to `F99`), all closed, so every slice
+  scrolled a list of about 100 rows. Scrolling a large open list (a flat Space with thousands of pages at the top, or a
+  folder of thousands opened) was not measured, during indexing or after.
+- The rows below were measured before the bench counted slices by the view. Then a slice counted once a probe had not
+  found the index, and a probe can miss after the Shell is up: so the baseline rows (0.18.0 shows nothing before the
+  index is done) measured the ready Shell's tree, not indexing, whatever their `scroll_during_indexing` says. In the
+  10k "after task 10" runs the view lasted about 11 s and five slices with probes about 10 s from about 2 s, so the
+  last slice may have fallen after it closed. Not re-run.
 - `search_median`: five palette searches, input to first result.
 - `later_open`: closing and opening the same space again (the index is reused), to the first tree row. It is measured
   through the "New Private Space" button path (the app lists recent spaces and does not reopen by itself), so it is
@@ -58,7 +65,7 @@ rows in one run, read-ahead, write-ahead log emptied after a big reconcile), App
 
 | run | first_open_visible | first_open_ready | search_median | scroll_max_frame | later_open |
 | --- | --- | --- | --- | --- | --- |
-| baseline (0.18.0), valid `thoth_id`s | 491,693 ms | 494,062 ms | 318 ms | 33 ms (`scroll_during_indexing` true) | 5,353 ms |
+| baseline (0.18.0), valid `thoth_id`s | 491,693 ms | 494,062 ms | 318 ms | 33 ms (the ready Shell, see above) | 5,353 ms |
 | 0.19.0 (median of 3) | 874 ms | 46,187 ms | 176 ms | 33 ms (`scroll_during_indexing` true) | 5,672 ms |
 | 0.19.0 after task 10 (median of 3) | 896 ms | 11,634 ms | 130 ms | 50 ms (`scroll_during_indexing` true) | 1,042 ms |
 
@@ -87,8 +94,9 @@ later open (1.1 GB without task 10's checkpoint).
 The baseline row of the 50k table is not comparable (invalid ids, old scroll clock); a valid-id 0.18.0 run at 50k would
 have taken over an hour. The 0.19.0 50k row is the first with valid ids.
 
-The baseline shows nothing until the index is nearly done (visible is close to ready), and the tree stalls while it
-builds. 0.19.0 is measured against these rows.
+The baseline shows nothing until the index is nearly done (visible is close to ready). Its 10k scroll (33 ms) was the
+ready Shell, and the 50k 650 ms frame is from a run that is not comparable, so these rows say nothing about stalls while
+an index builds. 0.19.0 is measured against these rows.
 
 ## Targets (plan, release build, cold first open)
 
@@ -98,7 +106,7 @@ builds. 0.19.0 is measured against these rows.
 | 10k: index ready within 15 s | 11.6 s (11.6 to 13.6 s) after task 10; 46 s before | yes |
 | 50k: pages visible within 8 s | 1.6 s | yes |
 | 50k: index ready finishes | 68 s after task 10; 348 s (about 5.8 min) before | yes |
-| Tree scrolling during indexing: no frame over 50 ms | 50 ms median at 10k (one run of three 117 ms, `fseventsd` busy), 33 ms at 50k | borderline |
+| Tree scrolling during indexing: no frame over 50 ms | 50 ms median at 10k (one run of three 117 ms, `fseventsd` busy), 33 ms at 50k; 100 closed folders only, large open lists not measured | borderline |
 | Search median within 100 ms at 10k | 130 ms (176 ms before task 10) | no |
 | Search median within 150 ms at 50k | 154 ms (306 ms before task 10) | no |
 
