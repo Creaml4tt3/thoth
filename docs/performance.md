@@ -67,7 +67,9 @@ rows in one run, read-ahead, write-ahead log emptied after a big reconcile), App
 went from about 490 s to about 30 s when measured alone; in these runs, with Spotlight busy, it took 38 to 49 s.
 
 After task 10: visible 896 / 873 / 901 ms; ready 11,634 / 13,630 / 11,620 ms; search 120 / 137 / 130 ms; scroll
-50 / 33 / 117 ms; later open 1,048 / 1,030 / 1,042 ms. The 117 ms frame was in the third run, with `fseventsd` at 120%.
+50 / 33 / 117 ms; later open 1,048 / 1,030 / 1,042 ms. The 117 ms frame was in the third run, with `fseventsd` at 120%. A
+fourth run on an idle machine (nothing over 15% before it), commit 582febff: scroll 50 ms, ready 11,739 ms, later
+open 1,026 ms; the 117 ms frame did not repeat.
 
 ## 50,000 pages
 
