@@ -78,6 +78,7 @@ div.tree-empty > p { margin: 0 0 6px; }
 .tree-collapse { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--thoth-dur-fast) var(--thoth-ease-emphasized), opacity var(--thoth-dur-fast) var(--thoth-ease-out); }
 .tree-collapse[data-state="closed"] { grid-template-rows: 0fr; opacity: 0; transition-timing-function: var(--thoth-ease-in), var(--thoth-ease-in); }
 .tree-collapse > ul { min-height: 0; overflow: hidden; }
+.tree-group--big > li { content-visibility: auto; contain-intrinsic-size: auto 28px; }
 /* The footer (spec 5.2): the bell and the gear, and at the end the Assistant's place (Task 13). No hairline above. */
 .side-actions { display: flex; align-items: center; gap: var(--thoth-space-1); flex: none; }
 .side-assistant { margin-inline-start: auto; }

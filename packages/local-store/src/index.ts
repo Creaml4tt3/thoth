@@ -7,6 +7,7 @@ export * from "./memory.ts";
 export * from "./mime.ts";
 export * from "./names.ts";
 export * from "./order.ts";
+export * from "./parse-pool.ts";
 export * from "./ports.ts";
 export * from "./scan.ts";
 export * from "./schema.ts";

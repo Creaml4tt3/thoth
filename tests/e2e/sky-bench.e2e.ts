@@ -64,6 +64,8 @@ test("10,000 pages: the first Sky frame, frames while moving, about 30 a second 
     await page.goto(bridge.url);
     await pickSpace(page);
     await expect(page.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible({ timeout: 300_000 });
+    // The Shell's sidebar, not the Getting ready view's tree (same name): the clock starts once the space is ready.
+    await expect(page.getByRole("complementary", { name: "Sidebar" })).toBeVisible({ timeout: 300_000 });
     const frames = () => page.evaluate(() => (window as unknown as { __skyFrames: number[] }).__skyFrames.slice());
 
     const clicked = await page.evaluate(() => performance.now());

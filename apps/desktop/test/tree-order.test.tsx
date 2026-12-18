@@ -493,6 +493,21 @@ describe("Private Space tree", () => {
     await waitFor(() => expect([...tree.querySelectorAll(".raised-chip")]).toEqual([notes]));
   });
 
+  it("a closed folder's children are not rendered; a big open folder skips off-screen layout", async () => {
+    const files: Record<string, string> = { "Alpha.md": "# Alpha\n" };
+    for (let i = 0; i < 1000; i++) files[`Big/p${String(i).padStart(4, "0")}.md`] = `# P${i}\n`;
+    const { app, tree } = await open(files);
+    const count = () => tree.querySelectorAll('[role="treeitem"]').length;
+    expect(count()).toBe(2);
+    await app.user.click(within(tree).getByRole("treeitem", { name: "Big" }));
+    await waitFor(() => expect(count()).toBe(1002));
+    const group = within(tree).getByRole("group");
+    expect(group.classList.contains("tree-group--big")).toBe(true);
+    expect(group.querySelector('[role="treeitem"]')!.getAttribute("aria-setsize")).toBe("1000");
+    const css = await readFile(join(REPO, "packages/app-ui/src/shell.css"), "utf8");
+    expect(css).toMatch(/\.tree-group--big > li \{[^}]*content-visibility: auto; contain-intrinsic-size: auto 28px/);
+  });
+
   it("indents a workspace's pages the same way, with the raised chip on the open one", async () => {
     const { app, group } = await workspace([{ title: "Plan" }, { title: "Steps", parent: "Plan" }]);
     const plan = within(group).getByRole("treeitem", { name: /^Plan/ });

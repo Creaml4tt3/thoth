@@ -1,4 +1,4 @@
-import { decodeText, encodeText, LinkResolver, NotEditableError, parsePage, parsePageTree, parseTasks, rewriteTargets, stringList, updateFrontmatter, type PageDocument, type ParsedTask, type ParsedReference, type TargetEdit } from "@thoth/content";
+import { decodeText, encodeText, LinkResolver, NotEditableError, parsePage, rewriteTargets, stringList, updateFrontmatter, type PageDocument, type ParsedTask, type ParsedReference, type TargetEdit } from "@thoth/content";
 import {
   collisionKey,
   isMarkdownPath,
@@ -30,6 +30,7 @@ import {
 } from "./journal.ts";
 import { fuse } from "./memory-meaning.ts";
 import { mimeTypeFor } from "./mime.ts";
+import { inThreadPool, type ParseInput, type ParseOutput, type ParsePool } from "./parse-pool.ts";
 import type { FileStat, ScanEntry, SqlDriver, SqlValue, VaultFs, Writer } from "./ports.ts";
 import { scanByListing } from "./scan.ts";
 import { INDEX_DDL, INDEX_SCHEMA_VERSION } from "./schema.ts";
@@ -45,15 +46,21 @@ const CONFIG_VERSION = 1;
  */
 const OPEN_BUSY_BACKOFF_MS = [250, 1000];
 
-/** Runs `step` again, after a pause, while it fails only because the index is busy; then `IndexBusyError`. */
-async function whileBusy<T>(step: () => Promise<T>): Promise<T> {
+/**
+ * Runs `step` again, after a pause, while it fails only because the index is busy; then `IndexBusyError`. While
+ * `endless` says so (another window's first open, which holds the index as long as it indexes), it never gives up.
+ */
+async function whileBusy<T>(step: () => Promise<T>, endless?: () => Promise<boolean>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await step();
     } catch (error) {
       if (!isIndexBusy(error)) throw error;
-      const pause = OPEN_BUSY_BACKOFF_MS[attempt];
+      const waiting = endless !== undefined && (await endless());
+      const pause = waiting ? OPEN_BUSY_BACKOFF_MS.at(-1) : OPEN_BUSY_BACKOFF_MS[attempt];
       if (pause === undefined) throw new IndexBusyError({ cause: error });
+      // Once another window's first open commits, the ordinary budget starts fresh (its checkpoint may still hold the lock).
+      if (waiting) attempt = -1;
       await new Promise((resolve) => setTimeout(resolve, pause));
     }
   }
@@ -124,6 +131,21 @@ export interface VaultOptions {
    * (ADR-0019): its temp files and journal entries are work in flight, not what a crash left.
    */
   recover?: boolean;
+  /** First open only (the index has no pages): every page path the scan found, before anything is read. */
+  onScan?(pages: readonly string[]): void;
+  /**
+   * During that first reconcile: Markdown files settled so far (read and parsed, or already indexed), of `total`, the
+   * page count `onScan` gave. At most every 100 ms and at the end.
+   */
+  onProgress?(done: number, total: number): void;
+  /**
+   * Another window holds the index and it has no pages yet: that window's first open, which can take a minute. This
+   * open waits for it as long as it takes, then has its index (or indexes itself, if that window went). Called before
+   * each wait.
+   */
+  onWait?(): void;
+  /** Where the reconcile hashes and parses the pages it reads: on this thread unless given (the desktop app's Web Workers). */
+  parse?: ParsePool;
 }
 
 export interface ReconcileReport {
@@ -194,6 +216,15 @@ export interface Backlink {
 
 /** Paths per `readFiles` call (the host takes at most 256). */
 const READ_MANY = 256;
+/** Bytes of files per `readFiles` call: the Rust host's most in one call, and what a reconcile holds per chunk. */
+const READ_CHUNK_BYTES = 32 * 1024 * 1024;
+
+/** Where the read chunk that starts at `i` ends: at `READ_MANY` files or `READ_CHUNK_BYTES` of them, with at least one. */
+function chunkEnd(files: readonly { stat: FileStat }[], i: number): number {
+  let end = i;
+  for (let bytes = 0; end < files.length && end - i < READ_MANY && (end === i || bytes + files[end]!.stat.size <= READ_CHUNK_BYTES); end++) bytes += files[end]!.stat.size;
+  return end;
+}
 
 export interface ReadResult {
   path: string;
@@ -244,6 +275,7 @@ export class Vault {
   readonly fs: VaultFs;
   readonly sql: SqlDriver;
   private readonly now: () => number;
+  private readonly parse: ParsePool;
   /** Serializes index mutations: the SQL port is one connection, and BEGIN/COMMIT must not interleave. */
   private queue: Promise<unknown> = Promise.resolve();
   private closed = false;
@@ -254,16 +286,49 @@ export class Vault {
     this.fs = options.fs;
     this.sql = options.sql;
     this.now = options.now ?? Date.now;
+    this.parse = options.parse ?? inThreadPool;
   }
 
   /** Opens (or initializes) a vault, recovers the journal, and reconciles the index. */
   static async open(options: VaultOptions): Promise<{ vault: Vault; report: ReconcileReport }> {
     const vault = new Vault(options);
     await vault.ensureLayout();
+    // A busy index with no pages committed is another window's first open: wait it out (it has the lock till it ends).
+    const firstElsewhere = async () => {
+      if ((await vault.sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM pages").catch(() => undefined))?.n !== 0) return false;
+      try { options.onWait?.(); } catch { /* ignored */ }
+      return true;
+    };
     // Another window may be writing the index right now (ADR-0019): wait for it a little, then say so.
-    await whileBusy(() => vault.ensureIndexSchema());
+    await whileBusy(() => vault.ensureIndexSchema(), firstElsewhere);
     const { recovered, invalid } = options.recover === false ? { recovered: 0, invalid: [] } : await vault.recoverJournal();
-    const report = await whileBusy(() => vault.reconcile());
+    // First open: the index has no pages yet. Scan once, tell the caller, then reconcile from that same scan.
+    const first = (options.onScan || options.onProgress) && ((await vault.sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM pages"))?.n ?? 0) === 0;
+    // These are UI notifications: one that throws must not fail the open. A busy retry restarts progress (but not onScan).
+    let notified = false;
+    const onProgress = options.onProgress && ((done: number, total: number) => { try { options.onProgress?.(done, total); } catch { /* ignored */ } });
+    const report = await whileBusy(() =>
+      first
+        ? vault.exclusive(async () => {
+            const scanned = await vault.scanNow();
+            if (!notified) {
+              notified = true;
+              try { options.onScan?.(scanned.files.filter(isMarkdownPath)); } catch { /* ignored */ }
+            }
+            return vault.reconcileNow(onProgress ? { onProgress } : {}, scanned);
+          })
+        : vault.reconcile(),
+      firstElsewhere,
+    );
+    if (first) {
+      // The first open read every page before one transaction wrote them all (a minute at 50,000 pages), and no watcher
+      // runs until the window shows the space: files added, deleted or edited meanwhile are settled now, by size and mtime.
+      const after = await whileBusy(() => vault.reconcile(), firstElsewhere);
+      report.added.push(...after.added);
+      report.updated.push(...after.updated);
+      report.removed.push(...after.removed);
+      report.warnings = after.warnings;
+    }
     report.recoveredJournalEntries = recovered;
     for (const path of invalid) report.warnings.push({ path, code: "invalid_journal_entry", message: "Journal file ignored: it is malformed or names a path outside Thoth's temp directory" });
     return { vault, report };
@@ -449,8 +514,8 @@ export class Vault {
     return run;
   }
 
-  private async reconcileNow(options: { full?: boolean } = {}): Promise<ReconcileReport> {
-    const scanned = await this.scanNow();
+  private async reconcileNow(options: { full?: boolean; onProgress?(done: number, total: number): void } = {}, scan?: Scanned): Promise<ReconcileReport> {
+    const scanned = scan ?? (await this.scanNow());
     return this.inIndexTransaction(() => this.reconcileFiles(scanned, options));
   }
 
@@ -515,6 +580,10 @@ export class Vault {
       await this.sql.exec("ROLLBACK").catch(() => undefined);
       throw error;
     }
+    // A big reconcile leaves a write-ahead log as big as what it wrote (as big as the index on a first open). Emptied
+    // here, an exit that never closes the index cannot leave it for the next open's first write to recover and copy
+    // again. Best effort: a reader still on an older snapshot can make it fail, and that changes nothing else.
+    if (report.added.length + report.updated.length + report.removed.length >= READ_MANY) await this.checkpointNow().catch(() => undefined);
     const fmErrors = await this.sql.all<{ path: string; frontmatter_error: string }>(
       "SELECT path, frontmatter_error FROM pages WHERE frontmatter_error IS NOT NULL",
     );
@@ -523,10 +592,26 @@ export class Vault {
   }
 
   /**
+   * Copies the write-ahead log into the index and empties it, without waiting: with no busy timeout, another window's
+   * reader on an older snapshot makes TRUNCATE copy what it can and stop (as PASSIVE does), where waiting for that reader
+   * would hold the write lock for the whole busy timeout, stalling this open and failing that window's writes.
+   */
+  private async checkpointNow(): Promise<void> {
+    const was = (await this.sql.get<{ timeout: number }>("PRAGMA busy_timeout"))?.timeout;
+    if (!Number.isSafeInteger(was)) return;
+    await this.sql.exec("PRAGMA busy_timeout = 0");
+    try {
+      await this.sql.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    } finally {
+      await this.sql.exec(`PRAGMA busy_timeout = ${was}`);
+    }
+  }
+
+  /**
    * The body of a reconcile, inside the caller's transaction. What the index knows is read here, under the write lock:
    * another window's reconcile that committed just before cannot leave this one working from rows that changed.
    */
-  private async reconcileFiles({ files, skipped, stats }: Scanned, options: { full?: boolean }, only?: readonly string[]): Promise<ReconcileReport> {
+  private async reconcileFiles({ files, skipped, stats }: Scanned, options: { full?: boolean; onProgress?(done: number, total: number): void }, only?: readonly string[]): Promise<ReconcileReport> {
     const report: ReconcileReport = { added: [], updated: [], removed: [], unchanged: 0, warnings: [], recoveredJournalEntries: 0 };
     for (const s of skipped) report.warnings.push({ path: s.path, code: "skipped_entry", message: s.reason });
 
@@ -571,74 +656,148 @@ export class Vault {
         unreadable(path, error);
       }
     }
-    // Read `READ_MANY` at a time where the port can (one host call instead of one per file); a file the batch could not
-    // read is read alone, so its warning says why.
+    // Read a chunk at a time (`chunkEnd`) where the port can (one host call instead of one per file); a file the batch
+    // could not read is read alone, so its warning says why.
     const writes = this.writes();
-    for (let i = 0; i < changed.length; i += READ_MANY) {
-      const chunk = changed.slice(i, i + READ_MANY);
-      const many = this.fs.readFiles ? await this.fs.readFiles(chunk.map((c) => c.path)).catch(() => null) : null;
-      for (const [j, { path, prev, stat }] of chunk.entries()) {
+    let lastProgress = Date.now();
+    // Progress counts against every page the scan found (what `onScan` showed): those already indexed are settled.
+    const settled = markdown.length - changed.length;
+    // The host reads the next chunk while the pool parses this one: at most two chunks' bytes are held. A file bigger than
+    // a chunk is a chunk alone, and read alone: the host would refuse it in a batch.
+    const readChunk = (from: number, to: number) =>
+      this.fs.readFiles && from < to && (to - from > 1 || changed[from]!.stat.size <= READ_CHUNK_BYTES)
+        ? this.fs.readFiles(changed.slice(from, to).map((c) => c.path)).catch(() => null)
+        : Promise.resolve(null);
+    let end = chunkEnd(changed, 0);
+    let next = readChunk(0, end);
+    for (let i = 0; i < changed.length; i = end, end = chunkEnd(changed, end)) {
+      const chunk = changed.slice(i, end);
+      const many = await next;
+      next = readChunk(end, chunkEnd(changed, end));
+      // Read the whole chunk, then parse what changed in one pool call; a file that could not be read keeps its place.
+      const outs: (ParseOutput | "unchanged" | undefined)[] = [];
+      const inputs: ParseInput[] = [];
+      const at: number[] = [];
+      for (const [j, { path, prev }] of chunk.entries()) {
         try {
           const bytes = many?.[j] ?? (await this.fs.readFile(path));
-          const hash = sha256Hex(bytes);
-          if (!options.full && prev && prev.content_hash === hash) {
+          // Touched but not changed (a sync tool, a checkout, a restore): hashed here, never parsed.
+          if (!options.full && prev && prev.content_hash === sha256Hex(bytes)) {
+            outs[j] = "unchanged";
+            continue;
+          }
+          inputs.push({ path, bytes });
+          at.push(j);
+        } catch (error) {
+          outs[j] = { path, error: String((error as Error).message) };
+        }
+      }
+      for (const [k, out] of (await this.parse.parse(inputs)).entries()) outs[at[k]!] = out;
+      for (const [j, { path, prev, stat }] of chunk.entries()) {
+        const out = outs[j]!;
+        if (out !== "unchanged" && "error" in out) {
+          unreadable(path, { message: out.error });
+          continue;
+        }
+        try {
+          if (out === "unchanged") {
             await writes.run("UPDATE pages SET mtime_ms = ?, size = ? WHERE path = ?", [stat.mtimeMs, stat.size, path]);
             report.unchanged++;
             continue;
           }
-          const text = decodeText(bytes).text;
-          const { doc, tree } = parsePageTree(path, text);
-          parsed.push({ path, prevId: prev?.id, doc, tasks: parseTasks(text, { tree, bodyOffset: doc.bodyOffset }), hash, size: stat.size, mtimeMs: stat.mtimeMs });
+          parsed.push({ path, prevId: prev?.id, doc: out.doc, tasks: out.tasks, hash: out.hash, size: stat.size, mtimeMs: stat.mtimeMs });
           structureChanged = true;
         } catch (error) {
           unreadable(path, error);
         }
       }
+      const done = end;
+      if (options.onProgress && done < changed.length && Date.now() - lastProgress >= 100) {
+        lastProgress = Date.now();
+        options.onProgress(settled + done, markdown.length);
+      }
     }
+    options.onProgress?.(markdown.length, markdown.length);
 
+    // Removed and re-parsed pages lose their search rows first, by rowid, found in one scan of each table (`searchRows`).
+    const replaced = [...[...known.values()].map((row) => row.id), ...parsed.flatMap((p) => (p.prevId === undefined ? [] : [p.prevId]))];
+    // A link resolves differently only if a file, folder or alias it can match came or went: their keys (`linkKeys`).
+    const changedKeys = new Set<string>();
+    const touch = (path: string) => {
+      for (let p = path; p !== ""; p = dirname(p)) for (const key of linkKeys(p)) changedKeys.add(key);
+    };
+    if (replaced.length > 0)
+      for (const { alias } of await this.sql.all<{ alias: string }>("SELECT alias FROM page_aliases WHERE page_id IN (SELECT value FROM json_each(?))", [JSON.stringify(replaced)]))
+        for (const key of linkKeys(alias)) changedKeys.add(key);
+    for (const { table, rowid } of await this.searchRows(replaced)) await writes.run(`DELETE FROM ${table} WHERE rowid = ?`, [rowid]);
     for (const [path, row] of known) {
+      touch(path);
       await this.deletePageRows(row.id, writes);
       await writes.run("DELETE FROM index_warnings WHERE path = ?", [path]);
       report.removed.push(path);
       structureChanged = true;
     }
+    const ids = await this.startIds(parsed, new Set(known.keys()));
     for (const p of parsed) {
-      await this.upsertPage(p, writes);
+      if (p.prevId === undefined) touch(p.path);
+      for (const alias of p.doc.aliases) for (const key of linkKeys(alias)) changedKeys.add(key);
+      await this.upsertPage(p, ids.get(p.path) ?? provisionalPageId(p.path), writes);
       (p.prevId === undefined ? report.added : report.updated).push(p.path);
+    }
+    // After every other row: a statement between two search rows makes FTS5 write out what it holds (`searchable`).
+    for (const p of parsed) {
+      const id = ids.get(p.path) ?? provisionalPageId(p.path);
+      const text = searchable(p.doc);
+      await writes.run("INSERT INTO search_content (page_id, title, body) VALUES (?, ?, ?)", [id, p.doc.title, text]);
+      await writes.run("INSERT INTO search_trigram (page_id, title, body) VALUES (?, ?, ?)", [id, p.doc.title, text]);
     }
     await writes.flush();
 
+    // Attachments follow the pages' pattern: stat all, read the changed in `READ_MANY` chunks, write through the batcher.
+    const attachmentsChanged: { path: string; prev: { size: number; mtime_ms: number } | undefined; stat: FileStat }[] = [];
     for (const path of others) {
       const prev = knownAttachments.get(path);
       knownAttachments.delete(path);
-      let stat;
-      let hash: string;
       try {
-        stat = await statOf(path);
+        const stat = await statOf(path);
         if (!stat) continue;
         if (!options.full && prev && prev.size === stat.size && prev.mtime_ms === stat.mtimeMs) continue;
-        hash = sha256Hex(await this.fs.readFile(path));
+        attachmentsChanged.push({ path, prev, stat });
       } catch (error) {
-        report.warnings.push({ path, code: "unreadable_file", message: `Not indexed: ${(error as Error).message}` });
-        continue;
+        unreadable(path, error);
       }
-      await this.sql.run("INSERT OR REPLACE INTO attachments (path, hash, size, mtime_ms, mime_type) VALUES (?, ?, ?, ?, ?)", [
-        path,
-        hash,
-        stat.size,
-        stat.mtimeMs,
-        mimeTypeFor(path),
-      ]);
-      if (!prev) structureChanged = true;
+    }
+    // Chunked by `chunkEnd`, so big media is not all held at once.
+    for (let i = 0; i < attachmentsChanged.length; ) {
+      const end = chunkEnd(attachmentsChanged, i);
+      const chunk = attachmentsChanged.slice(i, end);
+      i = end;
+      const many = this.fs.readFiles ? await this.fs.readFiles(chunk.map((c) => c.path)).catch(() => null) : null;
+      for (const [j, { path, prev, stat }] of chunk.entries()) {
+        let hash: string;
+        try {
+          hash = sha256Hex(many?.[j] ?? (await this.fs.readFile(path)));
+        } catch (error) {
+          unreadable(path, error);
+          continue;
+        }
+        await writes.run("INSERT OR REPLACE INTO attachments (path, hash, size, mtime_ms, mime_type) VALUES (?, ?, ?, ?, ?)", [path, hash, stat.size, stat.mtimeMs, mimeTypeFor(path)]);
+        if (!prev) {
+          structureChanged = true;
+          touch(path);
+        }
+      }
     }
     for (const path of knownAttachments.keys()) {
-      await this.sql.run("DELETE FROM attachments WHERE path = ?", [path]);
+      touch(path);
+      await writes.run("DELETE FROM attachments WHERE path = ?", [path]);
       structureChanged = true;
     }
+    await writes.flush();
 
     if (structureChanged || options.full) await this.settleClaims();
-    // Link targets depend on the whole file set, so re-resolve when it changes.
-    if (structureChanged || options.full) await this.resolveAllReferences();
+    // Link targets depend on the whole file set, so re-resolve when it changes: the links the change can affect.
+    if (structureChanged || options.full) await this.resolveAllReferences(options.full ? undefined : { keys: changedKeys, pages: new Set(parsed.map((p) => p.path)) });
     await this.flagDuplicateIds(report);
     return report;
   }
@@ -668,50 +827,102 @@ export class Vault {
    * other claimant is indexed under its provisional ID and warned about.
    */
   private async settleClaims(): Promise<void> {
-    await this.sql.run("DELETE FROM index_warnings WHERE code = 'duplicate_id'");
+    const writes = this.writes();
+    await writes.run("DELETE FROM index_warnings WHERE code = 'duplicate_id'", []);
     const rows = await this.sql.all<{ path: string; claimed_id: string; id: string }>("SELECT path, claimed_id, id FROM pages ORDER BY claimed_id");
     const groups = new Map<string, string[]>();
     for (const row of rows) groups.set(row.claimed_id, [...(groups.get(row.claimed_id) ?? []), row.path]);
     const current = new Map(rows.map((r) => [r.path, r.id]));
     // Demote first so the claimed ID is free before the owner takes it.
-    const owners: [string, string][] = [];
+    const demotes: [string, string][] = [];
+    const promotes: [string, string][] = [];
+    const warnings: [string, string][] = [];
     for (const [claimed, paths] of groups) {
       const owner = claimOwner(paths);
       for (const path of paths) {
         if (path === owner) continue;
-        if (current.get(path) !== provisionalPageId(path)) await this.reassignPageId(path, provisionalPageId(path));
-        await this.sql.run("INSERT INTO index_warnings (path, code, message) VALUES (?, 'duplicate_id', ?)", [path, `thoth_id ${claimed} is also used by ${owner}`]);
+        if (current.get(path) !== provisionalPageId(path)) demotes.push([path, provisionalPageId(path)]);
+        warnings.push([path, `thoth_id ${claimed} is also used by ${owner}`]);
       }
-      owners.push([owner, claimed]);
+      if (current.get(owner) !== claimed) promotes.push([owner, claimed]);
     }
-    for (const [owner, claimed] of owners) if (current.get(owner) !== claimed) await this.reassignPageId(owner, claimed);
+    const moves = [...demotes, ...promotes];
+    for (const [path, newId] of moves) await this.reassignPageId(current.get(path)!, path, newId, writes);
+    // Search rows move by rowid from the ids read above, not one after another: safe, as a move's target is never another
+    // pending move's source (each old id is one page's, pages.id is the primary key, and that page moves once).
+    const newIds = new Map(moves.map(([path, newId]) => [current.get(path)!, newId]));
+    for (const { table, rowid, page_id } of await this.searchRows([...newIds.keys()]))
+      await writes.run(`UPDATE ${table} SET page_id = ? WHERE rowid = ?`, [newIds.get(page_id)!, rowid]);
+    for (const [path, message] of warnings) await writes.run("INSERT INTO index_warnings (path, code, message) VALUES (?, 'duplicate_id', ?)", [path, message]);
+    await writes.flush();
   }
 
-  /** Moves every index row of a page to a new ID (used when a duplicate thoth_id changes owner). */
-  private async reassignPageId(path: string, newId: string): Promise<void> {
-    const row = await this.sql.get<{ id: string }>("SELECT id FROM pages WHERE path = ?", [path]);
-    if (!row || row.id === newId) return;
-    for (const table of ["page_aliases", "page_tags", "blocks", "tasks", "search_content", "search_trigram"])
-      await this.sql.run(`UPDATE ${table} SET page_id = ? WHERE page_id = ?`, [newId, row.id]);
-    await this.sql.run("UPDATE refs SET source_page_id = ? WHERE source_page_id = ?", [newId, row.id]);
-    await this.sql.run("UPDATE pages SET id = ?, stable_id = ? WHERE path = ?", [newId, isStableId(newId) ? 1 : 0, path]);
+  /**
+   * The re-parsed pages that can go in under their claimed ID at once: the owner `settleClaims` would pick among every
+   * page claiming it, when no row that is still there by the owner's insert holds that ID (only `removed` pages' rows and
+   * the owner's own are deleted before it). Then `settleClaims` moves nothing for them: on a first open, no page, where it
+   * used to move every page with a thoth_id, rewriting its search rows. The rest go in under their provisional ID.
+   */
+  private async startIds(parsed: readonly ParsedPage[], removed: ReadonlySet<string>): Promise<Map<string, string>> {
+    const claims = new Map<string, string[]>();
+    const add = (to: Map<string, string[]>, key: string, path: string) => void (to.get(key) ?? to.set(key, []).get(key)!).push(path);
+    for (const { path, doc } of parsed) if (doc.thothId !== undefined) add(claims, doc.thothId, path);
+    const ids = new Map<string, string>();
+    if (claims.size === 0) return ids;
+    const reparsed = new Set(parsed.map((p) => p.path));
+    const wanted = JSON.stringify([...claims.keys()]);
+    const rows = await this.sql.all<{ path: string; id: string; claimed_id: string }>(
+      "SELECT path, id, claimed_id FROM pages WHERE claimed_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?))",
+      [wanted, wanted],
+    );
+    // Grouped once: a checkout re-parsing thousands of claimed pages would otherwise scan every row per claim.
+    const claimants = new Map<string, string[]>();
+    const holders = new Map<string, string[]>();
+    for (const { path, id, claimed_id } of rows) {
+      if (removed.has(path)) continue;
+      if (!reparsed.has(path) && claims.has(claimed_id)) add(claimants, claimed_id, path);
+      if (claims.has(id)) add(holders, id, path);
+    }
+    for (const [claimed, paths] of claims) {
+      const owner = claimOwner([...paths, ...(claimants.get(claimed) ?? [])]);
+      if (paths.includes(owner) && (holders.get(claimed) ?? []).every((path) => path === owner)) ids.set(owner, claimed);
+    }
+    return ids;
   }
 
+  /** Queues the moves of every index row of a page but its search rows to a new ID (when a duplicate thoth_id changes owner). */
+  private async reassignPageId(oldId: string, path: string, newId: string, writes: Writes): Promise<void> {
+    for (const table of ["page_aliases", "page_tags", "blocks", "tasks"]) await writes.run(`UPDATE ${table} SET page_id = ? WHERE page_id = ?`, [newId, oldId]);
+    await writes.run("UPDATE refs SET source_page_id = ? WHERE source_page_id = ?", [newId, oldId]);
+    await writes.run("UPDATE pages SET id = ?, stable_id = ? WHERE path = ?", [newId, isStableId(newId) ? 1 : 0, path]);
+  }
+
+  /**
+   * The search rows of these pages. Both search tables index page_id nowhere, so finding rows by it scans the whole
+   * table: here once per table for all of them (once per page made a first open with thoth_ids, and a reconcile of
+   * thousands of changed files, quadratic). Nothing is read for no pages.
+   */
+  private async searchRows(ids: readonly string[]): Promise<{ table: string; rowid: number; page_id: string }[]> {
+    if (ids.length === 0) return [];
+    const rows: { table: string; rowid: number; page_id: string }[] = [];
+    for (const table of ["search_content", "search_trigram"])
+      for (const row of await this.sql.all<{ rowid: number; page_id: string }>(`SELECT rowid, page_id FROM ${table} WHERE page_id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]))
+        rows.push({ table, ...row });
+    return rows;
+  }
+
+  /** Every index row of a page but its search rows, which the caller deletes by rowid (`searchRows`). */
   private async deletePageRows(id: string, writes: Writes): Promise<void> {
     for (const table of ["page_aliases", "page_tags", "blocks", "tasks"]) await writes.run(`DELETE FROM ${table} WHERE page_id = ?`, [id]);
     await writes.run("DELETE FROM refs WHERE source_page_id = ?", [id]);
-    await writes.run("DELETE FROM search_content WHERE page_id = ?", [id]);
-    await writes.run("DELETE FROM search_trigram WHERE page_id = ?", [id]);
     await writes.run("DELETE FROM pages WHERE id = ?", [id]);
   }
 
-  /** `prevId`: the page's row as `reconcileFiles` read it under the write lock, replaced here. */
-  private async upsertPage({ path, prevId, doc, tasks, hash, size, mtimeMs }: ParsedPage, writes: Writes): Promise<void> {
+  /** `prevId`: the page's row as `reconcileFiles` read it under the write lock, replaced here; `id`: from `startIds`. Its search rows are the caller's. */
+  private async upsertPage({ path, prevId, doc, tasks, hash, size, mtimeMs }: ParsedPage, id: string, writes: Writes): Promise<void> {
     if (prevId !== undefined) await this.deletePageRows(prevId, writes);
     await writes.run("DELETE FROM index_warnings WHERE path = ?", [path]);
     const claimed = this.pageIdFor(doc);
-    // Insert under a provisional ID; `settleClaims` assigns the claimed ID afterwards.
-    const id = provisionalPageId(path);
     await writes.run(
       "INSERT INTO pages (id, claimed_id, path, path_key, title, content_hash, size, mtime_ms, page_date, stable_id, frontmatter_error, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [id, claimed, path, collisionKey(path), doc.title, hash, size, mtimeMs, doc.date ?? null, isStableId(id) ? 1 : 0, doc.frontmatterError ?? null, this.now()],
@@ -734,11 +945,6 @@ export class Vault {
       "tasks (page_id, ord, line, check_at, done, text, due, due_fixed, repeats, heading)",
       tasks.map((t, ord) => [id, ord, t.line, t.check, t.done ? 1 : 0, t.text, t.due, t.dueFixed ? 1 : 0, t.repeats ? 1 : 0, t.heading]),
     );
-    // graph() relies on this layout: `title \n aliases \n asks \n plainText`. Change both together.
-    // `asks` (agents' memory, ADR-0061) are searched like aliases but never resolve links: they are not in page_aliases.
-    const searchable = [doc.title, doc.aliases.join(" "), stringList(doc.frontmatter["asks"]).join(" "), doc.plainText].join("\n");
-    await writes.run("INSERT INTO search_content (page_id, title, body) VALUES (?, ?, ?)", [id, doc.title, searchable]);
-    await writes.run("INSERT INTO search_trigram (page_id, title, body) VALUES (?, ?, ?)", [id, doc.title, searchable]);
   }
 
   /** `INSERT INTO <into> VALUES (…), (…)…`, `INSERT_BATCH` rows per statement, in order. */
@@ -775,28 +981,44 @@ export class Vault {
     };
   }
 
-  private async resolveAllReferences(): Promise<void> {
+  /**
+   * Resolves every link, or with `changed` only those it can affect: the links of the re-parsed `pages`, and those whose
+   * target shares a key with a file, folder or alias that came or went (`targetKeys`). No other link resolves differently,
+   * so a change to the resolution rules needs an `INDEX_SCHEMA_VERSION` bump: stored links are no longer all re-resolved.
+   */
+  private async resolveAllReferences(changed?: { keys: ReadonlySet<string>; pages: ReadonlySet<string> }): Promise<void> {
     const writes = this.writes();
     const pages = await this.sql.all<{ id: string; path: string }>("SELECT id, path FROM pages");
-    const attachments = await this.sql.all<{ path: string }>("SELECT path FROM attachments");
-    const aliasRows = await this.sql.all<{ page_id: string; alias: string }>("SELECT page_id, alias FROM page_aliases");
     const pathById = new Map(pages.map((p) => [p.id, p.path]));
-    const aliases = new Map<string, string[]>();
-    for (const row of aliasRows) {
-      const path = pathById.get(row.page_id);
-      if (path) aliases.set(path, [...(aliases.get(path) ?? []), row.alias]);
-    }
-    const resolver = new LinkResolver(
-      [...pages.map((p) => p.path), ...attachments.map((a) => a.path)],
-      pages.map((p) => ({ path: p.path, aliases: aliases.get(p.path) ?? [] })),
-    );
-    const refs = await this.sql.all<{ source_page_id: string; ord: number; syntax: string; target: string; external: number; resolution: string; target_path: string | null }>(
-      "SELECT source_page_id, ord, syntax, target, external, resolution, target_path FROM refs",
-    );
-    for (const ref of refs) {
+    // An external link and a same-page one (`[[#heading]]`) resolve without the file set.
+    const local = (ref: { external: number; target: string }) => ref.external === 0 && ref.target !== "";
+    const refs = (
+      await this.sql.all<{ source_page_id: string; ord: number; syntax: string; target: string; external: number; resolution: string; target_path: string | null }>(
+        "SELECT source_page_id, ord, syntax, target, external, resolution, target_path FROM refs",
+      )
+    ).flatMap((ref) => {
       const from = pathById.get(ref.source_page_id);
-      if (!from) continue;
-      const result = resolver.resolve(from, {
+      if (!from) return [];
+      if (changed && !changed.pages.has(from) && !(local(ref) && (targetKeys(ref.target)?.some((key) => changed.keys.has(key)) ?? true))) return [];
+      return [{ ...ref, from }];
+    });
+    if (refs.length === 0) return;
+    // The resolver needs only the files and aliases that share a key with these links (no other can match them), and
+    // every folder; with a link that can match any, or every link to resolve, all of them.
+    const linked = refs.filter(local).map((ref) => targetKeys(ref.target));
+    const keys = changed && !linked.includes(undefined) ? new Set(linked.flatMap((of) => of ?? [])) : undefined;
+    const wanted = (path: string) => !keys || linkKeys(path).some((key) => keys.has(key));
+    const files = [...pages.map((p) => p.path), ...(await this.sql.all<{ path: string }>("SELECT path FROM attachments")).map((a) => a.path)];
+    const folders = new Set<string>();
+    for (const path of files) for (let d = dirname(path); d !== "" && !folders.has(d); d = dirname(d)) folders.add(d);
+    const aliases = new Map<string, string[]>();
+    for (const row of await this.sql.all<{ page_id: string; alias: string }>("SELECT page_id, alias FROM page_aliases")) {
+      const path = pathById.get(row.page_id);
+      if (path && wanted(row.alias)) aliases.set(path, [...(aliases.get(path) ?? []), row.alias]);
+    }
+    const resolver = new LinkResolver(files.filter(wanted), [...aliases].map(([path, of]) => ({ path, aliases: of })), [...folders]);
+    for (const ref of refs) {
+      const result = resolver.resolve(ref.from, {
         syntax: ref.syntax as "wikilink",
         target: ref.target,
         external: ref.external === 1,
@@ -1050,7 +1272,7 @@ export class Vault {
     for (const a of await this.sql.all<{ page_id: string; alias: string }>("SELECT page_id, alias FROM page_aliases ORDER BY rowid"))
       aliases.set(a.page_id, [...(aliases.get(a.page_id) ?? []), a.alias]);
     const pages = rows.map((r): GraphPage => {
-      // The search body is `title \n aliases \n asks \n plainText` (upsertPage); drop the title and aliases, skip the asks
+      // The search body is `title \n aliases \n asks \n plainText` (searchable); drop the title and aliases, skip the asks
       // line, then take the first non-empty line.
       const head = `${r.title}\n${(aliases.get(r.id) ?? []).join(" ")}\n`.length;
       const rest = (r.body ?? "").slice(head);
@@ -1599,6 +1821,38 @@ export class Vault {
     await this.writePage(current.path, updateFrontmatter(current.source, { thoth_id: id }), { expectedHash: current.hash });
     return id;
   }
+}
+
+/**
+ * A page's search body. graph() relies on this layout: `title \n aliases \n asks \n plainText`; change both together.
+ * `asks` (agents' memory, ADR-0061) are searched like aliases but never resolve links: they are not in page_aliases.
+ * FTS5 holds new rows in memory and writes them out as a segment when another statement of the transaction opens a
+ * savepoint (a multi-row INSERT does), so a reconcile writes all search rows in one run: a segment per page made a
+ * 10k first open seconds slower.
+ */
+function searchable(doc: PageDocument): string {
+  return [doc.title, doc.aliases.join(" "), stringList(doc.frontmatter["asks"]).join(" "), doc.plainText].join("\n");
+}
+
+/**
+ * The keys a file, folder or alias is found by in link resolution (`LinkResolver`): its last segment's, with and without
+ * its extension. Every way a link matches one (whole or relative path, basename, path suffix, alias, folder) needs the
+ * link's last segment to match it, and a key is per segment: no case mapping's context crosses "/". A new way to match
+ * in `LinkResolver` must keep this true, or `resolveAllReferences` misses links it changes.
+ */
+function linkKeys(path: string): string[] {
+  const base = basename(path);
+  return [collisionKey(base), collisionKey(stripExtension(base))];
+}
+
+/** The keys a link target shares with any file, folder or alias it can match (`linkKeys`); undefined: it can match any. */
+function targetKeys(target: string): string[] | undefined {
+  const name = basename(target.replace(/\/+$/, ""));
+  // `.` and `..` name a folder of the linking page.
+  if (name === "" || name === "." || name === "..") return undefined;
+  const key = collisionKey(name);
+  // `[[Note]]` also looks for `Note.md`, by whole key or path suffix; a key is not per character (final sigma).
+  return [key, `${key}.md`, collisionKey(`${name}.md`)];
 }
 
 /**

@@ -90,7 +90,9 @@ What the desktop runtime does today, checked in the code before deciding:
    - A save (or delete, or move) whose rename has landed returns as done even if the index update after it fails, for
      example busy past the timeout. A reconcile is queued to catch up, and the watcher triggers more.
    - `Vault.open` tries again while the index is busy (after 250 ms, then 1 s), then fails with `IndexBusyError`
-     ("busy in another window"), not a bare SQLite error.
+     ("busy in another window"), not a bare SQLite error. Amendment (0.19.0): while the busy index has no pages, it is
+     another window's first open, which holds the lock until it has indexed everything (a minute at 50,000 pages); the
+     open then keeps waiting, showing Getting ready without a count, until that window commits or goes.
 7. **Compare-and-swap is one step in the host.** `fs.rename` takes an optional `replaceHash`. The host replaces the
    target only while its bytes still have that hash, and checks and renames under one host-wide lock. Otherwise it
    answers `CONFLICT` and nothing moves. The Node port does the same with one lock per folder in the process, keyed by

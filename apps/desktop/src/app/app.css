@@ -1,6 +1,7 @@
 @import "@thoth/app-ui/ui.css";
 @import "../features/onboarding/onboarding.css";
 @import "@thoth/app-ui/shell.css";
+@import "../features/shell/getting-ready.css";
 @import "@thoth/app-ui/editor.css";
 @import "@thoth/app-ui/plain.css";
 @import "../features/settings/settings.css";

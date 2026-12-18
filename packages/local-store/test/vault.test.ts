@@ -1,11 +1,11 @@
-import { chmod, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile, mkdir, readdir } from "node:fs/promises";
+import { chmod, truncate, mkdtemp, readFile, rename, rm, stat, symlink, utimes, writeFile, mkdir, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isStableId, newStableId, sha256Hex } from "@thoth/domain";
-import { NotEditableError } from "@thoth/content";
-import { ConflictError, entryNameProblem, JOURNAL_DIR, journalTempPath, safePageName, TEMP_DIR, type Vault } from "../src/index.ts";
-import { NodeSqlDriver, openNodeVault } from "../src/node/index.ts";
+import { isStableId, newStableId, provisionalPageId, sha256Hex } from "@thoth/domain";
+import { LinkResolver, NotEditableError } from "@thoth/content";
+import { claimOwner, ConflictError, entryNameProblem, JOURNAL_DIR, journalTempPath, parseOne, safePageName, TEMP_DIR, Vault, type ParsePool, type SqlDriver } from "../src/index.ts";
+import { NodeSqlDriver, NodeVaultFs, openNodeVault } from "../src/node/index.ts";
 
 let root: string;
 let vault: Vault;
@@ -266,12 +266,18 @@ describe("Vault robustness", () => {
   });
 
   it("keeps duplicate thoth_id ownership stable across index rebuilds and clears fixed warnings", async () => {
-    const { id } = await vault.createPage("Z.md", "# Z\n");
-    await put("A.md", await readFile(join(root, "Z.md"), "utf8"));
+    const { id } = await vault.createPage("Z.md", "# Z\n\nzebraword\n");
+    await put("A.md", (await readFile(join(root, "Z.md"), "utf8")).replace("zebraword", "appleword"));
+    // One settle demotes the unchanged owner Z.md and promotes A.md (same length, first by name): search rows follow.
     await vault.reconcile();
     const owner = (await vault.listPages()).find((p) => p.id === id)!.path;
+    expect(owner).toBe("A.md");
+    expect((await vault.search("appleword")).map((h) => h.id)).toEqual([id]);
+    expect((await vault.search("zebraword")).map((h) => h.id)).toEqual([provisionalPageId("Z.md")]);
     await vault.rebuildIndex();
     expect((await vault.listPages()).find((p) => p.id === id)!.path).toBe(owner);
+    expect((await vault.search("appleword")).map((h) => h.id)).toEqual([id]);
+    expect((await vault.search("zebraword")).map((h) => h.id)).toEqual([provisionalPageId("Z.md")]);
     const loser = owner === "A.md" ? "Z.md" : "A.md";
     await rm(join(root, loser));
     const report = await vault.reconcile();
@@ -440,4 +446,876 @@ describe("createUniquePage and safePageName (New page, Turn into a page)", () =>
     }
     expect(new TextEncoder().encode(`${safePageName("ก".repeat(200), "x")}.md`).length).toBeLessThanOrEqual(255);
   });
+});
+
+describe("Vault first open", () => {
+  async function fresh(extra: (r: string) => Promise<void> = async () => {}) {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-first-"));
+    for (const n of ["C", "A", "B"]) await writeFile(join(dir, `${n}.md`), `# ${n}\n`);
+    await extra(dir);
+    return dir;
+  }
+
+  it("open reports the scanned pages before reading them, only on a first open", async () => {
+    const dir = await fresh();
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const sql = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let reads = 0;
+    const count = <T extends (...a: never[]) => unknown>(f: T) => ((...a: Parameters<T>) => (reads++, f.apply(fs, a))) as T;
+    const counted = Object.create(fs) as typeof fs;
+    counted.readFile = count(fs.readFile);
+    if (fs.readFiles) counted.readFiles = count(fs.readFiles);
+    const seen: string[][] = [];
+    let readsAtScan = -1;
+    const a = await Vault.open({ fs: counted, sql, onScan: (p) => (seen.push([...p]), (readsAtScan = reads)) });
+    expect(seen).toEqual([["A.md", "B.md", "C.md"]]);
+    expect(readsAtScan).toBe(0);
+    await a.vault.close();
+    const sql2 = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    const b = await Vault.open({ fs, sql: sql2, onScan: (p) => seen.push([...p]) });
+    expect(seen).toHaveLength(1);
+    await b.vault.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("open reports progress ending at total", async () => {
+    const dir = await fresh();
+    const calls: [number, number][] = [];
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const r = await Vault.open({ fs, sql: new NodeSqlDriver(join(dir, ".thoth", "index.sqlite")), onProgress: (d, t) => calls.push([d, t]) });
+    expect(calls.at(-1)).toEqual([3, 3]);
+    expect(calls.map((c) => c[0])).toEqual([...calls.map((c) => c[0])].sort((x, y) => x - y));
+    await r.vault.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("files added, deleted or edited after the first open read them are in the index when it resolves", async () => {
+    const dir = await fresh();
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const { unlinkSync, utimesSync, writeFileSync } = await import("node:fs");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    let changed = false;
+    // Every page is read and parsed when progress reaches the total; the index is written after it.
+    const onProgress = (done: number, total: number) => {
+      if (changed || done < total) return;
+      changed = true;
+      writeFileSync(join(dir, "New.md"), "# New\n");
+      unlinkSync(join(dir, "C.md"));
+      writeFileSync(join(dir, "A.md"), "# A\n\nedited elsewhere\n");
+      const later = new Date(Date.now() + 5000);
+      utimesSync(join(dir, "A.md"), later, later);
+    };
+    const r = await Vault.open({ fs, sql: new NodeSqlDriver(join(dir, ".thoth", "index.sqlite")), onProgress });
+    try {
+      expect(changed).toBe(true);
+      expect((await r.vault.listPages()).map((p) => p.path)).toEqual(["A.md", "B.md", "New.md"]);
+      expect((await r.vault.search("edited")).map((h) => h.path)).toEqual(["A.md"]);
+    } finally {
+      await r.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a second window waits out another window's first open, past the busy budget, and takes over when it goes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-first-"));
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    const index = join(dir, ".thoth", "index.sqlite");
+    await fs.mkdirp(".thoth");
+    await (await Vault.open({ fs, sql: new NodeSqlDriver(index) })).vault.close();
+    for (const n of ["A", "B", "C"]) await writeFile(join(dir, `${n}.md`), `# ${n}\n`);
+    // The other window's first open: the write lock held, no page committed yet, far longer than the busy budget (1.4 s).
+    const other = new NodeSqlDriver(index);
+    await other.exec("BEGIN IMMEDIATE");
+    const gone = new Promise((resolve) => setTimeout(resolve, 3000)).then(() => other.exec("ROLLBACK"));
+    let waits = 0;
+    const started = Date.now();
+    const r = await Vault.open({ fs, sql: new NodeSqlDriver(index, { busyTimeoutMs: 50 }), onWait: () => waits++ });
+    try {
+      await gone;
+      expect(Date.now() - started).toBeGreaterThanOrEqual(2900);
+      expect(waits).toBeGreaterThan(0);
+      expect((await r.vault.listPages()).map((p) => p.path)).toEqual(["A.md", "B.md", "C.md"]);
+    } finally {
+      await r.vault.close();
+      await other.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  it("a window that waited out another's first open gets a fresh busy budget when that open commits and still holds the lock", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-first-"));
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    const index = join(dir, ".thoth", "index.sqlite");
+    await fs.mkdirp(".thoth");
+    await (await Vault.open({ fs, sql: new NodeSqlDriver(index) })).vault.close();
+    for (const n of ["A", "B", "C"]) await writeFile(join(dir, `${n}.md`), `# ${n}\n`);
+    // The other window's first open runs past the budget, commits its pages, then holds the lock again (its checkpoint).
+    const other = new NodeSqlDriver(index);
+    await other.exec("BEGIN IMMEDIATE");
+    const gone = new Promise((resolve) => setTimeout(resolve, 2500)).then(async () => {
+      await other.run(
+        "INSERT INTO pages (id, claimed_id, path, path_key, title, content_hash, size, mtime_ms, stable_id, indexed_at) VALUES ('x', 'x', 'Gone.md', 'gone.md', 'Gone', 'h', 1, 1, 0, 1)",
+      );
+      await other.exec("COMMIT");
+      await other.exec("BEGIN IMMEDIATE");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await other.exec("ROLLBACK");
+    });
+    const r = await Vault.open({ fs, sql: new NodeSqlDriver(index, { busyTimeoutMs: 50 }), onWait: () => {} });
+    try {
+      await gone;
+      expect((await r.vault.listPages()).map((p) => p.path)).toEqual(["A.md", "B.md", "C.md"]);
+    } finally {
+      await r.vault.close();
+      await other.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  it("a busy index that has pages still gives up after the busy budget", async () => {
+    const dir = await fresh();
+    const { Vault, IndexBusyError } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    const index = join(dir, ".thoth", "index.sqlite");
+    await fs.mkdirp(".thoth");
+    await (await Vault.open({ fs, sql: new NodeSqlDriver(index) })).vault.close();
+    const other = new NodeSqlDriver(index);
+    await other.exec("BEGIN IMMEDIATE");
+    let waits = 0;
+    try {
+      await expect(Vault.open({ fs, sql: new NodeSqlDriver(index, { busyTimeoutMs: 50 }), onWait: () => waits++ })).rejects.toBeInstanceOf(IndexBusyError);
+      expect(waits).toBe(0);
+    } finally {
+      await other.exec("ROLLBACK");
+      await other.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  it("progress counts against the scan's pages even when the index got them after the first-open check", async () => {
+    const dir = await fresh();
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    const index = join(dir, ".thoth", "index.sqlite");
+    await fs.mkdirp(".thoth");
+    await (await Vault.open({ fs, sql: new NodeSqlDriver(index) })).vault.close();
+    // Another window committed the pages just after this one counted none (it waited for that window's lock).
+    const real = new NodeSqlDriver(index);
+    const sql = Object.create(real) as typeof real;
+    sql.get = (async (q: string, params?: readonly never[]) => (q === "SELECT COUNT(*) AS n FROM pages" ? { n: 0 } : real.get(q, params))) as typeof real.get;
+    let scanned = -1;
+    const calls: [number, number][] = [];
+    const r = await Vault.open({ fs, sql, onScan: (p) => (scanned = p.length), onProgress: (d, t) => calls.push([d, t]) });
+    expect(scanned).toBe(3);
+    expect(calls.at(-1)).toEqual([3, 3]);
+    await r.vault.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("the first open still recovers the journal before the scan", async () => {
+    const dir = await fresh();
+    const id = newStableId();
+    await mkdir(join(dir, JOURNAL_DIR), { recursive: true });
+    await mkdir(join(dir, TEMP_DIR), { recursive: true });
+    await writeFile(join(dir, journalTempPath(id)), "# Gone\n");
+    await writeFile(join(dir, JOURNAL_DIR, `${id}.json`), JSON.stringify({ id, kind: "delete-file", path: "Gone.md", tempPath: journalTempPath(id), expectedHash: null, newHash: null, createdAt: 1 }));
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    let pages: string[] = [];
+    const r = await Vault.open({ fs, sql: new NodeSqlDriver(join(dir, ".thoth", "index.sqlite")), onScan: (p) => (pages = [...p]) });
+    expect(r.report.recoveredJournalEntries).toBe(1);
+    expect(pages).toContain("Gone.md");
+    await r.vault.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("onScan fires once when the open retries on a busy index, and a throwing callback does not fail the open", async () => {
+    const dir = await fresh();
+    const { Vault } = await import("../src/index.ts");
+    const { NodeVaultFs } = await import("../src/node/index.ts");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let failed = false;
+    const sql = Object.create(real) as typeof real;
+    sql.exec = async (q: string) => {
+      if (q === "BEGIN IMMEDIATE" && !failed) {
+        failed = true;
+        throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" });
+      }
+      return real.exec(q);
+    };
+    let scans = 0;
+    const r = await Vault.open({ fs, sql, onScan: () => (scans++, (() => { throw new Error("ui"); })()), onProgress: () => { throw new Error("ui"); } });
+    expect(failed).toBe(true);
+    expect(scans).toBe(1);
+    expect(r.report.added).toHaveLength(3);
+    await r.vault.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+});
+
+/**
+ * The statements in `statements` that scan a whole search table: search_content/search_trigram index page_id nowhere,
+ * so a statement finding rows by page_id reads every row (once per page made a first open, and a big reconcile, quadratic).
+ */
+async function searchScans(sql: SqlDriver, statements: readonly string[]): Promise<string[]> {
+  const scans: string[] = [];
+  for (const s of new Set(statements)) {
+    const plan = await sql.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${s}`, Array.from({ length: (s.match(/\?/g) ?? []).length }, () => null));
+    if (plan.some((r) => /SCAN search_(content|trigram) VIRTUAL TABLE INDEX 0:$/.test(r.detail))) scans.push(s);
+  }
+  return scans;
+}
+
+describe("page-id claims (duplicate thoth_id, ADR-0003)", () => {
+  it("claims: owners and warnings are unchanged", async () => {
+    const id = newStableId();
+    for (const [path, word] of [["a/Note.md", "alpha"], ["Note.md", "bravo"], ["b/c/Note.md", "charlie"]] as const)
+      await put(path, `---\nthoth_id: ${id}\n---\n# Note\n\n${word}\n`);
+    await vault.close();
+    const reopened = await openNodeVault(root);
+    vault = reopened.vault;
+    expect((await vault.pageByPath("Note.md"))?.id).toBe(id);
+    expect((await vault.pageByPath("a/Note.md"))?.id).toBe(provisionalPageId("a/Note.md"));
+    expect((await vault.pageByPath("b/c/Note.md"))?.id).toBe(provisionalPageId("b/c/Note.md"));
+    expect(reopened.report.warnings.filter((w) => w.code === "duplicate_id").sort((x, y) => x.path.localeCompare(y.path))).toEqual([
+      { path: "a/Note.md", code: "duplicate_id", message: `thoth_id ${id} is also used by Note.md` },
+      { path: "b/c/Note.md", code: "duplicate_id", message: `thoth_id ${id} is also used by Note.md` },
+    ]);
+    // Search rows moved with their pages.
+    expect((await vault.search("bravo")).map((h) => h.id)).toEqual([id]);
+    expect((await vault.search("alpha")).map((h) => h.id)).toEqual([provisionalPageId("a/Note.md")]);
+
+    await mkdir(join(root, "zz/yy/xx"), { recursive: true });
+    await rename(join(root, "Note.md"), join(root, "zz/yy/xx/Note.md"));
+    const report = await vault.reconcile();
+    expect((await vault.pageByPath("a/Note.md"))?.id).toBe(id);
+    expect((await vault.pageByPath("b/c/Note.md"))?.id).toBe(provisionalPageId("b/c/Note.md"));
+    expect((await vault.pageByPath("zz/yy/xx/Note.md"))?.id).toBe(provisionalPageId("zz/yy/xx/Note.md"));
+    expect(report.warnings.filter((w) => w.code === "duplicate_id").map((w) => [w.path, w.message]).sort()).toEqual([
+      ["b/c/Note.md", `thoth_id ${id} is also used by a/Note.md`],
+      ["zz/yy/xx/Note.md", `thoth_id ${id} is also used by a/Note.md`],
+    ]);
+    expect((await vault.search("alpha")).map((h) => h.id)).toEqual([id]);
+    expect((await vault.search("bravo")).map((h) => h.id)).toEqual([provisionalPageId("zz/yy/xx/Note.md")]);
+  });
+
+  it("claims: a first open, an edit or a rename puts each page under the id it ends with: no page moves (a move rewrites its search rows)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-claims-first-"));
+    const shared = newStableId();
+    const ids: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      ids.push(newStableId());
+      await writeFile(join(dir, `P${i}.md`), `---\nthoth_id: ${ids[i]}\n---\n# P${i}\n\nword${i}x\n`);
+    }
+    for (const path of ["Dup.md", "D.md", "Dupe.md"]) await writeFile(join(dir, path), `---\nthoth_id: ${shared}\n---\n# ${path}\n`);
+    await writeFile(join(dir, "Plain.md"), "# Plain\n");
+    const moves = vi.spyOn(Vault.prototype as unknown as { reassignPageId(): Promise<void> }, "reassignPageId");
+    const opened = await openNodeVault(dir);
+    try {
+      expect(moves).not.toHaveBeenCalled();
+      for (let i = 0; i < 30; i++) expect((await opened.vault.search(`word${i}x`)).map((h) => h.id)).toEqual([ids[i]]);
+      expect((await opened.vault.pageByPath("D.md"))?.id).toBe(shared);
+      expect((await opened.vault.pageByPath("Dup.md"))?.id).toBe(provisionalPageId("Dup.md"));
+      expect((await opened.vault.pageByPath("Plain.md"))?.id).toBe(provisionalPageId("Plain.md"));
+      expect(opened.report.warnings.filter((w) => w.code === "duplicate_id").map((w) => w.path).sort()).toEqual(["Dup.md", "Dupe.md"]);
+      // Nor does an edit of an owner (its old row goes first), or a rename (the old path's row is removed first).
+      await writeFile(join(dir, "P0.md"), `---\nthoth_id: ${ids[0]}\n---\n# P0\n\nedited\n`);
+      await rename(join(dir, "P1.md"), join(dir, "Q1.md"));
+      await opened.vault.reconcile();
+      expect(moves).not.toHaveBeenCalled();
+      expect((await opened.vault.search("edited")).map((h) => h.id)).toEqual([ids[0]]);
+      expect((await opened.vault.pageByPath("Q1.md"))?.id).toBe(ids[1]);
+    } finally {
+      moves.mockRestore();
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("claims: random adds, edits, removes and renames, by reconcile or by save, leave every page under the id the claim rule gives it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-claims-random-"));
+    let seed = 7;
+    const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+    const pool = [newStableId(), newStableId(), newStableId()];
+    const paths = ["A.md", "B.md", "a/A.md", "a/B.md", "Long name.md", "x/y/A.md"];
+    const files = new Map<string, string | undefined>(); // path → claimed thoth_id (undefined: none)
+    const text = (id: string | undefined, n: number) => `${id ? `---\nthoth_id: ${id}\n---\n` : ""}# T\n\nstep${n}\n`;
+    const write = async (path: string, id: string | undefined, n: number) => {
+      await mkdir(join(dir, path, ".."), { recursive: true });
+      await writeFile(join(dir, path), text(id, n));
+      files.set(path, id);
+    };
+    const hashOf = async (path: string) => sha256Hex(new Uint8Array(await readFile(join(dir, path))));
+    for (const path of paths.slice(0, 3)) await write(path, pool[rand(3)], 0);
+    const opened = await openNodeVault(dir);
+    const saves = vi.spyOn(Vault.prototype as unknown as { reconcilePathsNow(): Promise<unknown> }, "reconcilePathsNow");
+    try {
+      for (let step = 1; step <= 150; step++) {
+        let wrote: string | undefined;
+        const path = paths[rand(paths.length)]!;
+        const op = rand(4);
+        // Half the adds, edits and removes go through the save path (a reconcile of just that path).
+        const save = rand(2) === 0 && op !== 1;
+        if (op === 0 && files.has(path)) {
+          if (save) await opened.vault.deleteFileAtomic(path, { expectedHash: await hashOf(path) });
+          else await rm(join(dir, path));
+          files.delete(path);
+        } else if (op === 1 && files.has(path)) {
+          const to = paths[rand(paths.length)]!;
+          if (!files.has(to)) {
+            await mkdir(join(dir, to, ".."), { recursive: true });
+            await rename(join(dir, path), join(dir, to));
+            files.set(to, files.get(path));
+            files.delete(path);
+          }
+        } else {
+          const id = rand(4) === 0 ? undefined : pool[rand(3)];
+          if (save) {
+            await opened.vault.writePage(path, text(id, step), { expectedHash: files.has(path) ? await hashOf(path) : null });
+            files.set(path, id);
+          } else await write(path, id, step);
+          wrote = path;
+        }
+        if (!save) await opened.vault.reconcile();
+        for (const [p, claimed] of files) {
+          const group = [...files].filter(([, c]) => claimed !== undefined && c === claimed).map(([q]) => q);
+          const want = claimed !== undefined && claimOwner(group) === p ? claimed : provisionalPageId(p);
+          expect([step, p, (await opened.vault.pageByPath(p))?.id]).toEqual([step, p, want]);
+        }
+        // Search rows carry their page's id.
+        if (wrote) expect((await opened.vault.search(`step${step}`)).map((h) => h.id)).toEqual([(await opened.vault.pageByPath(wrote))?.id]);
+      }
+      expect(saves.mock.calls.length).toBeGreaterThan(30);
+    } finally {
+      saves.mockRestore();
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("claims: a reconcile that re-parses 2,000 claimed pages reads each claimant row a few times, not once per claim", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-claims-reparse-"));
+    const ids = Array.from({ length: 2000 }, () => newStableId());
+    for (let i = 0; i < 2000; i++) {
+      await mkdir(join(dir, `f${i % 20}`), { recursive: true });
+      await writeFile(join(dir, `f${i % 20}`, `Page ${i}.md`), `---\nthoth_id: ${ids[i]}\n---\n# Page ${i}\n`);
+    }
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let reads = 0;
+    const sql = Object.create(real) as SqlDriver;
+    sql.all = async <T extends Record<string, unknown>>(q: string, params?: readonly unknown[]) => {
+      const rows = (await real.all(q, params as never)) as T[];
+      if (!/^SELECT path, id, claimed_id FROM pages WHERE/.test(q)) return rows;
+      // Counts every read of a row: a per-claim scan of all rows reads them claims x rows times.
+      return new Proxy(rows, { get: (t, key, r) => (typeof key === "string" && /^\d+$/.test(key) && reads++, Reflect.get(t, key, r)) });
+    };
+    const opened = await Vault.open({ fs, sql });
+    try {
+      // A checkout or a sync touches every page: all 2,000 are re-parsed, each holding the id it claims.
+      for (let i = 0; i < 2000; i++) await writeFile(join(dir, `f${i % 20}`, `Page ${i}.md`), `---\nthoth_id: ${ids[i]}\n---\n# Page ${i}\n\nchanged\n`);
+      reads = 0;
+      const report = await opened.vault.reconcile();
+      expect(report.updated).toHaveLength(2000);
+      expect(reads).toBeGreaterThanOrEqual(2000);
+      expect(reads).toBeLessThan(10 * 2000);
+      expect((await opened.vault.pageByPath("f3/Page 3.md"))?.id).toBe(ids[3]);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("claims: 1,000 page-id moves settle in under 20 host calls, with no per-page scan of the search tables", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-claims-"));
+    const ids = Array.from({ length: 500 }, () => newStableId());
+    for (let i = 0; i < 500; i++) {
+      await mkdir(join(dir, `f${i % 10}`), { recursive: true });
+      await writeFile(join(dir, `f${i % 10}`, `Page ${i}.md`), `---\nthoth_id: ${ids[i]}\n---\n# Page ${i}\n\nw${i}end\n`);
+    }
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let settling = false;
+    const calls: string[] = [];
+    const statements: string[] = [];
+    const sql = new Proxy(real, {
+      get(t, key, receiver) {
+        const value = Reflect.get(t, key, receiver);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (settling) {
+            calls.push(String(key));
+            if (key === "batch") for (const [s] of args[0] as [string][]) statements.push(s);
+            else statements.push(String(args[0]));
+          }
+          return value.apply(t, args);
+        };
+      },
+    }) as SqlDriver;
+    const opened = await Vault.open({ fs, sql });
+    // A copy of each page at a shorter path takes its thoth_id over: 500 pages demoted, 500 promoted.
+    for (let i = 0; i < 500; i++) await writeFile(join(dir, `p${i}.md`), `---\nthoth_id: ${ids[i]}\n---\n# Copy ${i}\n\nc${i}end\n`);
+    const proto = Vault.prototype as unknown as { settleClaims(): Promise<void> };
+    const settle = proto.settleClaims;
+    const spy = vi.spyOn(proto, "settleClaims").mockImplementation(async function (this: unknown) {
+      settling = true;
+      try {
+        await settle.call(this);
+      } finally {
+        settling = false;
+      }
+    });
+    await opened.vault.reconcile();
+    spy.mockRestore();
+    try {
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.length).toBeLessThan(20);
+      // The cause of the superlinear first open: search_content/search_trigram index page_id nowhere, so a statement
+      // that finds rows by page_id scans the whole table. At most one such scan per table, however many pages move.
+      const scans = await searchScans(real, statements);
+      expect(scans.length).toBe(2);
+      expect(statements.filter((s) => scans.includes(s)).length).toBe(2);
+      expect((await opened.vault.pageByPath("p3.md"))?.id).toBe(ids[3]);
+      expect((await opened.vault.search("c3end")).map((h) => h.id)).toEqual([ids[3]]);
+      expect((await opened.vault.search("w3end")).map((h) => h.id)).toEqual([provisionalPageId("f3/Page 3.md")]);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+describe("search rows on a first open", () => {
+  // FTS5 keeps new rows in memory, and writes them out as a new segment whenever another statement of the transaction
+  // opens a savepoint (a multi-row INSERT does): rows written between search rows made a segment per page, a 10k first
+  // open spent seconds writing and merging them.
+  it("search rows: go in after every other row of the pages, in one run", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-search-run-"));
+    for (let i = 0; i < 300; i++) await writeFile(join(dir, `P${i}.md`), `${i % 2 ? `---\nthoth_id: ${newStableId()}\n---\n` : ""}# P${i}\n\nOne [[P${i + 1}]].\n\nTwo #t${i}\n\nword${i}x\n`);
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    const statements: string[] = [];
+    const sql = Object.create(real) as SqlDriver;
+    sql.batch = async (list) => {
+      for (const [s] of list) statements.push(s);
+      return real.batch(list);
+    };
+    sql.run = async (s, params) => (statements.push(s), real.run(s, params));
+    const opened = await Vault.open({ fs, sql });
+    try {
+      const at = statements.flatMap((s, i) => (/^INSERT INTO search_/.test(s) ? [i] : []));
+      expect(at.length).toBe(600);
+      expect(at.at(-1)! - at[0]! + 1).toBe(at.length);
+      for (const i of [0, 151, 299]) expect((await opened.vault.search(`word${i}x`)).map((h) => h.id)).toEqual([(await opened.vault.pageByPath(`P${i}.md`))!.id]);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the index's write-ahead log after a big reconcile", () => {
+  // SQLite keeps what a transaction wrote in index.sqlite-wal until the last connection closes cleanly. After a first
+  // open that log is as big as the index (1.1 GB at 50,000 pages); a host that exits without closing left it, and the
+  // next open's first write recovered and copied all of it again (15 s of a 21 s later open at 50,000 pages).
+  it("wal: is emptied after a reconcile of many pages, and a small one leaves it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-wal-"));
+    for (let i = 0; i < 300; i++) await writeFile(join(dir, `P${i}.md`), `# P${i}\n\n${"words and more words ".repeat(50)}${i}\n`);
+    const opened = await openNodeVault(dir);
+    const wal = join(dir, ".thoth", "index.sqlite-wal");
+    try {
+      expect((await stat(wal)).size).toBe(0);
+      await writeFile(join(dir, "P1.md"), "# P1\n\nchanged\n");
+      await opened.vault.reconcile();
+      expect((await stat(wal)).size).toBeGreaterThan(0);
+      expect((await opened.vault.search("changed")).map((h) => h.path)).toEqual(["P1.md"]);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the write-ahead log checkpoint with another window on the index", () => {
+  // Another window's reader on an older snapshot: a TRUNCATE checkpoint that waits for it holds the write lock all the
+  // while (SQLite's busy timeout, 5 s), so the open stalls and that window's writes fail with "database is locked".
+  it("wal: a pinned reader neither stalls the checkpoint nor locks out another window's write", async () => {
+    const { Worker } = await import("node:worker_threads");
+    const dir = await mkdtemp(join(tmpdir(), "thoth-wal-"));
+    for (let i = 0; i < 300; i++) await writeFile(join(dir, `P${i}.md`), `# P${i}\n`);
+    const index = join(dir, ".thoth", "index.sqlite");
+    await mkdir(join(dir, ".thoth"));
+    const real = new NodeSqlDriver(index);
+    const flag = new Int32Array(new SharedArrayBuffer(4));
+    // The other window's writer, on its own thread: told when the checkpoint starts, it writes 200 ms later, waiting 1 s.
+    const writer = new Worker(
+      `const { workerData, parentPort } = require("node:worker_threads");
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(workerData.index);
+      db.exec("PRAGMA busy_timeout = 1000");
+      Atomics.wait(workerData.flag, 0, 0);
+      Atomics.wait(workerData.flag, 0, 1, 200);
+      try { db.exec("BEGIN IMMEDIATE; INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('probe', '1'); COMMIT"); parentPort.postMessage("written"); }
+      catch (e) { parentPort.postMessage(String(e.message)); }
+      db.close();`,
+      { eval: true, workerData: { index, flag } },
+    );
+    const wrote = new Promise<string>((resolve) => writer.once("message", resolve));
+    let checkpointMs = -1;
+    let armed = false;
+    const sql = Object.create(real) as typeof real;
+    sql.exec = async (q: string) => {
+      if (!armed || !q.startsWith("PRAGMA wal_checkpoint")) return real.exec(q);
+      Atomics.store(flag, 0, 1);
+      Atomics.notify(flag, 0);
+      const started = Date.now();
+      try {
+        return await real.exec(q);
+      } finally {
+        checkpointMs = Date.now() - started;
+      }
+    };
+    const opened = await Vault.open({ fs: new NodeVaultFs(dir), sql });
+    const reader = new NodeSqlDriver(index);
+    try {
+      armed = true;
+      await reader.exec("BEGIN");
+      await reader.get("SELECT count(*) AS n FROM pages");
+      for (let i = 0; i < 300; i++) await writeFile(join(dir, `P${i}.md`), `# P${i}\n\nchanged\n`);
+      await opened.vault.reconcile();
+      expect(await wrote).toBe("written");
+      expect(checkpointMs).toBeGreaterThanOrEqual(0);
+      expect(checkpointMs).toBeLessThan(1000);
+    } finally {
+      await reader.exec("ROLLBACK").catch(() => undefined);
+      await reader.close();
+      await writer.terminate();
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
+
+describe("page reads on a reconcile", () => {
+  const MiB = 1024 * 1024;
+  const CAP = 32 * MiB; // the Rust host's most bytes in one fs.readMany
+
+  /**
+   * NodeVaultFs over tiny files that reports each page as `size` bytes and reads it as that many, with the host's batch
+   * limit; parsing (a stand-in pool) takes a moment, as workers do, so the next read lands while a chunk parses. `held`
+   * is the page bytes read and not yet handed to the pool; `peak` its most.
+   */
+  async function bigPages(sizes: Record<string, number>) {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-big-"));
+    for (const path of Object.keys(sizes)) await writeFile(join(dir, path), "x");
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const reads: string[][] = [];
+    let held = 0;
+    let peak = 0;
+    const read = (path: string) => {
+      const bytes = new Uint8Array(sizes[path]!);
+      held += bytes.length;
+      peak = Math.max(peak, held);
+      return bytes;
+    };
+    const big = Object.create(fs) as typeof fs;
+    const scan = fs.scan.bind(fs);
+    const readFile = fs.readFile.bind(fs);
+    big.scan = async (skip, stats) => (await scan(skip, stats)).map((e) => (sizes[e.path] === undefined ? e : { ...e, size: sizes[e.path]! }));
+    big.readFile = async (path) => (sizes[path] === undefined ? readFile(path) : (reads.push([path]), read(path)));
+    big.readFiles = async (paths) => {
+      reads.push([...paths]);
+      if (paths.reduce((n, p) => n + sizes[p]!, 0) > CAP) throw new Error("TOO_LARGE");
+      return paths.map(read);
+    };
+    const parse: ParsePool = {
+      async parse(inputs) {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        for (const input of inputs) held -= input.bytes.length;
+        return inputs.map((input) => parseOne({ path: input.path, bytes: new TextEncoder().encode("# page\n") }));
+      },
+      close() {},
+    };
+    const opened = await Vault.open({ fs: big, sql: new NodeSqlDriver(join(dir, ".thoth", "index.sqlite")), parse });
+    return { dir, opened, reads, peak };
+  }
+
+  it("holds at most two 32 MiB chunks of pages at a time, however big the pages", async () => {
+    const sizes: Record<string, number> = {};
+    for (let i = 0; i < 600; i++) sizes[`P${String(i).padStart(3, "0")}.md`] = 400 * 1024;
+    const { dir, opened, peak } = await bigPages(sizes);
+    try {
+      expect((await opened.vault.listPages()).length).toBe(600);
+      expect(peak).toBeLessThanOrEqual(2 * CAP);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("reads a page bigger than a chunk alone", async () => {
+    const sizes: Record<string, number> = { "A.md": 1024, "Big.md": 40 * MiB, "C.md": 1024 };
+    const { dir, opened, reads } = await bigPages(sizes);
+    try {
+      expect((await opened.vault.listPages()).map((p) => p.path)).toEqual(["A.md", "Big.md", "C.md"]);
+      expect(reads.filter((r) => r.includes("Big.md"))).toEqual([["Big.md"]]);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+describe("attachments on a reconcile", () => {
+  it("attachments: 500 images index in under 10 host calls, and an unreadable one warns", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-att-"));
+    for (let i = 0; i < 500; i++) await writeFile(join(dir, `img${i}.png`), `png${i}`);
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let calls = 0;
+    const tally = <T extends object>(target: T, keys: string[]) =>
+      new Proxy(target, {
+        get(t, key, receiver) {
+          const value = Reflect.get(t, key, receiver);
+          if (typeof value !== "function" || !keys.includes(String(key))) return typeof value === "function" ? value.bind(t) : value;
+          return (...args: unknown[]) => (calls++, value.apply(t, args));
+        },
+      });
+    // The one unreadable file: the batch reports it as null, and the single read then throws.
+    const broken = Object.create(fs) as typeof fs;
+    const readFile = fs.readFile.bind(fs);
+    broken.readFile = (p: string) => (p === "img7.png" ? Promise.reject(new Error("denied")) : readFile(p));
+    broken.readFiles = (ps: readonly string[]) => Promise.all(ps.map((p) => broken.readFile(p).catch(() => null)));
+    const opened = await Vault.open({ fs: tally(broken, ["readFile", "readFiles", "stat"]), sql: tally(real, ["run", "batch"]) as SqlDriver });
+    try {
+      expect(calls).toBeLessThan(10);
+      expect(opened.report.warnings.filter((w) => w.code === "unreadable_file").map((w) => [w.path, w.message])).toEqual([["img7.png", "Not indexed: denied"]]);
+      expect((await real.all<{ n: number }>("SELECT count(*) AS n FROM attachments"))[0]!.n).toBe(499);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+describe("attachment chunks", () => {
+  it("attachments: big files are read in separate batches, small ones together", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-attbig-"));
+    for (let i = 0; i < 3; i++) await writeFile(join(dir, `big${i}.mp4`), ""), await truncate(join(dir, `big${i}.mp4`), 20 * 1024 * 1024);
+    for (let i = 0; i < 500; i++) await writeFile(join(dir, `s${i}.png`), `png${i}`);
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const sizes: number[] = [];
+    const bigs: number[] = [];
+    const counted = Object.create(fs) as typeof fs;
+    counted.readFiles = (ps: readonly string[]) => (sizes.push(ps.length), bigs.push(ps.filter((p) => p.startsWith("big")).length), fs.readFiles!(ps));
+    const opened = await Vault.open({ fs: counted, sql: new NodeSqlDriver(join(dir, ".thoth", "index.sqlite")) });
+    try {
+      // 20 MB files under a 32 MB budget never share a call; the 500 small ones need only 2 more.
+      expect(Math.max(...bigs)).toBe(1);
+      expect(sizes.reduce((a, b) => a + b, 0)).toBe(503);
+      expect(sizes.length).toBeLessThanOrEqual(5);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+describe("search rows on a reconcile that updates and removes pages", () => {
+  it("search finds exactly the pages and words now on disk", async () => {
+    await put("Projects/Thoth/Architecture.md", "# Architecture\n\nNow about quartzline only.\n");
+    await rm(join(root, "Inbox/Welcome.md"));
+    await vault.reconcile();
+    expect(await vault.search("quartzline")).toEqual([
+      { id: (await vault.pageByPath("Projects/Thoth/Architecture.md"))!.id, path: "Projects/Thoth/Architecture.md", title: "Architecture", snippet: "Architecture\n\n\nArchitecture\nNow about [quartzline] only." },
+    ]);
+    expect(await vault.search("Nowhere")).toEqual([]);
+    // Only the page that links to it, not the deleted page itself.
+    expect((await vault.search("Welcome")).map((h) => h.path)).toEqual(["บันทึก/การประชุม 🚀.md"]);
+    expect(await vault.search("diagram")).toEqual([]);
+    expect((await vault.search("สถาปัตยกรรม")).map((h) => h.path)).toEqual(["บันทึก/การประชุม 🚀.md"]);
+    expect((await vault.search("Overview")).map((h) => h.path)).toEqual(["Projects/Thoth/Overview.md"]);
+  });
+
+  it("1,000 changed and 100 removed pages cost one scan of each search table", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-changed-"));
+    const page = (i: number, word: string) => join(dir, `f${i % 10}`, `Page ${i}.md`);
+    for (let i = 0; i < 1100; i++) {
+      await mkdir(join(dir, `f${i % 10}`), { recursive: true });
+      await writeFile(page(i, ""), `# Page ${i}\n\nold${i}word\n`);
+    }
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const real = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    let recording = false;
+    const statements: string[] = [];
+    const sql = new Proxy(real, {
+      get(t, key, receiver) {
+        const value = Reflect.get(t, key, receiver);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (recording) {
+            if (key === "batch") for (const [s] of args[0] as [string][]) statements.push(s);
+            else statements.push(String(args[0]));
+          }
+          return value.apply(t, args);
+        };
+      },
+    }) as SqlDriver;
+    const opened = await Vault.open({ fs, sql });
+    try {
+      for (let i = 0; i < 1000; i++) await writeFile(page(i, ""), `# Page ${i}\n\nnew${i}word, longer now\n`);
+      for (let i = 1000; i < 1100; i++) await rm(page(i, ""));
+      recording = true;
+      const report = await opened.vault.reconcile();
+      recording = false;
+      expect([report.updated.length, report.removed.length]).toEqual([1000, 100]);
+      const scans = await searchScans(real, statements);
+      expect(scans.length).toBe(2);
+      expect(statements.filter((s) => scans.includes(s)).length).toBe(2);
+      expect((await opened.vault.search("new7word")).map((h) => h.path)).toEqual(["f7/Page 7.md"]);
+      expect(await opened.vault.search("old7word")).toEqual([]);
+      expect(await opened.vault.search("old1050word")).toEqual([]);
+      expect(Number((await real.get<{ n: number }>("SELECT count(*) AS n FROM search_content"))!.n)).toBe(1000);
+      expect(Number((await real.get<{ n: number }>("SELECT count(*) AS n FROM search_trigram"))!.n)).toBe(1000);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+describe("links after an add or remove", () => {
+  it("adding one page re-resolves only refs whose target names it", async () => {
+    const resolve = vi.spyOn(LinkResolver.prototype, "resolve");
+    try {
+      await put("Inbox/Nowhere.md", "# Nowhere\n\nBack to [[Welcome]].\n");
+      await vault.reconcile();
+      // The new page's own link, and the link that named it while it did not exist; no other link is looked at again.
+      expect(resolve.mock.calls.map(([from, ref]) => [from, ref.target]).sort()).toEqual([
+        ["Inbox/Nowhere.md", "Welcome"],
+        ["Projects/Thoth/Architecture.md", "Nowhere"],
+      ]);
+    } finally {
+      resolve.mockRestore();
+    }
+    expect(await vault.unresolvedLinks()).toEqual([]);
+    expect((await vault.backlinks("Inbox/Nowhere.md")).map((b) => b.sourcePath)).toEqual(["Projects/Thoth/Architecture.md"]);
+  });
+
+  it("random adds, removes, renames and alias changes leave every link as a full re-resolve would", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-links-"));
+    const fs = new NodeVaultFs(dir);
+    await fs.mkdirp(".thoth");
+    const sql = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    const opened = await Vault.open({ fs, sql });
+    const full = opened.vault as unknown as { resolveAllReferences(): Promise<void> };
+    // Seeded, so a failure replays: mulberry32.
+    let seed = 0x5eed;
+    const random = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+    const folders = ["", "a", "a/b", "c", "Ab", "b"];
+    const names = ["Alpha", "alpha", "Note", "ΑΣ", "ασ", "Beta.md", "x", "Café", "Home", "a", "b"];
+    // "Cafe\u0301" is NFD (Café spelt with a combining accent), as macOS and some editors write it.
+    const aliases = ["Home", "home", "Note", "ΑΣ", "a/Alpha", "Zed", "x", "Note.md", "Cafe\u0301"];
+    const links = [
+      "[[Alpha]]", "[[alpha.md]]", "[[a/Alpha]]", "[[b/Note]]", "[[Note]]", "[[ΑΣ]]", "[[ας]]", "[[a/]]", "[[b/]]", "[[Ab/]]", "[[a/b/]]",
+      "[[../Note]]", "[[./x]]", "[[..]]", "[[../]]", "[[Home]]", "[[Zed]]", "[[img.png]]", "![[img.png]]", "[t](Note.md)", "[t](../a/Alpha.md)",
+      "[t](/c/x.md)", "[t](b/)", "[[#top]]", "[[Alpha#h]]", "[[Beta]]", "[[Beta.md]]", "[[x]]", "[[café]]", "[[/Note]]", "[[b]]", "[[a/b]]",
+      "[[Cafe\u0301]]", "[t](Cafe\u0301.md)", "[[a/..]]", "[[.]]", "[[Note.md]]",
+    ];
+    const join2 = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
+    const pagePath = () => join2(pick(folders), `${pick(names)}${pick([".md", ".md", ".MD", ".markdown"])}`);
+    const page = () => {
+      const as = aliases.filter(() => random() < 0.15);
+      const body = Array.from({ length: Math.floor(random() * 5) }, () => pick(links)).join(" ");
+      return `${as.length ? `---\naliases: [${as.map((a) => JSON.stringify(a)).join(", ")}]\n---\n` : ""}# Page\n\n${body}\n`;
+    };
+    const write = async (path: string, body: string) => {
+      await mkdir(join(dir, path, ".."), { recursive: true });
+      await writeFile(join(dir, path), body);
+      // A later mtime each step: a rewrite of the same size within a millisecond still counts as changed.
+      await utimes(join(dir, path), clock, clock);
+    };
+    let clock = Date.now() / 1000;
+    const snapshot = () => sql.all("SELECT source_page_id, ord, resolution, target_path FROM refs ORDER BY source_page_id, ord");
+    const log: string[] = [];
+    // The most refs any step held: the run must exercise links (its end state differs on case-sensitive file systems).
+    let most = 0;
+    try {
+      for (let step = 0; step < 500; step++) {
+        clock += 2;
+        const pages = (await opened.vault.listPages()).map((p) => p.path);
+        const files = [...pages, ...(await opened.vault.listAttachments()).map((a) => a.path)];
+        const r = random();
+        // About 3 to 10 pages: few enough that links keep turning resolved, ambiguous and unresolved.
+        if (r < 0.35 || pages.length < 3) {
+          const path = pagePath();
+          log.push(`write ${path}`);
+          await write(path, page());
+        } else if (r < 0.6 || pages.length > 10) {
+          const path = pick(pages);
+          log.push(`remove ${path}`);
+          await rm(join(dir, path));
+        } else if (r < 0.75) {
+          const from = pick(pages);
+          const to = pagePath();
+          log.push(`rename ${from} ${to}`);
+          await mkdir(join(dir, to, ".."), { recursive: true });
+          await rename(join(dir, from), join(dir, to));
+          await utimes(join(dir, to), clock, clock);
+        } else if (r < 0.85) {
+          const path = join2(pick(folders), pick(["img.png", "Note.png", "x"]));
+          log.push(`attach ${path}`);
+          await write(path, "png");
+        } else if (r < 0.9) {
+          const path = pick(files);
+          log.push(`remove ${path}`);
+          await rm(join(dir, path));
+        } else {
+          const path = pick(pages);
+          log.push(`rewrite ${path}`);
+          await write(path, page());
+        }
+        await opened.vault.reconcile();
+        const incremental = await snapshot();
+        await full.resolveAllReferences();
+        expect(incremental, log.join("\n")).toEqual(await snapshot());
+        most = Math.max(most, incremental.length);
+      }
+      expect(most).toBeGreaterThan(10);
+    } finally {
+      await opened.vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

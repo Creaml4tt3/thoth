@@ -52,6 +52,8 @@ interface Props {
   startTabs?: string | null;
   /** A page the system asked this window to open (Open With, ADR-0057): opened as a tab once; null for none. */
   startPage?: string | null;
+  /** The page read in the Getting ready view (0.19.0): opened, and current, over this window's restored tabs or `startPage`. */
+  readPage?: string | null;
   /** A workspace chosen on Where to next?: shown in the sidebar once the servers are listed; once. */
   startWorkspace?: WorkspaceChoice | null;
   onStarted?(): void;
@@ -60,7 +62,7 @@ interface Props {
 }
 
 /** Owns the live Session of one open Private Space: revision counter, watcher, import service. */
-export function VaultHost({ platform, connection, vault, options, intro, switchVault, windowId = MAIN_WINDOW, startTabs = null, startPage = null, startWorkspace = null, onStarted, flushOnClose }: Props) {
+export function VaultHost({ platform, connection, vault, options, intro, switchVault, windowId = MAIN_WINDOW, startTabs = null, startPage = null, readPage = null, startWorkspace = null, onStarted, flushOnClose }: Props) {
   // The revision and what it changed, in one state: bumps React renders together add their paths up (null wins).
   const [{ revision, changedPaths }, setRevision] = useState<{ revision: number; changedPaths: readonly string[] | null }>({ revision: 0, changedPaths: null });
   const [reveal, setReveal] = useState<Session["reveal"]>(null);
@@ -119,10 +121,18 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   // space of the current tab it was opened with, else the space it showed last (a window the app opened, ADR-0019).
   const root = connection.root;
   const [start] = useState(() => {
-    if (startPage) return { space: null, layout: parseDesktopLayout(serializeTabs(initialTabs([{ kind: "page", path: startPage }]))) ?? emptyLayout() };
+    if (startPage) {
+      const layout = parseDesktopLayout(serializeTabs(initialTabs([{ kind: "page", path: startPage }]))) ?? emptyLayout();
+      // The page read in the Getting ready view comes after it, current (or is it).
+      return { space: null, layout: readPage ? openOrFocusIn(layout, { kind: "page", path: readPage }) : layout };
+    }
     const given = startTabs !== null ? parseDesktopLayout(startTabs) : null;
     const space = (given ? spaceOf(activeTabOf(given).target) : undefined) ?? loadSpace(root, windowId);
-    return { space, layout: given ? settleTabs(root, windowId, space, given) : loadTabs(root, windowId, space) };
+    const layout = given ? settleTabs(root, windowId, space, given) : loadTabs(root, windowId, space);
+    if (!readPage) return { space, layout };
+    // The page is in the Private Space: start there, with its tabs; a workspace's tabs are kept for when it is shown.
+    if (space !== null) saveTabs(root, layout, windowId, space);
+    return { space: null, layout: openOrFocusIn(space === null ? layout : loadTabs(root, windowId, null), { kind: "page", path: readPage }) };
   });
   const [space, setSpace] = useState<Space>(start.space);
   const spaceRef = useRef(space);

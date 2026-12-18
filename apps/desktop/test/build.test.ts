@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
+import { parseOne } from "@thoth/local-store";
 
 const app = resolve(import.meta.dirname, "..");
 const dist = join(app, "dist");
@@ -26,6 +28,17 @@ describe("production build", () => {
       if (/from\s*["']node:|import\(\s*["']node:|require\(\s*["']node:|["']node:(fs|path|os|crypto|sqlite|child_process|url|stream|zlib|buffer)["']/.test(text)) offenders.push(file);
     }
     expect(offenders).toEqual([]);
+    // The page parse worker loads and answers with no DOM, as in a Web Worker (a `document` at load would make every
+    // page fall back to the main thread): what it sends back is what parseOne gives.
+    const parseWorker = built.find((f) => /\/parse\.worker-[\w-]+\.js$/.test(f));
+    expect(parseWorker).toBeDefined();
+    const listeners: ((event: { data: unknown }) => void)[] = [];
+    const replies: unknown[] = [];
+    const self = { addEventListener: (_: string, fn: (event: { data: unknown }) => void) => listeners.push(fn), postMessage: (m: unknown) => replies.push(m) };
+    runInNewContext(readFileSync(parseWorker!, "utf8"), { self, TextDecoder, TextEncoder, URL, crypto, console });
+    const input = { path: "Notes/A.md", bytes: new TextEncoder().encode("---\ntitle: A &amp; B\n---\n# A &copy;\n\n- [ ] Call [[B]] 📅 2026-12-20\n") };
+    listeners[0]!({ data: { id: 1, inputs: [input] } });
+    expect(JSON.stringify(replies)).toBe(JSON.stringify([{ id: 1, outputs: [parseOne(input)] }]));
     const js = built.filter((f) => f.endsWith(".js")).reduce((n, f) => n + statSync(f).size, 0);
     expect(js).toBeGreaterThan(50_000);
 

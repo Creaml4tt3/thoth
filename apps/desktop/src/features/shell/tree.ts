@@ -42,7 +42,7 @@ export interface BuildOptions {
  * Groups pages by folder. Each folder lists the names the order record puts first, in that order, then everything
  * else A–Z (folders before pages). A stale name in the record is ignored.
  */
-export function buildTree(pages: readonly PageSummary[], options: BuildOptions = {}): TreeNode[] {
+export function buildTree(pages: readonly Pick<PageSummary, "path" | "title" | "mtimeMs">[], options: BuildOptions = {}): TreeNode[] {
   const order = options.order ?? emptyOrder();
   const root: FolderNode = { kind: "folder", path: "", name: "", children: [] };
   const folders = new Map<string, FolderNode>([["", root]]);

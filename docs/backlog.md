@@ -112,7 +112,35 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - The search-index cleanup and a privacy note about the index in the app data folder (S), ADR-0046.
 
 **Quality**
-- A benchmark with 10k and 50k-page Private Spaces and a CI budget; a bundle-size budget; a typing-latency test (M).
+- A CI budget for the 10k and 50k-page benchmark (the benchmark itself shipped in 0.19.0, `docs/performance.md`); a bundle-size budget; a typing-latency test (M).
+- First open: 10k pages are ready in about 12 s and 50k in 68 s (0.19.0, `docs/performance.md`). The next cut (M):
+  write each chunk's page and search rows while the workers parse the next chunk; today parsing (3 to 6 s at 10k) and
+  writing (about 9 s) run one after the other in `reconcileFiles`. It needs the search-row deletes read up front (one scan
+  per table, as `searchRows` does now), `startIds` per chunk (its holder check then sees earlier chunks' rows), and care
+  that deletes still come before inserts, or FTS5 rowids (bm25 tie order) can change on a later reconcile. Also worth
+  trying there: send each search body once (the trigram row copied in SQL from the content row; one quick, noisy try
+  showed no gain).
+- Palette search takes 176 ms at 10k pages (target 100 ms) and 306 ms at 50k (target 150 ms) (M).
+- Every added or removed page re-resolves all links: 1.4 s at 50k pages (S), `resolveAllReferences` in `packages/local-store/src/vault.ts`.
+- The host exits without closing its SQLite connections (the bench's stdio host leaves `index.sqlite-wal` and
+  `history.sqlite-wal` behind). 0.19.0 empties the index's log after a big reconcile, so a later open no longer pays for
+  it, but a clean close would make that unnecessary (S), `crates/thoth-host/src/bin/thoth-host-stdio.rs`; check the
+  desktop shell's quit too.
+- The meaning index reads at most 20,000 pages, so a 50k Space is only 40% covered (M), `MAX_PAGES` in `crates/thoth-host/src/page_meaning.rs`.
+- At 50k pages the exact title "Page 25000" was missing from the palette results entirely in 2 of 3 recorded runs (S): prefix match plus the result limit; Task 4 of `docs/superpowers/plans/2026-12-18-0.19.0-thai-search.md` fixes it, then make the bench step fail again (`open_page_not_found` in `tests/e2e/space-bench.e2e.ts`).
+- ImportWizard still parses files on the main thread (S).
+- The workspace tree still builds the rows of closed folders (S).
+- Measure scrolling a large open list: a flat Space with thousands of pages at the top level, and a folder of thousands
+  opened, during Getting ready and in the Shell (S); the space bench only scrolled 100 closed folders
+  (`docs/performance.md`). Then decide whether the tree needs windowing (0.19.0 skips off-screen rows with
+  `content-visibility` only).
+- Tabs restored from the last session do not open while the Getting-ready view shows (S).
+- The reconcile that ends a first open (files changed while it indexed) costs about 3 s at 10k, more than a later
+  open (S): profile it, and measure it at 50k. Option: buffer watcher events during the first open instead.
+- A second window waiting out another window's first open re-walks the whole folder on each retry and has no cancel if
+  that window hangs (S).
+- A connected app's request to a window still in Getting ready is lost and times out after 15 s (S): the host routes it
+  before the window listens. Let the router see readiness, hold the request, or answer "retry".
 - Checks in a real window that no person has done yet (S), listed in the ADRs and implementation-plan.md.
 - Inline suggestions as you type (bring your own key) (M): researched, no decision.
 - Quit: a window whose opening was already under way after the Quit's last look at the windows can be missed and outlive it (S) (`apps/desktop/src-tauri/src/lib.rs`, `QuitDone` and `refuse_while_quitting`).
