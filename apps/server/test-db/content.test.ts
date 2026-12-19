@@ -47,6 +47,15 @@ describe("search", () => {
     expect((await search("new-version-marker")).json.items).toEqual([]);
   });
 
+  it("puts the page whose title is exactly the query first, also across pages", async () => {
+    await createPage(env, owner, ws, { title: "Page 1", markdown: "exact-marker" });
+    await createPage(env, owner, ws, { title: "Page 10", markdown: "exact-marker" }); // updated later
+    const res = await search("PAGE 1");
+    expect(res.json.items[0]).toMatchObject({ title: "Page 1", exact: true });
+    expect(res.json.items[1].exact).toBeUndefined();
+    expect((await search("page 1", { limit: 1 })).json.items[0].title).toBe("Page 1");
+  });
+
   it("pages through results without repeats and limits to a subtree", async () => {
     const root = await createPage(env, owner, ws, { title: "tree-root", markdown: "paging-marker" });
     const kid = await createPage(env, owner, ws, { title: "kid", markdown: "paging-marker", parentId: root.id });

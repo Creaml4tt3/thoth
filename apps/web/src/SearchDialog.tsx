@@ -15,6 +15,7 @@ interface Hit {
   pageId: string;
   title: string;
   snippet?: string;
+  exact?: true;
 }
 
 const DEBOUNCE_MS = 250;
@@ -59,10 +60,10 @@ export function SearchDialog({ directory, workspaces, canSearch, commands, onRun
         searched.current();
       }
       const client = directory.client(SERVER_ID);
-      Promise.all(workspaces.map(async (workspace) => (await client.search(workspace.id, { query: q, limit: 20 })).items.map((h) => ({ workspace, pageId: h.pageId, title: h.title, ...(h.snippet ? { snippet: h.snippet } : {}) }))))
+      Promise.all(workspaces.map(async (workspace) => (await client.search(workspace.id, { query: q, limit: 20 })).items.map((h) => ({ workspace, pageId: h.pageId, title: h.title, ...(h.snippet ? { snippet: h.snippet } : {}), ...(h.exact ? { exact: true as const } : {}) }))))
         .then((lists) => {
           if (!live) return;
-          setHits(lists.flat());
+          setHits(lists.flat().sort((a, b) => Number(b.exact ?? false) - Number(a.exact ?? false))); // stable: exact titles first
           setActive(0);
           setError(null);
         })

@@ -9,6 +9,9 @@ import { parseJsonBody, principalOf, send } from "../http.ts";
 import { checkStorableText, limitFrom } from "../pages.ts";
 import { HIDDEN } from "../visibility.ts";
 
+// shortcut: copied from packages/local-store/src/title-key.ts; share it if a third copy appears
+const titleKey = (title: string) => title.normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ");
+
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 interface HitRow {
@@ -17,6 +20,7 @@ interface HitRow {
   revision_id: string;
   snippet: string;
   title_hit: boolean;
+  exact: boolean;
 }
 
 /**
@@ -49,21 +53,22 @@ export function registerSearchRoutes(app: FastifyInstance, deps: Deps): void {
        )
        SELECT p.id, r.title, r.id AS revision_id,
               substring(r.markdown FROM greatest(strpos(lower(r.markdown), lower($3)) - 60, 1) FOR 200) AS snippet,
-              (r.title ILIKE $2 ESCAPE '\\') AS title_hit
+              (r.title ILIKE $2 ESCAPE '\\') AS title_hit,
+              (lower(regexp_replace(btrim(normalize(r.title, NFC)), '\\s+', ' ', 'g')) = $8) AS exact
          FROM pages p JOIN page_revisions r ON r.id = p.current_revision_id
         WHERE p.workspace_id = $1 AND p.deleted_at IS NULL
           AND (r.title ILIKE $2 ESCAPE '\\' OR r.markdown ILIKE $2 ESCAPE '\\')
           AND ($4::uuid IS NULL OR p.id IN (SELECT id FROM subtree))
           AND p.id NOT IN ${HIDDEN("$1", "$7")}
-        ORDER BY (r.title ILIKE $2 ESCAPE '\\') DESC, p.updated_at DESC, p.id
+        ORDER BY exact DESC, (r.title ILIKE $2 ESCAPE '\\') DESC, p.updated_at DESC, p.id
         OFFSET $5 LIMIT $6`,
-      [ws.id, pattern, query, withinPageId ?? null, offset, limit + 1, me.id],
+      [ws.id, pattern, query, withinPageId ?? null, offset, limit + 1, me.id, titleKey(query)],
     );
     const page = rows.slice(0, limit);
     return send(
       reply,
       jsonReply(200, {
-        items: page.map((h) => ({ pageId: h.id, title: h.title, revisionId: h.revision_id, snippet: h.snippet.replace(/\s+/g, " ").trim(), score: h.title_hit ? 1 : 0.5 })),
+        items: page.map((h) => ({ pageId: h.id, title: h.title, revisionId: h.revision_id, snippet: h.snippet.replace(/\s+/g, " ").trim(), score: h.title_hit ? 1 : 0.5, ...(h.exact ? { exact: true } : {}) })),
         nextCursor: rows.length > limit ? encodeCursor("s", scope, String(offset + limit)) : null,
       }),
     );
