@@ -1,7 +1,7 @@
 import { EditorSelection, type SelectionRange } from "@codemirror/state";
 import type { Command, KeyBinding } from "@codemirror/view";
 import type { Platform } from "../../keyboard/shortcuts.ts";
-import { wordBoundary, type WordDirection } from "../word-bounds.ts";
+import { wordBoundary, wordDeleteRange, type WordDirection } from "../word-bounds.ts";
 
 /** Where a word move from `range.head` lands, or null when the line there is not unspaced text. */
 const target = (view: Parameters<Command>[0], range: SelectionRange, dir: WordDirection, platform: Platform): number | null => {
@@ -25,16 +25,18 @@ const move = (dir: WordDirection, platform: Platform, extend: boolean): Command 
 
 const remove = (dir: WordDirection, platform: Platform): Command => (view) => {
   if (view.composing || view.state.readOnly) return false;
-  const targets = view.state.selection.ranges.map((r) => (r.empty ? target(view, r, dir, platform) : r.head));
-  if (targets.some((t) => t === null)) return false;
+  const ranges = view.state.selection.ranges.map((r) => {
+    if (!r.empty) return { from: r.from, to: r.to }; // a selection is deleted as it is
+    const line = view.state.doc.lineAt(r.head);
+    const range = wordDeleteRange(line.text, r.head - line.from, dir, platform);
+    return range && { from: line.from + range[0], to: line.from + range[1] };
+  });
+  if (ranges.some((r) => r === null)) return false;
   let i = 0;
   view.dispatch(
-    view.state.changeByRange((r) => {
-      const to = targets[i++]!;
-      // A selection is deleted as it is; an empty range deletes up to the word boundary.
-      const start = r.empty ? Math.min(r.head, to) : r.from;
-      const end = r.empty ? Math.max(r.head, to) : r.to;
-      return { changes: { from: start, to: end }, range: EditorSelection.cursor(start) };
+    view.state.changeByRange(() => {
+      const changes = ranges[i++]!;
+      return { changes, range: EditorSelection.cursor(changes.from) };
     }),
     { scrollIntoView: true, userEvent: dir === "forward" ? "delete.forward" : "delete.backward" },
   );

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { wordBoundary, type WordDirection } from "../src/editor/word-bounds.ts";
+import { wordBoundary, wordDeleteRange, type WordDirection } from "../src/editor/word-bounds.ts";
 import type { Platform } from "../src/keyboard/shortcuts.ts";
 
 const walk = (text: string, from: number, dir: WordDirection, platform: Platform): number[] => {
@@ -37,6 +37,28 @@ describe("wordBoundary", () => {
     for (const dir of ["forward", "backward"] as const)
       for (const p of ["mac", "other"] as const)
         for (const r of [walk(t, dir === "forward" ? 0 : t.length, dir, p)].flat()) expect(ok.has(r)).toBe(true);
+  });
+  it("classifies a caret inside a grapheme by the grapheme around it", () => {
+    // น|ี้ and นี|้: the rest is only marks, yet the caret sits in a Thai letter's grapheme.
+    expect(wordBoundary("นี้", 1, "forward", "mac")).toBe(3);
+    expect(wordBoundary("นี้", 2, "forward", "other")).toBe(3);
+    expect(wordBoundary("น้ำ", 1, "backward", "mac")).toBe(0);
+  });
+  it("deletes whole graphemes from every start offset (Review Focus 2)", () => {
+    const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    for (const t of ["ก่อนนี้", "น้ำ"]) {
+      const ok = new Set([...seg.segment(t)].map((g) => g.index).concat(t.length));
+      for (let at = 0; at <= t.length; at++)
+        for (const dir of ["forward", "backward"] as const)
+          for (const p of ["mac", "other"] as const) {
+            const r = wordDeleteRange(t, at, dir, p);
+            const edge = dir === "forward" ? at === t.length : at === 0;
+            expect(r === null, `${t} ${at} ${dir} ${p}`).toBe(edge);
+            if (r) expect([ok.has(r[0]), ok.has(r[1]), r[0] < r[1]], `${t} ${at} ${dir} ${p}`).toEqual([true, true, true]);
+          }
+    }
+    expect(wordDeleteRange("น้ำ", 1, "backward", "mac")).toEqual([0, 3]);
+    expect(wordDeleteRange("นี้", 1, "forward", "mac")).toEqual([0, 3]);
   });
   it("steps over punctuation between Thai words", () => {
     expect(walk("ครับ, ค่ะ", 0, "forward", "mac")).toEqual([4, 9]);

@@ -1,5 +1,5 @@
 import type { Platform } from "./shortcuts.ts";
-import { wordBoundary, type WordDirection } from "../editor/word-bounds.ts";
+import { wordBoundary, wordDeleteRange, type WordDirection } from "../editor/word-bounds.ts";
 
 /** For an <input>'s keydown: handles a word move or delete inside unspaced text and returns true, else false. */
 export function handleWordKey(event: KeyboardEvent | React.KeyboardEvent<HTMLInputElement>, input: HTMLInputElement, platform: Platform): boolean {
@@ -13,14 +13,19 @@ export function handleWordKey(event: KeyboardEvent | React.KeyboardEvent<HTMLInp
   const backwardSel = input.selectionDirection === "backward";
   const head = backwardSel ? start : end;
   const deleting = event.key === "Backspace" || event.key === "Delete";
-  if (deleting && start !== end) return false;
-  const at = wordBoundary(input.value, deleting ? start : head, dir, platform);
+  if (deleting) {
+    if (start !== end) return false;
+    const range = wordDeleteRange(input.value, start, dir, platform);
+    if (!range) return false;
+    event.preventDefault();
+    input.setRangeText("", range[0], range[1], "end");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  }
+  const at = wordBoundary(input.value, head, dir, platform);
   if (at === null) return false;
   event.preventDefault();
-  if (deleting) {
-    input.setRangeText("", Math.min(start, at), Math.max(start, at), "end");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  } else if (event.shiftKey) {
+  if (event.shiftKey) {
     const anchor = backwardSel ? end : start;
     input.setSelectionRange(Math.min(anchor, at), Math.max(anchor, at), at < anchor ? "backward" : "forward");
   } else {

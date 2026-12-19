@@ -7,10 +7,10 @@ import { Extension } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Platform } from "../keyboard/shortcuts.ts";
-import { wordBoundary, type WordDirection } from "./word-bounds.ts";
+import { wordBoundary, wordDeleteRange, type WordDirection } from "./word-bounds.ts";
 
-/** Where a word move from `head` lands as a document position, or null to leave the move to the browser. */
-function target(view: EditorView, head: number, dir: WordDirection, platform: Platform): number | null {
+/** The run of text around `head` and the caret's offset in it, or null outside plain text. */
+function runAt(view: EditorView, head: number): { text: string; positions: number[]; at: number } | null {
   const $head = view.state.doc.resolve(head);
   const block = $head.parent;
   if (!block.isTextblock || block.type.spec.code) return null;
@@ -31,9 +31,14 @@ function target(view: EditorView, head: number, dir: WordDirection, platform: Pl
     run.text += child.text!;
   });
   const run = runs.find((r) => r.positions.includes(head));
-  if (!run) return null;
-  const at = wordBoundary(run.text, run.positions.indexOf(head), dir, platform);
-  return at === null ? null : run.positions[at]!;
+  return run ? { ...run, at: run.positions.indexOf(head) } : null;
+}
+
+/** Where a word move from `head` lands as a document position, or null to leave the move to the browser. */
+function target(view: EditorView, head: number, dir: WordDirection, platform: Platform): number | null {
+  const run = runAt(view, head);
+  const at = run ? wordBoundary(run.text, run.at, dir, platform) : null;
+  return run && at !== null ? run.positions[at]! : null;
 }
 
 const move = (dir: WordDirection, platform: Platform, extend: boolean) => (view: EditorView): boolean => {
@@ -49,9 +54,10 @@ const move = (dir: WordDirection, platform: Platform, extend: boolean) => (view:
 const remove = (dir: WordDirection, platform: Platform) => (view: EditorView): boolean => {
   const { selection } = view.state;
   if (view.composing || !view.editable || !selection.empty || !(selection instanceof TextSelection)) return false;
-  const to = target(view, selection.head, dir, platform);
-  if (to === null) return false;
-  view.dispatch(view.state.tr.delete(Math.min(to, selection.head), Math.max(to, selection.head)).scrollIntoView());
+  const run = runAt(view, selection.head);
+  const range = run ? wordDeleteRange(run.text, run.at, dir, platform) : null;
+  if (!run || !range) return false;
+  view.dispatch(view.state.tr.delete(run.positions[range[0]]!, run.positions[range[1]]!).scrollIntoView());
   return true;
 };
 

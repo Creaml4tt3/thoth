@@ -32,4 +32,23 @@ describe("handleWordKey", () => {
     expect(handleWordKey(e, input, "other")).toBe(false);
     expect(e.defaultPrevented).toBe(false);
   });
+  it("never leaves half a grapheme when deleting from inside one (Review Focus 2)", () => {
+    for (const t of ["ก่อนนี้", "น้ำ"])
+      for (let at = 0; at <= t.length; at++)
+        for (const k of ["Backspace", "Delete"]) {
+          const input = setup(t, at);
+          handleWordKey(key(k), input, "other");
+          expect(whole(input.value, t), `${t} ${at} ${k}`).toBe(true);
+        }
+    const input = setup("น้ำ", 1);
+    expect(handleWordKey(key("Backspace"), input, "other")).toBe(true);
+    expect(input.value).toBe("");
+  });
 });
+
+const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** Every grapheme of `rest` is one of `original`'s: no mark was cut off its letter. */
+const whole = (rest: string, original: string) => {
+  const own = new Set([...seg.segment(original)].map((g) => g.segment));
+  return [...seg.segment(rest)].every((g) => own.has(g.segment));
+};

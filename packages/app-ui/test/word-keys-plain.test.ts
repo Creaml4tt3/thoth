@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { keymap } from "@codemirror/view";
 import { plainWordKeymap } from "../src/editor/plain/word-keys.ts";
 
+// Destroyed after each test: a view left open measures on a later animation frame, which jsdom cannot.
+const views: EditorView[] = [];
+afterEach(() => views.splice(0).forEach((v) => v.destroy()));
 const make = (doc: string, anchor: number, head = anchor) => {
   const view = new EditorView({
     state: EditorState.create({ doc, selection: EditorSelection.single(anchor, head), extensions: [keymap.of(plainWordKeymap("mac"))] }),
     parent: document.body,
   });
+  views.push(view);
   return view;
 };
 const run = (view: EditorView, key: string, shift = false) =>
@@ -41,5 +45,21 @@ describe("plainWordKeymap", () => {
     const view = make("ฉันชอบกิน", 0);
     Object.defineProperty(view, "composing", { value: true });
     expect(run(view, "ArrowRight")).toBe(false);
+  });
+  it("never leaves half a grapheme when deleting from inside one (Review Focus 2)", () => {
+    const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    for (const t of ["ก่อนนี้", "น้ำ"]) {
+      const own = new Set([...seg.segment(t)].map((g) => g.segment));
+      for (let at = 0; at <= t.length; at++)
+        for (const k of ["Backspace", "Delete"]) {
+          const view = make(t, at);
+          run(view, k);
+          const rest = view.state.doc.toString();
+          expect([...seg.segment(rest)].every((g) => own.has(g.segment)), `${t} ${at} ${k}: ${rest}`).toBe(true);
+        }
+    }
+    const view = make("น้ำ", 1);
+    expect(run(view, "Backspace")).toBe(true);
+    expect(view.state.doc.toString()).toBe("");
   });
 });

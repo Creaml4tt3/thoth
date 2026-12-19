@@ -84,4 +84,22 @@ describe("Blocks word moves in Thai (mac)", () => {
     Object.defineProperty(editor.view, "composing", { get: () => true });
     expect(send("ArrowRight", { alt: true })).toBe(false);
   });
+
+  it("never leaves half a grapheme when deleting from inside one (Review Focus 2)", () => {
+    const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    for (const t of ["ก่อนนี้", "น้ำ"]) {
+      const own = new Set([...seg.segment(t)].map((g) => g.segment));
+      for (let at = 0; at <= t.length; at++)
+        for (const k of ["Backspace", "Delete"]) {
+          open(para(text(t)), 1 + at);
+          send(k, { alt: true });
+          const rest = editor.state.doc.textContent;
+          expect([...seg.segment(rest)].every((g) => own.has(g.segment)), `${t} ${at} ${k}: ${rest}`).toBe(true);
+          editor.destroy();
+        }
+    }
+    open(para(text("น้ำ")), 2);
+    expect(send("Backspace", { alt: true })).toBe(true);
+    expect(editor.state.doc.textContent).toBe("");
+  });
 });
