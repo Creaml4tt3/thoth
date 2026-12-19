@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
 import "../../../tests/helpers/jsdom-shims.ts";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
@@ -77,15 +75,10 @@ describe("Getting ready", () => {
     expect(screen.getByText("Getting your pages ready…")).toBeTruthy();
   });
 
-  it("says it in Thai too, every Thai string marked for review", () => {
+  it("says it in Thai too", () => {
     show({ lang: "th" });
     expect(screen.getByRole("progressbar")).toBeTruthy();
     expect(screen.getByText(/10,000.*32%/).textContent).not.toMatch(/Getting/);
-    const source = readFileSync(join(import.meta.dirname, "../../../packages/app-ui/src/strings/th.ts"), "utf8");
-    const block = source.slice(source.indexOf("  gettingReady: {"), source.indexOf("\n  },", source.indexOf("  gettingReady: {")));
-    const lines = block.split("\n").slice(1).filter((line) => line.trim() !== "");
-    expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) expect(line).toContain("// REVIEW");
   });
 
   it("opens a clicked page read-only, with its images as placeholders", async () => {

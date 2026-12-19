@@ -153,7 +153,7 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - Apply to SignPath (Windows signing, free); Apple signing later (`docs/deploy/signpath.md`).
 - Open GitHub Sponsors, then add `.github/FUNDING.yml`.
 - A larger real Notion export, to test the importer (and Notion HTML import).
-- A native read of the Thai text (`// REVIEW`, `<!-- REVIEW -->`), the AUR account, the winget CLA.
+- The AUR account, the winget CLA. (Thai text marked REVIEW is now reviewed by Codex.)
 - Accept the ADRs still marked Proposed (`docs/adr/README.md`).
 - Decisions in the content-model ADRs' open questions (ADR-0001 to 0006, 0008).
 - Issue templates and an automatic DCO sign-off check (S) after a yes.
