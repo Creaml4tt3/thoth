@@ -10,12 +10,12 @@ export const th: Strings = {
   editor: {
     status: { idle: "", dirty: "ยังไม่ได้บันทึก", saving: "กำลังบันทึก…", saved: "บันทึกแล้ว", error: "บันทึกไม่สำเร็จ" },
     modeGroup: "โหมดแก้ไข",
-    content: "เนื้อหาของหน้า", // REVIEW
+    content: "เนื้อหาของหน้า",
     pageInfo: {
-      created: (when: string) => `สร้างเมื่อ ${when}`, // REVIEW
-      edited: (when: string) => `แก้ไขล่าสุด ${when}`, // REVIEW
-      by: (name: string) => `โดย ${name}`, // REVIEW
-      byYou: "โดยคุณ", // REVIEW
+      created: (when: string) => `สร้างเมื่อ ${when}`,
+      edited: (when: string) => `แก้ไขล่าสุด ${when}`,
+      by: (name: string) => `โดย ${name}`,
+      byYou: "โดยคุณ",
     },
     modeSwitchTitle: "สลับโหมดแก้ไข (Ctrl/Cmd+Shift+E)",
     modes: {
@@ -41,28 +41,28 @@ export const th: Strings = {
     moveDown: "เลื่อนลง",
     handleLabel: "ลากเพื่อย้าย หรือคลิกเพื่อเปิดเมนูบล็อก",
     handleTitle: "ลากเพื่อย้าย · คลิกเพื่อเปิดเมนู",
-    dragBlocks: (n) => `${count(n)} บล็อก`, // REVIEW
-    dragTable: "ตาราง", // REVIEW
-    dragBlock: "บล็อก", // REVIEW
+    dragBlocks: (n) => `${count(n)} บล็อก`,
+    dragTable: "ตาราง",
+    dragBlock: "บล็อก",
     linkToPage: "ลิงก์ไปยังหน้า",
     linkAlias: (alias) => `ชื่อเรียกอื่น “${alias}”`,
     linkNoMatch: (query) => `ไม่มีหน้าที่ตรงกับ “${query}” พิมพ์ต่อเพื่อลิงก์ไปยังหน้าใหม่`,
     linkNoPages: "ยังไม่มีหน้าอื่น",
-    linkMention: (people) => (people ? "ลิงก์ไปยังหน้า โฟลเดอร์ หรือคน" : "ลิงก์ไปยังหน้าหรือโฟลเดอร์"), // REVIEW
-    linkFolder: "โฟลเดอร์", // REVIEW
-    linkPerson: "คน", // REVIEW
-    linkAtNoMatch: (query) => (query ? `ไม่มีอะไรตรงกับ “${query}”` : "ยังไม่มีอะไรให้ลิงก์"), // REVIEW
-    linkOpenFolder: "คลิกเพื่อแสดงในแถบด้านข้าง", // REVIEW
-    linkUnresolvedFolder: (target) => `ไม่มีโฟลเดอร์ชื่อ "${target}"`, // REVIEW
-    linkUnavailable: "เปิดหน้านี้ไม่ได้", // REVIEW
-    mention: (name) => `การกล่าวถึง ${name}`, // REVIEW
+    linkMention: (people) => (people ? "ลิงก์ไปยังหน้า โฟลเดอร์ หรือคน" : "ลิงก์ไปยังหน้าหรือโฟลเดอร์"),
+    linkFolder: "โฟลเดอร์",
+    linkPerson: "คน",
+    linkAtNoMatch: (query) => (query ? `ไม่มีอะไรตรงกับ “${query}”` : "ยังไม่มีอะไรให้ลิงก์"),
+    linkOpenFolder: "คลิกเพื่อแสดงในแถบด้านข้าง",
+    linkUnresolvedFolder: (target) => `ไม่มีโฟลเดอร์ชื่อ "${target}"`,
+    linkUnavailable: "เปิดหน้านี้ไม่ได้",
+    mention: (name) => `การกล่าวถึง ${name}`,
     fold: (collapsed, toggle) => `${collapsed ? "กาง" : "พับ"}${toggle ? "บล็อกพับได้" : "กล่องเน้นข้อความ"}`,
     preserved: (kind) => `${kind === "html" ? "HTML" : kind === "math" ? "สูตรคณิตศาสตร์" : "Markdown"} · เก็บไว้ตามต้นฉบับ`,
     preservedTitle: "เก็บไว้ตามต้นฉบับ",
     linkAmbiguous: (candidates) => `ตรงกับหลายหน้า: ${candidates}`,
     linkUnresolved: (target) => `ยังไม่มีหน้าชื่อ "${target}"`,
-    linkOpenPage: (mod) => `คลิกเพื่อเปิด · ${mod}+คลิก: แท็บใหม่ · Shift+คลิก: หน้าต่างใหม่`, // REVIEW
-    linkOpenWeb: (mod) => `${mod}+คลิกเพื่อเปิด`, // REVIEW
+    linkOpenPage: (mod) => `คลิกเพื่อเปิด · ${mod}+คลิก: แท็บใหม่ · Shift+คลิก: หน้าต่างใหม่`,
+    linkOpenWeb: (mod) => `${mod}+คลิกเพื่อเปิด`,
     linkState: { resolved: "เปิดหน้า", ambiguous: "ลิงก์ที่ตรงกับหลายหน้า", unresolved: "ลิงก์ที่ยังไม่มีหน้า" },
     embed: "ฝัง · ",
     done: "เสร็จแล้ว",
@@ -120,26 +120,26 @@ export const th: Strings = {
       addFailed: (detail) => `เพิ่มรูปไม่สำเร็จ: ${detail}`,
       notAnImageFile: "ไฟล์นี้ไม่ใช่รูปที่หน้าแสดงได้",
       fileTooLarge: "รูปใหญ่เกิน 20 MB",
-      copyText: "คัดลอกข้อความ", // REVIEW
-      insertText: "แทรกข้อความด้านล่าง", // REVIEW
-      remoteNoOcr: "ไม่อ่านรูปภาพจากเว็บ", // REVIEW
-      notLoadedNoOcr: "รูปภาพยังไม่ได้โหลด", // REVIEW
-      reading: "กำลังอ่านข้อความ…", // REVIEW
-      copyFailed: "อ่านข้อความได้แล้ว แต่คัดลอกไม่ได้", // REVIEW
-      copied: "คัดลอกข้อความแล้ว", // REVIEW
-      inserted: "แทรกข้อความใต้รูปภาพแล้ว", // REVIEW
-      noText: "ไม่พบข้อความในรูปภาพนี้", // REVIEW
-      otherModel: "ลองอีกโมเดลหนึ่ง", // REVIEW
-      notInstalled: "ยังไม่ได้ดาวน์โหลด OCR ดาวน์โหลดได้ที่ การตั้งค่า → โมดูล", // REVIEW
-      openSettings: "เปิดการตั้งค่า", // REVIEW
-      cancelled: "ยกเลิกแล้ว ไม่มีอะไรเปลี่ยน", // REVIEW
+      copyText: "คัดลอกข้อความ",
+      insertText: "แทรกข้อความด้านล่าง",
+      remoteNoOcr: "อ่านรูปภาพจากเว็บไม่ได้",
+      notLoadedNoOcr: "รูปภาพยังโหลดไม่เสร็จ",
+      reading: "กำลังอ่านข้อความ…",
+      copyFailed: "อ่านข้อความได้แล้ว แต่คัดลอกไม่ได้",
+      copied: "คัดลอกข้อความแล้ว",
+      inserted: "แทรกข้อความใต้รูปภาพแล้ว",
+      noText: "ไม่พบข้อความในรูปภาพนี้",
+      otherModel: "ลองอีกโมเดลหนึ่ง",
+      notInstalled: "ยังไม่ได้ดาวน์โหลด OCR ดาวน์โหลดได้ที่ การตั้งค่า → โมดูล",
+      openSettings: "เปิดการตั้งค่า",
+      cancelled: "ยกเลิกแล้ว ไม่มีอะไรเปลี่ยน",
       ocrFailed: {
-        "too-large": "รูปภาพนี้ใหญ่เกินกว่าจะอ่านได้", // REVIEW
-        "bad-file": "อ่านรูปภาพนี้ไม่ได้", // REVIEW
-        timeout: "อ่านนานเกินไปจึงหยุดแล้ว", // REVIEW
-        failed: "อ่านข้อความไม่ได้", // REVIEW
+        "too-large": "รูปภาพนี้ใหญ่เกินกว่าจะอ่านได้",
+        "bad-file": "อ่านรูปภาพนี้ไม่ได้",
+        timeout: "ใช้เวลาอ่านนานเกินไป จึงหยุดอ่าน",
+        failed: "อ่านข้อความไม่ได้",
       },
-      dismiss: "ปิด", // REVIEW
+      dismiss: "ปิด",
     },
 
     blocks: {
@@ -205,7 +205,7 @@ export const th: Strings = {
     copy: "คัดลอกข้อความ",
     copied: "คัดลอกข้อความของฉบับนี้แล้ว",
     restored: (date) => `กู้คืนฉบับวันที่ ${date} แล้ว`,
-    goBackLine: (date) => `หน้านี้จะได้ข้อความจากฉบับวันที่ ${date} ข้อความตอนนี้จะถูกเก็บเป็นฉบับหนึ่งก่อน`, // REVIEW
+    goBackLine: (date) => `หน้านี้จะใช้ข้อความจากฉบับวันที่ ${date} Thoth จะเก็บข้อความปัจจุบันไว้เป็นอีกฉบับก่อน`,
     undo: "เลิกทำ",
     conflict: "หน้านี้เปลี่ยนไประหว่างกู้คืน จึงยังไม่ได้กู้คืนอะไร",
     failed: "กู้คืนฉบับนี้ไม่ได้ หน้าของคุณยังเหมือนเดิม",
@@ -230,7 +230,7 @@ export const th: Strings = {
       outside: "แก้ไขนอก Thoth",
       closed: "แก้ไขขณะที่ Thoth ปิดอยู่",
       first: "ฉบับแรกที่ Thoth เห็น",
-      beforeUndo: "คุณ ก่อนเลิกทำ", // REVIEW
+      beforeUndo: "คุณ ก่อนเลิกทำ",
       formerMember: "อดีตสมาชิก",
     },
     wasFolder: "ฉบับนี้เคยเป็นโฟลเดอร์ จึงใช้แทนหน้าไม่ได้",
@@ -257,10 +257,10 @@ export const th: Strings = {
     creating: "กำลังสร้าง…",
     noAccessTitle: "คุณไม่มีสิทธิ์เข้าถึงเวิร์กสเปซนี้แล้ว",
     noAccessDetail: "คุณออกจากเวิร์กสเปซนี้ เจ้าของนำคุณออก หรือเวิร์กสเปซถูกลบ เจ้าของกู้คืนเวิร์กสเปซที่ลบได้ภายใน 30 วัน หรือส่งลิงก์เชิญใหม่ให้คุณ",
-    changedBy: (name) => (name ? `${name} เพิ่งอัปเดตหน้านี้` : "หน้านี้เพิ่งอัปเดตบนเซิร์ฟเวอร์"), // REVIEW
-    dismissChange: "ปิด", // REVIEW
-    presence: (names) => (names.length <= 2 ? `${names.join(" และ ")} เปิดหน้านี้อยู่ด้วย` : `${names[0]}, ${names[1]} และอีก ${count(names.length - 2)} คนเปิดหน้านี้อยู่ด้วย`), // REVIEW
-    presenceLabel: "คนอื่นที่เปิดหน้านี้อยู่", // REVIEW
+    changedBy: (name) => (name ? `${name} เพิ่งอัปเดตหน้านี้` : "หน้านี้เพิ่งอัปเดตบนเซิร์ฟเวอร์"),
+    dismissChange: "ปิด",
+    presence: (names) => (names.length <= 2 ? `${names.join(" และ ")} เปิดหน้านี้อยู่ด้วย` : `${names[0]}, ${names[1]} และอีก ${count(names.length - 2)} คนเปิดหน้านี้อยู่ด้วย`),
+    presenceLabel: "คนอื่นที่เปิดหน้านี้อยู่",
   },
 
   tree: {
@@ -272,31 +272,31 @@ export const th: Strings = {
     newFolderInside: "โฟลเดอร์ใหม่ข้างใน",
     newPage: "หน้าใหม่",
     openNewTab: "เปิดในแท็บใหม่",
-    color: "สี…", // REVIEW
-    visibleTo: "ใครเห็นได้…", // REVIEW
+    color: "สี…",
+    visibleTo: "ใครเห็นได้…",
     visibility: {
-      title: (name) => `ใครเห็น “${name}” ได้`, // REVIEW
-      intro: "เลือกว่าใครเห็นรายการนี้และทุกอย่างข้างในได้ เจ้าของและผู้จัดการเห็นทุกอย่างเสมอ", // REVIEW
-      everyone: "ทุกคนในเวิร์กสเปซ", // REVIEW
-      teams: "เฉพาะทีมเหล่านี้", // REVIEW
-      noTeams: "ยังไม่มีทีม สร้างทีมได้ใน สมาชิก…", // REVIEW
-      above: "โฟลเดอร์ที่อยู่เหนือขึ้นไปจำกัดให้บางทีมเห็นด้วย", // REVIEW
-      loading: "กำลังโหลด…", // REVIEW
-      save: "บันทึก", // REVIEW
-      saving: "กำลังบันทึก…", // REVIEW
+      title: (name) => `ใครเห็น “${name}” ได้`,
+      intro: "เลือกว่าใครจะเห็นรายการนี้และทุกอย่างข้างใน เจ้าของและผู้จัดการเห็นทุกอย่างเสมอ",
+      everyone: "ทุกคนในเวิร์กสเปซ",
+      teams: "เฉพาะทีมเหล่านี้",
+      noTeams: "ยังไม่มีทีม สร้างทีมได้ใน “สมาชิก…”",
+      above: "โฟลเดอร์ที่อยู่ระดับสูงกว่าก็จำกัดให้เห็นได้เฉพาะบางทีม",
+      loading: "กำลังโหลด…",
+      save: "บันทึก",
+      saving: "กำลังบันทึก…",
       cancel: "ยกเลิก",
-      pickOne: "เลือกอย่างน้อยหนึ่งทีม", // REVIEW
-      failed: (detail) => `เปลี่ยนว่าใครเห็นได้ไม่สำเร็จ: ${detail}`, // REVIEW
-      saved: (name) => `เปลี่ยนว่าใครเห็น ${name} แล้ว`, // REVIEW
+      pickOne: "เลือกอย่างน้อยหนึ่งทีม",
+      failed: (detail) => `เปลี่ยนสิทธิ์การมองเห็นไม่ได้: ${detail}`,
+      saved: (name) => `เปลี่ยนสิทธิ์การมองเห็น ${name} แล้ว`,
     },
     colorDialog: {
-      title: (name) => `สีของ “${name}”`, // REVIEW
-      label: "สีโฟลเดอร์", // REVIEW
-      none: "ไม่มี", // REVIEW
+      title: (name) => `สีของ “${name}”`,
+      label: "สีโฟลเดอร์",
+      none: "ไม่มี",
       cancel: "ยกเลิก",
     },
-    colorFailed: (detail) => `เปลี่ยนสีไม่ได้: ${detail}`, // REVIEW
-    newPageFailed: (detail) => `สร้างหน้าไม่ได้: ${detail}`, // REVIEW
+    colorFailed: (detail) => `เปลี่ยนสีไม่ได้: ${detail}`,
+    newPageFailed: (detail) => `สร้างหน้าไม่ได้: ${detail}`,
     moveUp: "เลื่อนขึ้น",
     moveDown: "เลื่อนลง",
     moveTo: "ย้ายไปที่…",
@@ -328,20 +328,20 @@ export const th: Strings = {
       invalid: "ชื่อห้ามมี / หรือ \\",
       exists: "มีสิ่งที่ใช้ชื่อนี้อยู่แล้ว",
     },
-    delete: "ลบ…", // REVIEW
+    delete: "ลบ…",
     deleteDialog: {
-      title: (name) => `ลบ “${name}” ใช่ไหม`, // REVIEW
-      privatePage: (trash) => `หน้านี้จะย้ายไปที่${trash} คุณนำกลับมาจากที่นั่นได้`, // REVIEW
-      privateFolder: (pages, trash) => `โฟลเดอร์นี้และทุกอย่างข้างใน${pages > 0 ? ` รวมถึง ${count(pages)} หน้า` : ""} จะย้ายไปที่${trash} คุณนำกลับมาจากที่นั่นได้`, // REVIEW
-      workspacePage: (others) => (others > 0 ? `หน้านี้และอีก ${count(others)} หน้าข้างในจะถูกลบสำหรับทุกคนในเวิร์กสเปซนี้` : "หน้านี้จะถูกลบสำหรับทุกคนในเวิร์กสเปซนี้"), // REVIEW
-      workspaceFolder: (others) => (others > 0 ? `โฟลเดอร์นี้และอีก ${count(others)} หน้าข้างในจะถูกลบสำหรับทุกคนในเวิร์กสเปซนี้` : "โฟลเดอร์นี้จะถูกลบสำหรับทุกคนในเวิร์กสเปซนี้"), // REVIEW
-      inTrash: "รายการนี้จะอยู่ในถังขยะของเวิร์กสเปซ 30 วัน", // REVIEW
-      delete: "ลบ", // REVIEW
-      deleting: "กำลังลบ…", // REVIEW
+      title: (name) => `ลบ “${name}” ใช่ไหม`,
+      privatePage: (trash) => `หน้านี้จะย้ายไปที่${trash} คุณกู้คืนได้จากที่นั่น`,
+      privateFolder: (pages, trash) => `โฟลเดอร์นี้และทุกอย่างข้างใน${pages > 0 ? ` รวมถึง ${count(pages)} หน้า` : ""} จะย้ายไปที่${trash} คุณกู้คืนได้จากที่นั่น`,
+      workspacePage: (others) => (others > 0 ? `หน้านี้และอีก ${count(others)} หน้าข้างในจะถูกลบออกจากเวิร์กสเปซสำหรับทุกคน` : "หน้านี้จะถูกลบออกจากเวิร์กสเปซสำหรับทุกคน"),
+      workspaceFolder: (others) => (others > 0 ? `โฟลเดอร์นี้และอีก ${count(others)} หน้าข้างในจะถูกลบออกจากเวิร์กสเปซสำหรับทุกคน` : "โฟลเดอร์นี้จะถูกลบออกจากเวิร์กสเปซสำหรับทุกคน"),
+      inTrash: "รายการนี้จะอยู่ในถังขยะของเวิร์กสเปซ 30 วัน",
+      delete: "ลบ",
+      deleting: "กำลังลบ…",
       cancel: "ยกเลิก",
     },
-    deleted: (name) => `ลบ ${name} แล้ว`, // REVIEW
-    deleteFailed: (detail) => `ลบไม่ได้: ${detail}`, // REVIEW
+    deleted: (name) => `ลบ ${name} แล้ว`,
+    deleteFailed: (detail) => `ลบไม่ได้: ${detail}`,
     moveDialog: {
       title: (name) => `ย้าย “${name}” ไปที่…`,
       destination: "ย้ายเข้าไปใน",
@@ -349,29 +349,29 @@ export const th: Strings = {
       move: "ย้าย",
       cancel: "ยกเลิก",
     },
-    duplicate: "ทำสำเนา", // REVIEW
-    duplicateStructure: "ทำสำเนาเฉพาะโครงสร้าง", // REVIEW
-    duplicateTo: "ทำสำเนาไปที่…", // REVIEW
-    copyName: (title, n) => (n === 1 ? `${title} (สำเนา)` : `${title} (สำเนา ${n})`), // REVIEW
-    duplicated: (title) => `ทำสำเนา ${title} แล้ว`, // REVIEW
-    duplicateFailed: (detail) => `ทำสำเนาไม่ได้: ${detail} ไม่มีอะไรถูกคัดลอก`, // REVIEW
+    duplicate: "ทำสำเนา",
+    duplicateStructure: "ทำสำเนาเฉพาะโครงสร้าง",
+    duplicateTo: "ทำสำเนาไปที่…",
+    copyName: (title, n) => (n === 1 ? `${title} (สำเนา)` : `${title} (สำเนา ${n})`),
+    duplicated: (title) => `ทำสำเนา ${title} แล้ว`,
+    duplicateFailed: (detail) => `ทำสำเนาไม่ได้: ${detail} ยังไม่ได้คัดลอกอะไร`,
     duplicateQuota: (limit, current, adding) =>
-      `ทำสำเนาไม่ได้เพราะเกินขีดจำกัด: เวิร์กสเปซนี้มีได้ไม่เกิน ${count(limit)} หน้า ตอนนี้ใช้อยู่ ${count(current)} หน้า และสำเนาต้องใช้อีก ${count(adding)} หน้า ไม่มีอะไรถูกคัดลอก`, // REVIEW
+      `ทำสำเนาไม่ได้เพราะเกินขีดจำกัด: เวิร์กสเปซนี้มีได้ไม่เกิน ${count(limit)} หน้า ตอนนี้ใช้อยู่ ${count(current)} หน้า และสำเนาต้องใช้อีก ${count(adding)} หน้า ยังไม่ได้คัดลอกอะไร`,
     duplicateDialog: {
-      title: (name, pages) => (pages > 0 ? `ทำสำเนา ${name} และ ${count(pages)} หน้าข้างในใช่ไหม` : `ทำสำเนา ${name} ใช่ไหม`), // REVIEW
-      copy: "สำเนาจะอยู่ใต้ต้นฉบับทันที มีหน้า โฟลเดอร์ และลำดับเหมือนเดิม โดยไม่คัดลอกเวอร์ชันก่อนหน้าและลิงก์แชร์", // REVIEW
-      structure: "สำเนาจะมีหน้า โฟลเดอร์ และลำดับเหมือนเดิม แต่แต่ละหน้าจะเหลือแค่ชื่อ", // REVIEW
-      everyone: "ต้นฉบับมองเห็นได้เฉพาะบางทีม สำเนาไม่มีการจำกัดทีม ทุกคนในเวิร์กสเปซนี้จึงจะมองเห็นสำเนา", // REVIEW
-      below: "บางหน้าข้างในมองเห็นได้เฉพาะบางทีม สำเนาของหน้าเหล่านั้นไม่มีการจำกัดทีม ทุกคนในเวิร์กสเปซนี้จึงจะมองเห็นสำเนา", // REVIEW
-      noLimits: "สำเนาไม่มีการจำกัดทีม", // REVIEW
-      duplicate: "ทำสำเนา", // REVIEW
-      duplicating: "กำลังทำสำเนา…", // REVIEW
+      title: (name, pages) => (pages > 0 ? `ทำสำเนา ${name} และ ${count(pages)} หน้าข้างในใช่ไหม` : `ทำสำเนา ${name} ใช่ไหม`),
+      copy: "สำเนาจะอยู่ถัดจากต้นฉบับลงมา มีหน้า โฟลเดอร์ และลำดับเหมือนเดิม โดยไม่คัดลอกฉบับก่อนหน้าและลิงก์แชร์",
+      structure: "สำเนาจะมีหน้า โฟลเดอร์ และลำดับเหมือนเดิม แต่แต่ละหน้าจะเหลือแค่ชื่อ",
+      everyone: "เฉพาะบางทีมที่เห็นต้นฉบับได้ สำเนาเปิดให้ทุกคนในเวิร์กสเปซนี้เห็นได้โดยไม่จำกัดทีม",
+      below: "บางหน้าข้างในเปิดให้เห็นเฉพาะบางทีม ทุกคนในเวิร์กสเปซนี้จะเห็นสำเนาของหน้าเหล่านี้ได้โดยไม่จำกัดทีม",
+      noLimits: "สำเนานี้ไม่จำกัดสิทธิ์การมองเห็นตามทีม",
+      duplicate: "ทำสำเนา",
+      duplicating: "กำลังทำสำเนา…",
       cancel: "ยกเลิก",
     },
     duplicateToDialog: {
-      title: (name) => `ทำสำเนา “${name}” ไปที่…`, // REVIEW
-      destination: "วางสำเนาไว้ใน", // REVIEW
-      pages: (pages) => `${count(pages)} หน้าข้างในจะถูกคัดลอกด้วย`, // REVIEW
+      title: (name) => `ทำสำเนา “${name}” ไปที่…`,
+      destination: "วางสำเนาไว้ใน",
+      pages: (pages) => `${count(pages)} หน้าข้างในจะถูกคัดลอกด้วย`,
     },
     across: {
       copyTo: (name) => `คัดลอกไปที่ ${name}…`,
@@ -381,9 +381,9 @@ export const th: Strings = {
       noTransfers: (server) => `${server} ไม่รับการโอนย้าย`,
       exportRestricted: (workspace) => `${workspace} ไม่อนุญาตให้คัดลอกหรือย้ายหน้าออกไป`,
       signedOut: (server) => `เข้าสู่ระบบ ${server} ก่อน`,
-      copyKey: (mac) => (mac ? "⌥ คัดลอก" : "Alt คัดลอก"), // REVIEW
-      moveInto: (name) => `ย้ายเข้า ${name}`, // REVIEW
-      moveHere: "ย้ายมาที่นี่", // REVIEW
+      copyKey: (mac) => (mac ? "⌥ คัดลอก" : "Alt คัดลอก"),
+      moveInto: (name) => `ย้ายเข้า ${name}`,
+      moveHere: "ย้ายมาที่นี่",
     },
   },
 
@@ -400,17 +400,17 @@ export const th: Strings = {
     copy: "คัดลอกลิงก์",
     copied: "คัดลอกลิงก์แล้ว",
     copyFailed: "คัดลอกไม่ได้ เลือกลิงก์แล้วคัดลอกเอง",
-    onlyOnce: "เครื่องนี้จำลิงก์ไว้ให้ คัดลอกอีกครั้งได้จากลิงก์ที่ใช้งานอยู่ แต่เครื่องอื่นจะแสดงลิงก์นี้ไม่ได้", // REVIEW
+    onlyOnce: "เครื่องนี้จำลิงก์ไว้ให้ คัดลอกอีกครั้งได้จาก “ลิงก์ที่ใช้งานอยู่” แต่เครื่องอื่นจะแสดงลิงก์นี้ไม่ได้",
     active: "ลิงก์ที่ใช้งานอยู่",
     none: "ไม่มีลิงก์ที่ใช้งานอยู่",
     loading: "กำลังโหลดลิงก์…",
     created: (date) => `สร้างเมื่อ ${date}`,
     expires: (date) => `ใช้ได้ถึง ${date}`,
     neverExpires: "ใช้ได้ตลอด",
-    ends: (date) => `ใช้ได้ถึง ${date}`, // REVIEW
-    endsNever: "ใช้ได้ตลอด ไม่มีวันหมดอายุ", // REVIEW
-    linkLabel: (date) => `ลิงก์ที่สร้างเมื่อ ${date}`, // REVIEW
-    copyLabel: (date) => `คัดลอกลิงก์ที่สร้างเมื่อ ${date}`, // REVIEW
+    ends: (date) => `ใช้ได้ถึง ${date}`,
+    endsNever: "ไม่มีวันหมดอายุ",
+    linkLabel: (date) => `ลิงก์ที่สร้างเมื่อ ${date}`,
+    copyLabel: (date) => `คัดลอกลิงก์ที่สร้างเมื่อ ${date}`,
     revoke: "เพิกถอน",
     revokeLabel: (date) => `เพิกถอนลิงก์ที่สร้างเมื่อ ${date}`,
     revoked: "เพิกถอนลิงก์แล้ว ลิงก์นี้ใช้ไม่ได้อีก",
@@ -464,7 +464,7 @@ export const th: Strings = {
     removeConfirm: "นำสมาชิกออก",
     leave: "ออกจากเวิร์กสเปซ",
     confirmLeave: (workspace) => `ออกจาก ${workspace} ไหม`,
-    confirmLeaveBody: "คุณจะเข้าถึงไม่ได้ทันที หากต้องการกลับมา เจ้าของหรือผู้จัดการต้องเชิญคุณใหม่", // REVIEW
+    confirmLeaveBody: "คุณจะเสียสิทธิ์เข้าถึงเวิร์กสเปซทันที หากต้องการกลับมา เจ้าของหรือผู้จัดการต้องเชิญคุณใหม่",
     leaveConfirm: "ออก",
     cancel: "ยกเลิก",
     roleChanged: (name, role) => `ตอนนี้ ${name} เป็น${role}`,
@@ -472,8 +472,8 @@ export const th: Strings = {
     lastOwner: "เวิร์กสเปซต้องมีเจ้าของอย่างน้อยหนึ่งคน ให้คนอื่นเป็นเจ้าของก่อน",
     failed: (detail) => `เปลี่ยนสมาชิกไม่ได้: ${detail}`,
     loadFailed: (detail) => `โหลดสมาชิกไม่ได้: ${detail}`,
-    readOnlyNote: "เฉพาะเจ้าของและผู้จัดการเท่านั้นที่เปลี่ยนบทบาทและเชิญคนได้", // REVIEW
-    ownersNote: "เฉพาะเจ้าของเท่านั้นที่ตั้งใครเป็นเจ้าของ หรือเปลี่ยนบทบาทหรือนำเจ้าของออกได้", // REVIEW
+    readOnlyNote: "เฉพาะเจ้าของและผู้จัดการเท่านั้นที่เปลี่ยนบทบาทและเชิญคนได้",
+    ownersNote: "เฉพาะเจ้าของเท่านั้นที่แต่งตั้งเจ้าของ หรือเปลี่ยนบทบาทหรือนำเจ้าของออกได้",
     invite: "เชิญคน",
     inviteIntro: "ทุกคนที่มีลิงก์จะลงชื่อเข้าใช้และเข้าร่วมด้วยบทบาทที่คุณเลือกได้ จนกว่าลิงก์จะใช้ไม่ได้",
     inviteRole: "เข้าร่วมในฐานะ",
@@ -499,30 +499,30 @@ export const th: Strings = {
     inviteFailed: (detail) => `สร้างลิงก์เชิญไม่ได้: ${detail}`,
     linksFailed: (detail) => `โหลดลิงก์เชิญไม่ได้: ${detail}`,
     revokeFailed: (detail) => `เพิกถอนลิงก์เชิญไม่ได้: ${detail}`,
-    teams: "ทีม", // REVIEW
-    teamsIntro: "เจ้าของและผู้จัดการจำกัดโฟลเดอร์ให้บางทีมเห็นได้ เจ้าของและผู้จัดการเห็นทุกอย่าง", // REVIEW
-    noTeams: "ยังไม่มีทีม", // REVIEW
-    loadingTeams: "กำลังโหลดทีม…", // REVIEW
-    newTeam: "ชื่อทีมใหม่", // REVIEW
-    createTeam: "สร้างทีม", // REVIEW
-    teamName: (name) => `ชื่อของ ${name}`, // REVIEW
-    renameTeam: "เปลี่ยนชื่อ", // REVIEW
-    renameTeamLabel: (name) => `เปลี่ยนชื่อทีม ${name}`, // REVIEW
-    deleteTeam: "ลบ", // REVIEW
-    deleteTeamLabel: (name) => `ลบทีม ${name}`, // REVIEW
-    teamMember: (person, team) => `${person} ใน ${team}`, // REVIEW
-    teamMembers: (n) => `สมาชิก ${count(n)} คน`, // REVIEW
-    teamCreated: (name) => `สร้างทีม ${name} แล้ว`, // REVIEW
-    teamRenamed: (name) => `เปลี่ยนชื่อทีมเป็น ${name} แล้ว`, // REVIEW
-    teamDeleted: (name) => `ลบทีม ${name} แล้ว โฟลเดอร์ที่จำกัดไว้ให้ทีมนี้เท่านั้นตอนนี้เห็นได้เฉพาะเจ้าของและผู้จัดการ`, // REVIEW
-    confirmDeleteTeam: (name) => `ลบทีม ${name} ไหม`, // REVIEW
-    deleteTeamChecking: "กำลังตรวจว่ามีโฟลเดอร์ใดจำกัดไว้ให้ทีมนี้…", // REVIEW
-    deleteTeamNothing: "ไม่มีโฟลเดอร์ใดจำกัดไว้ให้ทีมนี้ หน้าต่าง ๆ ยังอยู่ที่เดิม", // REVIEW
-    deleteTeamOnly: "รายการเหล่านี้จะเห็นได้เฉพาะเจ้าของและผู้จัดการ เพราะไม่มีทีมอื่นเห็น:", // REVIEW
-    deleteTeamShared: "รายการเหล่านี้ทีมอื่นของมันยังเห็นได้:", // REVIEW
-    deleteTeamConfirm: "ลบทีม", // REVIEW
-    teamChanged: (name) => `เปลี่ยนสมาชิกของ ${name} แล้ว`, // REVIEW
-    teamsFailed: (detail) => `เปลี่ยนทีมไม่ได้: ${detail}`, // REVIEW
+    teams: "ทีม",
+    teamsIntro: "เจ้าของและผู้จัดการกำหนดให้บางโฟลเดอร์เห็นได้เฉพาะบางทีม เจ้าของและผู้จัดการเห็นทุกอย่าง",
+    noTeams: "ยังไม่มีทีม",
+    loadingTeams: "กำลังโหลดทีม…",
+    newTeam: "ชื่อทีมใหม่",
+    createTeam: "สร้างทีม",
+    teamName: (name) => `ชื่อของ ${name}`,
+    renameTeam: "เปลี่ยนชื่อ",
+    renameTeamLabel: (name) => `เปลี่ยนชื่อทีม ${name}`,
+    deleteTeam: "ลบ",
+    deleteTeamLabel: (name) => `ลบทีม ${name}`,
+    teamMember: (person, team) => `${person} ใน ${team}`,
+    teamMembers: (n) => `สมาชิก ${count(n)} คน`,
+    teamCreated: (name) => `สร้างทีม ${name} แล้ว`,
+    teamRenamed: (name) => `เปลี่ยนชื่อทีมเป็น ${name} แล้ว`,
+    teamDeleted: (name) => `ลบทีม ${name} แล้ว ตอนนี้โฟลเดอร์ที่เคยเปิดให้ทีมนี้ทีมเดียวจะเห็นได้เฉพาะเจ้าของและผู้จัดการ`,
+    confirmDeleteTeam: (name) => `ลบทีม ${name} ไหม`,
+    deleteTeamChecking: "กำลังตรวจว่าโฟลเดอร์ไหนจำกัดสิทธิ์การมองเห็นไว้ให้ทีมนี้…",
+    deleteTeamNothing: "ไม่มีโฟลเดอร์ที่จำกัดสิทธิ์การมองเห็นไว้ให้ทีมนี้ หน้าต่าง ๆ จะยังอยู่ที่เดิม",
+    deleteTeamOnly: "ต่อไปนี้จะเห็นได้เฉพาะเจ้าของและผู้จัดการ เพราะไม่มีทีมอื่นมีสิทธิ์เห็น:",
+    deleteTeamShared: "ทีมอื่นที่มีสิทธิ์ยังเห็นรายการต่อไปนี้ได้:",
+    deleteTeamConfirm: "ลบทีม",
+    teamChanged: (name) => `เปลี่ยนสมาชิกของ ${name} แล้ว`,
+    teamsFailed: (detail) => `เปลี่ยนข้อมูลทีมไม่ได้: ${detail}`,
     done: "เสร็จ",
   },
 
@@ -606,17 +606,17 @@ export const th: Strings = {
     perAttachment: (size) => `ไฟล์แนบไม่เกิน ${size} ต่อไฟล์`,
     perPage: (size) => `ไม่เกิน ${size} ต่อหน้า`,
     retention: (n) => `เก็บฉบับเก่าของแต่ละหน้าไว้ ${count(n)} วัน`,
-    inactiveAccounts: (n) => `บัญชีที่ไม่ได้ลงชื่อเข้าใช้ ${count(n)} วันจะถูกลบ พร้อมเวิร์กสเปซที่บัญชีนั้นเป็นเจ้าของเพียงผู้เดียว`, // REVIEW
+    inactiveAccounts: (n) => `บัญชีที่ไม่ได้เข้าสู่ระบบ ${count(n)} วันจะถูกลบ พร้อมเวิร์กสเปซที่บัญชีนั้นเป็นเจ้าของเพียงผู้เดียว`,
     bytes: (n) => `${count(n)} ไบต์`,
   },
 
   /** ตัวเลือกธีม (การตั้งค่าบนเดสก์ท็อป, ส่วนบัญชีบนเว็บ) */
-  settingsNav: "หัวข้อการตั้งค่า", // REVIEW
+  settingsNav: "หัวข้อการตั้งค่า",
   settingsSearch: {
     label: "หาการตั้งค่า",
     placeholder: "หาการตั้งค่า",
-    none: (query) => `ไม่พบการตั้งค่าที่ตรงกับ “${query}” ลองคำอื่น หรือกด Escape เพื่อล้างการค้นหา`, // REVIEW
-    results: (n) => (n === 0 ? "ไม่พบการตั้งค่า" : `พบ ${count(n)} หัวข้อ`), // REVIEW
+    none: (query) => `ไม่พบการตั้งค่าที่ตรงกับ “${query}” ลองคำอื่น หรือกด Escape เพื่อล้างการค้นหา`,
+    results: (n) => (n === 0 ? "ไม่พบการตั้งค่า" : `พบ ${count(n)} หัวข้อ`),
   },
   theme: { label: "ธีม", light: "สว่าง", dark: "มืด", system: "ตามระบบ" },
 
@@ -646,12 +646,12 @@ export const th: Strings = {
       newFolderIn: (workspace) => `โฟลเดอร์ใหม่ใน ${workspace}`,
       rename: "เปลี่ยนชื่อหน้า",
       moveTo: "ย้ายไปที่…",
-      duplicate: "ทำสำเนาหน้า", // REVIEW
+      duplicate: "ทำสำเนาหน้า",
       moveUp: "ย้ายหน้าขึ้น",
       moveDown: "ย้ายหน้าลง",
       share: "แชร์หน้า…",
-      copyToWorkspace: "คัดลอกหน้าไปยังเวิร์กสเปซอื่น…", // REVIEW
-      moveToWorkspace: "ย้ายหน้าไปยังเวิร์กสเปซอื่น…", // REVIEW
+      copyToWorkspace: "คัดลอกหน้าไปยังเวิร์กสเปซอื่น…",
+      moveToWorkspace: "ย้ายหน้าไปยังเวิร์กสเปซอื่น…",
       members: (workspace) => `สมาชิกของ ${workspace}…`,
       newWorkspace: "เวิร์กสเปซใหม่…",
       deletedWorkspaces: "เวิร์กสเปซที่ลบไปเร็ว ๆ นี้…",
@@ -659,20 +659,20 @@ export const th: Strings = {
       deleteWorkspace: (workspace) => `ลบเวิร์กสเปซ ${workspace}…`,
       theme: (name) => `เปลี่ยนธีม: ${name}`,
       settings: "เปิดการตั้งค่า",
-      ask: "ถามผู้ช่วย", // REVIEW
+      ask: "ถามผู้ช่วย",
       assistantSize: "ย่อหรือขยายผู้ช่วย",
       assistantSettings: "เปิดการตั้งค่าผู้ช่วย",
       notifications: "แสดงการแจ้งเตือน",
       showWaiting: "ดูรายการที่รอให้คุณจัดการ",
-      openToday: "เปิดหน้าของวันนี้", // REVIEW
-      goHome: "ไปหน้าแรก", // REVIEW
-      openTimeline: "เปิดไทม์ไลน์", // REVIEW
+      openToday: "เปิดหน้าของวันนี้",
+      goHome: "ไปหน้าแรก",
+      openTimeline: "เปิดไทม์ไลน์",
       openTasks: "เปิดมุมมองงาน", // Codex 2026-12-16
-      leaveSpace: "กลับไปที่ Private Space", // REVIEW
-      showTour: "แสดงทัวร์", // REVIEW
+      leaveSpace: "กลับไปหน้าเลือก Private Space",
+      showTour: "แสดงทัวร์",
       hideSidebar: "ซ่อนแถบด้านข้าง",
       showSidebar: "แสดงแถบด้านข้าง",
-      importPages: "นำเข้าจาก Notion หรือ Obsidian…", // REVIEW
+      importPages: "นำเข้าจาก Notion หรือ Obsidian…",
       newTab: "แท็บใหม่",
       closeTab: "ปิดแท็บ",
       nextTab: "แท็บถัดไป",
@@ -681,9 +681,9 @@ export const th: Strings = {
       moveTabLeft: "ย้ายแท็บไปทางซ้าย",
       moveTabRight: "ย้ายแท็บไปทางขวา",
       moveTabToWindow: "ย้ายแท็บไปหน้าต่างใหม่",
-      focusOtherPane: "ไปยังอีกฝั่งหนึ่ง", // REVIEW
+      focusOtherPane: "ไปยังอีกฝั่งหนึ่ง",
       toggleMode: "สลับระหว่างโหมดบล็อกและโหมดข้อความล้วน",
-      sendFeedback: "ส่งความคิดเห็น…", // REVIEW
+      sendFeedback: "ส่งความคิดเห็น…",
       shortcuts: "แสดงปุ่มลัด",
       format: (style) => `จัดรูปแบบ: ${style}`,
       color: (name) => `สีข้อความ: ${name}`,
@@ -707,16 +707,16 @@ export const th: Strings = {
       "tab.move": "ย้ายแท็บไปทางซ้ายหรือขวา",
       "tab.menu": "เปิดเมนูของแท็บ",
       "tab.pin": "ปักหมุดหรือเลิกปักหมุดแท็บปัจจุบัน",
-      "tab.split": "แยกแท็บปัจจุบันไปทางขวา หรือย้ายไปอีกฝั่ง", // REVIEW
-      "pane.focusOther": "ย้ายโฟกัสไปอีกฝั่ง", // REVIEW
-      "region.next": "ย้ายโฟกัสระหว่างแถบด้านข้างกับหน้า", // REVIEW
+      "tab.split": "แยกแท็บปัจจุบันไปทางขวา หรือย้ายไปอีกฝั่ง",
+      "pane.focusOther": "ย้ายโฟกัสไปอีกฝั่ง",
+      "region.next": "ย้ายโฟกัสระหว่างแถบด้านข้างกับแต่ละฝั่ง",
       "tree.move": "เลื่อนระหว่างหน้าและโฟลเดอร์",
       "tree.expand": "เปิดหรือปิดโฟลเดอร์",
       "tree.open": "เปิดหน้า",
       "tree.rename": "เปลี่ยนชื่อ",
       "tree.reorder": "ย้ายหน้าขึ้นหรือลง",
       "tree.menu": "เปิดเมนูของหน้า",
-      "tree.duplicate": "ทำสำเนาหน้าหรือโฟลเดอร์", // REVIEW
+      "tree.duplicate": "ทำสำเนาหน้าหรือโฟลเดอร์",
       "section.move": "ย้ายส่วนในแถบด้านข้างขึ้นหรือลง",
       "editor.save": "บันทึกทันที",
       "editor.mode": "สลับระหว่างโหมดบล็อกและโหมดข้อความล้วน",
@@ -733,8 +733,8 @@ export const th: Strings = {
       "dialog.close": "ปิดกล่องโต้ตอบหรือเมนู",
       "assistant.ask": "ถาม Thoth (เปิดกล่องข้อความของผู้ช่วย)",
       "assistant.size": "ย่อหรือขยายผู้ช่วย",
-      "today.open": "เปิดหน้าของวันนี้", // REVIEW
-      "home.open": "กลับไปที่ Private Space (ปิด Private Space นี้ในหน้าต่างนี้)", // REVIEW
+      "today.open": "เปิดหน้าของวันนี้",
+      "home.open": "กลับไปหน้าเลือก Private Space (ปิด Private Space นี้ในหน้าต่างนี้)",
       "sidebar.toggle": "ซ่อนหรือแสดงแถบด้านข้าง",
     },
   },
@@ -749,26 +749,26 @@ export const th: Strings = {
 
   /** หน้าแรก (ADR-0029) */
   home: {
-    title: "หน้าแรก", // REVIEW
-    brand: "Thoth หน้าแรก", // REVIEW
-    greeting: { morning: "สวัสดีตอนเช้า", afternoon: "สวัสดีตอนบ่าย", evening: "สวัสดีตอนเย็น" }, // REVIEW
+    title: "หน้าแรก",
+    brand: "หน้าแรกของ Thoth",
+    greeting: { morning: "สวัสดีตอนเช้า", afternoon: "สวัสดีตอนบ่าย", evening: "สวัสดีตอนเย็น" },
     recent: "ล่าสุด",
-    recentEmpty: "หน้าที่คุณเปิดจะแสดงที่นี่", // REVIEW
+    recentEmpty: "หน้าที่คุณเปิดจะแสดงที่นี่",
     favorites: "รายการโปรด",
-    openToday: "เปิดหน้าของวันนี้", // REVIEW
-    startToday: "เริ่มหน้าของวันนี้", // REVIEW
-    todayFailed: (reason) => `สร้างหน้าของวันนี้ไม่ได้: ${reason}`, // REVIEW
-    timeline: "ไทม์ไลน์", // REVIEW
-    tonight: (phase) => `คืนนี้${phase}`, // REVIEW
+    openToday: "เปิดหน้าของวันนี้",
+    startToday: "สร้างหน้าของวันนี้",
+    todayFailed: (reason) => `สร้างหน้าของวันนี้ไม่ได้: ${reason}`,
+    timeline: "ไทม์ไลน์",
+    tonight: (phase) => `คืนนี้${phase}`,
     moonPhases: {
-      new: "จันทร์ดับ", // REVIEW
-      waxingCrescent: "จันทร์เสี้ยวข้างขึ้น", // REVIEW
-      firstQuarter: "จันทร์ครึ่งดวงข้างขึ้น", // REVIEW
-      waxingGibbous: "จันทร์ค่อนดวงข้างขึ้น", // REVIEW
-      full: "จันทร์เต็มดวง", // REVIEW
-      waningGibbous: "จันทร์ค่อนดวงข้างแรม", // REVIEW
-      lastQuarter: "จันทร์ครึ่งดวงข้างแรม", // REVIEW
-      waningCrescent: "จันทร์เสี้ยวข้างแรม", // REVIEW
+      new: "จันทร์ดับ",
+      waxingCrescent: "จันทร์เสี้ยวข้างขึ้น",
+      firstQuarter: "จันทร์ครึ่งดวงข้างขึ้น",
+      waxingGibbous: "จันทร์ค่อนดวงข้างขึ้น",
+      full: "จันทร์เต็มดวง",
+      waningGibbous: "จันทร์ค่อนดวงข้างแรม",
+      lastQuarter: "จันทร์ครึ่งดวงข้างแรม",
+      waningCrescent: "จันทร์เสี้ยวข้างแรม",
     },
   },
 
@@ -776,52 +776,52 @@ export const th: Strings = {
     title: "งาน", // owner 2026-12-16
   },
   timeline: {
-    title: "ไทม์ไลน์", // REVIEW
-    open: "เปิดไทม์ไลน์", // REVIEW
-    lead: "หน้าของคุณเรียงตามวันที่ ล่าสุดอยู่บน", // REVIEW
-    sortBy: "แสดงหน้าตาม", // REVIEW
-    edited: "แก้ไขล่าสุด", // REVIEW
-    editedHint: "เวลาที่แก้ไขหน้านี้ครั้งล่าสุด", // REVIEW
-    dated: "ตามวันที่", // REVIEW
-    datedHint: "วันที่ในหน้า: ช่อง date หรือชื่อของบันทึกประจำวัน", // REVIEW
-    noDates: "ยังไม่มีหน้าไหนระบุวันที่ จึงเรียงตามเวลาที่แก้ไข หน้าจะมีวันที่เมื่อมีบรรทัดอย่าง date: 2026-11-09 ที่ด้านบนสุดของหน้า (ในโหมด Plain) หรือจากชื่อของบันทึกประจำวัน", // REVIEW
-    tags: "กรองตามแท็ก", // REVIEW
-    tagsHint: "หน้าที่มีแท็กที่เลือกครบทุกแท็ก", // REVIEW
-    clearTags: "ล้างแท็ก", // REVIEW
-    today: "วันนี้", // REVIEW
-    yesterday: "เมื่อวาน", // REVIEW
-    topLevel: "ระดับบนสุด", // REVIEW
-    count: (n) => `แสดง ${count(n)} หน้า`, // REVIEW
-    empty: "ยังไม่มีหน้า", // REVIEW
-    emptyLead: "หน้าที่คุณเขียนจะแสดงที่นี่", // REVIEW
-    emptyFiltered: "ไม่มีหน้าที่มีแท็กที่เลือกครบทุกแท็ก", // REVIEW
+    title: "ไทม์ไลน์",
+    open: "เปิดไทม์ไลน์",
+    lead: "หน้าของคุณเรียงตามวันที่ ล่าสุดอยู่บน",
+    sortBy: "แสดงหน้าตาม",
+    edited: "แก้ไขล่าสุด",
+    editedHint: "เวลาที่แก้ไขหน้านี้ครั้งล่าสุด",
+    dated: "ตามวันที่",
+    datedHint: "วันที่ในหน้า: ช่อง date หรือชื่อของบันทึกประจำวัน",
+    noDates: "ยังไม่มีหน้าไหนระบุวันที่ จึงเรียงตามเวลาที่แก้ไข หน้าจะมีวันที่เมื่อมีบรรทัดอย่าง date: 2026-11-09 ที่ด้านบนสุดของหน้า (ในโหมดข้อความล้วน) หรือจากชื่อของบันทึกประจำวัน",
+    tags: "กรองตามแท็ก",
+    tagsHint: "หน้าที่มีแท็กที่เลือกครบทุกแท็ก",
+    clearTags: "ล้างแท็ก",
+    today: "วันนี้",
+    yesterday: "เมื่อวาน",
+    topLevel: "ระดับบนสุด",
+    count: (n) => `แสดง ${count(n)} หน้า`,
+    empty: "ยังไม่มีหน้า",
+    emptyLead: "หน้าที่คุณเขียนจะแสดงที่นี่",
+    emptyFiltered: "ไม่มีหน้าที่มีแท็กที่เลือกครบทุกแท็ก",
     emptyFilteredLead: "ปิดแท็กสักอันเพื่อดูหน้าเพิ่ม",
-    loading: "กำลังโหลดหน้า…", // REVIEW
-    noTags: "เซิร์ฟเวอร์นี้ไม่ได้ส่งแท็กหรือวันที่มา จึงเรียงหน้าตามเวลาที่แก้ไข เจ้าของเซิร์ฟเวอร์อัปเดตเป็น Thoth 0.7.0 ขึ้นไปได้", // REVIEW
-    space: "พื้นที่", // REVIEW
+    loading: "กำลังโหลดหน้า…",
+    noTags: "เซิร์ฟเวอร์นี้ไม่ได้ส่งแท็กหรือวันที่มา จึงเรียงหน้าตามเวลาที่แก้ไข เจ้าของเซิร์ฟเวอร์อัปเดตเป็น Thoth 0.7.0 ขึ้นไปได้",
+    space: "พื้นที่",
     privateSpace: "Private Space",
   },
 
   connections: {
-    title: "การเชื่อมโยง", // REVIEW
-    links: "ลิงก์จากหน้านี้", // REVIEW
-    noLinks: "หน้านี้ยังไม่ได้ลิงก์ไปหน้าอื่น", // REVIEW
+    title: "การเชื่อมโยง",
+    links: "ลิงก์จากหน้านี้",
+    noLinks: "หน้านี้ไม่มีลิงก์ไปหน้าอื่น",
     backlinks: "ลิงก์ย้อนกลับ",
     noBacklinks: "ยังไม่มีหน้าไหนลิงก์มาที่นี่",
-    mentions: "ถูกพูดถึงแต่ยังไม่มีลิงก์", // REVIEW
-    searching: "กำลังค้นหา…", // REVIEW
-    noMentions: "ไม่มีหน้าไหนพูดถึงหน้านี้โดยไม่มีลิงก์", // REVIEW
-    mentionsUnavailable: "ค้นหาการพูดถึงที่นี่ไม่ได้", // REVIEW
-    mentionsCapped: "แสดงเฉพาะรายการแรก ๆ", // REVIEW
-    titleTooShort: "ชื่อหน้านี้สั้นเกินกว่าจะค้นหาได้", // REVIEW
-    matchedAlias: (name) => `ชื่อเรียกอื่น: ${name}`, // REVIEW
-    mentionsFound: (n) => `พบ ${count(n)} ที่ที่พูดถึงโดยไม่มีลิงก์`, // REVIEW
-    link: "ใส่ลิงก์", // REVIEW
-    linkLabel: (page) => `ใส่ลิงก์ที่การพูดถึงใน ${page}`, // REVIEW
-    linked: (page) => `ใส่ลิงก์ใน ${page} แล้ว`, // REVIEW
-    linkChanged: (page) => `${page} เปลี่ยนไปแล้ว จึงยังไม่ได้เขียนอะไร ลองอีกครั้ง`, // REVIEW
-    linkGone: (page) => `ไม่พบการพูดถึงใน ${page} แล้ว`, // REVIEW
-    linkFailed: (page) => `เขียน ${page} ไม่สำเร็จ`, // REVIEW
+    mentions: "ถูกพูดถึงแต่ยังไม่มีลิงก์",
+    searching: "กำลังค้นหา…",
+    noMentions: "ไม่พบหน้าที่พูดถึงหน้านี้โดยไม่ใส่ลิงก์",
+    mentionsUnavailable: "ค้นหาหน้าที่พูดถึงจากที่นี่ไม่ได้",
+    mentionsCapped: "แสดงเฉพาะรายการแรก ๆ",
+    titleTooShort: "ชื่อหน้านี้สั้นเกินกว่าจะค้นหาได้",
+    matchedAlias: (name) => `ชื่อเรียกอื่น: ${name}`,
+    mentionsFound: (n) => `พบข้อความที่พูดถึงโดยยังไม่มีลิงก์ ${count(n)} แห่ง`,
+    link: "ใส่ลิงก์",
+    linkLabel: (page) => `ใส่ลิงก์ให้ข้อความที่พูดถึงใน ${page}`,
+    linked: (page) => `ใส่ลิงก์ใน ${page} แล้ว`,
+    linkChanged: (page) => `${page} เปลี่ยนไปแล้ว จึงยังไม่ได้ใส่ลิงก์ ลองอีกครั้ง`,
+    linkGone: (page) => `ไม่พบข้อความที่พูดถึงใน ${page} แล้ว`,
+    linkFailed: (page) => `เขียน ${page} ไม่สำเร็จ`,
   },
 
   // Notifications (ADR-0018).
@@ -862,22 +862,22 @@ export const th: Strings = {
         ? `${app} บันทึกความจำ ${count(saved)} รายการ และลืม ${count(forgot)} รายการ`
         : forgot > 0
           ? `${app} ลืมความจำ ${count(forgot)} รายการ`
-          : `${app} บันทึกความจำ ${count(saved)} รายการ`, // REVIEW
-    memoriesBody: "เปิดเพื่อดู หรือย้อนกลับ", // REVIEW
+          : `${app} บันทึกความจำ ${count(saved)} รายการ`,
+    memoriesBody: "เปิดเพื่อดู หรือเลิกทำ",
     backupStale: (space, days) => `สำรอง ${space} ครั้งล่าสุดเมื่อ ${count(days)} วันก่อน`,
     backupStaleBody: "เปิดการตั้งค่า → การสำรองข้อมูล เพื่อสำรองเลย",
   },
 
   download: {
-    button: "ดาวน์โหลดเป็น Markdown", // REVIEW
-    menu: "ดาวน์โหลดเป็น Markdown…", // REVIEW
-    saved: (name) => `บันทึก ${name} แล้ว`, // REVIEW
-    failed: (detail) => `ดาวน์โหลดไม่ได้: ${detail}`, // REVIEW
+    button: "ดาวน์โหลดเป็น Markdown",
+    menu: "ดาวน์โหลดเป็น Markdown…",
+    saved: (name) => `บันทึก ${name} แล้ว`,
+    failed: (detail) => `ดาวน์โหลดไม่ได้: ${detail}`,
   },
 
   favorites: {
     section: "รายการโปรด",
-    list: "รายการโปรด", // REVIEW
+    list: "รายการโปรด",
     button: "รายการโปรด",
     add: "เพิ่มในรายการโปรด",
     remove: "เอาออกจากรายการโปรด",
@@ -889,12 +889,12 @@ export const th: Strings = {
     moveDown: "ย้ายลง",
     moved: (title: string, position: number, total: number) => `ย้าย ${title} ไปตำแหน่งที่ ${position} จาก ${total}`,
     unavailable: "ใช้งานไม่ได้ในขณะนี้",
-    showInSidebar: "แสดงในแถบด้านข้าง", // REVIEW
-    folderName: (title: string) => `${title}, โฟลเดอร์`, // REVIEW
-    missing: "ไม่พบ", // REVIEW
-    missingFolder: "ไม่พบโฟลเดอร์", // REVIEW
-    missingSaid: (title: string) => `ไม่พบ ${title} ใน Private Space นี้แล้ว เอาออกจากรายการโปรด หรือย้ายโฟลเดอร์กลับมาที่เดิม`, // REVIEW
-    full: (max: number) => `รายการโปรดเก็บได้สูงสุด ${max} รายการ เอาออกหนึ่งรายการก่อนจึงจะเพิ่มได้`, // REVIEW
+    showInSidebar: "แสดงในแถบด้านข้าง",
+    folderName: (title: string) => `${title}, โฟลเดอร์`,
+    missing: "ไม่พบ",
+    missingFolder: "ไม่พบโฟลเดอร์",
+    missingSaid: (title: string) => `ไม่พบ ${title} ใน Private Space นี้แล้ว เอาออกจากรายการโปรด หรือนำโฟลเดอร์กลับมา`,
+    full: (max: number) => `รายการโปรดเก็บได้สูงสุด ${max} รายการ เอาออกหนึ่งรายการก่อนจึงจะเพิ่มได้`,
     failed: (reason: string) => `เปลี่ยนรายการโปรดไม่ได้: ${reason}`,
   },
   tabs: {
@@ -921,17 +921,17 @@ export const th: Strings = {
     unpinnedSaid: (label: string) => `เลิกปักหมุด ${label} แล้ว`,
     pinnedNoClose: "แท็บที่ปักหมุดไว้: เลิกปักหมุดก่อนจึงจะปิดได้",
     /** Split view (ADR-0030). REVIEW: "ฝั่ง" for a pane. */
-    splitRight: "แยกไปทางขวา", // REVIEW
-    moveToOtherPane: "ย้ายไปอีกฝั่ง", // REVIEW
-    listLeft: "หน้าที่เปิดอยู่ ฝั่งซ้าย", // REVIEW
-    listRight: "หน้าที่เปิดอยู่ ฝั่งขวา", // REVIEW
-    dropHere: "ปล่อยเพื่อย้ายมาฝั่งนี้", // REVIEW
-    dropSplit: "ปล่อยเพื่อแยกไปทางขวา", // REVIEW
+    splitRight: "แยกไปทางขวา",
+    moveToOtherPane: "ย้ายไปอีกฝั่ง",
+    listLeft: "หน้าที่เปิดอยู่ ฝั่งซ้าย",
+    listRight: "หน้าที่เปิดอยู่ ฝั่งขวา",
+    dropHere: "ปล่อยเพื่อย้ายมาฝั่งนี้",
+    dropSplit: "ปล่อยเพื่อแยกไปทางขวา",
     dropOpenNewTab: "เปิดในแท็บใหม่",
-    dropOpenHere: "เปิดที่นี่", // REVIEW
-    movedToPane: (label: string, right: boolean) => `ย้าย ${label} ไปฝั่ง${right ? "ขวา" : "ซ้าย"}แล้ว`, // REVIEW
-    resizePanes: "ปรับขนาดสองฝั่ง", // REVIEW
-    resizePanesHint: "ลาก หรือใช้ปุ่มลูกศร กด Enter หรือดับเบิลคลิกเพื่อให้เท่ากัน", // REVIEW
+    dropOpenHere: "เปิดที่นี่",
+    movedToPane: (label: string, right: boolean) => `ย้าย ${label} ไปฝั่ง${right ? "ขวา" : "ซ้าย"}แล้ว`,
+    resizePanes: "ปรับขนาดสองฝั่ง",
+    resizePanesHint: "ลาก หรือใช้ปุ่มลูกศร กด Enter หรือดับเบิลคลิกเพื่อให้เท่ากัน",
   },
 
   /** Copy and move pages between spaces (ADR-0006, ADR-0009): the transfer dialog, its preview and its result. */
@@ -954,7 +954,7 @@ export const th: Strings = {
 
     titleTo: (mode, n) => `${mode === "copy" ? "คัดลอก" : "ย้าย"} ${count(n)} หน้าไปยังเวิร์กสเปซ`,
     titleFrom: (mode, title) => `${mode === "copy" ? "คัดลอก" : "ย้าย"} “${title}” มาที่ Private Space`,
-    titleBetween: (mode, title) => `${mode === "copy" ? "คัดลอก" : "ย้าย"} “${title}” ไปยังเวิร์กสเปซอื่น`, // REVIEW
+    titleBetween: (mode, title) => `${mode === "copy" ? "คัดลอก" : "ย้าย"} “${title}” ไปยังเวิร์กสเปซอื่น`,
 
     destination: "ปลายทาง",
     workspace: "เวิร์กสเปซ",
@@ -962,13 +962,13 @@ export const th: Strings = {
     parent: "วางหน้าไว้",
     topLevel: "ที่ระดับบนสุด",
     under: (title) => `ข้างใน “${title}”`,
-    folder: "วางหน้าไว้ที่", // REVIEW
+    folder: "วางหน้าไว้ที่",
     folderHint: "หน้าที่เคยย้ายออกไปจาก Private Space นี้จะกลับไปที่เดิม ถ้าที่นั้นยังว่างอยู่",
     mode: "ต้นฉบับจะเป็นอย่างไร",
     copy: { title: "คัดลอก", hint: "ต้นฉบับอยู่ที่เดิม สำเนาจะมีตัวตนของตัวเอง" },
     moveToWs: { title: "ย้าย", hint: "ต้นฉบับจะถูกลบออกจาก Private Space หลังจากเวิร์กสเปซยืนยันครบทุกหน้าแล้ว หน้าที่คุณแก้ไขระหว่างนั้นจะยังเก็บไว้" },
     moveFromWs: { title: "ย้าย", hint: "หน้านี้จะถูกลบออกจากเวิร์กสเปซหลังจากอยู่ใน Private Space อย่างปลอดภัยแล้ว ถ้ามีคนแก้ไขระหว่างนั้น หน้าจะยังอยู่ในเวิร์กสเปซ" },
-    // REVIEW
+
     moveBetween: { title: "ย้าย", hint: "หน้าจะถูกลบออกจากเวิร์กสเปซนี้หลังจากเวิร์กสเปซปลายทางยืนยันครบทุกหน้าแล้ว ถ้ามีคนแก้ไขหน้าใดระหว่างนั้น หน้านั้นจะยังอยู่ที่นี่" },
     attachments: "รวมไฟล์แนบที่หน้าเหล่านี้ลิงก์ถึง",
 
@@ -980,8 +980,8 @@ export const th: Strings = {
     you: (role) => `บทบาทของคุณ: ${role}`,
     pagesHeading: "หน้า",
     attachmentsHeading: (n) => `จะอัปโหลดไฟล์แนบ ${count(n)} ไฟล์`,
-    attachmentsCopied: (n) => `จะคัดลอกไฟล์แนบ ${count(n)} ไฟล์ไปด้วย`, // REVIEW
-    fromWorkspace: (name) => `จาก ${name}`, // REVIEW
+    attachmentsCopied: (n) => `จะคัดลอกไฟล์แนบ ${count(n)} ไฟล์ไปด้วย`,
+    fromWorkspace: (name) => `จาก ${name}`,
     linksHeading: "ลิงก์",
     links: {
       included: "ชี้ไปยังหน้าหรือไฟล์ในการโอนย้ายนี้ และจะถูกปรับให้ถูกต้อง",
@@ -992,11 +992,11 @@ export const th: Strings = {
     },
     linksIn: "มองจากฝั่งเวิร์กสเปซ",
     flaggedTitle: "ลิงก์ที่จะใช้ไม่ได้ที่ปลายทาง",
-    details: "รายละเอียด: สมาชิก หน้า และลิงก์", // REVIEW
+    details: "รายละเอียด: สมาชิก หน้า และลิงก์",
     noLinks: "หน้าเหล่านี้ไม่มีลิงก์",
     nothingLeaves: "ยังไม่มีอะไรออกจากคอมพิวเตอร์เครื่องนี้",
     nothingLeavesFrom: "ยังไม่มีอะไรถูกเขียนลงใน Private Space",
-    nothingLeavesBetween: (name) => `ยังไม่มีอะไรถูกเขียนลงใน ${name}`, // REVIEW
+    nothingLeavesBetween: (name) => `ยังไม่ได้เขียนอะไรลงใน ${name}`,
 
     problems: {
       server_unknown: "เซิร์ฟเวอร์นี้ไม่อยู่ในรายการของคุณแล้ว",
@@ -1014,7 +1014,7 @@ export const th: Strings = {
       quota: (limit, current, adding) => `เวิร์กสเปซมีอยู่ ${count(current)} หน้า จากที่รับได้สูงสุด ${count(limit)} หน้า จึงเพิ่มอีก ${count(adding)} หน้าไม่ได้`,
       bad_folder: "ใช้โฟลเดอร์นี้ใน Private Space ไม่ได้",
       nothing_selected: "เลือกอย่างน้อยหนึ่งหน้า",
-      // REVIEW
+
       same_workspace: "หน้าเหล่านี้อยู่ในเวิร์กสเปซนี้อยู่แล้ว เลือกเวิร์กสเปซอื่น",
       source_workspace_not_found: "เวิร์กสเปซที่หน้าเหล่านี้อยู่ไม่มีแล้ว หรือคุณไม่ได้เป็นสมาชิกแล้ว",
       source_forbidden: (role) => `คุณเป็น${role}ในเวิร์กสเปซที่หน้าเหล่านี้อยู่ จึงคัดลอกได้แต่ย้ายไม่ได้`,
@@ -1067,7 +1067,7 @@ export const th: Strings = {
       source_moved: "ถูกย้ายที่หลังเริ่มโอนย้าย",
       revision_conflict: "ถูกแก้ไขในเวิร์กสเปซหลังเริ่มโอนย้าย",
       hash_mismatch: "ตรวจสอบที่ปลายทางไม่ผ่าน",
-      kept_with_others: "เก็บไว้เพราะมีหน้าอื่นในการย้ายนี้ที่ตรวจสอบไม่ผ่าน", // REVIEW
+      kept_with_others: "เก็บไว้เพราะตรวจสอบอีกหน้าที่จะย้ายพร้อมกันไม่ได้",
     },
     keptOther: "เก็บไว้เพื่อความปลอดภัย",
     conflictCopies: (n) => `มี ${count(n)} หน้าที่อยู่ที่นี่แล้วและมีการแก้ไขอื่น จึงบันทึกไว้ข้างต้นฉบับเป็นสำเนาที่ขัดแย้ง`,
@@ -1082,23 +1082,23 @@ export const th: Strings = {
   },
   /** ส่งความคิดเห็น (ADR-0033) */
   feedback: {
-    title: "ส่งความคิดเห็น", // REVIEW
-    open: "ส่งความคิดเห็น…", // REVIEW
-    intro: "บอกเราเกี่ยวกับปัญหา ไอเดีย หรือคำถาม", // REVIEW
-    kind: "เรื่องอะไร", // REVIEW
+    title: "ส่งความคิดเห็น",
+    open: "ส่งความคิดเห็น…",
+    intro: "บอกเราเกี่ยวกับปัญหา ไอเดีย หรือคำถาม",
+    kind: "เรื่องอะไร",
     kinds: { problem: "ปัญหา", idea: "ไอเดีย", question: "คำถาม" },
     message: "ข้อความของคุณ",
     messageHint: (max: number) => `ไม่เกิน ${max.toLocaleString()} ตัวอักษร`,
     email: "อีเมลของคุณ (ไม่บังคับ)",
-    emailHint: "ใส่เฉพาะเมื่อต้องการคำตอบ", // REVIEW
-    include: "แนบเวอร์ชันของแอปและระบบ", // REVIEW
-    includeHint: "สิ่งที่จะแนบไปมีเพียงเท่านี้:", // REVIEW
-    privacy: "จะส่งเฉพาะสิ่งที่คุณพิมพ์ที่นี่ และรายละเอียดด้านบนหากคุณเปิดไว้ ไม่มีการส่งหน้า ชื่อหน้า หรือชื่อไฟล์ของคุณ", // REVIEW
+    emailHint: "ใส่เฉพาะเมื่อต้องการคำตอบ",
+    include: "แนบเวอร์ชันของแอปและข้อมูลระบบ",
+    includeHint: "สิ่งที่จะแนบไปมีเพียงเท่านี้:",
+    privacy: "จะส่งเฉพาะสิ่งที่คุณพิมพ์ที่นี่ และรายละเอียดด้านบนหากคุณเปิดไว้ ไม่มีการส่งหน้า ชื่อหน้า หรือชื่อไฟล์ของคุณ",
     privacyLog: "จะส่งเฉพาะข้อความของคุณ รายละเอียดด้านบนหากคุณเปิดไว้ และรายงานของแอปที่แสดงด้านบนหากคุณเลือกส่ง ไม่มีการส่งเนื้อหาส่วนตัวของคุณ",
-    includeLog: "แนบรายงานล่าสุดของแอป", // REVIEW
-    logHint: "นี่คือทั้งหมดที่จะส่งไป ตำแหน่งไฟล์ ลิงก์ และอีเมลถูกลบออกแล้ว โปรดตรวจดูว่าไม่มีสิ่งส่วนตัวหลงเหลืออยู่", // REVIEW
-    logLoading: "กำลังอ่านรายงานของแอป…", // REVIEW
-    noLog: "ยังไม่มีรายงาน", // REVIEW
+    includeLog: "แนบบันทึกการทำงานล่าสุดของแอป",
+    logHint: "นี่คือทั้งหมดที่จะส่งไป ระบบลบพาธไฟล์ ลิงก์ และที่อยู่อีเมลออกแล้ว ตรวจดูว่าไม่มีข้อมูลส่วนตัวเหลืออยู่",
+    logLoading: "กำลังอ่านบันทึกการทำงานของแอป…",
+    noLog: "ยังไม่มีบันทึกการทำงาน",
     logFailed: "อ่านรายงานของแอปไม่ได้ คุณยังส่งข้อความได้โดยไม่ส่งรายงาน",
     logRefused: "เซิร์ฟเวอร์นี้ยังไม่รองรับ เอาเครื่องหมายออกจาก “แนบรายงานล่าสุดของแอป” แล้วส่งอีกครั้ง",
     sendingTo: (server: string) => `ส่งไปที่ ${server}`,
@@ -1108,16 +1108,16 @@ export const th: Strings = {
     close: "ปิด",
     sent: "ขอบคุณ ส่งข้อความของคุณแล้ว",
     errors: {
-      kind: "เลือกว่าเป็นเรื่องอะไร", // REVIEW
+      kind: "เลือกว่าเป็นเรื่องอะไร",
       message: "เขียนข้อความ",
       messageLong: (max: number) => `ไม่เกิน ${max.toLocaleString()} ตัวอักษร`,
-      email: "ตรวจสอบอีเมล หรือเว้นว่างไว้", // REVIEW
+      email: "ตรวจสอบอีเมล หรือเว้นว่างไว้",
     },
-    busy: "ส่งข้อความมากเกินไปในตอนนี้ รอสักครู่ หรือเขียนถึงเราทางอีเมล", // REVIEW
+    busy: "ส่งข้อความมากเกินไป รอสักสองสามนาที หรือเขียนถึงเราทางอีเมล",
     failed: (reason: string) => `ส่งไม่สำเร็จ: ${reason}`,
-    looking: "กำลังหาที่ส่ง…", // REVIEW
-    noServer: "ตอนนี้ยังไม่มีเซิร์ฟเวอร์ที่รับความคิดเห็นได้ เพิ่มเซิร์ฟเวอร์ทดลองใน การตั้งค่า → เซิร์ฟเวอร์ หรือเขียนถึงเราทางอีเมล", // REVIEW
-    orEmail: "หรือเขียนถึงเราทางอีเมล", // REVIEW
+    looking: "กำลังหาที่ส่ง…",
+    noServer: "ตอนนี้ยังไม่มีเซิร์ฟเวอร์ที่รับความคิดเห็นได้ เพิ่มเซิร์ฟเวอร์ทดลองใน การตั้งค่า → เซิร์ฟเวอร์ หรือเขียนถึงเราทางอีเมล",
+    orEmail: "หรือเขียนถึงเราทางอีเมล",
     copyEmail: "คัดลอกที่อยู่",
     copied: "คัดลอกแล้ว",
   },
@@ -1166,70 +1166,70 @@ export const th: Strings = {
       keyboard: "แป้นพิมพ์",
       keyboardNote: "ทุกคำสั่งใช้ได้ด้วยแป้นพิมพ์ เบราว์เซอร์เก็บบางปุ่มไว้ใช้เอง เวอร์ชันเว็บจึงใช้ปุ่มอื่นแทน และรายการจะบอกไว้",
       showShortcuts: "แสดงปุ่มลัด",
-      feedback: "ความช่วยเหลือและความคิดเห็น", // REVIEW
-      feedbackNote: "เจอปัญหา มีไอเดีย หรือมีคำถาม ส่งถึงทีมของเซิร์ฟเวอร์นี้ได้ จะส่งเฉพาะสิ่งที่คุณพิมพ์ และรายละเอียดของเบราว์เซอร์หากคุณเปิดไว้", // REVIEW
+      feedback: "ความช่วยเหลือและความคิดเห็น",
+      feedbackNote: "เจอปัญหา มีไอเดีย หรือมีคำถาม ส่งถึงทีมของเซิร์ฟเวอร์นี้ได้ จะส่งเฉพาะสิ่งที่คุณพิมพ์ และรายละเอียดของเบราว์เซอร์หากคุณเปิดไว้",
     },
   },
   board: {
-    title: "บอร์ด", // REVIEW
-    overview: "ภาพรวม", // REVIEW
-    newBoard: "บอร์ดใหม่", // REVIEW
-    newBoardName: "ชื่อบอร์ด", // REVIEW
-    newBoardPlaceholder: "งานวิจัย OCR", // REVIEW
-    addNote: "เพิ่มโน้ต", // REVIEW
-    linkTo: "ลิงก์ไปยัง…", // REVIEW
-    pin: "ปักลงบอร์ด", // REVIEW
-    unpin: "เอาออกจากบอร์ด", // REVIEW
-    removed: (title) => `เอา “${title}” ออกจากบอร์ดแล้ว หน้านี้ยังอยู่`, // REVIEW
-    hint: (link) => (link ? "ลากโน้ตเพื่อย้าย ลากหมุดไปวางบนโน้ตอื่นเพื่อลิงก์กัน" : "ลากโน้ตเพื่อย้าย"), // REVIEW
-    open: "เปิด", // REVIEW
-    openNewTab: "เปิดในแท็บใหม่", // REVIEW
-    reveal: "แสดงในแถบด้านข้าง", // REVIEW
-    listView: "มุมมองรายการ", // REVIEW
-    zoom: "ซูม", // REVIEW
-    zoomIn: "ซูมเข้า", // REVIEW
-    zoomOut: "ซูมออก", // REVIEW
-    zoomFit: "ซูมให้พอดี", // REVIEW
+    title: "บอร์ด",
+    overview: "ภาพรวม",
+    newBoard: "บอร์ดใหม่",
+    newBoardName: "ชื่อบอร์ด",
+    newBoardPlaceholder: "งานวิจัย OCR",
+    addNote: "เพิ่มโน้ต",
+    linkTo: "ลิงก์ไปยัง…",
+    pin: "ปักลงบอร์ด",
+    unpin: "เอาออกจากบอร์ด",
+    removed: (title) => `เอา “${title}” ออกจากบอร์ดแล้ว หน้านี้ยังอยู่`,
+    hint: (link) => (link ? "ลากโน้ตเพื่อย้าย ลากหมุดไปวางบนโน้ตอื่นเพื่อลิงก์กัน" : "ลากโน้ตเพื่อย้าย"),
+    open: "เปิด",
+    openNewTab: "เปิดในแท็บใหม่",
+    reveal: "แสดงในแถบด้านข้าง",
+    listView: "มุมมองรายการ",
+    zoom: "ซูม",
+    zoomIn: "ซูมเข้า",
+    zoomOut: "ซูมออก",
+    zoomFit: "ซูมให้พอดี",
     zoomPercent: (percent) => `${percent}%`,
-    allTags: "ทุกแท็ก", // REVIEW
-    allFolders: "ทุกโฟลเดอร์", // REVIEW
-    missing: "ไม่พบโน้ตนี้", // REVIEW
-    suggested: "แนะนำ", // REVIEW
-    empty: "ยังไม่มีโน้ต เพิ่มโน้ตเพื่อเริ่มบอร์ดนี้", // REVIEW
-    emptyOverview: "ยังไม่มีหน้า", // REVIEW
-    instructions: "กด Tab เพื่อไปยังโน้ตถัดไป Space เพื่อเลือกโน้ต Escape เพื่อยกเลิกการเลือก Enter เพื่อเปิด ปุ่มลูกศรเลื่อนโน้ตที่เลือก กด Shift ค้างเพื่อเลื่อนทีละมาก เลือกโน้ตจาง ๆ ที่แนะนำเพื่อปักลงบอร์ด ปุ่มเมนูหรือ Shift+F10 แสดงคำสั่งเพิ่ม บวก ลบ และ 0 ใช้ซูม", // REVIEW
+    allTags: "ทุกแท็ก",
+    allFolders: "ทุกโฟลเดอร์",
+    missing: "ไม่พบโน้ตนี้",
+    suggested: "แนะนำ",
+    empty: "ยังไม่มีโน้ต เพิ่มโน้ตเพื่อเริ่มบอร์ดนี้",
+    emptyOverview: "ยังไม่มีหน้า",
+    instructions: "กด Tab เพื่อไปยังโน้ตถัดไป Space เพื่อเลือกโน้ต Escape เพื่อยกเลิกการเลือก Enter เพื่อเปิด ปุ่มลูกศรเลื่อนโน้ตที่เลือก กด Shift ค้างเพื่อเลื่อนทีละไกลขึ้น เลือกโน้ตจาง ๆ ที่แนะนำเพื่อปักลงบอร์ด กดปุ่มเมนูบริบทหรือ Shift+F10 เพื่อดูคำสั่งเพิ่มเติม ใช้ปุ่มบวก ลบ และ 0 เพื่อซูม",
     noteLabel: (title, excerpt, tags, links, state) =>
-      state === "missing" ? `${title}, ไม่พบโน้ตนี้` : [title, ...(excerpt ? [excerpt] : []), ...(tags.length ? [tags.map((t) => `#${t}`).join(" ")] : []), `ลิงก์ ${count(links)} รายการ`, ...(state === "suggested" ? ["แนะนำ"] : [])].join(", "), // REVIEW
-    menu: (title) => `โน้ต: ${title}`, // REVIEW
-    linksOf: (title) => `ลิงก์ของ ${title}`, // REVIEW
-    linked: "ลิงก์แล้ว", // REVIEW
-    linkChanged: "หน้านี้เปลี่ยนไปแล้ว จึงไม่ได้เขียนอะไรลงไป", // REVIEW
-    linkGone: "ไม่พบหน้านั้นแล้ว", // REVIEW
-    undoLinkEdited: "บรรทัดลิงก์ถูกแก้ไขแล้ว จึงไม่ได้เอาออก", // REVIEW
-    linkToTitle: (title) => `ลิงก์ ${title} ไปยัง…`, // REVIEW
-    linkFilter: "ค้นหาโน้ตบนบอร์ดนี้", // REVIEW
-    linkNone: "ไม่มีโน้ตอื่นที่ตรงกัน", // REVIEW
-    linkFailed: "เพิ่มลิงก์ไม่สำเร็จ", // REVIEW
+      state === "missing" ? `${title}, ไม่พบโน้ตนี้` : [title, ...(excerpt ? [excerpt] : []), ...(tags.length ? [tags.map((t) => `#${t}`).join(" ")] : []), `ลิงก์ ${count(links)} รายการ`, ...(state === "suggested" ? ["แนะนำ"] : [])].join(", "),
+    menu: (title) => `โน้ต: ${title}`,
+    linksOf: (title) => `ลิงก์ของ ${title}`,
+    linked: "ลิงก์แล้ว",
+    linkChanged: "หน้านี้เปลี่ยนไปแล้ว Thoth จึงยังไม่ได้เขียนลงไฟล์",
+    linkGone: "ไม่พบหน้านั้นแล้ว",
+    undoLinkEdited: "บรรทัดลิงก์ถูกแก้ไขแล้ว จึงไม่ได้เอาออก",
+    linkToTitle: (title) => `ลิงก์ ${title} ไปยัง…`,
+    linkFilter: "ค้นหาโน้ตบนบอร์ดนี้",
+    linkNone: "ไม่มีโน้ตอื่นที่ตรงกัน",
+    linkFailed: "เพิ่มลิงก์ไม่สำเร็จ",
     nothingToLink: "ไม่มีโน้ตให้ลิงก์ตรงนี้",
     filterOff: "ปิดตัวกรองแล้ว เพื่อให้เห็นโน้ตใหม่",
-    switcher: "บอร์ด", // REVIEW
-    filterTag: "แท็ก", // REVIEW
-    filterFolder: "โฟลเดอร์", // REVIEW
-    searchTags: "ค้นหาแท็ก", // REVIEW
-    searchFolders: "ค้นหาโฟลเดอร์", // REVIEW
-    noMatch: "ไม่พบรายการที่ตรงกัน", // REVIEW
-    create: "สร้าง", // REVIEW
-    cancel: "ยกเลิก", // REVIEW
-    addNoteFilter: "ค้นหาหน้า", // REVIEW
-    addNoteNone: "ไม่มีหน้าที่ตรงกัน", // REVIEW
-    gone: "ไม่พบบอร์ดนี้แล้ว อาจถูกย้ายหรือลบไป", // REVIEW
-    invalid: "อ่านบอร์ดนี้ไม่ได้ Thoth จึงไม่แตะต้องไฟล์นี้", // REVIEW
-    saveFailed: "บันทึกบอร์ดไม่สำเร็จ จึงอ่านบอร์ดใหม่อีกครั้ง", // REVIEW
-    fromPage: "สร้างบอร์ดจากหน้านี้", // REVIEW
-    openCommand: "เปิดบอร์ด", // REVIEW
-    addNoteList: "หน้าที่ยังไม่อยู่บนบอร์ดนี้", // REVIEW
-    deleteBoard: (trash) => `บอร์ดนี้จะย้ายไปที่${trash} หน้าบนบอร์ดยังอยู่ครบ คุณนำบอร์ดกลับมาจากที่นั่นได้`, // REVIEW
-    alsoOnBoard: "สิ่งอื่นบนบอร์ดนี้", // REVIEW
+    switcher: "บอร์ด",
+    filterTag: "แท็ก",
+    filterFolder: "โฟลเดอร์",
+    searchTags: "ค้นหาแท็ก",
+    searchFolders: "ค้นหาโฟลเดอร์",
+    noMatch: "ไม่พบรายการที่ตรงกัน",
+    create: "สร้าง",
+    cancel: "ยกเลิก",
+    addNoteFilter: "ค้นหาหน้า",
+    addNoteNone: "ไม่มีหน้าที่ตรงกัน",
+    gone: "ไม่พบบอร์ดนี้แล้ว อาจถูกย้ายหรือลบไป",
+    invalid: "Thoth อ่านบอร์ดนี้ไม่ได้ จึงเก็บไฟล์ไว้ตามเดิม",
+    saveFailed: "บันทึกบอร์ดไม่ได้ Thoth จึงโหลดบอร์ดใหม่",
+    fromPage: "สร้างบอร์ดจากหน้านี้",
+    openCommand: "เปิดบอร์ด",
+    addNoteList: "หน้าที่ยังไม่อยู่บนบอร์ดนี้",
+    deleteBoard: (trash) => `บอร์ดนี้จะย้ายไปที่${trash} หน้าบนบอร์ดยังอยู่ครบ คุณกู้คืนบอร์ดได้จากที่นั่น`,
+    alsoOnBoard: "รายการอื่นบนบอร์ดนี้",
     sky: {
       views: "มุมมองภาพรวม",
       sky: "ท้องฟ้า",
@@ -1268,38 +1268,38 @@ export const th: Strings = {
       emptyFiltered: "ไม่มีหน้าที่ตรงกับตัวกรอง",
     },
     memory: {
-      kind: { profile: "โปรไฟล์", preference: "ความชอบ", work: "งาน", people: "คน", reference: "อ้างอิง", note: "โน้ต" }, // REVIEW
+      kind: { profile: "โปรไฟล์", preference: "ความชอบ", work: "งาน", people: "คน", reference: "อ้างอิง", note: "โน้ต" },
       cardLabel: (kind, title, agent, days, stale, past) =>
         [`ความจำประเภท ${kind}: ${title}`, `จาก ${agent}`, days < 1 ? "วันนี้" : `${count(days)} วันก่อน`, ...(past === "replaced" ? ["ถูกแทนที่"] : past === "ended" ? ["สิ้นสุดแล้ว"] : stale ? ["เกินเวลาที่ควรตรวจแล้ว"] : [])].join(", "),
-      stated: "บอกเอง", // REVIEW
-      check: "ควรตรวจ", // REVIEW
-      replaced: "ถูกแทนที่", // REVIEW
+      stated: "บอกเอง",
+      check: "ควรตรวจ",
+      replaced: "ถูกแทนที่",
       ended: "สิ้นสุดแล้ว",
-      mentions: (memory, page) => `${memory} พูดถึง ${page} แต่ยังไม่ได้ลิงก์`, // REVIEW
-      link: "ลิงก์", // REVIEW
-      linkMention: (page) => `ลิงก์ ${page}`, // REVIEW
-      badge: (agent, n) => `${agent}, ความจำ ${count(n)} รายการ`, // REVIEW
-      others: "อื่น ๆ", // REVIEW
-      showAgent: (agent) => `แสดงเฉพาะความจำจาก ${agent}`, // REVIEW
-      allAgents: "ทุกเอเจนต์", // REVIEW
-      area: (area, n) => `${area} · ความจำ ${count(n)} รายการ`, // REVIEW
-      turnIntoPage: "ทำเป็นหน้า", // REVIEW
-      turnIntoPageOf: (area) => `ทำเป็นหน้า: ${area}`, // REVIEW
-      group: "ความจำ", // REVIEW
-      groupOf: (kind) => `ความจำประเภท ${kind}`, // REVIEW
-      mentionsOf: (title) => `หน้าที่ ${title} พูดถึง`, // REVIEW
-      saved: (agent, title) => `${agent} บันทึกความจำ: ${title}`, // REVIEW
-      savedMany: (n) => `เอเจนต์บันทึกความจำ ${count(n)} รายการ`, // REVIEW
-      updated: (agent, title) => `${agent} อัปเดตความจำ: ${title}`, // REVIEW
-      forgot: (agent, title) => `${agent} ลืมความจำ: ${title}`, // REVIEW
-      undo: "เลิกทำ", // REVIEW
-      undone: (title) => `เลิกทำแล้ว: ${title} อยู่ในถังขยะ`, // REVIEW
-      undoFailed: (message) => `เลิกทำไม่ได้: ${message}`, // REVIEW
-      mentionGone: "ความจำนี้ไม่ได้พูดถึงแล้ว จึงไม่ได้เขียนอะไร", // REVIEW
-      inMyWords: "ในแบบของฉัน", // REVIEW
-      fromMemories: "จากความจำ", // REVIEW
-      turnedIntoPage: (page) => `สร้าง ${page} แล้ว เขียนด้วยคำของคุณเองได้เลย`, // REVIEW
-      turnFailed: (message) => `สร้างหน้าไม่ได้: ${message}`, // REVIEW
+      mentions: (memory, page) => `${memory} กล่าวถึง ${page} โดยยังไม่มีลิงก์`,
+      link: "ลิงก์",
+      linkMention: (page) => `ลิงก์ ${page}`,
+      badge: (agent, n) => `${agent}, ความจำ ${count(n)} รายการ`,
+      others: "อื่น ๆ",
+      showAgent: (agent) => `แสดงเฉพาะความจำจาก ${agent}`,
+      allAgents: "ทุกเอเจนต์",
+      area: (area, n) => `${area} · ความจำ ${count(n)} รายการ`,
+      turnIntoPage: "ทำเป็นหน้า",
+      turnIntoPageOf: (area) => `ทำเป็นหน้า: ${area}`,
+      group: "ความจำ",
+      groupOf: (kind) => `ความจำประเภท ${kind}`,
+      mentionsOf: (title) => `หน้าที่ ${title} กล่าวถึง`,
+      saved: (agent, title) => `${agent} บันทึกความจำ: ${title}`,
+      savedMany: (n) => `เอเจนต์บันทึกความจำ ${count(n)} รายการ`,
+      updated: (agent, title) => `${agent} อัปเดตความจำ: ${title}`,
+      forgot: (agent, title) => `${agent} ลืมความจำ: ${title}`,
+      undo: "เลิกทำ",
+      undone: (title) => `เลิกทำแล้ว: ${title} อยู่ในถังขยะ`,
+      undoFailed: (message) => `เลิกทำไม่ได้: ${message}`,
+      mentionGone: "ความจำนี้ไม่มีข้อความที่กล่าวถึงแล้ว Thoth จึงยังไม่ได้เขียนลงไฟล์",
+      inMyWords: "ด้วยคำของฉันเอง",
+      fromMemories: "จากความจำ",
+      turnedIntoPage: (page) => `สร้าง ${page} แล้ว เขียนด้วยคำของคุณเองได้เลย`,
+      turnFailed: (message) => `สร้างหน้าไม่ได้: ${message}`,
     },
   },
   templates: {
@@ -1312,12 +1312,12 @@ export const th: Strings = {
     edit: (name) => `แก้ไข ${name}`,
     none: "ไม่พบแม่แบบที่ตรงกัน",
     empty: "ยังไม่มีแม่แบบ เพิ่มหน้าในโฟลเดอร์ Templates หรือแสดงแม่แบบเริ่มต้นของ Thoth",
-    use: (name) => `ใช้ ${name}`, // REVIEW
-    keys: "↑ ↓ เลือกแม่แบบ · Enter ใช้ · Esc ปิด", // REVIEW
+    use: (name) => `ใช้ ${name}`,
+    keys: "↑ ↓ เลือกแม่แบบ · Enter ใช้ · Esc ปิด",
   },
   gettingReady: {
-    progress: (pages, percent) => `กำลังเตรียมหน้าของคุณ ${pages.toLocaleString()} หน้า… ${percent}%`, // REVIEW
-    waiting: "กำลังเตรียมหน้าของคุณ…", // REVIEW
-    busy: "Thoth กำลังเตรียมหน้าของคุณ อีกสักครู่จะใช้ได้", // REVIEW
+    progress: (pages, percent) => `กำลังเตรียมหน้า ${pages.toLocaleString()} หน้าของคุณ… ${percent}%`,
+    waiting: "กำลังเตรียมหน้าของคุณ…",
+    busy: "Thoth กำลังเตรียมหน้าของคุณ อีกสักครู่จะใช้ได้",
   },
 };

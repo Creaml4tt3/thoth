@@ -10,30 +10,30 @@ const count = (n: number) => n.toLocaleString("th-TH");
 export const th: DesktopStrings = {
   onboarding: {
     lede: "ที่เก็บทุกสิ่งที่คุณรู้แบบส่วนตัว ไฟล์ของคุณอยู่ในคอมพิวเตอร์เป็น Markdown ในโฟลเดอร์ที่คุณเลือกเอง ไม่ต้องมีบัญชี ไม่ต้องใช้คลาวด์",
-    startNew: "เริ่ม Private Space ใหม่", // REVIEW
-    openExisting: "เปิดโฟลเดอร์ที่คุณใช้อยู่", // REVIEW
+    startNew: "เริ่ม Private Space ใหม่",
+    openExisting: "เปิดโฟลเดอร์ที่คุณใช้อยู่",
     opening: "กำลังเปิด…",
     headline: ["โน้ตของคุณ", "ไฟล์ของคุณ"],
     startNewNote: "โฟลเดอร์ว่าง พร้อมหน้าแนะนำการใช้งานไม่กี่หน้า",
     openExistingNote: "โฟลเดอร์ Obsidian หรือโฟลเดอร์ Markdown ใดก็ได้ ไม่มีการคัดลอกหรือย้ายไฟล์",
     promise: ["อยู่ในคอมพิวเตอร์ของคุณ", "Markdown ธรรมดา", "ไม่ต้องมีบัญชี"],
     folderNote: {
-      title: "เปิดโฟลเดอร์นี้ตรงที่อยู่เดิมไหม", // REVIEW
-      body: "Thoth เปิดไฟล์เหล่านี้ตรงที่อยู่เดิม และแก้ไฟล์เฉพาะตอนที่คุณแก้เท่านั้น Thoth เก็บโฟลเดอร์ .thoth เล็ก ๆ ไว้ที่นี่สำหรับข้อมูลของตัวเอง", // REVIEW
-      obsidian: "Obsidian ยังใช้ไฟล์ชุดเดียวกันนี้ต่อได้ Thoth ไม่เปลี่ยนการตั้งค่าของ Obsidian", // REVIEW
-      open: "เปิด", // REVIEW
-      another: "เลือกโฟลเดอร์อื่น", // REVIEW
+      title: "เปิดโฟลเดอร์นี้จากตำแหน่งเดิมไหม",
+      body: "Thoth เปิดไฟล์เหล่านี้จากตำแหน่งเดิม และจะเปลี่ยนไฟล์เมื่อคุณแก้ไขไฟล์นั้นเท่านั้น Thoth เก็บข้อมูลของตัวเองไว้ในโฟลเดอร์ .thoth เล็ก ๆ ที่นี่",
+      obsidian: "Obsidian ยังใช้ไฟล์ชุดเดียวกันนี้ต่อได้ Thoth ไม่เปลี่ยนการตั้งค่าของ Obsidian",
+      open: "เปิด",
+      another: "เลือกโฟลเดอร์อื่น",
     },
     whereNext: {
-      title: "ไปที่ไหนต่อ", // REVIEW
-      lede: "Private Space ในเครื่องนี้ และเวิร์กสเปซที่คุณใช้ร่วมกับทีม", // REVIEW
-      justLeft: "เพิ่งปิด", // REVIEW
-      newSpace: "Private Space ใหม่", // REVIEW
-      openFolder: "เปิดโฟลเดอร์", // REVIEW
+      title: "ไปที่ไหนต่อ",
+      lede: "Private Space ในเครื่องนี้ และเวิร์กสเปซที่คุณใช้ร่วมกับทีม",
+      justLeft: "เพิ่งปิด",
+      newSpace: "Private Space ใหม่",
+      openFolder: "เปิดโฟลเดอร์",
       server: (name, state) => `${name}, ${state}`,
-      signIn: (server) => `เข้าสู่ระบบ ${server}`, // REVIEW
-      connectLede: "ใส่ที่อยู่เซิร์ฟเวอร์ที่ทีมให้มา แล้วค่อยเข้าสู่ระบบ", // REVIEW
-      connectButton: "เชื่อมต่อ", // REVIEW
+      signIn: (server) => `เข้าสู่ระบบ ${server}`,
+      connectLede: "ใส่ที่อยู่ที่ทีมให้มา ขั้นถัดไปคือการเข้าสู่ระบบ",
+      connectButton: "เชื่อมต่อ",
     },
     ready: "พร้อมแล้ว",
     readyLede: " เป็น Private Space แล้ว ทุกอย่างที่คุณเขียนที่นี่คือไฟล์ Markdown ในโฟลเดอร์นั้น",
@@ -49,7 +49,7 @@ export const th: DesktopStrings = {
     spaceKind: "Private Space",
     workspaceKind: (server) => `${server} · เวิร์กสเปซ`,
     spaceFailed: "ยังบันทึกการแก้ไขไม่ได้ จึงยังเปิดพื้นที่นี้ไว้ ตรวจสอบหน้าที่เปิดอยู่ แล้วลองอีกครั้ง",
-    views: "มุมมอง", // REVIEW
+    views: "มุมมอง",
     pagesInSpace: "หน้าใน Private Space นี้",
     privateSection: (label) => `Private Space ${label}`,
     sectionOptions: (name) => `ตัวเลือกของส่วน ${name}`,
@@ -64,38 +64,38 @@ export const th: DesktopStrings = {
     untitledFolder: "โฟลเดอร์ไม่มีชื่อ",
     folderCreated: (name) => `สร้างโฟลเดอร์ ${name} แล้ว`,
     untitledPage: "ไม่มีชื่อ",
-    pageCreated: (name) => `สร้างหน้า ${name} แล้ว`, // REVIEW
+    pageCreated: (name) => `สร้างหน้า ${name} แล้ว`,
     windowFailed: (reason) => `ย้ายแท็บไปหน้าต่างใหม่ไม่ได้: ${reason}`,
-    leave: "กลับไปที่ Private Space", // REVIEW
+    leave: "กลับไปหน้าเลือก Private Space",
     switcher: {
       label: (space) => `${space}, Private Space: สลับพื้นที่`,
       workspaceLabel: (workspace, server) => `${workspace}, ${server} · เวิร์กสเปซ: สลับพื้นที่`,
-      tip: "สลับ Private Space หรือเวิร์กสเปซ", // REVIEW
-      menu: "สลับพื้นที่", // REVIEW
-      find: "พิมพ์เพื่อค้นหา", // REVIEW
-      onThisMac: "ในเครื่อง Mac นี้", // REVIEW
+      tip: "สลับ Private Space หรือเวิร์กสเปซ",
+      menu: "สลับพื้นที่",
+      find: "พิมพ์เพื่อค้นหา",
+      onThisMac: "ในเครื่อง Mac นี้",
       onThisComputer: "ในคอมพิวเตอร์เครื่องนี้",
-      connected: "เชื่อมต่อแล้ว", // REVIEW
-      signedOut: "ออกจากระบบแล้ว", // REVIEW
-      unreachable: "เชื่อมต่อไม่ได้", // REVIEW
-      connecting: "กำลังเชื่อมต่อ…", // REVIEW
-      members: (n) => `เวิร์กสเปซ · ${n.toLocaleString()} คน`, // REVIEW
-      all: "ดู Private Space ทั้งหมด", // REVIEW
-      add: "เพิ่ม Private Space", // REVIEW
-      connect: "เชื่อมต่อกับเซิร์ฟเวอร์", // REVIEW
-      demo: "หรือลองใช้เซิร์ฟเวอร์ทดลองฟรี", // REVIEW
+      connected: "เชื่อมต่อแล้ว",
+      signedOut: "ออกจากระบบแล้ว",
+      unreachable: "เชื่อมต่อไม่ได้",
+      connecting: "กำลังเชื่อมต่อ…",
+      members: (n) => `เวิร์กสเปซ · ${n.toLocaleString()} คน`,
+      all: "ดู Private Space ทั้งหมด",
+      add: "เพิ่ม Private Space",
+      connect: "เชื่อมต่อกับเซิร์ฟเวอร์",
+      demo: "หรือลองใช้เซิร์ฟเวอร์ทดลองฟรี",
     },
-    leaveFailed: "ยังบันทึกการแก้ไขไม่ได้ จึงยังเปิด Private Space นี้ไว้ ตรวจสอบหน้าที่เปิดอยู่ แล้วลองอีกครั้ง", // REVIEW
+    leaveFailed: "ยังบันทึกการแก้ไขไม่ได้ จึงยังเปิด Private Space นี้ไว้ ตรวจสอบหน้าที่เปิดอยู่ แล้วลองอีกครั้ง",
     discardAndClose: "ทิ้งการแก้ไขแล้วปิด",
     closeUnsaved: (pages) =>
       `${pages.length > 0 ? `บันทึกการแก้ไขใน ${pages.map((p) => `“${p}”`).join(", ")} ไม่ได้` : "บันทึกการแก้ไขบางส่วนในหน้าต่างนี้ไม่ได้"} หน้าต่างนี้จึงยังเปิดอยู่ ตรวจดูหน้านั้น หรือคัดลอกข้อความเก็บไว้ที่อื่นก่อน แล้วค่อยปิดหน้าต่างอีกครั้ง`,
     titleNotUpdated: (name) => `เปลี่ยนชื่อเป็น ${name} แล้ว แต่ไม่ได้อัปเดตชื่อภายในหน้า เพราะหน้านี้มีการเปลี่ยนแปลง`,
     unsavedChanges: "หน้าที่เปิดอยู่มีการเปลี่ยนแปลงที่ยังบันทึกไม่ได้",
     settings: "การตั้งค่า",
-    revealFailed: (detail) => `แสดงในตัวจัดการไฟล์ไม่ได้: ${detail}`, // REVIEW
-    trashName: { mac: "ถังขยะ", windows: "ถังรีไซเคิล", linux: "ถังขยะ" }, // REVIEW
+    revealFailed: (detail) => `แสดงในตัวจัดการไฟล์ไม่ได้: ${detail}`,
+    trashName: { mac: "ถังขยะ", windows: "ถังรีไซเคิล", linux: "ถังขยะ" },
     watchError: (detail) => `การเปลี่ยนแปลงจากนอก Thoth อาจไม่แสดงขึ้นมาเอง: ${detail}`,
-    networkNotice: "Private Space นี้อยู่บนไดรฟ์เครือข่ายหรือไดรฟ์ที่ซิงก์ โน้ตของคุณใช้งานได้ตามปกติ และ Thoth เก็บข้อมูลของตัวเองไว้ในคอมพิวเตอร์เครื่องนี้ โปรดอย่าแก้ไขหน้าเดียวกันบนสองเครื่องพร้อมกัน", // REVIEW
+    networkNotice: "Private Space นี้อยู่บนไดรฟ์เครือข่ายหรือไดรฟ์ที่ซิงก์ โน้ตของคุณใช้งานได้ตามปกติ และ Thoth เก็บข้อมูลของตัวเองไว้ในคอมพิวเตอร์เครื่องนี้ โปรดอย่าแก้ไขหน้าเดียวกันบนสองเครื่องพร้อมกัน",
   },
 
 
@@ -104,7 +104,7 @@ export const th: DesktopStrings = {
     label: "ค้นหาหน้า",
     placeholder: "ค้นหาหน้า หรือพิมพ์ > เพื่อใช้คำสั่ง",
     results: "ผลการค้นหา",
-    recent: "หน้าที่เปิดล่าสุด", // REVIEW
+    recent: "หน้าที่เปิดล่าสุด",
     none: (query) => `ไม่มีหน้าที่ตรงกับ “${query}”`,
   },
 
@@ -115,11 +115,11 @@ export const th: DesktopStrings = {
   },
 
   opened: {
-    openFolder: "เปิดโฟลเดอร์ของไฟล์นี้เป็น Private Space", // REVIEW
-    openFolderFailed: "เปิดโฟลเดอร์ของไฟล์นี้เป็น Private Space ไม่ได้", // REVIEW
-    goneTitle: "ไฟล์นี้ไม่มีแล้ว", // REVIEW
-    goneDetail: (name) => `${name} ถูกย้ายหรือลบนอก Thoth`, // REVIEW
-    loadFailed: "Thoth เปิดไฟล์นี้ไม่ได้", // REVIEW
+    openFolder: "เปิดโฟลเดอร์ของไฟล์นี้เป็น Private Space",
+    openFolderFailed: "เปิดโฟลเดอร์ของไฟล์นี้เป็น Private Space ไม่ได้",
+    goneTitle: "ไฟล์นี้ไม่มีแล้ว",
+    goneDetail: (name) => `${name} ถูกย้ายหรือลบนอก Thoth`,
+    loadFailed: "Thoth เปิดไฟล์นี้ไม่ได้",
   },
 
   settings: {
@@ -127,7 +127,7 @@ export const th: DesktopStrings = {
     groups: { you: "คุณ", space: "Private Space นี้", connections: "การเชื่อมต่อ", app: "แอป" },
     privateSpace: "Private Space",
     local: "ในเครื่อง",
-    vaultNote: "หน้าต่าง ๆ คือไฟล์ Markdown ในโฟลเดอร์นี้ ดัชนีการค้นหาอยู่ในคอมพิวเตอร์เครื่องนี้ และสร้างใหม่ได้เสมอ", // REVIEW
+    vaultNote: "แต่ละหน้าคือไฟล์ Markdown ในโฟลเดอร์นี้ ดัชนีการค้นหาอยู่ในคอมพิวเตอร์เครื่องนี้ และสร้างใหม่ได้เสมอ",
     reveal: { mac: "แสดงใน Finder", windows: "แสดงใน File Explorer", linux: "แสดงในตัวจัดการไฟล์" },
     switchSpace: "เปลี่ยน Private Space",
     appearance: "หน้าตา",
@@ -152,11 +152,11 @@ export const th: DesktopStrings = {
     rebuilding: "กำลังสร้างดัชนีใหม่…",
     rebuilt: (pages) => `สร้างดัชนีใหม่แล้ว (อ่าน ${count(pages)} หน้า)`,
     meaningScope: {
-      title: "ค้นหาตามความหมาย", // REVIEW
-      memories: "ความจำ", // REVIEW
-      all: "ความจำและโน้ต", // REVIEW
+      title: "ค้นหาตามความหมาย",
+      memories: "ความจำ",
+      all: "ความจำและโน้ต",
       note: "เมื่อเลือก ความจำและโน้ต การค้นหาและเอเจนต์ของคุณจะหาหน้าจากความหมายได้ด้วย สำหรับครั้งแรก Thoth จะอ่านทุกหน้าบนคอมพิวเตอร์เครื่องนี้ ซึ่งอาจใช้เวลาสักพักถ้า Private Space มีขนาดใหญ่ ระหว่างนั้นยังสามารถใช้งาน Thoth ได้ตามปกติ",
-      building: (done, total) => `กำลังเตรียมหน้าให้ค้นหาตามความหมายได้… ${count(done)} จาก ${count(total)}`, // REVIEW
+      building: (done, total) => `กำลังเตรียมหน้าให้ค้นหาตามความหมายได้… ${count(done)} จาก ${count(total)}`,
       offHint: "ถ้าเปลี่ยนกลับเป็น ความจำ Thoth จะลบข้อมูลที่สร้างไว้สำหรับโน้ต โน้ตของคุณยังอยู่เหมือนเดิม ถ้าเลือก ความจำและโน้ต อีกครั้ง Thoth จะอ่านทุกหน้าใหม่",
       needsModule: "ก่อนใช้งาน ให้ดาวน์โหลด “ค้นหาตามความหมาย” ที่การตั้งค่า → โมดูล",
     },
@@ -165,7 +165,7 @@ export const th: DesktopStrings = {
     importFrom: "นำเข้าจาก Notion หรือ Obsidian",
     importMemories: "นำเข้าความจำจาก Claude Code หรือ Codex",
     gettingStarted: "เริ่มต้นใช้งาน",
-    tourNote: "ทัวร์สั้น ๆ ของแถบด้านข้าง การค้นหา ตัวแก้ไข แท็บ และการกลับไปที่ Private Space", // REVIEW
+    tourNote: "แนะนำสั้น ๆ วิธีใช้แถบด้านข้าง การค้นหา ตัวแก้ไข แท็บ และวิธีกลับไปหน้าเลือก Private Space",
     showTour: "แสดงทัวร์อีกครั้ง",
   },
 
@@ -177,7 +177,7 @@ export const th: DesktopStrings = {
     change: "เปลี่ยนโฟลเดอร์…",
     stop: "หยุดสำรองข้อมูล",
     stopped: (path) => `การสำรองข้อมูลปิดอยู่ ไฟล์สำรองของคุณยังอยู่ที่ ${path}`,
-    resume: "เปิดการสำรองข้อมูลอีกครั้ง", // REVIEW
+    resume: "เปิดการสำรองข้อมูลอีกครั้ง",
     goesTo: (path) => `ไฟล์สำรองจะอยู่ที่ ${path}`,
     cloud: "ถ้าโฟลเดอร์นี้อยู่ใน iCloud Drive, Google Drive หรือบริการคล้ายกัน บริการนั้นจะอัปโหลดไฟล์สำรองของคุณ",
     last: (when, files, size) => `สำรองล่าสุด: ${when} ${count(files)} ไฟล์ ${size}`,
@@ -231,14 +231,14 @@ export const th: DesktopStrings = {
       text: "ข้อความของฉบับนี้",
       bringBack: "นำฉบับนี้กลับมา",
       comesBack: (where) => `หน้านี้จะกลับมาที่ ${where}`,
-      folderGone: (folder, space) => `โฟลเดอร์ ${folder} ของหน้านี้ไม่อยู่แล้ว จึงจะกลับมาที่ชั้นบนสุดของ ${space}`, // REVIEW
+      folderGone: (folder, space) => `ไม่พบโฟลเดอร์ ${folder} ของหน้านี้ จึงจะกู้หน้ากลับไว้ที่ระดับบนสุดของ ${space}`,
       renamed: (name, restored) => `มีหน้าชื่อ “${name}” อยู่แล้ว หน้านี้จึงจะกลับมาเป็น “${restored}” ไม่มีอะไรถูกเขียนทับ`,
       restoredName: (name, n) => (n === 1 ? `${name} (กู้คืน)` : `${name} (กู้คืน ${n})`),
       broughtBack: (name, where) => `นำ “${name}” กลับมาที่ ${where} แล้ว`,
       folderGoneAfter: (folder) => `โฟลเดอร์ ${folder} ไม่อยู่แล้ว`,
       renamedAfter: (name) => `มีหน้าชื่อ “${name}” อยู่แล้ว หน้านี้จึงได้ชื่อใหม่`,
       open: (name) => `เปิด “${name}”`,
-      undone: (name) => `“${name}” กลับไปอยู่ในหน้าที่ลบแล้ว สิ่งที่แก้ไขหลังจากนั้นเก็บไว้เป็นฉบับหนึ่ง`, // REVIEW
+      undone: (name) => `“${name}” กลับไปอยู่ในรายการหน้าที่ลบแล้ว การแก้ไขหลังจากกู้คืนจะเก็บไว้เป็นอีกฉบับ`,
       undoFailed: (message) => `เลิกทำไม่ได้: ${message}`,
       unsaved: "บันทึกการแก้ไขบางส่วนไม่ได้ จึงยังไม่ได้เลิกทำอะไร",
       moved: "หน้านี้ถูกย้ายหรือแทนที่ จึงไม่ได้เลิกทำอะไร",
@@ -251,42 +251,42 @@ export const th: DesktopStrings = {
   },
 
   daily: {
-    title: "วันนี้", // REVIEW
-    on: "บันทึกประจำวัน", // REVIEW
+    title: "วันนี้",
+    on: "บันทึกประจำวัน",
     onHint: (keys) => `กดการ์ด “วันนี้” ในหน้าแรกหรือกด ${keys} เพื่อเปิดหน้าของวันนี้`,
-    note: "ที่ที่การ์ดวันนี้ในหน้าแรกและ Alt+Shift+T ใช้เก็บหน้าของวันนี้ใน Private Space นี้ และหน้าที่ใช้เป็นแม่แบบ บันทึกไว้ในโฟลเดอร์นี้ จึงติดไปกับโฟลเดอร์", // REVIEW
-    folder: "โฟลเดอร์", // REVIEW
-    folderHint: "เว้นว่างไว้เพื่อใช้ระดับบนสุดของ Private Space นี้", // REVIEW
-    pattern: "ชื่อไฟล์", // REVIEW
-    patternHint: "YYYY ปี, YY ปีสองหลัก, MM หรือ M เดือน, MMM หรือ MMMM ชื่อเดือน, DD หรือ D วัน, ddd หรือ dddd ชื่อวัน, [ข้อความ] ใช้ตามที่เขียน, / สำหรับโฟลเดอร์ย่อย ชื่อเดือนและวันเป็นภาษาอังกฤษ ปีเป็น ค.ศ.", // REVIEW
-    template: "แม่แบบ", // REVIEW
-    templateHint: "หน้าที่ใช้เริ่มต้น เช่น Templates/Daily.md เว้นว่างไว้ถ้าไม่ใช้ {{date}}, {{time}} และ {{title}} ในหน้านั้นจะถูกเติมให้", // REVIEW
-    preview: (path) => `หน้าของวันนี้: ${path}`, // REVIEW
-    save: "บันทึก", // REVIEW
-    saved: "บันทึกแล้ว", // REVIEW
-    reset: "ใช้ค่าเริ่มต้นของ Thoth", // REVIEW
-    saveFailed: (reason) => `บันทึกไม่ได้: ${reason}`, // REVIEW
+    note: "กำหนดว่าการ์ด “วันนี้” ในหน้าแรกและ Alt+Shift+T จะสร้างหน้าของวันนี้ไว้ที่ไหนใน Private Space นี้ และใช้หน้าไหนเป็นแม่แบบ การตั้งค่านี้เก็บไว้ในโฟลเดอร์ จึงย้ายไปพร้อมกันได้",
+    folder: "โฟลเดอร์",
+    folderHint: "เว้นว่างไว้เพื่อใช้ระดับบนสุดของ Private Space นี้",
+    pattern: "ชื่อไฟล์",
+    patternHint: "YYYY ปี, YY ปีสองหลัก, MM หรือ M เดือน, MMM หรือ MMMM ชื่อเดือน, DD หรือ D วัน, ddd หรือ dddd ชื่อวัน, [ข้อความ] ใช้ตามที่เขียน, / สำหรับโฟลเดอร์ย่อย",
+    template: "แม่แบบ",
+    templateHint: "หน้าที่ใช้เป็นแม่แบบ เช่น Templates/Daily.md ถ้าไม่ใช้แม่แบบให้เว้นว่างไว้ Thoth จะเติมค่า {{date}}, {{time}} และ {{title}} ในแม่แบบให้",
+    preview: (path) => `หน้าของวันนี้: ${path}`,
+    save: "บันทึก",
+    saved: "บันทึกแล้ว",
+    reset: "ใช้ค่าเริ่มต้นของ Thoth",
+    saveFailed: (reason) => `บันทึกไม่ได้: ${reason}`,
     problems: {
-      folder: "ใช้ชื่อโฟลเดอร์นี้ไม่ได้ ใช้พาธภายใน Private Space นี้ ที่ไม่มี .thoth, .obsidian หรืออักขระอย่าง : * ?", // REVIEW
-      template: "แม่แบบต้องเป็นหน้า .md ภายใน Private Space นี้", // REVIEW
-      empty: "ใส่รูปแบบชื่อไฟล์", // REVIEW
-      token: (token) => `Thoth สร้าง ${token} ไม่ได้ ใช้ตัวที่ระบุไว้ด้านล่าง หรือใส่ข้อความใน [วงเล็บเหลี่ยม]`, // REVIEW
-      bracket: "มี [ ที่ไม่ได้ปิดด้วย ]", // REVIEW
-      name: "รูปแบบนี้สร้างชื่อไฟล์ที่ใช้ไม่ได้ ใช้ / คั่นระหว่างส่วนเท่านั้น และไม่ใช้อักขระอย่าง : * ?", // REVIEW
+      folder: "ใช้ชื่อโฟลเดอร์นี้ไม่ได้ ใช้พาธภายใน Private Space นี้ ที่ไม่มี .thoth, .obsidian หรืออักขระอย่าง : * ?",
+      template: "แม่แบบต้องเป็นหน้า .md ภายใน Private Space นี้",
+      empty: "ใส่รูปแบบชื่อไฟล์",
+      token: (token) => `Thoth สร้าง ${token} ไม่ได้ ใช้ตัวที่ระบุไว้ด้านล่าง หรือใส่ข้อความใน [วงเล็บเหลี่ยม]`,
+      bracket: "มี [ ที่ไม่ได้ปิดด้วย ]",
+      name: "รูปแบบนี้สร้างชื่อไฟล์ที่ใช้ไม่ได้ ใช้ / คั่นระหว่างส่วนเท่านั้น และไม่ใช้อักขระอย่าง : * ?",
     },
     obsidian: {
-      title: "ใช้โฟลเดอร์โน้ตรายวันของ Obsidian ไหม", // REVIEW
-      ask: (folder) => `ใช้ ${folder} สำหรับวันนี้ แบบที่ Obsidian ใช้ไหม`, // REVIEW
-      topLevel: "ระดับบนสุดของโฟลเดอร์นี้", // REVIEW
-      folder: "โฟลเดอร์", // REVIEW
-      pattern: "ชื่อไฟล์", // REVIEW
-      template: "แม่แบบ", // REVIEW
-      none: "ไม่มี", // REVIEW
-      once: "Thoth อ่านการตั้งค่าของ Obsidian ครั้งนี้ครั้งเดียว และไม่แก้ไขเลย คุณเปลี่ยนได้ภายหลังที่ การตั้งค่า → วันนี้", // REVIEW
-      cannot: (reason) => `Thoth ใช้ชื่อไฟล์นี้ไม่ได้: ${reason}`, // REVIEW
-      use: "ใช้เลย", // REVIEW
-      keep: "ใช้ของ Thoth", // REVIEW
-      choose: "เลือกในการตั้งค่า", // REVIEW
+      title: "ใช้โฟลเดอร์บันทึกประจำวันของ Obsidian ไหม",
+      ask: (folder) => `ใช้ ${folder} สำหรับวันนี้ แบบที่ Obsidian ใช้ไหม`,
+      topLevel: "ระดับบนสุดของโฟลเดอร์นี้",
+      folder: "โฟลเดอร์",
+      pattern: "ชื่อไฟล์",
+      template: "แม่แบบ",
+      none: "ไม่มี",
+      once: "Thoth อ่านการตั้งค่าของ Obsidian แค่ครั้งนี้ และจะไม่แก้การตั้งค่านั้น คุณเปลี่ยนได้ภายหลังที่ การตั้งค่า → วันนี้",
+      cannot: (reason) => `Thoth ใช้ชื่อไฟล์นี้ไม่ได้: ${reason}`,
+      use: "ใช้เลย",
+      keep: "ใช้ของ Thoth",
+      choose: "เลือกในการตั้งค่า",
     },
   },
 
@@ -313,9 +313,9 @@ export const th: DesktopStrings = {
     title: "การแจ้งเตือน",
     system: "การแจ้งเตือนของระบบ",
     systemHint: "เฉพาะตอนที่ Thoth อยู่เบื้องหลัง คือหน้าต่างไม่ได้อยู่ในโฟกัสหรือถูกซ่อนไว้ รายการใต้กระดิ่งจะมีทุกเหตุการณ์เสมอ",
-    sound: "เล่นเสียง", // REVIEW
+    sound: "เล่นเสียง",
     bellList: "รายการใต้กระดิ่ง",
-    bellListHint: "มีทุกเหตุการณ์เสมอ การเปลี่ยนแปลงที่รอตรวจและแอปที่ขออนุญาตจะรออยู่ที่นั่น และบนการ์ดด้านล่างของหน้า จนกว่าคุณจะตอบ", // REVIEW
+    bellListHint: "มีรายการเหตุการณ์ทั้งหมดเสมอ การแก้ไขที่รอตรวจและคำขออนุญาตจากแอปจะแสดงทั้งที่กระดิ่งและบนการ์ดด้านล่างของหน้า จนกว่าคุณจะตอบ",
     alwaysOn: "เปิดอยู่เสมอ",
     waits: "รอคำตอบจากคุณ จึงเปิดอยู่เสมอ",
     kinds: "แสดงการแจ้งเตือนของระบบเมื่อ",
@@ -330,12 +330,12 @@ export const th: DesktopStrings = {
       importFailed: "นำเข้าเสร็จแล้ว แต่มีข้อผิดพลาด",
       saveConflict: "การบันทึกขัดกัน",
       update: "มีเวอร์ชันใหม่ออกแล้ว",
-      memories: "เอเจนต์บันทึกความจำ", // REVIEW
+      memories: "เอเจนต์บันทึกความจำ",
       backupStale: "ไม่ได้สำรองข้อมูลมาระยะหนึ่ง",
     },
     groups: { agent: "ผู้ช่วย Thoth", transfer: "คัดลอกและย้าย", import: "นำเข้า", editor: "การแก้ไข" },
     updateEntry: "เพิ่มเวอร์ชันใหม่ลงในรายการใต้กระดิ่ง",
-    memoriesEntry: "เพิ่มความจำที่เอเจนต์บันทึกลงในรายการใต้กระดิ่ง", // REVIEW
+    memoriesEntry: "เพิ่มความจำที่เอเจนต์บันทึกลงในรายการใต้กระดิ่ง",
     privacy: "การแจ้งเตือนจะบอกชื่อหน้า โฟลเดอร์ เวิร์กสเปซ และเอเจนต์เท่านั้น ไม่แสดงเนื้อหาของหน้า สิ่งที่เอเจนต์เขียน หรืองานที่คุณสั่ง",
     click: "คลิกการแจ้งเตือนเพื่อนำ Thoth ขึ้นมาด้านหน้า เรื่องที่แจ้งอยู่บนสุดของรายการใต้กระดิ่ง",
   },
@@ -343,16 +343,16 @@ export const th: DesktopStrings = {
   // The update notice (ADR-0022).
   /** การตั้งค่า → ความช่วยเหลือและความคิดเห็น (ADR-0033) */
   helpFeedback: {
-    title: "ความช่วยเหลือและความคิดเห็น", // REVIEW
+    title: "ความช่วยเหลือและความคิดเห็น",
     intro: "เจอปัญหา มีไอเดีย หรือมีคำถาม ส่งมาได้เลย ระบบจะส่งเฉพาะข้อมูลที่คุณให้เราและส่งเฉพาะข้อมูลที่จำเป็น เช่น เวอร์ชันของแอปกับข้อมูลระบบหากคุณเปิดไว้ และรายงานของแอปหากคุณต้องการส่ง",
-    send: "ส่งความคิดเห็น…", // REVIEW
-    email: (address: string) => `หรือเขียนถึง ${address}`, // REVIEW
-    saveDiagnostics: "บันทึกข้อมูลวินิจฉัย…", // REVIEW
-    diagnosticsSaved: "บันทึกแล้ว", // REVIEW
-    diagnosticsNotSaved: "ไม่ได้บันทึก", // REVIEW
-    diagnosticsFailed: "บันทึกข้อมูลวินิจฉัยไม่สำเร็จ", // REVIEW
-    keepLog: "เก็บรายงานของแอปไว้ในคอมพิวเตอร์เครื่องนี้", // REVIEW
-    keepLogHint: "รายงานข้อผิดพลาดขนาดเล็กที่เก็บไว้ในเครื่องนี้เท่านั้น คุณแนบไปกับการแจ้งปัญหาได้ ปิดแล้วรายงานจะถูกลบ", // REVIEW
+    send: "ส่งความคิดเห็น…",
+    email: (address: string) => `หรือเขียนถึง ${address}`,
+    saveDiagnostics: "บันทึกข้อมูลวินิจฉัย…",
+    diagnosticsSaved: "บันทึกแล้ว",
+    diagnosticsNotSaved: "ไม่ได้บันทึก",
+    diagnosticsFailed: "บันทึกข้อมูลวินิจฉัยไม่สำเร็จ",
+    keepLog: "เก็บบันทึกการทำงานของแอปไว้ในคอมพิวเตอร์เครื่องนี้",
+    keepLogHint: "บันทึกข้อผิดพลาดขนาดเล็กที่เก็บไว้เฉพาะในเครื่องนี้ คุณแนบไฟล์นี้ตอนแจ้งปัญหาได้ ถ้าปิดการตั้งค่านี้ Thoth จะลบบันทึก",
   },
 
   updates: {
@@ -364,7 +364,7 @@ export const th: DesktopStrings = {
     skip: "ข้ามเวอร์ชันนี้",
     announce: (version) => `Thoth เวอร์ชันใหม่ ${version} ออกแล้ว`,
     openFailed: "เปิดเบราว์เซอร์ไม่ได้",
-    general: "การอัปเดต", // REVIEW
+    general: "การอัปเดต",
     notify: "แจ้งฉันเมื่อมีเวอร์ชันใหม่",
     notifyHint: "เมื่อเปิดแอป และวันละครั้งระหว่างที่ยังเปิดอยู่ Thoth จะถามที่ download.thothnotes.com ว่าเวอร์ชันล่าสุดคืออะไร โดยส่งไปเพียงหมายเลขเวอร์ชันของตัวเองเท่านั้น ถ้าปิดไว้ จะไม่มีการส่งคำขอเลย",
     current: (version) => `คุณใช้ Thoth ${version}`,
@@ -376,117 +376,117 @@ export const th: DesktopStrings = {
     off: "เปิด “แจ้งฉันเมื่อมีเวอร์ชันใหม่” เพื่อตรวจสอบ",
 
     // In-app updates (ADR-0034). REVIEW: every string below needs a native reader.
-    bodyInApp: (date) => `${date ? `เผยแพร่เมื่อ ${date} ` : ""}ปุ่มอัปเดตจะดาวน์โหลด ตรวจว่า Thoth เป็นผู้ลงนาม แล้วติดตั้งให้ คุณเลือกได้ว่าจะรีสตาร์ตเมื่อไร`, // REVIEW
-    update: "อัปเดต", // REVIEW
-    install: "ดาวน์โหลดและติดตั้งอัปเดตในแอป", // REVIEW
+    bodyInApp: (date) => `${date ? `เผยแพร่เมื่อ ${date} ` : ""}ปุ่มอัปเดตจะดาวน์โหลด ตรวจลายเซ็นว่าอัปเดตมาจาก Thoth แล้วติดตั้งให้ คุณเลือกได้ว่าจะรีสตาร์ตเมื่อไร`,
+    update: "อัปเดต",
+    install: "ดาวน์โหลดและติดตั้งอัปเดตในแอป",
     installHint: "เมื่อคุณกดอัปเดต Thoth จะดาวน์โหลดเวอร์ชันใหม่จาก download.thothnotes.com ตรวจลายเซ็น แล้วติดตั้งให้ ถ้าปิดไว้ ปุ่มดาวน์โหลดจะเปิดหน้าดาวน์โหลดแทน",
     installOnQuit: "ติดตั้งอัปเดตเมื่อออกจาก Thoth",
     installOnQuitHint:
-      "เมื่อพบเวอร์ชันใหม่ Thoth จะดาวน์โหลดไว้เบื้องหลังและตรวจลายเซ็น แล้วติดตั้งตอนที่คุณออกจากแอป หลังบันทึกการแก้ไขของคุณแล้ว Thoth จะไม่เปิดขึ้นมาเองอีก ปุ่มรีสตาร์ตเดี๋ยวนี้ยังใช้ได้เหมือนเดิม", // REVIEW
-    installOnQuitUnsupported: "Thoth ชุดนี้ติดตั้งด้วยตัวติดตั้งที่ต้องขอสิทธิ์ผู้ดูแลระบบ จึงติดตั้งอัปเดตเองตอนออกจากแอปไม่ได้ ใช้ปุ่มรีสตาร์ตเดี๋ยวนี้แทน", // REVIEW
-    downloadingTitle: (version) => `กำลังอัปเดตเป็น Thoth ${version}`, // REVIEW
-    downloading: "กำลังดาวน์โหลด…", // REVIEW
-    progressLabel: "ความคืบหน้าการดาวน์โหลด", // REVIEW
+      "เมื่อพบเวอร์ชันใหม่ Thoth จะดาวน์โหลดไว้เบื้องหลังและตรวจลายเซ็น แล้วติดตั้งตอนที่คุณออกจากแอป หลังบันทึกการแก้ไขของคุณแล้ว Thoth จะไม่เปิดขึ้นมาเองอีก ปุ่มรีสตาร์ตเดี๋ยวนี้ยังใช้ได้เหมือนเดิม",
+    installOnQuitUnsupported: "Thoth ชุดนี้ติดตั้งด้วยตัวติดตั้งที่ต้องขอสิทธิ์ผู้ดูแลระบบ จึงติดตั้งอัปเดตเองตอนออกจากแอปไม่ได้ ใช้ปุ่มรีสตาร์ตเดี๋ยวนี้แทน",
+    downloadingTitle: (version) => `กำลังอัปเดตเป็น Thoth ${version}`,
+    downloading: "กำลังดาวน์โหลด…",
+    progressLabel: "ความคืบหน้าการดาวน์โหลด",
     progress: (received, total) => {
       const mb = (n: number) => `${(n / 1_048_576).toFixed(1)} MB`;
-      return total ? `${Math.floor((received / total) * 100)}% (${mb(received)} จาก ${mb(total)})` : mb(received); // REVIEW
+      return total ? `${Math.floor((received / total) * 100)}% (${mb(received)} จาก ${mb(total)})` : mb(received);
     },
     cancel: "ยกเลิก",
-    readyTitle: (version) => `Thoth ${version} พร้อมแล้ว`, // REVIEW
-    readyInstalled: "ติดตั้งแล้ว รีสตาร์ต Thoth เพื่อใช้งาน การแก้ไขของคุณจะถูกบันทึกก่อน", // REVIEW
-    readyOnRestart: "จะติดตั้งเมื่อ Thoth รีสตาร์ต Thoth จะปิดไปครู่หนึ่ง การแก้ไขของคุณจะถูกบันทึกก่อน", // REVIEW
+    readyTitle: (version) => `Thoth ${version} พร้อมแล้ว`,
+    readyInstalled: "ติดตั้งแล้ว รีสตาร์ต Thoth เพื่อใช้งาน Thoth จะบันทึกการแก้ไขของคุณก่อน",
+    readyOnRestart: "อัปเดตจะติดตั้งเมื่อรีสตาร์ต Thoth แอปจะปิดไปครู่หนึ่ง โดยจะบันทึกการแก้ไขของคุณก่อน",
     readyOnQuit: "จะติดตั้งเมื่อคุณออกจาก Thoth หลังบันทึกการแก้ไขของคุณแล้ว หรือรีสตาร์ตเดี๋ยวนี้เพื่อใช้งานทันที",
-    restartNow: "รีสตาร์ตเดี๋ยวนี้", // REVIEW
-    restarting: "กำลังรีสตาร์ต…", // REVIEW
-    saveFailed: "บันทึกการแก้ไขบางส่วนไม่ได้ Thoth จึงยังไม่รีสตาร์ต ตรวจดูปัญหาในหน้านั้นแล้วลองใหม่", // REVIEW
+    restartNow: "รีสตาร์ตเดี๋ยวนี้",
+    restarting: "กำลังรีสตาร์ต…",
+    saveFailed: "บันทึกการแก้ไขบางส่วนไม่ได้ Thoth จึงยังไม่รีสตาร์ต ตรวจดูปัญหาในหน้านั้นแล้วลองใหม่",
     tryAgain: "ลองอีกครั้ง",
     stopped: "Thoth ยังไม่รีสตาร์ต เพราะบันทึกการแก้ไขในหน้าต่างอื่นไม่ได้ หน้าต่างนั้นแสดงอยู่ด้านหน้าแล้ว และบอกว่าเป็นหน้าไหน",
-    busy: (runs) => `ผู้ช่วย ${runs} รายการยังทำงานอยู่ การรีสตาร์ตจะหยุดงานนั้น`, // REVIEW
-    restartAnyway: "รีสตาร์ตเลย", // REVIEW
-    failedTitle: (version) => `ไม่ได้ติดตั้ง Thoth ${version}`, // REVIEW
+    busy: (runs) => `ผู้ช่วย ${runs} ตัวยังทำงานอยู่ การรีสตาร์ตจะหยุดการทำงานของผู้ช่วย`,
+    restartAnyway: "รีสตาร์ตเลย",
+    failedTitle: (version) => `ไม่ได้ติดตั้ง Thoth ${version}`,
     failedReason: {
-      offline: "Thoth ดาวน์โหลดอัปเดตไม่ได้ ตรวจการเชื่อมต่อแล้วลองใหม่ หรือดาวน์โหลดจากเว็บไซต์", // REVIEW
-      verify: "ยืนยันไม่ได้ว่าอัปเดตนี้ลงนามโดย Thoth จึงไม่ได้ติดตั้งอะไรเลย ดาวน์โหลดจากเว็บไซต์แทน", // REVIEW
-      disk: "พื้นที่ดิสก์ไม่พอสำหรับอัปเดต ลบไฟล์ที่ไม่ใช้แล้วลองใหม่ หรือดาวน์โหลดจากเว็บไซต์", // REVIEW
-      cancelled: "ยกเลิกอัปเดตแล้ว ไม่ได้ติดตั้งอะไร", // REVIEW
-      failed: "ติดตั้งอัปเดตไม่ได้ ดาวน์โหลดจากเว็บไซต์แทน", // REVIEW
+      offline: "Thoth ดาวน์โหลดอัปเดตไม่ได้ ตรวจการเชื่อมต่อแล้วลองใหม่ หรือดาวน์โหลดจากเว็บไซต์",
+      verify: "ยืนยันไม่ได้ว่าอัปเดตนี้ลงนามโดย Thoth จึงไม่ได้ติดตั้งอะไรเลย ดาวน์โหลดจากเว็บไซต์แทน",
+      disk: "พื้นที่ดิสก์ไม่พอสำหรับอัปเดต เพิ่มพื้นที่ว่างแล้วลองใหม่ หรือดาวน์โหลดจากเว็บไซต์",
+      cancelled: "ยกเลิกอัปเดตแล้ว ไม่ได้ติดตั้งอะไร",
+      failed: "ติดตั้งอัปเดตไม่ได้ ดาวน์โหลดจากเว็บไซต์แทน",
       quit: "ไม่ได้ติดตั้งตอนที่ Thoth ปิด คุณจึงยังใช้เวอร์ชันเดิมอยู่ ลองอีกครั้ง หรือดาวน์โหลดจากเว็บไซต์",
     },
-    announceProgress: (version, percent) => `กำลังดาวน์โหลด Thoth ${version}: ${percent}%`, // REVIEW
-    announceReady: (version) => `Thoth ${version} พร้อมแล้ว รีสตาร์ตเพื่อใช้งาน`, // REVIEW
-    announceFailed: (version) => `ไม่ได้ติดตั้ง Thoth ${version}`, // REVIEW
+    announceProgress: (version, percent) => `กำลังดาวน์โหลด Thoth ${version}: ${percent}%`,
+    announceReady: (version) => `Thoth ${version} พร้อมแล้ว รีสตาร์ตเพื่อใช้งาน`,
+    announceFailed: (version) => `ไม่ได้ติดตั้ง Thoth ${version}`,
   },
 
   pdfToPage: {
-    title: "หน้าจาก PDF", // REVIEW
-    command: "หน้าจาก PDF…", // REVIEW
-    reading: "กำลังอ่าน PDF…", // REVIEW
-    progress: (page, pages) => `หน้า ${count(page)} จาก ${count(pages)}`, // REVIEW
-    limit: "ได้สูงสุด 50 หน้าและ 50 MB หน้าที่มีข้อความอยู่แล้วจะอ่านตามนั้น หน้าอื่นอ่านด้วย OCR บนคอมพิวเตอร์เครื่องนี้", // REVIEW
-    cancel: "ยกเลิก", // REVIEW
-    close: "ปิด", // REVIEW
-    openSettings: "เปิดการตั้งค่า", // REVIEW
-    notInstalled: "ยังไม่ได้ดาวน์โหลด OCR ดาวน์โหลดได้ที่ การตั้งค่า → โมดูล แล้วลองอีกครั้ง", // REVIEW
-    tooLarge: "PDF นี้ใหญ่เกิน 50 MB", // REVIEW
-    badFile: "อ่านไฟล์นี้เป็น PDF ไม่ได้", // REVIEW
-    timeout: "อ่านนานเกินไปจึงหยุดแล้ว ไม่ได้สร้างหน้าใด", // REVIEW
-    failed: "อ่าน PDF ไม่ได้ ไม่ได้สร้างหน้าใด", // REVIEW
-    untitled: "ไฟล์ PDF", // REVIEW
-    importedFrom: "นำเข้าจาก ", // REVIEW
-    firstPages: (read, total) => `อ่านเฉพาะ ${count(read)} หน้าแรกจากทั้งหมด ${count(total)} หน้า`, // REVIEW
-    pageHeading: (n) => `หน้า ${count(n)}`, // REVIEW
+    title: "หน้าจาก PDF",
+    command: "หน้าจาก PDF…",
+    reading: "กำลังอ่าน PDF…",
+    progress: (page, pages) => `หน้า ${count(page)} จาก ${count(pages)}`,
+    limit: "รองรับสูงสุด 50 หน้าและ 50 MB Thoth จะอ่านข้อความที่มีอยู่ใน PDF โดยตรง ส่วนหน้าอื่นจะใช้ OCR บนเครื่องนี้",
+    cancel: "ยกเลิก",
+    close: "ปิด",
+    openSettings: "เปิดการตั้งค่า",
+    notInstalled: "ยังไม่ได้ดาวน์โหลด OCR ดาวน์โหลดได้ที่ การตั้งค่า → โมดูล แล้วลองอีกครั้ง",
+    tooLarge: "PDF นี้ใหญ่เกิน 50 MB",
+    badFile: "อ่านไฟล์นี้เป็น PDF ไม่ได้",
+    timeout: "ใช้เวลาอ่านนานเกินไป จึงหยุดอ่านและยังไม่ได้สร้างหน้า",
+    failed: "อ่าน PDF ไม่ได้ จึงยังไม่ได้สร้างหน้า",
+    untitled: "ไฟล์ PDF",
+    importedFrom: "นำเข้าจาก ",
+    firstPages: (read, total) => `อ่านเฉพาะ ${count(read)} หน้าแรกจากทั้งหมด ${count(total)} หน้า`,
+    pageHeading: (n) => `หน้า ${count(n)}`,
   },
 
   // Settings → Modules: the OCR module (ADR-0055).
   modules: {
-    title: "โมดูล", // REVIEW
-    ocrTitle: "OCR (ภาษาไทยและอังกฤษ)", // REVIEW
-    ocrNote: "อ่านข้อความในรูปภาพและ PDF บนคอมพิวเตอร์เครื่องนี้ ใช้ได้กับคำสั่ง คัดลอกข้อความ และ แทรกข้อความด้านล่าง บนรูปภาพ และ หน้าจาก PDF ดาวน์โหลดแยกต่างหาก รูปภาพและ PDF ของคุณไม่ออกจากคอมพิวเตอร์เครื่องนี้", // REVIEW
-    unavailable: "Thoth รุ่นนี้ยังไม่มี OCR", // REVIEW
-    fast: "เร็ว (แนะนำ)", // REVIEW
-    fastNote: "เร็วและแม่นกับภาพหน้าจอและเอกสารพิมพ์", // REVIEW
-    second: "ความเห็นที่สอง", // REVIEW
-    secondNote: "อีกโมเดลหนึ่งไว้ลองเมื่อแบบเร็วอ่านพลาด อ่านภาษาอังกฤษและตัวเลขได้ดีกว่าเล็กน้อย", // REVIEW
+    title: "โมดูล",
+    ocrTitle: "OCR (ภาษาไทยและอังกฤษ)",
+    ocrNote: "อ่านข้อความในรูปภาพและ PDF บนคอมพิวเตอร์เครื่องนี้ ใช้กับคำสั่ง “คัดลอกข้อความ” และ “แทรกข้อความด้านล่าง” บนรูปภาพ รวมถึงคำสั่ง “หน้าจาก PDF” ต้องดาวน์โหลด OCR แยก รูปภาพและ PDF ของคุณจะอยู่ในเครื่องนี้เสมอ",
+    unavailable: "Thoth รุ่นนี้ยังไม่มี OCR",
+    fast: "เร็ว (แนะนำ)",
+    fastNote: "เร็วและแม่นกับภาพหน้าจอและเอกสารที่พิมพ์",
+    second: "โมเดลสำรอง",
+    secondNote: "ลองใช้เมื่อโมเดล “เร็ว (แนะนำ)” อ่านพลาด อ่านภาษาอังกฤษและตัวเลขได้ดีกว่าเล็กน้อย",
     mb: (bytes) => `${(bytes / 1_048_576).toFixed(1)} MB`,
-    download: (size) => `ดาวน์โหลด (${size})`, // REVIEW
-    remove: "ลบ", // REVIEW
-    removed: (name, size) => `ลบ ${name} แล้ว ได้พื้นที่คืน ${size}`, // REVIEW
-    undo: "เลิกทำ", // REVIEW
-    restored: (name) => `${name} กลับมาแล้ว`, // REVIEW
+    download: (size) => `ดาวน์โหลด (${size})`,
+    remove: "ลบ",
+    removed: (name, size) => `ลบ ${name} แล้ว ได้พื้นที่คืน ${size}`,
+    undo: "เลิกทำ",
+    restored: (name) => `${name} กลับมาแล้ว`,
     undoGone: "นำกลับไม่สำเร็จ กรุณาดาวน์โหลดใหม่อีกครั้ง",
-    cancel: "ยกเลิก", // REVIEW
+    cancel: "ยกเลิก",
     needsUpdate: "โมเดลนี้ต้องใช้ Thoth เวอร์ชันใหม่กว่านี้ อัปเดต Thoth ก่อน แล้วจึงดาวน์โหลด",
-    update: "อัปเดต", // REVIEW
-    uses: (size) => `ใช้พื้นที่ ${size}`, // REVIEW
-    updateReady: (size) => `มีโมเดลที่ดีกว่าแล้ว (${size})`, // REVIEW
-    downloading: "กำลังดาวน์โหลด…", // REVIEW
-    checking: "กำลังตรวจว่าอ่านข้อความได้ถูกต้อง…", // REVIEW
-    progressLabel: "ความคืบหน้าการดาวน์โหลด", // REVIEW
+    update: "อัปเดต",
+    uses: (size) => `ใช้พื้นที่ ${size}`,
+    updateReady: (size) => `มีโมเดลที่ดีกว่าแล้ว (${size})`,
+    downloading: "กำลังดาวน์โหลด…",
+    checking: "กำลังตรวจว่าอ่านข้อความได้ถูกต้อง…",
+    progressLabel: "ความคืบหน้าการดาวน์โหลด",
     progress: (received, total) => {
       const mb = (n: number) => `${(n / 1_048_576).toFixed(1)} MB`;
-      return total ? `${Math.floor((received / total) * 100)}% (${mb(received)} จาก ${mb(total)})` : mb(received); // REVIEW
+      return total ? `${Math.floor((received / total) * 100)}% (${mb(received)} จาก ${mb(total)})` : mb(received);
     },
     failed: {
-      offline: "Thoth ดาวน์โหลดไม่ได้ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง", // REVIEW
-      verify: "ไฟล์ที่ดาวน์โหลดไม่ตรงกับที่ Thoth คาดไว้ จึงไม่ได้ติดตั้งอะไร ลองใหม่ภายหลัง", // REVIEW
-      disk: "พื้นที่ดิสก์ไม่พอ ลบไฟล์บางส่วนแล้วลองอีกครั้ง", // REVIEW
-      cancelled: "ยกเลิกการดาวน์โหลดแล้ว ไม่ได้ติดตั้งอะไร", // REVIEW
-      failed: "ติดตั้งไม่ได้ ลองใหม่ภายหลัง", // REVIEW
-      test: "โมเดลใหม่อ่านภาพทดสอบไม่ถูกต้อง Thoth จึงเก็บของเดิมไว้", // REVIEW
+      offline: "Thoth ดาวน์โหลดไม่ได้ ตรวจการเชื่อมต่อแล้วลองอีกครั้ง",
+      verify: "ไฟล์ที่ดาวน์โหลดไม่ตรงกับข้อมูลที่ Thoth ใช้ตรวจสอบ จึงไม่ได้ติดตั้งอะไร ลองใหม่ภายหลัง",
+      disk: "พื้นที่ดิสก์ไม่พอ เพิ่มพื้นที่ว่างแล้วลองอีกครั้ง",
+      cancelled: "ยกเลิกการดาวน์โหลดแล้ว ไม่ได้ติดตั้งอะไร",
+      failed: "ติดตั้งไม่ได้ ลองใหม่ภายหลัง",
+      test: "โมเดลใหม่อ่านภาพทดสอบไม่ถูกต้อง Thoth จึงเก็บของเดิมไว้",
     },
-    autoUpdate: "อัปเดตโมเดล OCR อัตโนมัติ", // REVIEW
-    autoUpdateHint: "เมื่อ Thoth ตรวจหาอัปเดต จะดาวน์โหลดโมเดล OCR รุ่นใหม่ของตัวเลือกที่คุณดาวน์โหลดไว้ด้วย ถ้าปิด คุณเลือกเองว่าจะอัปเดตเมื่อไร", // REVIEW
-    meaningTitle: "ค้นหาตามความหมาย", // REVIEW
+    autoUpdate: "อัปเดตโมเดล OCR อัตโนมัติ",
+    autoUpdateHint: "เมื่อ Thoth ตรวจหาอัปเดต จะดาวน์โหลดโมเดล OCR รุ่นใหม่ให้เฉพาะตัวที่คุณเคยดาวน์โหลดไว้ ถ้าปิด คุณเลือกเองว่าจะอัปเดตเมื่อไร",
+    meaningTitle: "ค้นหาตามความหมาย",
     meaningNote: "ให้เอเจนต์ของคุณค้นความจำตามความหมายได้ เช่น ถามว่า “กาแฟที่ฉันสั่งประจำ” ก็เจอความจำเรื่องลาเต้แม้ใช้คำต่างกัน โมดูลนี้ทำงานบนคอมพิวเตอร์เครื่องนี้ ความจำและโน้ตของคุณไม่ออกจากเครื่อง ต้องดาวน์โหลดโมดูลนี้แยก",
     meaningUnavailable: "เครื่องนี้ใช้การค้นหาตามความหมายไม่ได้ ต้องใช้ Mac ที่มีชิป Apple silicon หรือใช้ Windows หรือ Linux บนเครื่องที่มีชิป Intel หรือ AMD แบบ 64 บิต",
     meaningUnavailableBuild: "Thoth รุ่นนี้ยังไม่มีการค้นหาตามความหมาย",
-    meaningChecking: "กำลังตรวจว่าเข้าใจคำถามทดสอบได้ถูกต้อง…", // REVIEW
+    meaningChecking: "กำลังตรวจว่าเข้าใจคำถามทดสอบได้ถูกต้อง…",
     meaningFailedTest: "โมเดลใหม่ไม่ผ่านการทดสอบ Thoth จึงเก็บโมเดลเดิมไว้",
-    meaningFilling: (done, total) => `กำลังเตรียมความจำให้ค้นหาตามความหมายได้… ${count(done)} จาก ${count(total)}`, // REVIEW
-    meaningAutoUpdate: "อัปเดตโมเดลค้นหาตามความหมายอัตโนมัติ", // REVIEW
-    meaningAutoUpdateHint: "เมื่อ Thoth ตรวจหาอัปเดต จะดาวน์โหลดโมเดลค้นหาตามความหมายรุ่นใหม่ด้วย ถ้าปิด คุณเลือกเองว่าจะอัปเดตเมื่อไร", // REVIEW
+    meaningFilling: (done, total) => `กำลังเตรียมความจำให้ค้นหาตามความหมายได้… ${count(done)} จาก ${count(total)}`,
+    meaningAutoUpdate: "อัปเดตโมเดลค้นหาตามความหมายอัตโนมัติ",
+    meaningAutoUpdateHint: "เมื่อ Thoth ตรวจหาอัปเดต จะดาวน์โหลดโมเดลค้นหาตามความหมายรุ่นใหม่ด้วย ถ้าปิด คุณเลือกเองว่าจะอัปเดตเมื่อไร",
     errors: {
-      MODULE_BUSY: "มีการดาวน์โหลดอื่นอยู่ รอให้เสร็จหรือยกเลิกก่อน", // REVIEW
+      MODULE_BUSY: "มีการดาวน์โหลดอื่นอยู่ รอให้เสร็จหรือยกเลิกก่อน",
       MEANING_BUSY: "กำลังดาวน์โหลดโมดูล “ค้นหาตามความหมาย” รอให้เสร็จหรือยกเลิกก่อน",
       MEANING_NOT_INSTALLED: "ยังไม่ได้ดาวน์โหลดโมดูล “ค้นหาตามความหมาย” ดาวน์โหลดได้ที่การตั้งค่า → โมดูล",
       MEANING_FAILED: "การค้นหาตามความหมายหยุดทำงาน ให้ลบโมดูล “ค้นหาตามความหมาย” ที่การตั้งค่า → โมดูล แล้วดาวน์โหลดอีกครั้ง",
@@ -496,7 +496,7 @@ export const th: DesktopStrings = {
 
   connectedApps: {
     title: "แอปที่เชื่อมต่อ",
-    // REVIEW
+
     intro: "แอปในเครื่องนี้ที่ใช้ MCP ได้ เช่น Claude Desktop หรือ Cursor จะค้นหาและอ่าน Private Space ที่คุณแชร์ไว้ที่นี่ได้ และถ้าคุณอนุญาต ก็เสนอการแก้ไขได้ด้วย โดยคุณตรวจดูก่อนทุกครั้ง ไม่มีอะไรถูกเขียนจนกว่าคุณจะยืนยัน",
     unavailable: "เครื่องนี้ยังใช้แอปที่เชื่อมต่อไม่ได้",
     enable: "ให้แอปอื่นอ่านโน้ตของฉัน",
@@ -517,15 +517,15 @@ export const th: DesktopStrings = {
     setupHint: "วางข้อความนี้ในการตั้งค่า MCP ของแอป (Claude Desktop: claude_desktop_config.json, Cursor: mcp.json) ข้อความนี้จะเปิด thoth-mcp ที่มากับ Thoth",
     copySetup: "คัดลอกการตั้งค่า",
     cards: {
-      lede: "Thoth เพิ่มตัวเองลงในแอปเหล่านี้ให้ได้ แต่ละแอปบอกว่าจะเปลี่ยนอะไร ไฟล์ที่แก้จะถูกสำรองไว้ก่อน", // REVIEW
+      lede: "Thoth เพิ่มตัวเองลงในแอปเหล่านี้ให้ได้ Thoth จะแสดงว่าจะเปลี่ยนอะไรในแต่ละแอป และสำรองไฟล์ก่อนแก้ไข",
       apps: {
         "claude-code": { name: "Claude Code", what: "รัน claude mcp add --scope user thoth เพื่อให้ Claude Code ทุกเซสชันใช้ Thoth ได้" },
         codex: { name: "Codex และแอป ChatGPT", what: "เพิ่ม Thoth ลงใน ~/.codex/config.toml ที่ Codex และแอป ChatGPT บนเดสก์ท็อปใช้ร่วมกัน" },
         "claude-desktop": { name: "Claude Desktop", what: "เพิ่ม Thoth ลงใน claude_desktop_config.json แล้วเปิด Claude Desktop ใหม่" },
         cursor: { name: "Cursor", what: "เพิ่ม Thoth ลงใน ~/.cursor/mcp.json โดย Cursor จะแสดงไว้ใน Settings → MCP" },
-      }, // REVIEW
-      setUp: "ตั้งค่า", // REVIEW
-      setUpAgain: "ตั้งค่าอีกครั้ง", // REVIEW
+      },
+      setUp: "ตั้งค่า",
+      setUpAgain: "ตั้งค่าอีกครั้ง",
       server: {
         this: "ตั้งค่าแล้ว",
         other: "ตั้งค่าไว้กับ Thoth อีกชุดหนึ่ง",
@@ -533,69 +533,69 @@ export const th: DesktopStrings = {
         none: "ยังไม่ได้ตั้งค่า",
         unavailable: "ไม่มีในเครื่องนี้",
         unknown: "ตรวจการตั้งค่าของแอปไม่ได้",
-      }, // REVIEW
+      },
       instructionsState: {
         this: "เพิ่มคำแนะนำแล้ว",
         none: "ยังไม่มีคำแนะนำ",
         outdated: "คำแนะนำเป็นแบบเก่า เพิ่มอีกครั้งเพื่ออัปเดต",
         edited: "คำแนะนำถูกแก้ด้วยมือ",
         unknown: "ตรวจคำแนะนำไม่ได้",
-      }, // REVIEW
-      replace: "แทนที่", // REVIEW
-      added: (name) => `เพิ่ม Thoth ลงใน ${name} แล้ว`, // REVIEW
-      replaced: (name) => `แทนที่เซิร์ฟเวอร์ thoth ใน ${name} แล้ว`, // REVIEW
-      already: (name) => `${name} ตั้งค่าไว้แล้ว`, // REVIEW
-      backup: (path) => `ไฟล์เดิมเก็บไว้ที่ ${path}`, // REVIEW
-      exists: (name) => `${name} มีเซิร์ฟเวอร์ชื่อ thoth อยู่แล้ว อาจมาจากการตั้งค่าครั้งก่อน แทนที่ด้วยอันนี้ไหม`, // REVIEW
-      serverEdited: (name) => `เซิร์ฟเวอร์ thoth ของ ${name} ถูกเขียนเองด้วยมือในแบบที่ Thoth แก้ไม่ได้ ให้คัดลอกการตั้งค่าแล้วแก้ในการตั้งค่าของแอปเอง`, // REVIEW
-      notThere: (name) => `ยังไม่ได้ตั้งค่า ${name} ในเครื่องนี้ เปิดแอปนั้นสักครั้งแล้วลองอีกครั้ง`, // REVIEW
-      failed: (message) => `ตั้งค่าไม่ได้: ${message}`, // REVIEW
-      copyCommand: "คัดลอกคำสั่ง", // REVIEW
-      other: "เอเจนต์อื่น ๆ", // REVIEW
-      otherWhat: "คัดลอกพรอมต์นี้ไปวางในเอเจนต์ แล้วเอเจนต์จะตั้งค่า Thoth ตามคู่มือ", // REVIEW
-      otherPrompt: "ช่วยตั้งค่า Thoth ให้เป็นความจำของฉัน ตามคู่มือนี้: https://thothnotes.com/agents/setup", // REVIEW
-      copyPrompt: "คัดลอกพรอมต์", // REVIEW
-      copied: "คัดลอกแล้ว", // REVIEW
+      },
+      replace: "แทนที่",
+      added: (name) => `เพิ่ม Thoth ลงใน ${name} แล้ว`,
+      replaced: (name) => `แทนที่เซิร์ฟเวอร์ thoth ใน ${name} แล้ว`,
+      already: (name) => `${name} ตั้งค่าไว้แล้ว`,
+      backup: (path) => `ไฟล์เดิมเก็บไว้ที่ ${path}`,
+      exists: (name) => `${name} มีเซิร์ฟเวอร์ชื่อ thoth อยู่แล้ว อาจมาจากการตั้งค่าครั้งก่อน ใช้เซิร์ฟเวอร์นี้แทนไหม`,
+      serverEdited: (name) => `มีคนเขียนการตั้งค่าเซิร์ฟเวอร์ thoth ของ ${name} ไว้ในรูปแบบที่ Thoth แก้ไม่ได้ ให้คัดลอกค่าที่ให้ไว้ แล้วแก้ในการตั้งค่าของแอปเอง`,
+      notThere: (name) => `ยังไม่ได้ตั้งค่า ${name} ในเครื่องนี้ เปิดแอปนั้นสักครั้งแล้วลองอีกครั้ง`,
+      failed: (message) => `ตั้งค่าไม่ได้: ${message}`,
+      copyCommand: "คัดลอกคำสั่ง",
+      other: "เอเจนต์อื่น ๆ",
+      otherWhat: "คัดลอกพรอมต์นี้ไปวางในเอเจนต์ แล้วเอเจนต์จะตั้งค่า Thoth ตามคู่มือ",
+      otherPrompt: "ช่วยตั้งค่า Thoth ให้เป็นความจำของฉัน ตามคู่มือนี้: https://thothnotes.com/agents/setup",
+      copyPrompt: "คัดลอกพรอมต์",
+      copied: "คัดลอกแล้ว",
       instructionsWhat:
-        "คำแนะนำคือข้อความสั้น ๆ ที่บอกให้เอเจนต์ค้นและบันทึกความจำใน Thoth โดย Thoth จะเพิ่มลงใน ~/.claude/CLAUDE.md สำหรับ Claude Code และ ~/.codex/AGENTS.md สำหรับ Codex หลังสำรองไฟล์ไว้ก่อน สำหรับ Claude Desktop และ Cursor ให้คัดลอกไปวางในคำแนะนำของแอปเอง (ใน Cursor: Settings → Rules)", // REVIEW
-      addInstructions: "เพิ่มคำแนะนำ", // REVIEW
-      copyInstructions: "คัดลอกคำแนะนำ", // REVIEW
-      instructed: (file) => `เพิ่มคำแนะนำลงใน ${file} แล้ว`, // REVIEW
-      instructedAlready: (file) => `${file} มีคำแนะนำอยู่แล้ว`, // REVIEW
-      instructedReplaced: (file) => `อัปเดตคำแนะนำใน ${file} แล้ว`, // REVIEW
-      instructionsEdited: "ข้อความของ Thoth ในไฟล์นั้นถูกแก้ด้วยมือ Thoth จึงไม่แตะไฟล์ ให้คัดลอกคำแนะนำแล้วใส่เอง", // REVIEW
-      firstSteps: "ขั้นแรก", // REVIEW
-      firstStepsWhat: "เมื่อตั้งค่าแอปแล้ว ลองพิมพ์ข้อความเหล่านี้ในแอปนั้น ข้อแรกเชื่อมต่อกับ Thoth ข้อที่สองบอกเอเจนต์เกี่ยวกับตัวคุณ", // REVIEW
+        "คำแนะนำคือข้อความสั้น ๆ ที่บอกให้เอเจนต์เรียกดูและบันทึกความจำใน Thoth โดย Thoth จะเพิ่มลงใน ~/.claude/CLAUDE.md สำหรับ Claude Code และ ~/.codex/AGENTS.md สำหรับ Codex หลังสำรองไฟล์ไว้ก่อน สำหรับ Claude Desktop และ Cursor ให้คัดลอกไปวางในคำแนะนำของแอปเอง (ใน Cursor: Settings → Rules)",
+      addInstructions: "เพิ่มคำแนะนำ",
+      copyInstructions: "คัดลอกคำแนะนำ",
+      instructed: (file) => `เพิ่มคำแนะนำลงใน ${file} แล้ว`,
+      instructedAlready: (file) => `${file} มีคำแนะนำอยู่แล้ว`,
+      instructedReplaced: (file) => `อัปเดตคำแนะนำใน ${file} แล้ว`,
+      instructionsEdited: "มีคนแก้บรรทัดที่ Thoth เพิ่มไว้ด้วยตัวเอง Thoth จึงไม่เปลี่ยนไฟล์ ให้คัดลอกคำแนะนำแล้วเพิ่มเอง",
+      firstSteps: "ขั้นแรก",
+      firstStepsWhat: "เมื่อตั้งค่าแอปแล้ว ลองพิมพ์ข้อความเหล่านี้ในแอปนั้น ข้อแรกเชื่อมต่อกับ Thoth ข้อที่สองบอกเอเจนต์เกี่ยวกับตัวคุณ",
       starters: [
         "เชื่อมต่อกับ Thoth แล้วบอกว่าคุณจำอะไรเกี่ยวกับฉันได้บ้าง",
         "ถามคำถามสั้น ๆ 5 ข้อว่าฉันเป็นใคร ทำงานแบบไหน และกำลังทำอะไรอยู่ แล้วบันทึกคำตอบลงใน Thoth",
-      ], // REVIEW
-      copy: "คัดลอก", // REVIEW
+      ],
+      copy: "คัดลอก",
       memories: {
-        label: "ความจำเดิมของคุณ", // REVIEW
-        found: (count) => (count === "999+" ? "พบมากกว่า 999 รายการ" : `พบ ${count.toLocaleString("th")} รายการ`), // REVIEW
-        importFound: "นำเข้า", // REVIEW
-        importQuiet: "นำเข้าความจำ", // REVIEW
+        label: "ความจำเดิมของคุณ",
+        found: (count) => (count === "999+" ? "พบมากกว่า 999 รายการ" : `พบ ${count.toLocaleString("th")} รายการ`),
+        importFound: "นำเข้า",
+        importQuiet: "นำเข้าความจำ",
         needsShare: "หากต้องการนำเข้า ให้แชร์ Private Space นี้กับแอปที่เชื่อมต่อก่อน",
         share: "แชร์ Private Space นี้",
         prompt: "Import my memories into Thoth",
         promptIn: (space) => `Import my memories into Thoth, into the Private Space ${space}`,
-        paste: (name) => `คัดลอกแล้ว วางใน ${name} ได้เลย เอเจนต์จะถามก่อนอ่านอะไรก็ตาม และไม่ลบความจำเดิมของคุณ`, // REVIEW
-        orType: (command) => `หรือพิมพ์ ${command}`, // REVIEW
-        manyDays: "อาจใช้เวลามากกว่าหนึ่งวัน เพราะเอเจนต์บันทึกความจำได้ไม่เกินวันละ 100 รายการ", // REVIEW
-        imported: (count, name) => `✓ ความจำ ${count.toLocaleString("th")} รายการจาก ${name}`, // REVIEW
-        failed: (message) => `เริ่มนำเข้าไม่ได้: ${message}`, // REVIEW
+        paste: (name) => `คัดลอกแล้ว วางใน ${name} ได้เลย เอเจนต์จะขออนุญาตก่อนเริ่มอ่าน และไม่ลบความจำเดิมของคุณ`,
+        orType: (command) => `หรือพิมพ์ ${command}`,
+        manyDays: "อาจใช้เวลามากกว่าหนึ่งวัน เพราะเอเจนต์บันทึกความจำได้ไม่เกินวันละ 100 รายการ",
+        imported: (count, name) => `✓ ความจำ ${count.toLocaleString("th")} รายการจาก ${name}`,
+        failed: (message) => `เริ่มนำเข้าไม่ได้: ${message}`,
       },
       skillsWhat: (count) =>
-        count === 0 ? "จะเพิ่มสกิลของ Thoth และลิงก์ไปยัง Claude Code และ Codex ด้วย" : `จะเพิ่มสกิลของ Thoth และลิงก์สกิลของคุณ ${count.toLocaleString("th")} รายการไปยัง Claude Code และ Codex ด้วย`, // REVIEW
-      skillsAdded: (names) => `เพิ่มสกิล ${names.length} รายการ: ${names.join(", ")}`, // REVIEW
-      skillsLinked: (count) => `ลิงก์สกิล ${count.toLocaleString("th")} รายการแล้ว`, // REVIEW
-      skillsNewer: (count) => `สกิลของ Thoth ${count} รายการมีเวอร์ชันใหม่กว่า`, // REVIEW
-      skillsUpdate: "อัปเดต", // REVIEW
-      skillsUpdated: (names) => `อัปเดต ${names.join(", ")} แล้ว`, // REVIEW
-      skillsKept: (names) => `คุณแก้ ${names.join(", ")} ไว้ Thoth จึงไม่เปลี่ยน`, // REVIEW
+        count === 0 ? "จะเพิ่มสกิลของ Thoth และลิงก์ไปยัง Claude Code และ Codex ด้วย" : `จะเพิ่มสกิลของ Thoth และลิงก์สกิลของคุณ ${count.toLocaleString("th")} รายการไปยัง Claude Code และ Codex ด้วย`,
+      skillsAdded: (names) => `เพิ่ม ${names.length} สกิล: ${names.join(", ")}`,
+      skillsLinked: (count) => `ลิงก์ ${count.toLocaleString("th")} สกิลแล้ว`,
+      skillsNewer: (count) => `มีสกิลของ Thoth ที่ออกเวอร์ชันใหม่ ${count} สกิล`,
+      skillsUpdate: "อัปเดต",
+      skillsUpdated: (names) => `อัปเดต ${names.join(", ")} แล้ว`,
+      skillsKept: (names) => `คุณแก้ ${names.join(", ")} ไว้ Thoth จึงไม่เปลี่ยน`,
     },
-    // REVIEW
+
     setupMoved: {
       title: "คัดลอกการตั้งค่าอีกครั้ง",
       body: "ตอนนี้ Thoth เก็บข้อมูลไว้ใต้ชื่อแอปใหม่ แอปที่คุณตั้งค่าไว้ก่อนเวอร์ชันนี้จึงเชื่อมต่อไม่ได้ ให้คัดลอกการตั้งค่าด้านล่างแล้ววางในแต่ละแอปอีกครั้ง",
@@ -617,18 +617,18 @@ export const th: DesktopStrings = {
       list_tasks: "รายการงาน", // Codex 2026-12-16
       read_page: "อ่านหน้า",
       backlinks: "ลิงก์มายังหน้า",
-      propose_create_page: "เสนอหน้าใหม่", // REVIEW
-      propose_edit_page: "เสนอการแก้ไข", // REVIEW
-      propose_append: "เสนอการเพิ่มเนื้อหา", // REVIEW
-      list_proposals: "ข้อเสนอของแอป", // REVIEW
-      get_proposal: "ข้อเสนอหนึ่งรายการ", // REVIEW
-      recall: "เรียกดูความจำ", // REVIEW
-      remember: "บันทึกความจำ", // REVIEW
-      update_memory: "แก้ไขความจำ", // REVIEW
-      forget: "ลืมความจำ", // REVIEW
-      list_memories: "รายการความจำ", // REVIEW
-      list_skills: "รายการสกิล", // REVIEW
-      get_skill: "อ่านสกิล", // REVIEW
+      propose_create_page: "เสนอหน้าใหม่",
+      propose_edit_page: "เสนอการแก้ไข",
+      propose_append: "เสนอการเพิ่มเนื้อหา",
+      list_proposals: "ข้อเสนอของแอป",
+      get_proposal: "ข้อเสนอหนึ่งรายการ",
+      recall: "เรียกดูความจำ",
+      remember: "บันทึกความจำ",
+      update_memory: "แก้ไขความจำ",
+      forget: "ลืมความจำ",
+      list_memories: "รายการความจำ",
+      list_skills: "รายการสกิล",
+      get_skill: "อ่านสกิล",
       unknown: "สิ่งที่ไม่รู้จัก",
     },
     answered: "ตอบแล้ว",
@@ -642,66 +642,66 @@ export const th: DesktopStrings = {
       TIMEOUT: "ใช้เวลานานเกินไป",
       BAD_ARGUMENT: "คำขอไม่ถูกต้อง",
       BUSY: "ไม่ว่าง",
-      EXISTS: "ปฏิเสธ: มีหน้านี้อยู่แล้ว", // REVIEW
-      CONFLICT: "ปฏิเสธ: หน้าถูกแก้ไขไปแล้ว", // REVIEW
-      FORGOTTEN: "ปฏิเสธ: คุณให้ลืมเรื่องนี้ไปแล้ว", // REVIEW
-      STATED: "ปฏิเสธ: คุณบอกไว้ไม่ตรงกัน", // REVIEW
-      LOOKS_LIKE_SECRET: "ปฏิเสธ: ดูเหมือนข้อมูลลับ", // REVIEW
-      TOO_MANY: "ปฏิเสธ: โฟลเดอร์ความจำเต็ม", // REVIEW
+      EXISTS: "ปฏิเสธ: มีหน้านี้อยู่แล้ว",
+      CONFLICT: "ปฏิเสธ: หน้าถูกแก้ไขไปแล้ว",
+      FORGOTTEN: "ปฏิเสธ: คุณให้ลืมเรื่องนี้ไปแล้ว",
+      STATED: "ปฏิเสธ: คุณเคยบอกไว้อีกอย่าง",
+      LOOKS_LIKE_SECRET: "ปฏิเสธ: ดูเหมือนข้อมูลลับ",
+      TOO_MANY: "ปฏิเสธ: โฟลเดอร์ความจำเต็ม",
     },
     failed: (code) => `ไม่สำเร็จ (${code})`,
     prompt: {
       title: (app) => `ให้ “${app}” อ่านโน้ตของคุณไหม`,
-      body: (spaces) => `แอปนี้จะค้นหาและอ่านหน้าใน ${spaces} ได้ แต่แก้ไขอะไรไม่ได้ถ้าคุณไม่ได้ตรวจดูก่อน`, // REVIEW
+      body: (spaces) => `ถ้าอนุญาต แอปนี้จะค้นหาและอ่านหน้าใน ${spaces} ได้ ส่วนการแก้ไขต้องให้คุณตรวจดูก่อน`,
       nothingShared: "ยังไม่ได้แชร์ Private Space ใด ติ๊กเลือกได้ที่ การตั้งค่า → แอปที่เชื่อมต่อ",
       caution: (app) => `แอปตั้งชื่อตัวเอง Thoth ตรวจสอบไม่ได้ว่าใช่ ${app} จริงหรือไม่ อนุญาตเฉพาะเมื่อคุณเพิ่งตั้งค่าแอปนี้เอง`,
     },
     // REVIEW: the strings below, for proposed changes (ADR-0048).
-    mayPropose: "เสนอการแก้ไขได้", // REVIEW
-    mayProposeHint: "ปิดอยู่จนกว่าคุณจะเปิด การแก้ไขแต่ละรายการจะรอให้คุณตรวจดูที่กระดิ่ง ไม่มีอะไรถูกเขียนจนกว่าคุณจะกดใช้", // REVIEW
+    mayPropose: "เสนอการแก้ไขได้",
+    mayProposeHint: "ปิดไว้จนกว่าคุณจะเปิด ข้อเสนอแก้ไขแต่ละรายการจะรอให้คุณตรวจดูที่กระดิ่ง Thoth จะเขียนลงไฟล์เมื่อคุณกดใช้เท่านั้น",
     // REVIEW: the strings below, for agents' memory (ADR-0052).
-    memories: "ให้เอเจนต์บันทึกความจำได้โดยไม่ต้องถาม", // REVIEW
+    memories: "ให้เอเจนต์บันทึกความจำได้โดยไม่ต้องถาม",
     memoriesHint:
-      "เปิดอยู่เป็นค่าเริ่มต้น แอปที่อนุญาตแล้วจะบันทึก แก้ไข และลืมความจำได้เฉพาะในโฟลเดอร์ความจำของ Private Space ที่แชร์ไว้ ถ้าปิด ความจำแต่ละรายการจะรอให้คุณตรวจดูที่กระดิ่ง เหมือนการเสนอการแก้ไข", // REVIEW
-    mayRemember: "บันทึกความจำได้โดยไม่ต้องถาม", // REVIEW
-    closed: "ให้เอเจนต์ใช้โฟลเดอร์ความจำได้แม้ Thoth ปิดอยู่", // REVIEW
+      "เปิดอยู่เป็นค่าเริ่มต้น แอปที่อนุญาตแล้วจะบันทึก แก้ไข และลืมความจำได้เฉพาะในโฟลเดอร์ความจำของ Private Space ที่แชร์ไว้ ถ้าปิด ความจำแต่ละรายการจะอยู่ในรูปข้อเสนอแก้ไขให้คุณตรวจดูที่กระดิ่ง",
+    mayRemember: "บันทึกความจำได้โดยไม่ต้องถาม",
+    closed: "ให้เอเจนต์ใช้โฟลเดอร์ความจำได้แม้ Thoth ปิดอยู่",
     closedHint:
-      "ปิดอยู่เป็นค่าเริ่มต้น ขณะที่ Thoth ปิดอยู่ แอปที่อนุญาตแล้วยังเรียกดูความจำ อ่านสกิล และบันทึกความจำใหม่ในโฟลเดอร์ความจำของ Private Space ที่แชร์ไว้ได้ ส่วนการแก้ไขหรือลืมความจำ และหน้าอื่นทั้งหมด ต้องรอจนเปิด Thoth สิ่งที่แอปบันทึกไว้จะแสดงใน “ดูความจำ”", // REVIEW
-    memoryFolder: (folder) => `โฟลเดอร์ความจำ: ${folder}`, // REVIEW
+      "ปิดอยู่เป็นค่าเริ่มต้น ขณะที่ Thoth ปิดอยู่ แอปที่คุณอนุญาตยังเรียกดูความจำ อ่านสกิล และบันทึกความจำใหม่ในโฟลเดอร์ความจำของ Private Space ที่แชร์ไว้ได้ ถ้าจะแก้ไขหรือลืมความจำ หรือจะทำอะไรกับหน้าอื่น ต้องรอให้ Thoth เปิดอยู่ก่อน สิ่งที่แอปบันทึกไว้จะแสดงใน “ดูความจำ”",
+    memoryFolder: (folder) => `โฟลเดอร์ความจำ: ${folder}`,
     team: {
-      title: "ความจำของทีม", // REVIEW
-      hint: "แอปเรียกดูและบันทึกความจำในโฟลเดอร์ Team memory ของเวิร์กสเปซที่ติ๊กไว้ที่นี่ได้ ในนามของคุณ: เห็นเท่าที่คุณเห็น และตามบทบาทของคุณ ความจำแต่ละรายการรอการตรวจ เว้นแต่เวิร์กสเปซปิดการตรวจไว้", // REVIEW
-      none: "ยังไม่มีเวิร์กสเปซบนเซิร์ฟเวอร์ของคุณที่ใช้ความจำของทีมได้", // REVIEW
-      space: (name) => `แอปเรียกเวิร์กสเปซนี้ว่า “${name}”`, // REVIEW
-      review: "ความจำของเอเจนต์ต้องผ่านการตรวจ", // REVIEW
-      reviewHint: "ใช้กับทุกคนในเวิร์กสเปซนี้ ถ้าปิด ความจำจากผู้แก้ไขขึ้นไปจะถูกบันทึกทันที", // REVIEW
-      entry: (n) => `ความจำของทีม ${count(n)} รายการรอตรวจ`, // REVIEW
-      entryBody: "จากเอเจนต์ สำหรับเวิร์กสเปซของคุณ จะยังไม่บันทึกจนกว่าจะกดใช้", // REVIEW
-      dialog: "ความจำของทีม", // REVIEW
-      lede: "เอเจนต์เสนอความจำเหล่านี้ให้เวิร์กสเปซของคุณ กดใช้เพื่อบันทึกลงในโฟลเดอร์ Team memory เป็นการแก้ไขของคุณเอง", // REVIEW
+      title: "ความจำของทีม",
+      hint: "แอปเรียกดูและบันทึกความจำในโฟลเดอร์ Team memory ของเวิร์กสเปซที่เลือกไว้ที่นี่ได้ในนามของคุณ ตามสิทธิ์การเข้าถึงและบทบาทของคุณ ความจำแต่ละรายการจะรอให้ตรวจ เว้นแต่เวิร์กสเปซจะปิดการตรวจไว้",
+      none: "ยังไม่มีเวิร์กสเปซบนเซิร์ฟเวอร์ของคุณที่ใช้ความจำของทีมได้",
+      space: (name) => `แอปเรียกเวิร์กสเปซนี้ว่า “${name}”`,
+      review: "ความจำของเอเจนต์ต้องผ่านการตรวจ",
+      reviewHint: "ใช้กับทุกคนในเวิร์กสเปซนี้ ถ้าปิด ความจำจากผู้แก้ไขขึ้นไปจะถูกบันทึกทันที",
+      entry: (n) => `ความจำของทีม ${count(n)} รายการรอตรวจ`,
+      entryBody: "จากเอเจนต์ สำหรับเวิร์กสเปซของคุณ จะยังไม่บันทึกจนกว่าจะกดใช้",
+      dialog: "ความจำของทีม",
+      lede: "เอเจนต์เสนอความจำเหล่านี้ให้เวิร์กสเปซของคุณ กดใช้เพื่อบันทึกลงในโฟลเดอร์ Team memory เป็นการแก้ไขของคุณเอง",
       loading: "กำลังโหลด…",
-      empty: "ไม่มีความจำของทีมที่รอตรวจ", // REVIEW
-      from: (agent, author) => (author ? `${agent} ของ ${author}` : agent), // REVIEW
-      changes: "แก้ไขความจำ", // REVIEW
-      adds: "ความจำใหม่", // REVIEW
-      apply: "ใช้", // REVIEW
-      decline: "ปฏิเสธ", // REVIEW
-      applied: (title) => `บันทึก “${title}” ลงในความจำของทีมแล้ว`, // REVIEW
-      declined: (title) => `ปฏิเสธ “${title}” แล้ว`, // REVIEW
-      changed: "ความจำนี้ถูกแก้ไขหลังจากที่เอเจนต์เสนอมา ให้ปฏิเสธ หรือขอให้เอเจนต์เสนอใหม่", // REVIEW
-      failed: (message) => `ทำไม่ได้: ${message}`, // REVIEW
-      activity: "กิจกรรมความจำของทีม", // REVIEW
-      activityLine: (title, agent, author, by) => `“${title}”: ${agent} ของ ${author} ใช้โดย ${by}`, // REVIEW
-      someone: "ใครบางคน", // REVIEW
+      empty: "ไม่มีความจำของทีมที่รอตรวจ",
+      from: (agent, author) => (author ? `${agent} ในนามของ ${author}` : agent),
+      changes: "แก้ไขความจำ",
+      adds: "ความจำใหม่",
+      apply: "ใช้",
+      decline: "ปฏิเสธ",
+      applied: (title) => `บันทึก “${title}” ลงในความจำของทีมแล้ว`,
+      declined: (title) => `ปฏิเสธ “${title}” แล้ว`,
+      changed: "ความจำนี้ถูกแก้ไขหลังจากที่เอเจนต์เสนอมา ให้ปฏิเสธ หรือขอให้เอเจนต์เสนอใหม่",
+      failed: (message) => `ทำไม่ได้: ${message}`,
+      activity: "กิจกรรมความจำของทีม",
+      activityLine: (title, agent, author, by) => `“${title}”: ${agent} ในนามของ ${author} · ${by} กดใช้`,
+      someone: "ใครบางคน",
     },
     skills: {
-      title: "สกิล", // REVIEW
-      toggle: "ใช้สกิลของ Private Space นี้ใน Claude Code และ Codex", // REVIEW
-      hint: "ลิงก์แต่ละสกิลใน Skills/ (โฟลเดอร์ที่มี SKILL.md) ไปไว้ที่ ~/.agents/skills และ ~/.claude/skills เพื่อให้เอเจนต์ใช้ได้แม้ปิด Thoth อยู่ Thoth จะไม่แทนที่ไฟล์หรือโฟลเดอร์ที่มีอยู่แล้ว", // REVIEW
-      linked: (names) => (names.length === 0 ? "ยังไม่มีสกิลให้ลิงก์" : `ลิงก์แล้ว ${count(names.length)} สกิล: ${names.join(", ")}`), // REVIEW
-      skipped: (names) => `ไม่ได้ลิงก์ เพราะมีชื่อเดียวกันอยู่แล้ว: ${names.join(", ")}`, // REVIEW
-      off: "ลบลิงก์แล้ว", // REVIEW
-      failed: (message) => `ลิงก์สกิลไม่ได้: ${message}`, // REVIEW
+      title: "สกิล",
+      toggle: "ใช้สกิลของ Private Space นี้ใน Claude Code และ Codex",
+      hint: "ลิงก์แต่ละสกิลใน Skills/ (โฟลเดอร์ที่มี SKILL.md) ไปไว้ที่ ~/.agents/skills และ ~/.claude/skills เพื่อให้เอเจนต์ใช้ได้แม้ปิด Thoth อยู่ Thoth จะไม่แทนที่ไฟล์หรือโฟลเดอร์ที่มีอยู่แล้ว",
+      linked: (names) => (names.length === 0 ? "ยังไม่มีสกิลให้ลิงก์" : `ลิงก์แล้ว ${count(names.length)} สกิล: ${names.join(", ")}`),
+      skipped: (names) => `ไม่ได้ลิงก์ เพราะมีชื่อเดียวกันอยู่แล้ว: ${names.join(", ")}`,
+      off: "ลบลิงก์แล้ว",
+      failed: (message) => `ลิงก์สกิลไม่ได้: ${message}`,
     },
     terminal: {
       title: "เทอร์มินัล",
@@ -715,54 +715,54 @@ export const th: DesktopStrings = {
       removed: (path) => `ลบ ${path} แล้ว`,
       removedPath: (folder) => `เอา ${folder} ออกจาก PATH ของคุณแล้ว`,
       nothing: "ไม่มีอะไรให้ลบ Thoth ยังไม่ได้เพิ่ม thoth",
-      notOnPath: (profile) => `เทอร์มินัลของคุณยังไม่หาคำสั่งใน ~/.local/bin เพิ่มบรรทัดนี้ใน ${profile} แล้วเปิดเทอร์มินัลใหม่:`, // REVIEW
+      notOnPath: (profile) => `เทอร์มินัลยังไม่ได้ค้นหาคำสั่งจาก ~/.local/bin เพิ่มบรรทัดนี้ใน ${profile} แล้วเปิดเทอร์มินัลใหม่:`,
       failed: (message) => `เปลี่ยนไม่ได้: ${message}`,
-      unavailable: "Thoth ชุดนี้ไม่มีคำสั่ง thoth แอปที่ติดตั้งแล้วมี", // REVIEW
+      unavailable: "Thoth ที่คุณเปิดอยู่นี้ไม่มีคำสั่ง thoth คำสั่งนี้มากับแอปที่ติดตั้งแล้ว",
     },
     folderPrompt: {
-      title: "จะให้เอเจนต์ใช้โฟลเดอร์ไหนเก็บความจำ", // REVIEW
+      title: "จะให้เอเจนต์ใช้โฟลเดอร์ไหนเก็บความจำ",
       body: (space) =>
-        `${space} มีโฟลเดอร์ชื่อ Memory ที่มีหน้าของคุณเองอยู่แล้ว เอเจนต์แก้ไขและลืมหน้าในโฟลเดอร์ความจำได้โดยไม่ต้องถามคุณ จึงควรเลือกโฟลเดอร์ที่จะให้เอเจนต์ใช้`, // REVIEW
-      other: "โฟลเดอร์สำหรับความจำของเอเจนต์", // REVIEW
-      otherHint: "โฟลเดอร์ใน Private Space นี้ เช่น Agent memory หรือ AI/Memory Thoth จะสร้างให้ตอนที่เอเจนต์บันทึกความจำครั้งแรก", // REVIEW
-      useOther: "ใช้โฟลเดอร์นี้", // REVIEW
-      useMemory: "ใช้ Memory ต่อไป", // REVIEW
-      later: "Thoth จะจำคำตอบของคุณไว้สำหรับ Private Space นี้", // REVIEW
-      failed: (message) => `ใช้โฟลเดอร์นั้นไม่ได้: ${message}`, // REVIEW
+        `${space} มีโฟลเดอร์ชื่อ Memory ที่มีหน้าของคุณเองอยู่แล้ว เอเจนต์แก้ไขและลืมหน้าในโฟลเดอร์ความจำได้โดยไม่ต้องถามคุณ จึงควรเลือกโฟลเดอร์ที่จะให้เอเจนต์ใช้`,
+      other: "โฟลเดอร์สำหรับความจำของเอเจนต์",
+      otherHint: "โฟลเดอร์ใน Private Space นี้ เช่น Agent memory หรือ AI/Memory Thoth จะสร้างให้ตอนที่เอเจนต์บันทึกความจำครั้งแรก",
+      useOther: "ใช้โฟลเดอร์นี้",
+      useMemory: "ใช้ Memory ต่อไป",
+      later: "Thoth จะจำคำตอบของคุณไว้สำหรับ Private Space นี้",
+      failed: (message) => `ใช้โฟลเดอร์นั้นไม่ได้: ${message}`,
     },
     proposePrompt: {
-      title: (app) => `ให้ “${app}” เสนอการแก้ไขไหม`, // REVIEW
-      body: "แอปนี้ต้องการเสนอการแก้ไขหน้าของคุณ การแก้ไขแต่ละรายการจะรอให้คุณตรวจดูที่กระดิ่ง เป็นส่วนที่ต่างกันซึ่งคุณกดใช้หรือปฏิเสธได้ ไม่มีอะไรถูกเขียนจนกว่าคุณจะกดใช้", // REVIEW
+      title: (app) => `ให้ “${app}” เสนอการแก้ไขไหม`,
+      body: "แอปนี้ต้องการเสนอการแก้ไขหน้าของคุณ แต่ละรายการจะแสดงให้เห็นว่ามีอะไรเปลี่ยน และรอให้คุณตรวจที่กระดิ่ง คุณกดใช้หรือปฏิเสธได้ Thoth จะเขียนลงไฟล์เมื่อคุณกดใช้เท่านั้น",
     },
     proposals: {
-      title: "การแก้ไขที่เสนอมา", // REVIEW
-      lede: "แอปที่เชื่อมต่อเสนอการแก้ไขเหล่านี้ ไม่มีอะไรถูกเขียนจนกว่าคุณจะกดใช้ และแต่ละรายการจะถูกตรวจกับหน้าในตอนนี้ก่อน", // REVIEW
-      none: "ไม่มีการแก้ไขที่เสนอมารอตรวจ", // REVIEW
-      loading: "กำลังโหลด…", // REVIEW
-      from: (app) => `จาก “${app}”`, // REVIEW
-      applyAll: (app) => `ใช้ทั้งหมดจาก ${app}`, // REVIEW
-      apply: "ใช้", // REVIEW
-      applyAnyway: "ใช้อยู่ดี", // REVIEW
-      decline: "ปฏิเสธ", // REVIEW
-      kinds: { create: "หน้าใหม่", edit: "แก้ไข", append: "เพิ่มเนื้อหา" }, // REVIEW
+      title: "การแก้ไขที่เสนอมา",
+      lede: "แอปที่เชื่อมต่อเสนอการแก้ไขเหล่านี้ เมื่อคุณกดใช้ Thoth จะตรวจแต่ละรายการเทียบกับหน้าฉบับปัจจุบันก่อนเขียนลงไฟล์",
+      none: "ไม่มีการแก้ไขที่เสนอมารอตรวจ",
+      loading: "กำลังโหลด…",
+      from: (app) => `จาก “${app}”`,
+      applyAll: (app) => `ใช้ทั้งหมดจาก ${app}`,
+      apply: "ใช้",
+      applyAnyway: "ยืนยันใช้",
+      decline: "ปฏิเสธ",
+      kinds: { create: "หน้าใหม่", edit: "แก้ไข", append: "เพิ่มเนื้อหา" },
       when: (date) => date.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }),
-      label: (path) => `การแก้ไขที่เสนอสำหรับ ${path}`, // REVIEW
-      conflict: "หน้านี้ถูกแก้ไขหลังจากที่แอปเสนอมา จึงยังไม่มีอะไรถูกเขียน ส่วนที่ต่างกันด้านล่างเทียบกับหน้าในตอนนี้ กดใช้อยู่ดีเพื่อแทนที่เวอร์ชันนั้น หรือปฏิเสธ", // REVIEW
-      conflictExists: "ตอนนี้มีไฟล์อยู่ที่ตำแหน่งนี้แล้ว จึงสร้างหน้าใหม่นี้ไม่ได้ ให้ปฏิเสธ แล้วขอให้แอปใช้ตำแหน่งอื่น", // REVIEW
-      applied: (path) => `ใช้กับ ${path} แล้ว`, // REVIEW
-      failed: (message) => `ใช้ไม่ได้: ${message}`, // REVIEW
+      label: (path) => `การแก้ไขที่เสนอสำหรับ ${path}`,
+      conflict: "หน้านี้ถูกแก้ไขหลังจากที่แอปเสนอมา Thoth จึงยังไม่เขียนลงไฟล์ ด้านล่างแสดงว่าข้อเสนอต่างจากหน้าฉบับปัจจุบันอย่างไร กด “ยืนยันใช้” เพื่อแทนที่ฉบับปัจจุบัน หรือกด “ปฏิเสธ”",
+      conflictExists: "ตอนนี้มีไฟล์อยู่ที่พาธนี้แล้ว จึงสร้างหน้าใหม่นี้ไม่ได้ ให้ปฏิเสธ แล้วขอให้แอปใช้พาธอื่น",
+      applied: (path) => `ใช้กับ ${path} แล้ว`,
+      failed: (message) => `ใช้ไม่ได้: ${message}`,
       declineFailed: (message) => `ปฏิเสธไม่ได้: ${message}`,
     },
     memoriesView: {
-      title: "ความจำ", // REVIEW
-      open: "ดูความจำ", // REVIEW
-      lede: (folder) => `สิ่งที่เอเจนต์ของคุณจำไว้ เก็บเป็นหน้าใน ${folder} เอเจนต์อ่านสิ่งเหล่านี้เมื่อเริ่มทำงาน แก้ไขหรือลบได้เหมือนหน้าอื่น ๆ`, // REVIEW
+      title: "ความจำ",
+      open: "ดูความจำ",
+      lede: (folder) => `สิ่งที่เอเจนต์ของคุณจำไว้ เก็บเป็นหน้าใน ${folder} เอเจนต์อ่านสิ่งเหล่านี้เมื่อเริ่มทำงาน แก้ไขหรือลบได้เหมือนหน้าอื่น ๆ`,
       loading: "กำลังโหลด…",
-      none: "ยังไม่มีความจำ เมื่อแอปที่คุณอนุญาตบันทึกความจำ จะแสดงที่นี่", // REVIEW
-      app: "แอป", // REVIEW
-      allApps: "ทุกแอป", // REVIEW
-      aboutMe: "เกี่ยวกับฉัน", // REVIEW
-      aboutMeHint: "สรุปสั้น ๆ ที่เอเจนต์อ่านเป็นอย่างแรก", // REVIEW
+      none: "ยังไม่มีความจำ เมื่อแอปที่คุณอนุญาตบันทึกความจำ จะแสดงที่นี่",
+      app: "แอป",
+      allApps: "ทุกแอป",
+      aboutMe: "เกี่ยวกับฉัน",
+      aboutMeHint: "สรุปสั้น ๆ ที่เอเจนต์อ่านเป็นอย่างแรก",
       kinds: {
         profile: "เกี่ยวกับคุณ",
         preference: "สิ่งที่ชอบ",
@@ -770,27 +770,27 @@ export const th: DesktopStrings = {
         people: "บุคคล",
         reference: "ข้อมูลอ้างอิง",
         note: "บันทึก",
-      }, // REVIEW
-      byYou: "คุณ", // REVIEW
-      meta: (by, date) => `${by} · อัปเดต ${date.toLocaleDateString("th-TH", { dateStyle: "medium" })}`, // REVIEW
-      inferred: "อนุมานเอง", // REVIEW
-      inferredHint: "เอเจนต์สรุปเอง คุณไม่ได้บอกไว้", // REVIEW
-      stale: (days) => `อัปเดตเมื่อ ${count(days)} วันก่อน ตรวจดูว่ายังถูกต้องอยู่`, // REVIEW
-      replaced: "ถูกแทนที่ด้วยความจำที่ใหม่กว่า", // REVIEW
+      },
+      byYou: "คุณ",
+      meta: (by, date) => `${by} · อัปเดต ${date.toLocaleDateString("th-TH", { dateStyle: "medium" })}`,
+      inferred: "อนุมานเอง",
+      inferredHint: "เอเจนต์สรุปเอง คุณไม่ได้บอกไว้",
+      stale: (days) => `อัปเดตเมื่อ ${count(days)} วันก่อน ตรวจดูว่ายังถูกต้องอยู่`,
+      replaced: "ถูกแทนที่ด้วยความจำที่ใหม่กว่า",
       ended: (date) => `สิ้นสุดเมื่อ ${date.toLocaleDateString("th-TH", { dateStyle: "medium" })}`,
-      recent: "การเปลี่ยนแปลงล่าสุด", // REVIEW
-      recentHint: "สิ่งที่แอปบันทึก แก้ไข หรือลืมโดยไม่ถามในช่วง 30 วันที่ผ่านมา ย้อนกลับจะนำข้อความเดิมกลับมา", // REVIEW
+      recent: "การเปลี่ยนแปลงล่าสุด",
+      recentHint: "สิ่งที่แอปบันทึก แก้ไข หรือลืมโดยไม่ถามในช่วง 30 วันที่ผ่านมา กด “เลิกทำ” เพื่อนำข้อความเดิมกลับมา",
       actions: {
         created: (app, title) => `${app} บันทึก “${title}”`,
         updated: (app, title) => `${app} แก้ไข “${title}”`,
         forgot: (app, title) => `${app} ลืม “${title}”`,
-      }, // REVIEW
+      },
       when: (date) => date.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }),
-      undo: "ย้อนกลับ", // REVIEW
-      undoLabel: (title) => `ย้อนกลับการเปลี่ยนแปลงของ ${title}`, // REVIEW
-      changedSince: "ถูกแก้ไขหลังจากนั้น", // REVIEW
-      undone: (title) => `ย้อนกลับการเปลี่ยนแปลงของ ${title} แล้ว`, // REVIEW
-      undoFailed: (message) => `ย้อนกลับไม่ได้: ${message}`, // REVIEW
+      undo: "เลิกทำ",
+      undoLabel: (title) => `เลิกทำการเปลี่ยนแปลงใน ${title}`,
+      changedSince: "ถูกแก้ไขหลังจากนั้น",
+      undone: (title) => `เลิกทำการเปลี่ยนแปลงใน ${title} แล้ว`,
+      undoFailed: (message) => `เลิกทำไม่ได้: ${message}`,
     },
   },
 
@@ -815,11 +815,11 @@ export const th: DesktopStrings = {
     tokenLabel: "โทเค็นส่วนตัว (ส่งให้ส่วนหลังของแอปครั้งเดียว แล้วเก็บไว้ในพวงกุญแจของระบบ จะไม่แสดงอีก)",
     checking: "กำลังตรวจสอบ…",
     signInWithToken: "เข้าสู่ระบบด้วยโทเค็น",
-    signOutTitle: (server) => `ออกจากระบบ ${server} ใช่ไหม`, // REVIEW
+    signOutTitle: (server) => `ออกจากระบบ ${server} ใช่ไหม`,
     signOutBody: "แท็บเวิร์กสเปซของเซิร์ฟเวอร์นี้จะปิดในคอมพิวเตอร์เครื่องนี้ คุณเข้าสู่ระบบใหม่ได้ทุกเมื่อ หน้าบนเซิร์ฟเวอร์ไม่ถูกเปลี่ยน และไม่มีอะไรใน Private Space ของคุณถูกแตะต้อง",
     notSaved: "บันทึกหน้าที่เปิดอยู่ไม่ได้ จึงยังไม่ได้ออกจากระบบ บันทึกหน้านั้นหรือปิดแท็บของมัน แล้วลองอีกครั้ง",
     removeTitle: (server) => `ลบ ${server} ใช่ไหม`,
-    removeBody: "Thoth จะออกจากระบบของเซิร์ฟเวอร์นี้ ปิดแท็บเวิร์กสเปซของมัน และลืมเซิร์ฟเวอร์นี้ไป หน้าบนเซิร์ฟเวอร์ไม่ถูกเปลี่ยน และไม่มีอะไรใน Private Space ของคุณถูกแตะต้อง", // REVIEW
+    removeBody: "Thoth จะออกจากระบบเซิร์ฟเวอร์นี้ ปิดแท็บเวิร์กสเปซของเซิร์ฟเวอร์นี้ และเอาเซิร์ฟเวอร์ออกจากแอป หน้าในเซิร์ฟเวอร์และข้อมูลใน Private Space จะอยู่เหมือนเดิม",
     keepIt: "เก็บไว้",
     removeServer: "ลบเซิร์ฟเวอร์",
     suggested: "แนะนำ",
@@ -1250,9 +1250,9 @@ export const th: DesktopStrings = {
       sleeping: "ผู้ช่วย Thoth กำลังพัก",
     },
     hint: "คลิกเพื่อถาม ลากหรือใช้ปุ่มลูกศรเพื่อย้าย",
-    button: "ผู้ช่วย", // REVIEW
+    button: "ผู้ช่วย",
     buttonHint: "ถามหรือมอบหมายงาน",
-    outHint: "Thoth ออกมาอยู่บนหน้าแล้ว", // REVIEW
+    outHint: "ตอนนี้ Thoth อยู่บนหน้า",
     reviewHint: "คลิกเพื่อตรวจการเปลี่ยนแปลง",
     shrink: "ย่อผู้ช่วย",
     expand: "ขยายผู้ช่วย",
@@ -1290,7 +1290,7 @@ export const th: DesktopStrings = {
       show: "แสดงมาสคอต",
       showHint: "ปิด: กล่องคำถามจะเปิดขึ้นโดยที่ผู้ช่วย Thoth ไม่ออกมา",
       doze: "งีบเมื่อไม่ได้ใช้งาน",
-      dozeHint: "หลังจากคุณไม่ได้ใช้งาน 30 วินาที", // REVIEW
+      dozeHint: "หลังจากคุณไม่ได้ใช้งาน 30 วินาที",
       size: "ขนาด",
       sizes: { compact: "เล็ก", full: "เต็มตัว", auto: "อัตโนมัติ" },
       sizeHint: "อัตโนมัติจะแสดงเต็มตัว และย่อเล็กลงขณะที่คุณพิมพ์ในหน้าหรือเมื่อหน้าต่างแคบ",
@@ -1317,7 +1317,7 @@ export const th: DesktopStrings = {
     steps: { source: "แหล่งที่มา", scan: "สแกน", where: "ปลายทาง", run: "นำเข้า", done: "เสร็จ" },
     stepsLabel: "ขั้นตอน",
     stepOf: (step, total) => `นำเข้าโน้ต · ขั้นที่ ${step} จาก ${total}`,
-    folders: { parent: "นำเข้า", untitled: (system, date) => `นำเข้าจาก ${system} ${date}` }, // REVIEW
+    folders: { parent: "นำเข้า", untitled: (system, date) => `นำเข้าจาก ${system} ${date}` },
     close: "ปิด",
     back: "ย้อนกลับ",
     continue: "ต่อไป",
@@ -1325,21 +1325,21 @@ export const th: DesktopStrings = {
 
     source: {
       title: "เลือกแหล่งที่มา",
-      lede: "เลือกสิ่งที่จะนำเข้า Thoth จะคัดลอกเข้ามาใน Private Space นี้ ต้นฉบับถูกอ่านอย่างเดียว ไม่ถูกเปลี่ยนแปลง", // REVIEW
+      lede: "เลือกสิ่งที่จะนำเข้า Thoth จะคัดลอกเข้ามาใน Private Space นี้ Thoth จะอ่านไฟล์ต้นฉบับเท่านั้น",
       question: "นำเข้าจาก",
-      names: { notion: "ไฟล์ส่งออกจาก Notion", obsidian: "vault ของ Obsidian หรือโฟลเดอร์ Markdown" }, // REVIEW
-      hints: { notion: "ไฟล์ส่งออกจาก Notion แบบ Markdown & CSV เป็น ZIP หรือโฟลเดอร์ที่แตกไฟล์แล้ว", obsidian: "vault, ไฟล์ส่งออกจาก Bear หรือโฟลเดอร์ใดก็ได้ที่มีไฟล์ .md" }, // REVIEW
+      names: { notion: "ไฟล์ส่งออกจาก Notion", obsidian: "vault ของ Obsidian หรือโฟลเดอร์ Markdown" },
+      hints: { notion: "ไฟล์ส่งออกจาก Notion แบบ Markdown & CSV เป็น ZIP หรือโฟลเดอร์ที่แตกไฟล์แล้ว", obsidian: "vault, ไฟล์ส่งออกจาก Bear หรือโฟลเดอร์ใดก็ได้ที่มีไฟล์ .md" },
       ready: "เตรียมให้พร้อม",
       how: {
         notion: "ใน Notion เปิด Settings แล้วเลือก Export all workspace content เลือกรูปแบบ Markdown & CSV และรวมหน้าย่อย เก็บ ZIP ไว้ตามเดิม หรือแตกไฟล์แล้วเลือกโฟลเดอร์ก็ได้",
-        obsidian: "เลือกโฟลเดอร์นั้นโดยตรง โฟลเดอร์ย่อยจะเข้ามาเป็นโฟลเดอร์ และทุกไฟล์จะตามมาด้วย รวมถึงรูปภาพและ PDF ถ้ามาจาก Obsidian ให้ปิดแอปก่อน หรือรอให้ซิงก์เสร็จ การตั้งค่าและโค้ดปลั๊กอินไม่ถูกนำเข้า", // REVIEW
+        obsidian: "เลือกโฟลเดอร์นั้นโดยตรง Thoth จะนำเข้าโฟลเดอร์ย่อยและทุกไฟล์ในโฟลเดอร์ รวมถึงรูปภาพและ PDF ถ้ามาจาก Obsidian ให้ปิดแอปก่อน หรือรอให้ซิงก์เสร็จ Thoth จะไม่นำเข้าการตั้งค่าและโค้ดปลั๊กอิน",
       },
       bear: "มาจาก Bear ใช่ไหม เลือกโน้ตทั้งหมด แล้วเลือก File › Export Notes › Markdown จากนั้นเลือกโฟลเดอร์ที่ได้",
       zip: "เลือกไฟล์ ZIP",
       folder: "เลือกโฟลเดอร์",
       scanning: "กำลังสแกน… ยังไม่มีอะไรถูกนำเข้า",
       unfinished: "การนำเข้าที่ยังไม่เสร็จ",
-      state: { cancelled: "หยุดแล้ว", failed: "นำเข้าไม่สำเร็จ", interrupted: "หยุดกลางคัน" }, // REVIEW
+      state: { cancelled: "หยุดแล้ว", failed: "นำเข้าไม่สำเร็จเพราะมีข้อผิดพลาด", interrupted: "หยุดกลางคัน" },
       progress: (done, total, into) => `นำเข้าแล้ว ${count(done)} จาก ${count(total)} รายการ ไปที่ ${into}`,
       topLevel: "ระดับบนสุด",
       resume: "ทำต่อ",
@@ -1357,7 +1357,7 @@ export const th: DesktopStrings = {
       duplicates: (n) => `ชื่อหน้าซ้ำกัน (${count(n)})`,
       duplicatesNote: "หน้าที่ชื่อซ้ำกันจะไม่ถูกรวมกัน แต่ละหน้าเก็บเป็นไฟล์ของตัวเอง",
       pagesCount: (n) => `${count(n)} หน้า`,
-      kinds: { skip: "จะไม่ถูกนำเข้า", change: "เข้ามาในแบบที่ต่างไป", info: "ควรรู้ไว้" }, // REVIEW
+      kinds: { skip: "จะไม่ถูกนำเข้า", change: "นำเข้าในรูปแบบที่ต่างจากเดิม", info: "ควรรู้ไว้" },
       warnings: "คำเตือน",
       noWarnings: "ไม่พบปัญหา",
       andMore: (n) => `และอีก ${count(n)} รายการ`,
@@ -1376,7 +1376,7 @@ export const th: DesktopStrings = {
       reserved: "โฟลเดอร์ .thoth สงวนไว้ให้ Thoth ใช้",
       invalid: "ชื่อโฟลเดอร์นี้ใช้ไม่ได้",
       checking: "กำลังตรวจชื่อ…",
-      goesTo: (path) => `หน้าต่าง ๆ จะไปอยู่ใน ${path}`, // REVIEW
+      goesTo: (path) => `หน้าที่นำเข้าจะอยู่ใน ${path}`,
       taken: (want, final) => `มี “${want}” อยู่แล้ว Thoth ไม่เพิ่มเข้าไปในนั้น การนำเข้านี้จึงไปอยู่ใน “${final}”`,
       pickSpace: "เลือกโฟลเดอร์ว่าง…",
       pickAnother: "เลือกโฟลเดอร์อื่น…",
@@ -1384,7 +1384,7 @@ export const th: DesktopStrings = {
       spaceAt: (path) => `Private Space ใหม่ที่ ${path}`,
       notEmpty: "โฟลเดอร์นั้นมีไฟล์อยู่แล้ว Thoth ไม่เพิ่มเข้าไปในนั้น ให้เลือกโฟลเดอร์ว่าง หรือสร้างใหม่ในหน้าต่างเลือกโฟลเดอร์",
       identity: "เพิ่ม Thoth ID ให้แต่ละหน้า",
-      identityHint: "บล็อกเล็ก ๆ ด้านบนของแต่ละหน้าที่นำเข้า ช่วยให้ลิงก์และการนำเข้าครั้งต่อไปคงที่ ต้นฉบับไม่ถูกเปลี่ยนแปลง", // REVIEW
+      identityHint: "บล็อกเล็ก ๆ ด้านบนของแต่ละหน้าที่นำเข้า ช่วยให้ลิงก์และการนำเข้าครั้งต่อไปทำงานได้เหมือนเดิม Thoth จะไม่แก้ไฟล์ต้นฉบับ",
       start: (name) => `นำเข้าไปที่ “${name}”`,
       startPlain: "นำเข้า",
       preparing: "กำลังเตรียม…",
@@ -1411,11 +1411,11 @@ export const th: DesktopStrings = {
     report: {
       headline: { completed: "นำเข้าเสร็จแล้ว", failed: "นำเข้าเสร็จแต่มีข้อผิดพลาด", other: "นำเข้าเสร็จแล้ว" },
       partial: (done, total) => `นำเข้าแล้ว ${count(done)} จาก ${count(total)} รายการ`,
-      lede: (where) => `หน้าต่าง ๆ อยู่ใน ${where}`, // REVIEW
+      lede: (where) => `หน้าที่นำเข้าอยู่ใน ${where}`,
       results: "ผลการนำเข้า",
       stats: { pages: "หน้าที่นำเข้า", attachments: "ไฟล์แนบ", databases: "ฐานข้อมูล / CSV", skipped: "ข้าม", failed: "ไม่สำเร็จ", warnings: "คำเตือน" },
       failedItems: "รายการที่ไม่สำเร็จ",
-      notYet: (n) => `ยังไม่ได้นำเข้า ${count(n)} รายการ นำเข้าตอนนี้ได้เลย`, // REVIEW
+      notYet: (n) => `ยังไม่ได้นำเข้า ${count(n)} รายการ นำเข้าตอนนี้ได้เลย`,
       links: (resolved, unresolved, ambiguous) => `ลิงก์: เชื่อมได้ ${count(resolved)} ไม่พบปลายทาง ${count(unresolved)} ตรงกับหลายหน้า ${count(ambiguous)}`,
       safe: "Thoth แค่อ่านแหล่งที่มาของคุณ ไม่ได้เปลี่ยน ย้าย หรือลบ",
       again: "นำเข้าอย่างอื่น",
@@ -1435,7 +1435,7 @@ export const th: DesktopStrings = {
       done: (n, where) => `นำเข้า ${count(n)} รายการไปที่ ${where} แล้ว`,
       undo: "เลิกทำ",
       working: "กำลังเอาสิ่งที่นำเข้าออก…",
-      removed: (n) => `เอาออกแล้ว ${count(n)} รายการ`, // REVIEW
+      removed: (n) => `เอารายการที่นำเข้าออกแล้ว ${count(n)} รายการ`,
       kept: (names, more) => `หน้าที่คุณแก้ไขหลังนำเข้ายังอยู่: ${names.map((n) => `“${n}”`).join(", ")}${more > 0 ? ` และอีก ${count(more)} หน้า` : ""}`,
       failed: (message) => `เอาสิ่งที่นำเข้าออกไม่ได้: ${message}`,
     },
@@ -1449,7 +1449,7 @@ export const th: DesktopStrings = {
       file_folder_conflict: { title: "ชื่อเดียวใช้เป็นทั้งไฟล์และโฟลเดอร์", explanation: "วางรายการเหล่านี้ไม่ได้ เพราะต้องใช้ชื่อเดียวกันเป็นทั้งไฟล์และโฟลเดอร์ จึงข้ามไป" },
       reserved_path: { title: "อยู่ในโฟลเดอร์ .thoth", explanation: "Thoth เก็บข้อมูลของตัวเองไว้ในโฟลเดอร์ .thoth และไม่นำเข้าไปในนั้นเด็ดขาด รายการเหล่านี้จึงถูกข้าม" },
       skipped_metadata: { title: "ข้ามข้อมูลของเครื่องมือ", explanation: "โฟลเดอร์ข้อมูลของระบบควบคุมเวอร์ชันและของ Thoth ไม่ถูกนำเข้า" },
-      hidden_skipped: { title: "ไฟล์ซ่อน ไม่ได้นำเข้า", explanation: "ไฟล์และโฟลเดอร์ที่ชื่อขึ้นต้นด้วยจุดเป็นไฟล์ซ่อนในคอมพิวเตอร์ Thoth จึงไม่นำเข้า" }, // REVIEW
+      hidden_skipped: { title: "ไฟล์ซ่อน ไม่ได้นำเข้า", explanation: "ไฟล์และโฟลเดอร์ที่ชื่อขึ้นต้นด้วยจุดเป็นรายการที่ซ่อนอยู่ในคอมพิวเตอร์ Thoth จึงไม่นำเข้า" },
       obsidian_config_skipped: { title: "ข้ามการตั้งค่า Obsidian", explanation: "การตั้งค่าแอปและปลั๊กอินของ Obsidian ไม่ถูกนำเข้า และโค้ดปลั๊กอินไม่ถูกเรียกใช้" },
       plugin_syntax: { title: "ไวยากรณ์ที่ต้องใช้ปลั๊กอิน", explanation: "ไวยากรณ์ของ Dataview, Templater และปลั๊กอินแบบเดียวกันเก็บไว้เป็นข้อความหรือโค้ด และจะไม่ทำงานใน Thoth" },
       obsidian_comment: { title: "ความคิดเห็นของ Obsidian", explanation: "ความคิดเห็นแบบ %% … %% เก็บไว้เป็นข้อความ และจะมองเห็นได้ใน Thoth" },
@@ -1476,23 +1476,23 @@ export const th: DesktopStrings = {
   },
   waiting: {
     region: "รอคุณอยู่",
-    app: "แอป", // REVIEW
-    later: "ไว้ทีหลัง", // REVIEW
+    app: "แอป",
+    later: "ไว้ทีหลัง",
     expand: "ดูสิ่งที่รออยู่",
-    previous: "ก่อนหน้า", // REVIEW
-    next: "ถัดไป", // REVIEW
-    position: (at, of) => `${count(at)} จาก ${count(of)}`, // REVIEW
+    previous: "ก่อนหน้า",
+    next: "ถัดไป",
+    position: (at, of) => `${count(at)} จาก ${count(of)}`,
     pill: (n) => `มี ${count(n)} เรื่องรอคุณอยู่`,
-    review: "ตรวจดูการแก้ไข", // REVIEW
-    applyAll: "ใช้ทั้งหมด", // REVIEW
-    decline: "ปฏิเสธ", // REVIEW
-    allow: "อนุญาต", // REVIEW
-    deny: "ไม่อนุญาต", // REVIEW
-    more: (n) => `และอีก ${count(n)} รายการ`, // REVIEW
-    added: (n) => `เพิ่ม ${count(n)} บรรทัด`, // REVIEW
-    removed: (n) => `ลบ ${count(n)} บรรทัด`, // REVIEW
-    inSpace: (space) => `ใน ${space}`, // REVIEW
-    proposes: (app) => `${app} เสนอการแก้ไข`, // REVIEW
+    review: "ตรวจดูการแก้ไข",
+    applyAll: "ใช้ทั้งหมด",
+    decline: "ปฏิเสธ",
+    allow: "อนุญาต",
+    deny: "ไม่อนุญาต",
+    more: (n) => `และอีก ${count(n)} รายการ`,
+    added: (n) => `เพิ่ม ${count(n)} บรรทัด`,
+    removed: (n) => `ลบ ${count(n)} บรรทัด`,
+    inSpace: (space) => `ใน ${space}`,
+    proposes: (app) => `${app} เสนอการแก้ไข`,
     applied: (n) => `แก้ไขแล้ว ${count(n)} รายการ`,
     conflicted: (n) => `มี ${count(n)} หน้าที่เปลี่ยนไปหลังจากเสนอการแก้ไข จึงรอให้คุณตรวจดูก่อน`,
     declined: (who) => `ปฏิเสธการแก้ไขของ ${who} แล้ว ไม่มีอะไรเปลี่ยนแปลง`,
@@ -1501,7 +1501,7 @@ export const th: DesktopStrings = {
     mayPropose: (app) => `คุณอนุญาตให้ ${app} เสนอการแก้ไขแล้ว เปลี่ยนสิทธิ์ได้ที่การตั้งค่า → แอปที่เชื่อมต่อ`,
     mayNotPropose: (app) => `คุณไม่อนุญาตให้ ${app} เสนอการแก้ไข เปลี่ยนสิทธิ์ได้ที่การตั้งค่า → แอปที่เชื่อมต่อ`,
     failed: (message) => `ทำไม่สำเร็จ: ${message}`,
-    undo: "เลิกทำ", // REVIEW
+    undo: "เลิกทำ",
     undone: "ยกเลิกการเปลี่ยนแปลงแล้ว",
     kept: (n) => `เก็บ ${count(n)} บรรทัดที่คุณแก้ไว้`,
     refused: (n) => `มี ${count(n)} หน้าที่เปลี่ยนไประหว่างเลิกทำ จึงปล่อยไว้ตามเดิม`,
@@ -1522,14 +1522,14 @@ export const th: DesktopStrings = {
     savedNotUsed: (path, detail) => `เพิ่ม ${path} แล้ว แต่ใช้กับหน้านี้ไม่ได้: ${detail}`,
     notFolder: "Templates เป็นไฟล์ ไม่ใช่โฟลเดอร์ จึงเพิ่มแม่แบบไม่ได้ เปลี่ยนชื่อไฟล์นั้นก่อนเพื่อใช้แม่แบบ",
     ambiguous: (name) => `ในโฟลเดอร์ Templates มีไฟล์ชื่อ ${name} มากกว่าหนึ่งไฟล์ เปลี่ยนชื่อไฟล์หนึ่งก่อน`,
-    previewOf: (name) => `ตัวอย่างของ ${name}`, // REVIEW
-    untitled: "ไม่มีชื่อ", // REVIEW
-    loading: "กำลังโหลดตัวอย่าง…", // REVIEW
-    unreadable: "Thoth โหลดตัวอย่างของแม่แบบนี้ไม่ได้ คุณยังใช้แม่แบบได้", // REVIEW
-    blank: "แม่แบบนี้ว่างเปล่า", // REVIEW
-    starterNote: "Thoth จะเพิ่มแม่แบบนี้ในโฟลเดอร์ Templates เมื่อคุณใช้ครั้งแรก", // REVIEW
-    example: "ตัวอย่าง", // REVIEW
-    exampleNote: "หลังใช้ไปหนึ่งสัปดาห์ หน้าจะออกมาประมาณนี้ ตอนเริ่มใช้ คุณจะได้โครงเปล่าไว้กรอก", // REVIEW
+    previewOf: (name) => `ตัวอย่างของ ${name}`,
+    untitled: "ไม่มีชื่อ",
+    loading: "กำลังโหลดตัวอย่าง…",
+    unreadable: "Thoth อ่านแม่แบบนี้ไม่ได้ คุณยังใช้แม่แบบได้",
+    blank: "แม่แบบนี้ว่างเปล่า",
+    starterNote: "Thoth จะเพิ่มแม่แบบนี้ในโฟลเดอร์ Templates เมื่อคุณใช้ครั้งแรก",
+    example: "ตัวอย่าง",
+    exampleNote: "หลังใช้ไปหนึ่งสัปดาห์ หน้าจะออกมาประมาณนี้ ตอนเริ่มใช้ คุณจะได้โครงร่างเปล่าไว้กรอก",
   },
 
 
@@ -1562,17 +1562,17 @@ export const th: DesktopStrings = {
     checkLabel: (text: string) => `ติ๊กว่าเสร็จแล้ว: ${text}`, // Codex 2026-12-16
   },
   newPage: {
-    heading: "หน้าใหม่ใน", // REVIEW
+    heading: "หน้าใหม่ใน",
     privateSpace: "Private Space",
-    thisSpace: "Private Space นี้", // REVIEW
-    readOnly: "คุณอ่านเวิร์กสเปซนี้ได้อย่างเดียว", // REVIEW
-    sharedWith: (workspace, server, people) => `หน้านี้จะแชร์ในเวิร์กสเปซ ${workspace} บนเซิร์ฟเวอร์ ${server} มี ${people} ที่เปิดดูได้`, // REVIEW
-    people: (n) => `${n.toLocaleString()} คน`, // REVIEW
-    noTemplatesYet: "จะใช้แม่แบบในเวิร์กสเปซได้เร็ว ๆ นี้ ตอนนี้เริ่มจากหน้าว่างได้เลย", // REVIEW
-    blank: "หน้าว่าง", // REVIEW
-    blankLine: "มีแค่ชื่อหน้า", // REVIEW
-    yourTemplate: "แม่แบบของคุณ", // REVIEW
-    all: "แม่แบบทั้งหมด…", // REVIEW
-    failed: (detail) => `สร้างหน้าไม่ได้: ${detail}`, // REVIEW
+    thisSpace: "Private Space นี้",
+    readOnly: "คุณอ่านเวิร์กสเปซนี้ได้อย่างเดียว",
+    sharedWith: (workspace, server, people) => `หน้านี้จะแชร์ในเวิร์กสเปซ ${workspace} บนเซิร์ฟเวอร์ ${server} ${people} เปิดดูหน้านี้ได้`,
+    people: (n) => `${n.toLocaleString()} คน`,
+    noTemplatesYet: "แม่แบบสำหรับเวิร์กสเปซกำลังตามมา ตอนนี้ให้เริ่มจากหน้าว่างก่อน",
+    blank: "หน้าว่าง",
+    blankLine: "มีแค่ชื่อหน้า",
+    yourTemplate: "แม่แบบของคุณ",
+    all: "แม่แบบทั้งหมด…",
+    failed: (detail) => `สร้างหน้าไม่ได้: ${detail}`,
   },
 };
