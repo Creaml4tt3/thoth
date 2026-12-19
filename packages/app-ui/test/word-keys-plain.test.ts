@@ -32,6 +32,20 @@ describe("plainWordKeymap", () => {
     expect(view.state.selection.main.anchor).toBe(0);
     expect(view.state.selection.main.head).toBe(6);
   });
+  it("leaves a selection to CodeMirror: a move collapses it, a delete deletes it (and announces it)", () => {
+    for (const k of ["ArrowRight", "ArrowLeft", "Backspace", "Delete"]) {
+      const view = make("ฉันชอบกิน", 0, 3); // ฉัน selected
+      expect(run(view, k), k).toBe(false);
+      expect([view.state.doc.toString(), view.state.selection.main.anchor, view.state.selection.main.head], k).toEqual(["ฉันชอบกิน", 0, 3]);
+    }
+    const english = make("hello ไทย", 0, 5);
+    expect(run(english, "Backspace")).toBe(false);
+  });
+  it("still extends a selection with Shift", () => {
+    const view = make("ฉันชอบกิน", 0, 3);
+    expect(run(view, "ArrowRight", true)).toBe(true);
+    expect([view.state.selection.main.anchor, view.state.selection.main.head]).toEqual([0, 6]);
+  });
   it("deletes a word", () => {
     const view = make("ฉันชอบกิน", 6);
     expect(run(view, "Backspace")).toBe(true);

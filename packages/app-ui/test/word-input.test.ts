@@ -34,6 +34,15 @@ describe("handleWordKey", () => {
     }
     expect(input.selectionStart).toBe(0);
   });
+  it("leaves a move with a selection to the browser, which collapses it; Shift still extends", () => {
+    const input = setup("ฉันชอบกิน", 0);
+    input.setSelectionRange(0, 3);
+    for (const k of ["ArrowRight", "ArrowLeft", "Backspace"]) expect(handleWordKey(key(k), input, "other"), k).toBe(false);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 3]);
+    const shift = new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true, shiftKey: true, cancelable: true });
+    expect(handleWordKey(shift, input, "other")).toBe(true);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 6]);
+  });
   it("leaves English alone", () => {
     const input = setup("hello world", 0);
     const e = key("ArrowRight");

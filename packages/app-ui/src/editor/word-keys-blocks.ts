@@ -45,7 +45,8 @@ function target(view: EditorView, head: number, dir: WordDirection, platform: Pl
 const move = (dir: WordDirection, platform: Platform, extend: boolean) => (view: EditorView): boolean => {
   if (view.composing) return false;
   const { selection, doc } = view.state;
-  if (!(selection instanceof TextSelection)) return false;
+  // A move without Shift collapses a selection: the browser's own move does that.
+  if (!(selection instanceof TextSelection) || (!extend && !selection.empty)) return false;
   const to = target(view, selection.head, dir, platform);
   if (to === null) return false;
   view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, extend ? selection.anchor : to, to)).scrollIntoView());

@@ -28,6 +28,8 @@ export function handleWordKey(event: KeyboardEvent | React.KeyboardEvent<HTMLInp
     input.dispatchEvent(new Event("input", { bubbles: true }));
     return true;
   }
+  // A move without Shift collapses a selection: the browser's own move does that.
+  if (!event.shiftKey && start !== end) return false;
   const at = wordBoundary(input.value, head, dir, platform);
   if (at === null) return false;
   event.preventDefault();

@@ -69,6 +69,15 @@ describe("Blocks word moves in Thai (mac)", () => {
     expect(editor.state.doc.textContent).toBe("นชอบกิน"); // only the selected "ฉั" went
   });
 
+  it("leaves a move with a selection to the browser, which collapses it; Shift still extends", () => {
+    open(para(text("ฉันชอบกิน")), 1);
+    editor.commands.setTextSelection({ from: 1, to: 4 }); // ฉัน
+    expect(send("ArrowRight", { alt: true })).toBe(false);
+    expect(send("ArrowLeft", { alt: true })).toBe(false);
+    expect(send("ArrowRight", { alt: true, shift: true })).toBe(true);
+    expect(editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to)).toBe("ฉันชอบ");
+  });
+
   it("falls through next to a mention atom", () => {
     open(para(text("ฉัน"), { type: "mention", attrs: { id: "u", label: "A" } }), 4);
     expect(send("ArrowRight", { alt: true })).toBe(false);
