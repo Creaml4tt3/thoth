@@ -400,26 +400,29 @@ export class Vault {
    * Skips a title with no key (all spaces), whose empty `title_key` is right, so a later open finds nothing to write.
    */
   private async fillTitleKeys(): Promise<void> {
-    if (!(await this.sql.get("SELECT 1 AS found FROM pages WHERE title_key = '' AND trim(title, ?) <> '' LIMIT 1", [TITLE_SPACES]))) return;
+    const pending = () => this.sql.get("SELECT 1 AS found FROM pages WHERE title_key = '' AND trim(title, ?) <> '' LIMIT 1", [TITLE_SPACES]);
     let filled = 0;
-    for (let after = ""; ; ) {
-      await this.sql.exec("BEGIN IMMEDIATE");
-      try {
-        // `+title_key`: walk the primary key from `after`, not the title_key index then a sort of every row left, per run.
-        const rows = await this.sql.all<{ id: string; title: string }>(
-          "SELECT id, title FROM pages WHERE id > ? AND +title_key = '' AND trim(title, ?) <> '' ORDER BY id LIMIT 500",
-          [after, TITLE_SPACES],
-        );
-        const writes = this.writes();
-        for (const { id, title } of rows) await writes.run("UPDATE pages SET title_key = ? WHERE id = ?", [titleKey(title), id]);
-        await writes.flush();
-        await this.sql.exec("COMMIT");
-        filled += rows.length;
-        if (rows.length < 500) break;
-        after = rows.at(-1)!.id;
-      } catch (error) {
-        await this.sql.exec("ROLLBACK").catch(() => undefined);
-        throw error;
+    // Until none is left: between runs another window's reconcile can give an unfilled page an ID behind the cursor.
+    while (await pending()) {
+      for (let after = ""; ; ) {
+        await this.sql.exec("BEGIN IMMEDIATE");
+        try {
+          // `+title_key`: walk the primary key from `after`, not the title_key index then a sort of every row left, per run.
+          const rows = await this.sql.all<{ id: string; title: string }>(
+            "SELECT id, title FROM pages WHERE id > ? AND +title_key = '' AND trim(title, ?) <> '' ORDER BY id LIMIT 500",
+            [after, TITLE_SPACES],
+          );
+          const writes = this.writes();
+          for (const { id, title } of rows) await writes.run("UPDATE pages SET title_key = ? WHERE id = ?", [titleKey(title), id]);
+          await writes.flush();
+          await this.sql.exec("COMMIT");
+          filled += rows.length;
+          if (rows.length < 500) break;
+          after = rows.at(-1)!.id;
+        } catch (error) {
+          await this.sql.exec("ROLLBACK").catch(() => undefined);
+          throw error;
+        }
       }
     }
     // As after a big reconcile (`inIndexTransaction`): empty the write-ahead log these runs filled. Best effort.

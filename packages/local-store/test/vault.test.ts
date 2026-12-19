@@ -1398,27 +1398,31 @@ describe("exact titles first", () => {
     }
   });
 
+  /** Turns the pages table back into the version-6 one, as 0.18 wrote it, keeping the rows the open indexed. */
+  async function toVersion6(index: string): Promise<void> {
+    const old = new NodeSqlDriver(index);
+    await old.exec(`
+      CREATE TABLE pages_v6 (
+        id TEXT PRIMARY KEY, claimed_id TEXT NOT NULL, path TEXT NOT NULL UNIQUE, path_key TEXT NOT NULL, title TEXT NOT NULL,
+        content_hash TEXT NOT NULL, size INTEGER NOT NULL, mtime_ms REAL NOT NULL, page_date TEXT, stable_id INTEGER NOT NULL,
+        frontmatter_error TEXT, indexed_at INTEGER NOT NULL
+      );
+      INSERT INTO pages_v6 SELECT id, claimed_id, path, path_key, title, content_hash, size, mtime_ms, page_date, stable_id, frontmatter_error, indexed_at FROM pages;
+      DROP TABLE pages;
+      ALTER TABLE pages_v6 RENAME TO pages;
+      CREATE INDEX pages_path_key ON pages(path_key);
+      CREATE INDEX pages_claimed_id ON pages(claimed_id);
+      UPDATE schema_meta SET value = '6' WHERE key = 'version';
+    `);
+    await old.close();
+  }
+
   it("upgrading a version-6 index keeps its rows and fills title_key", async () => {
     const { dir, vault } = await space({ "A.md": "a\n", "Folder/B b.md": "b\n", "Café.md": "c\n" });
     await vault.close();
     const index = join(dir, ".thoth", "index.sqlite");
     try {
-      // The version-6 pages table, as 0.18 wrote it, with the rows the open above indexed.
-      const old = new NodeSqlDriver(index);
-      await old.exec(`
-        CREATE TABLE pages_v6 (
-          id TEXT PRIMARY KEY, claimed_id TEXT NOT NULL, path TEXT NOT NULL UNIQUE, path_key TEXT NOT NULL, title TEXT NOT NULL,
-          content_hash TEXT NOT NULL, size INTEGER NOT NULL, mtime_ms REAL NOT NULL, page_date TEXT, stable_id INTEGER NOT NULL,
-          frontmatter_error TEXT, indexed_at INTEGER NOT NULL
-        );
-        INSERT INTO pages_v6 SELECT id, claimed_id, path, path_key, title, content_hash, size, mtime_ms, page_date, stable_id, frontmatter_error, indexed_at FROM pages;
-        DROP TABLE pages;
-        ALTER TABLE pages_v6 RENAME TO pages;
-        CREATE INDEX pages_path_key ON pages(path_key);
-        CREATE INDEX pages_claimed_id ON pages(claimed_id);
-        UPDATE schema_meta SET value = '6' WHERE key = 'version';
-      `);
-      await old.close();
+      await toVersion6(index);
       const fs = new NodeVaultFs(dir);
       let reads = 0;
       const counted = Object.create(fs) as typeof fs;
@@ -1443,4 +1447,33 @@ describe("exact titles first", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+  it("a page another window moves behind the fill's cursor still gets its title_key (501 pages)", async () => {
+    const files: Record<string, string> = {};
+    for (let n = 0; n < 501; n++) files[`P${n}.md`] = `${n}\n`;
+    const { dir, vault } = await space(files);
+    await vault.close();
+    const index = join(dir, ".thoth", "index.sqlite");
+    try {
+      await toVersion6(index);
+      const sql = new NodeSqlDriver(index);
+      const all = sql.all.bind(sql);
+      let runs = 0;
+      sql.all = (async (text: string, params?: unknown[]) => {
+        // After the first run of 500 commits: another window's reconcile gives the 501st page (by id) a stable id that sorts
+        // before the cursor, as `reassignPageId` does, keeping its empty title_key.
+        if (/\+title_key = ''/.test(text) && ++runs === 2) await sql.exec("UPDATE pages SET id = '!moved' WHERE id = (SELECT max(id) FROM pages)");
+        return all(text, params as never);
+      }) as typeof sql.all;
+      const opened = await Vault.open({ fs: new NodeVaultFs(dir), sql });
+      try {
+        expect(runs).toBe(3); // 500, then none past the cursor, then the moved page on the recheck
+        expect(await sql.get("SELECT COUNT(*) AS n FROM pages WHERE title_key = ''")).toEqual({ n: 0 });
+        expect(await sql.get("SELECT title_key FROM pages WHERE id = '!moved'")).toEqual({ title_key: expect.stringMatching(/^p\d+$/) });
+      } finally {
+        await opened.vault.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
