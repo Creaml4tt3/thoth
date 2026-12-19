@@ -19,6 +19,8 @@ export const SearchHitSchema = z.object({
   /** Plain-text excerpt around the match. Never contains content the caller may not read. */
   snippet: z.string().optional(),
   score: z.number().optional(),
+  /** The title is exactly the query (ignoring case and spacing); such hits come first. */
+  exact: z.boolean().optional(),
 });
 export type SearchHit = z.infer<typeof SearchHitSchema>;
 

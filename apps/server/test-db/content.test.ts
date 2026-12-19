@@ -47,6 +47,41 @@ describe("search", () => {
     expect((await search("new-version-marker")).json.items).toEqual([]);
   });
 
+  it("puts the page whose title is exactly the query first, also across pages", async () => {
+    await createPage(env, owner, ws, { title: "Page 1", markdown: "exact-marker" });
+    await createPage(env, owner, ws, { title: "Page 10", markdown: "exact-marker" }); // updated later
+    const res = await search("PAGE 1");
+    expect(res.json.items[0]).toMatchObject({ title: "Page 1", exact: true });
+    expect(res.json.items[1].exact).toBeUndefined();
+    expect((await search("page 1", { limit: 1 })).json.items[0].title).toBe("Page 1");
+  });
+
+  it("finds an exact title the substring filter misses: Unicode form, doubled spaces, tabs, NBSP, final sigma, dotted I", async () => {
+    const nfc = await createPage(env, owner, ws, { title: "Café  Notes", markdown: "nothing of that phrase" });
+    const nfd = await createPage(env, owner, ws, { title: "Cafe\u0301\tKeys", markdown: "nothing of that phrase" });
+    const spaces = await createPage(env, owner, ws, { title: "Tab\tand\u00a0Space", markdown: "x" });
+    const sigma = await createPage(env, owner, ws, { title: "ΟΣ", markdown: "x" });
+    const dotted = await createPage(env, owner, ws, { title: "İstanbul", markdown: "x" });
+    for (const [query, page] of [["cafe\u0301 notes", nfc], ["CAFÉ KEYS", nfd], ["tab and space", spaces], ["ος", sigma], ["i\u0307stanbul", dotted]] as const) {
+      const items = (await search(query)).json.items;
+      expect(items[0], query).toMatchObject({ pageId: page.id, exact: true });
+      expect(items.filter((h: { exact?: boolean }) => h.exact), query).toHaveLength(1);
+    }
+  });
+
+  it("pages past an exact title the substring filter misses, without repeats", async () => {
+    const exact = await createPage(env, owner, ws, { title: "Paging  Exact", markdown: "unrelated" });
+    const other = await createPage(env, owner, ws, { title: "other", markdown: "about paging exact here" });
+    const first = await search("paging exact", { limit: 1 });
+    expect(first.json.items).toMatchObject([{ pageId: exact.id, exact: true }]);
+    expect(first.json.nextCursor).not.toBeNull();
+    const second = await search("paging exact", { limit: 1, cursor: first.json.nextCursor });
+    expect(second.json.items.map((h: { pageId: string; exact?: boolean }) => [h.pageId, h.exact])).toEqual([[other.id, undefined]]);
+    expect(second.json.nextCursor).toBeNull();
+    // The exact title is held to the subtree like any hit.
+    expect((await search("paging exact", { withinPageId: other.id })).json.items.map((h: { pageId: string }) => h.pageId)).toEqual([other.id]);
+  });
+
   it("pages through results without repeats and limits to a subtree", async () => {
     const root = await createPage(env, owner, ws, { title: "tree-root", markdown: "paging-marker" });
     const kid = await createPage(env, owner, ws, { title: "kid", markdown: "paging-marker", parentId: root.id });

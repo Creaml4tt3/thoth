@@ -4,6 +4,8 @@ import type { SearchHit } from "@thoth/local-store";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
 import { CommandOptions, useCommandMode } from "@thoth/app-ui/keyboard/CommandOptions.tsx";
 import type { Command } from "@thoth/app-ui/keyboard/commands.ts";
+import { handleWordKey } from "@thoth/app-ui/keyboard/word-input.ts";
+import { currentPlatform } from "@thoth/app-ui/keyboard/shortcuts.ts";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
@@ -121,6 +123,7 @@ export function SearchPalette({ commands, onRun, onClose }: { commands: readonly
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (cmd.onKeyDown(event)) return;
+    if (handleWordKey(event as React.KeyboardEvent<HTMLInputElement>, event.currentTarget as HTMLInputElement, currentPlatform())) return;
     if (cmd.on) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();

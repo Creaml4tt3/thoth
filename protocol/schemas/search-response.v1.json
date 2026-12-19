@@ -27,6 +27,9 @@
           },
           "score": {
             "type": "number"
+          },
+          "exact": {
+            "type": "boolean"
           }
         },
         "required": [

@@ -9,7 +9,20 @@ import { parseJsonBody, principalOf, send } from "../http.ts";
 import { checkStorableText, limitFrom } from "../pages.ts";
 import { HIDDEN } from "../visibility.ts";
 
+// shortcut: copied from packages/local-store/src/title-key.ts; share it if a third copy appears
+const titleKey = (title: string) => title.normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ");
+
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** Every character JS `\s` matches (all in the BMP): what `titleKey` drops or joins, for SQL's `translate`. */
+const SPACES = Array.from({ length: 0x10000 }, (_, i) => String.fromCharCode(i)).filter((c) => /\s/.test(c)).join("");
+
+/**
+ * Can `c` in a title key only have come from `c` itself in the NFC title, ASCII letters folded by SQL's `translate`?
+ * True for ASCII but "i" (also from "İ") and for caseless characters but marks (U+0307, also from "İ"). Not a cased
+ * letter: PostgreSQL's `lower` is not JS's (final sigma, locales). Every other character is a `%` in the prefilter.
+ */
+const literal = (c: string) => (/^[\x21-\x7e]$/.test(c) ? c !== "i" : !/[\s\p{M}]/u.test(c) && c.toUpperCase() === c);
 
 interface HitRow {
   id: string;
@@ -17,6 +30,7 @@ interface HitRow {
   revision_id: string;
   snippet: string;
   title_hit: boolean;
+  exact?: boolean;
 }
 
 /**
@@ -41,7 +55,8 @@ export function registerSearchRoutes(app: FastifyInstance, deps: Deps): void {
     if (offset > 10_000) throw new ApiError("cursor_invalid", "cursor is out of range");
 
     const pattern = `%${escapeLike(query)}%`;
-    const { rows } = await db.query<HitRow>(
+    // $1 workspace, $2 the LIKE pattern, $3 the query, $4 the subtree root, $5 the account; then the query's own.
+    const select = (filter: string, tail = "") =>
       `WITH RECURSIVE subtree(id) AS (
          SELECT $4::uuid WHERE $4::uuid IS NOT NULL
          UNION
@@ -52,18 +67,43 @@ export function registerSearchRoutes(app: FastifyInstance, deps: Deps): void {
               (r.title ILIKE $2 ESCAPE '\\') AS title_hit
          FROM pages p JOIN page_revisions r ON r.id = p.current_revision_id
         WHERE p.workspace_id = $1 AND p.deleted_at IS NULL
-          AND (r.title ILIKE $2 ESCAPE '\\' OR r.markdown ILIKE $2 ESCAPE '\\')
           AND ($4::uuid IS NULL OR p.id IN (SELECT id FROM subtree))
-          AND p.id NOT IN ${HIDDEN("$1", "$7")}
-        ORDER BY (r.title ILIKE $2 ESCAPE '\\') DESC, p.updated_at DESC, p.id
-        OFFSET $5 LIMIT $6`,
-      [ws.id, pattern, query, withinPageId ?? null, offset, limit + 1, me.id],
+          AND p.id NOT IN ${HIDDEN("$1", "$5")}
+          AND ${filter}
+        ORDER BY (r.title ILIKE $2 ESCAPE '\\') DESC, p.updated_at DESC, p.id ${tail}`;
+    const shared = [ws.id, pattern, query, withinPageId ?? null, me.id];
+
+    // Exact titles come first and may not contain the query as typed ("Café  Notes" for "cafe\u0301 notes"). SQL finds
+    // every title that could have the query's key, then JS decides with the same `titleKey` the desktop index uses. A
+    // title can: its NFC form has the key's literal characters in order, and as many non-space characters as the key,
+    // or one fewer per "i\u0307" (lower case makes two of "İ", one of anything else).
+    const key = titleKey(query);
+    const most = [...key.replace(/ /g, "")].length;
+    const fewest = most - (key.match(/i\u0307/g)?.length ?? 0);
+    const exact = key === ""
+      ? []
+      : (
+          await db.query<HitRow>(
+            select(
+              `translate(normalize(r.title, NFC), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE $6 ESCAPE '\\'
+               AND char_length(translate(normalize(r.title, NFC), $7, '')) BETWEEN $8 AND $9`,
+            ),
+            [...shared, `%${[...key].map((c) => (literal(c) ? escapeLike(c) : "%")).join("")}%`, SPACES, fewest, most],
+          )
+        ).rows.filter((h) => titleKey(h.title) === key).map((h) => ({ ...h, exact: true }));
+
+    // Then every other hit, after the exact ones: the offset counts both.
+    const taken = exact.slice(offset, offset + limit + 1);
+    const { rows: others } = await db.query<HitRow>(
+      select(`(r.title ILIKE $2 ESCAPE '\\' OR r.markdown ILIKE $2 ESCAPE '\\') AND NOT (p.id = ANY($6::uuid[]))`, "OFFSET $7 LIMIT $8"),
+      [...shared, exact.map((h) => h.id), Math.max(offset - exact.length, 0), limit + 1 - taken.length],
     );
+    const rows = [...taken, ...others];
     const page = rows.slice(0, limit);
     return send(
       reply,
       jsonReply(200, {
-        items: page.map((h) => ({ pageId: h.id, title: h.title, revisionId: h.revision_id, snippet: h.snippet.replace(/\s+/g, " ").trim(), score: h.title_hit ? 1 : 0.5 })),
+        items: page.map((h) => ({ pageId: h.id, title: h.title, revisionId: h.revision_id, snippet: h.snippet.replace(/\s+/g, " ").trim(), score: h.title_hit ? 1 : 0.5, ...(h.exact ? { exact: true } : {}) })),
         nextCursor: rows.length > limit ? encodeCursor("s", scope, String(offset + limit)) : null,
       }),
     );

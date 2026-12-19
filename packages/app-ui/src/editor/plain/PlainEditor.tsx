@@ -6,6 +6,8 @@ import type { EditorContext } from "../context.ts";
 import type { PageEditorHandle } from "../PageEditor.tsx";
 import { livePreview, refreshLinks } from "./live-preview.ts";
 import { plainLinkSuggest } from "./link-suggest-plain.ts";
+import { currentPlatform } from "../../keyboard/shortcuts.ts";
+import { plainWordKeymap } from "./word-keys.ts";
 import { markdownHighlighting, markdownSupport } from "./syntax.ts";
 import { normalizeLineBreaks, toEditorText } from "./text.ts";
 
@@ -66,6 +68,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         }),
         keymap.of([
           ...historyKeymap,
+          ...plainWordKeymap(currentPlatform()),
           ...defaultKeymap,
           indentWithTab,
         ]),
