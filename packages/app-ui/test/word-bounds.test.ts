@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { wordBoundary, type WordDirection } from "../src/editor/word-bounds.js";
-import type { Platform } from "../src/keyboard/shortcuts.js";
+import { wordBoundary, type WordDirection } from "../src/editor/word-bounds.ts";
+import type { Platform } from "../src/keyboard/shortcuts.ts";
 
 const walk = (text: string, from: number, dir: WordDirection, platform: Platform): number[] => {
   const out: number[] = [];
@@ -49,7 +49,7 @@ describe("wordBoundary", () => {
     it("returns null", async () => {
       vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
       vi.resetModules();
-      const m = await import("../src/editor/word-bounds.js");
+      const m = await import("../src/editor/word-bounds.ts");
       expect(m.wordBoundary(s, 0, "forward", "mac")).toBeNull();
     });
   });

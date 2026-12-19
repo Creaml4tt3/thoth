@@ -1,4 +1,4 @@
-import type { Platform } from "../keyboard/shortcuts.js";
+import type { Platform } from "../keyboard/shortcuts.ts";
 
 export type WordDirection = "forward" | "backward";
 
