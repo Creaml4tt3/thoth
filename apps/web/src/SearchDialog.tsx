@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Workspace } from "@thoth/workspace-protocol";
+import { handleWordKey } from "@thoth/app-ui/keyboard/word-input.ts";
+import { currentPlatform } from "@thoth/app-ui/keyboard/shortcuts.ts";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
 import { CommandOptions, useCommandMode } from "@thoth/app-ui/keyboard/CommandOptions.tsx";
@@ -92,7 +94,7 @@ export function SearchDialog({ directory, workspaces, canSearch, commands, onRun
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (cmd.onKeyDown(e) || cmd.on) return;
+          if (cmd.onKeyDown(e) || handleWordKey(e, e.currentTarget, currentPlatform()) || cmd.on) return;
           if (!hits || hits.length === 0) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();

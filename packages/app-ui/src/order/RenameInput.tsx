@@ -1,3 +1,5 @@
+import { handleWordKey } from "../keyboard/word-input.ts";
+import { currentPlatform } from "../keyboard/shortcuts.ts";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 interface Props {
@@ -76,6 +78,7 @@ export function RenameInput({ value, label, maxLength, emptyMessage, onCommit, o
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     event.stopPropagation(); // typing a name is not tree navigation
+    if (handleWordKey(event, event.currentTarget, currentPlatform())) return;
     if (event.key === "Enter") {
       event.preventDefault();
       void finish(true, true);
