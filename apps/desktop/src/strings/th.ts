@@ -258,7 +258,7 @@ export const th: DesktopStrings = {
     folder: "โฟลเดอร์",
     folderHint: "เว้นว่างไว้เพื่อใช้ระดับบนสุดของ Private Space นี้",
     pattern: "ชื่อไฟล์",
-    patternHint: "YYYY ปี, YY ปีสองหลัก, MM หรือ M เดือน, MMM หรือ MMMM ชื่อเดือน, DD หรือ D วัน, ddd หรือ dddd ชื่อวัน, [ข้อความ] ใช้ตามที่เขียน, / สำหรับโฟลเดอร์ย่อย",
+    patternHint: "YYYY ปี, YY ปีสองหลัก, MM หรือ M เดือน, MMM หรือ MMMM ชื่อเดือน, DD หรือ D วัน, ddd หรือ dddd ชื่อวัน, [ข้อความ] ใช้ตามที่เขียน, / สำหรับโฟลเดอร์ย่อย ชื่อเดือนและวันเป็นภาษาอังกฤษ ปีเป็น ค.ศ.", // Thai-only note: users may expect Buddhist-era years (dates.ts writes English names, CE years).
     template: "แม่แบบ",
     templateHint: "หน้าที่ใช้เป็นแม่แบบ เช่น Templates/Daily.md ถ้าไม่ใช้แม่แบบให้เว้นว่างไว้ Thoth จะเติมค่า {{date}}, {{time}} และ {{title}} ในแม่แบบให้",
     preview: (path) => `หน้าของวันนี้: ${path}`,
