@@ -1380,6 +1380,24 @@ describe("exact titles first", () => {
     }
   });
 
+  it("a page whose title has no key (all spaces) makes no later open write", async () => {
+    const { dir, vault } = await space({ "A.md": "a\n", "   .md": "blank\n" });
+    await vault.close();
+    const sql = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    const locks: string[] = [];
+    const exec = sql.exec.bind(sql);
+    sql.exec = (text) => (/BEGIN IMMEDIATE/.test(text) && locks.push(text), exec(text));
+    try {
+      expect(await sql.all("SELECT title, title_key FROM pages ORDER BY path")).toEqual([{ title: "   ", title_key: "" }, { title: "A", title_key: "a" }]);
+      const opened = await Vault.open({ fs: new NodeVaultFs(dir), sql });
+      await opened.vault.close();
+      // The schema check and the reconcile: nothing for title_key.
+      expect(locks).toHaveLength(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("upgrading a version-6 index keeps its rows and fills title_key", async () => {
     const { dir, vault } = await space({ "A.md": "a\n", "Folder/B b.md": "b\n", "Café.md": "c\n" });
     await vault.close();

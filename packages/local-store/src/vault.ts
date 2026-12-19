@@ -35,7 +35,7 @@ import type { FileStat, ScanEntry, SqlDriver, SqlValue, VaultFs, Writer } from "
 import { scanByListing } from "./scan.ts";
 import { INDEX_DDL, INDEX_SCHEMA_VERSION } from "./schema.ts";
 import { likeAnywhere, markTerms, tokenize, trigramMatch, wordMatch } from "./search-query.ts";
-import { titleKey } from "./title-key.ts";
+import { TITLE_SPACES, titleKey } from "./title-key.ts";
 
 export const THOTH_DIR = ".thoth";
 const CONFIG_PATH = ".thoth/config.json";
@@ -396,26 +396,34 @@ export class Vault {
   }
 
   /**
-   * Fills the `title_key` a 6 → 7 upgrade left empty, 500 pages a run, in one transaction. After the first open that
-   * fills them, one read that finds nothing. By `id`, so a title whose key is empty (all spaces) cannot loop.
+   * Fills the `title_key` a 6 → 7 upgrade left empty, 500 pages a transaction: one that fails keeps the runs before it.
+   * Skips a title with no key (all spaces), whose empty `title_key` is right, so a later open finds nothing to write.
    */
   private async fillTitleKeys(): Promise<void> {
-    if (!(await this.sql.get("SELECT 1 AS found FROM pages WHERE title_key = '' LIMIT 1"))) return;
-    await this.sql.exec("BEGIN IMMEDIATE");
-    try {
-      const writes = this.writes();
-      for (let after = ""; ; ) {
-        const rows = await this.sql.all<{ id: string; title: string }>("SELECT id, title FROM pages WHERE title_key = '' AND id > ? ORDER BY id LIMIT 500", [after]);
-        if (rows.length === 0) break;
+    if (!(await this.sql.get("SELECT 1 AS found FROM pages WHERE title_key = '' AND trim(title, ?) <> '' LIMIT 1", [TITLE_SPACES]))) return;
+    let filled = 0;
+    for (let after = ""; ; ) {
+      await this.sql.exec("BEGIN IMMEDIATE");
+      try {
+        // `+title_key`: walk the primary key from `after`, not the title_key index then a sort of every row left, per run.
+        const rows = await this.sql.all<{ id: string; title: string }>(
+          "SELECT id, title FROM pages WHERE id > ? AND +title_key = '' AND trim(title, ?) <> '' ORDER BY id LIMIT 500",
+          [after, TITLE_SPACES],
+        );
+        const writes = this.writes();
         for (const { id, title } of rows) await writes.run("UPDATE pages SET title_key = ? WHERE id = ?", [titleKey(title), id]);
         await writes.flush();
+        await this.sql.exec("COMMIT");
+        filled += rows.length;
+        if (rows.length < 500) break;
         after = rows.at(-1)!.id;
+      } catch (error) {
+        await this.sql.exec("ROLLBACK").catch(() => undefined);
+        throw error;
       }
-      await this.sql.exec("COMMIT");
-    } catch (error) {
-      await this.sql.exec("ROLLBACK").catch(() => undefined);
-      throw error;
     }
+    // As after a big reconcile (`inIndexTransaction`): empty the write-ahead log these runs filled. Best effort.
+    if (filled >= READ_MANY) await this.checkpointNow().catch(() => undefined);
   }
 
   /**
