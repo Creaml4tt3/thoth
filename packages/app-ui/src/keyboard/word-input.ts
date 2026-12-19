@@ -1,18 +1,24 @@
 import type { Platform } from "./shortcuts.ts";
 import { wordBoundary, wordDeleteRange, type WordDirection } from "../editor/word-bounds.ts";
 
+/** The word move or delete a keydown asks for, or null: not the platform's word key, or an IME owns the key. */
+export function wordKey(event: KeyboardEvent, platform: Platform): { dir: WordDirection; deleting: boolean } | null {
+  const mod = platform === "mac" ? event.altKey && !event.ctrlKey : event.ctrlKey && !event.altKey;
+  // Safari can send a key the IME still owns with isComposing false and keyCode 229.
+  if (!mod || event.metaKey || event.isComposing || event.keyCode === 229) return null;
+  const dir: WordDirection | null = event.key === "ArrowLeft" || event.key === "Backspace" ? "backward" : event.key === "ArrowRight" || event.key === "Delete" ? "forward" : null;
+  return dir && { dir, deleting: event.key === "Backspace" || event.key === "Delete" };
+}
+
 /** For an <input>'s keydown: handles a word move or delete inside unspaced text and returns true, else false. */
 export function handleWordKey(event: KeyboardEvent | React.KeyboardEvent<HTMLInputElement>, input: HTMLInputElement, platform: Platform): boolean {
-  const mod = platform === "mac" ? event.altKey && !event.ctrlKey : event.ctrlKey && !event.altKey;
-  if (!mod || event.metaKey) return false;
-  if (("nativeEvent" in event ? event.nativeEvent : event).isComposing) return false;
-  const dir: WordDirection | null = event.key === "ArrowLeft" || event.key === "Backspace" ? "backward" : event.key === "ArrowRight" || event.key === "Delete" ? "forward" : null;
-  if (!dir) return false;
+  const key = wordKey("nativeEvent" in event ? event.nativeEvent : event, platform);
+  if (!key) return false;
+  const { dir, deleting } = key;
   const start = input.selectionStart ?? 0;
   const end = input.selectionEnd ?? start;
   const backwardSel = input.selectionDirection === "backward";
   const head = backwardSel ? start : end;
-  const deleting = event.key === "Backspace" || event.key === "Delete";
   if (deleting) {
     if (start !== end) return false;
     const range = wordDeleteRange(input.value, start, dir, platform);

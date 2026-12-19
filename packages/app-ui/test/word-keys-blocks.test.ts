@@ -20,8 +20,8 @@ function open(content: unknown, caret: number): Editor {
 const para = (...content: unknown[]) => ({ type: "doc", content: [{ type: "paragraph", content }] });
 const text = (t: string, marks?: unknown[]) => ({ type: "text", text: t, ...(marks ? { marks } : {}) });
 // Real key events carry the modifier flags, not a combined name.
-const send = (key: string, mods: { alt?: boolean; ctrl?: boolean; shift?: boolean } = {}) =>
-  editor.view.someProp("handleKeyDown", (f) => f(editor.view, new KeyboardEvent("keydown", { key, altKey: !!mods.alt, ctrlKey: !!mods.ctrl, shiftKey: !!mods.shift }))) === true;
+const send = (key: string, mods: { alt?: boolean; ctrl?: boolean; shift?: boolean } = {}, init: KeyboardEventInit = {}) =>
+  editor.view.someProp("handleKeyDown", (f) => f(editor.view, new KeyboardEvent("keydown", { key, altKey: !!mods.alt, ctrlKey: !!mods.ctrl, shiftKey: !!mods.shift, ...init }))) === true;
 const before = () => editor.state.doc.textBetween(1, editor.state.selection.head);
 
 describe("Blocks word moves in Thai (mac)", () => {
@@ -83,6 +83,17 @@ describe("Blocks word moves in Thai (mac)", () => {
     open(para(text("ฉันชอบกิน")), 1);
     Object.defineProperty(editor.view, "composing", { get: () => true });
     expect(send("ArrowRight", { alt: true })).toBe(false);
+  });
+
+  it("does nothing for a key the browser marks as composing, even when the view is not", () => {
+    for (const init of [{ isComposing: true }, { keyCode: 229 }] as KeyboardEventInit[]) {
+      open(para(text("ฉันชอบกิน")), 1);
+      expect(editor.view.composing).toBe(false);
+      expect(send("ArrowRight", { alt: true }, init), JSON.stringify(init)).toBe(false);
+      expect(send("Backspace", { alt: true }, init), JSON.stringify(init)).toBe(false);
+      expect(editor.state.selection.head).toBe(1);
+      editor.destroy();
+    }
   });
 
   it("never leaves half a grapheme when deleting from inside one (Review Focus 2)", () => {

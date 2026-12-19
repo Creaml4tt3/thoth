@@ -26,6 +26,14 @@ describe("handleWordKey", () => {
     expect(input.value).toBe("ฉันกิน");
     expect(on).toHaveBeenCalledTimes(1);
   });
+  it("does nothing for a composing key (Safari's keyCode 229)", () => {
+    const input = setup("ฉันชอบกิน", 0);
+    for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+      const e = new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true, cancelable: true, ...init });
+      expect(handleWordKey(e, input, "other"), JSON.stringify(init)).toBe(false);
+    }
+    expect(input.selectionStart).toBe(0);
+  });
   it("leaves English alone", () => {
     const input = setup("hello world", 0);
     const e = key("ArrowRight");

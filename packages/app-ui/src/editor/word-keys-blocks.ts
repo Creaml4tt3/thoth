@@ -4,9 +4,10 @@
  * text run (an atom, a hard break or the block's end), falls through to the browser's own move.
  */
 import { Extension } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Platform } from "../keyboard/shortcuts.ts";
+import { wordKey } from "../keyboard/word-input.ts";
 import { wordBoundary, wordDeleteRange, type WordDirection } from "./word-bounds.ts";
 
 /** The run of text around `head` and the caret's offset in it, or null outside plain text. */
@@ -64,17 +65,20 @@ const remove = (dir: WordDirection, platform: Platform) => (view: EditorView): b
 export function wordKeysExtension(platform: Platform) {
   return Extension.create({
     name: "thothWordKeys",
-    addKeyboardShortcuts() {
-      const mod = platform === "mac" ? "Alt" : "Ctrl";
-      const run = (f: (view: EditorView) => boolean) => () => f(this.editor.view);
-      return {
-        [`${mod}-ArrowLeft`]: run(move("backward", platform, false)),
-        [`${mod}-ArrowRight`]: run(move("forward", platform, false)),
-        [`Shift-${mod}-ArrowLeft`]: run(move("backward", platform, true)),
-        [`Shift-${mod}-ArrowRight`]: run(move("forward", platform, true)),
-        [`${mod}-Backspace`]: run(remove("backward", platform)),
-        [`${mod}-Delete`]: run(remove("forward", platform)),
-      };
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          props: {
+            // A plugin, not keyboard shortcuts, to see the event: an IME can own a key before `view.composing` turns on.
+            handleKeyDown(view, event) {
+              const key = view.composing ? null : wordKey(event, platform);
+              if (!key) return false;
+              if (key.deleting) return !event.shiftKey && remove(key.dir, platform)(view);
+              return move(key.dir, platform, event.shiftKey)(view);
+            },
+          },
+        }),
+      ];
     },
   });
 }
