@@ -5224,6 +5224,8 @@ components:
           type: string
         score:
           type: number
+        exact:
+          type: boolean
       required:
         - pageId
         - title
