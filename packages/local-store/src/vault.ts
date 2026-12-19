@@ -1228,26 +1228,29 @@ export class Vault {
     const key = titleKey(query);
     const exact = key === "" ? [] : await this.sql.all<{ id: string; path: string; title: string }>("SELECT id, path, title FROM pages WHERE title_key = ? ORDER BY path", [key]);
     const tokens = tokenize(query);
+    // More candidates than `limit`, so the whole-word title tier below ranks before the cutoff, not inside it.
+    // shortcut: a whole-word title ranked below `pool` by the index is missed; query titles first if that shows up.
+    const pool = Math.max(limit * 4, 50);
     const hits = new Map<string, SearchHit>();
     const word = wordMatch(tokens);
     if (word) {
       for (const row of await this.sql.all<{ page_id: string; snippet: string }>(
         "SELECT page_id, snippet(search_content, 2, '[', ']', '…', 12) AS snippet FROM search_content WHERE search_content MATCH ? ORDER BY bm25(search_content, 0, 5, 1) LIMIT ?",
-        [word, limit],
+        [word, pool],
       ))
         hits.set(row.page_id, { id: row.page_id, path: "", title: "", snippet: row.snippet });
     }
     const tri = trigramMatch(tokens);
-    if (tri && hits.size < limit) {
+    if (tri && hits.size < pool) {
       for (const row of await this.sql.all<{ page_id: string; snippet: string }>(
         "SELECT page_id, snippet(search_trigram, 2, '[', ']', '…', 12) AS snippet FROM search_trigram WHERE search_trigram MATCH ? ORDER BY bm25(search_trigram, 0, 5, 1) LIMIT ?",
-        [tri, limit],
+        [tri, pool],
       ))
         if (!hits.has(row.page_id)) hits.set(row.page_id, { id: row.page_id, path: "", title: "", snippet: row.snippet });
     }
     // A term under 3 characters has no index (and Thai has no spaces for the word index), so match substrings, as the server does.
     // Substring hits only fill the slots the word index left, so they never push out a page it found.
-    if (!tri && tokens.length > 0 && hits.size < limit) {
+    if (!tri && tokens.length > 0 && hits.size < pool) {
       const patterns = tokens.map(likeAnywhere);
       const every = (column: string) => patterns.map(() => `${column} LIKE ? ESCAPE '\\'`).join(" AND ");
       // Cost: a full scan of the search table, only for such queries; LIMIT bounds the rows, not the scan.
@@ -1256,7 +1259,7 @@ export class Vault {
            FROM search_content s JOIN pages p ON p.id = s.page_id
           WHERE ${every("s.body")}
           ORDER BY (${every("s.title")}) DESC, p.mtime_ms DESC LIMIT ?`,
-        [tokens[0]!, tokens[0]!, ...patterns, ...patterns, limit],
+        [tokens[0]!, tokens[0]!, ...patterns, ...patterns, pool],
       ))
         if (!hits.has(row.page_id)) {
           const snippet = `${row.start > 1 ? "…" : ""}${markTerms(row.part.replace(/\s+/g, " ").trim(), tokens)}${row.start + 90 <= row.len ? "…" : ""}`;
@@ -1264,11 +1267,14 @@ export class Vault {
         }
     }
     const pinned = exact.map((p): SearchHit => ({ ...p, snippet: hits.get(p.id)?.snippet ?? "", exact: true }));
+    // One read for the whole pool, not one per hit.
+    const pages = new Map(
+      (await this.sql.all<{ id: string; path: string; title: string }>("SELECT id, path, title FROM pages WHERE id IN (SELECT value FROM json_each(?))", [JSON.stringify([...hits.keys()])])).map((p) => [p.id, p]),
+    );
     const rest: SearchHit[] = [];
-    for (const hit of [...hits.values()].slice(0, limit)) {
-      if (pinned.some((p) => p.id === hit.id)) continue;
-      const page = await this.sql.get<{ path: string; title: string }>("SELECT path, title FROM pages WHERE id = ?", [hit.id]);
-      if (page) rest.push({ ...hit, path: page.path, title: page.title });
+    for (const hit of hits.values()) {
+      const page = pages.get(hit.id);
+      if (page && !pinned.some((p) => p.id === hit.id)) rest.push({ ...hit, path: page.path, title: page.title });
     }
     // Then the titles that have every word of the query as a whole word ("Page 1" for "page 1", not "Page 10").
     const words = tokenize(key);

@@ -1345,6 +1345,17 @@ describe("exact titles first", () => {
     }
   });
 
+  it("ranks a title with every query word as a whole word before the cutoff, whatever the limit", async () => {
+    const { dir, vault } = await space({ "Page 10.md": "page 1 page 1 page 1 page 1 page 1\n", "Notes on Page 1.md": "A short note.\n" });
+    try {
+      expect((await vault.search("page 1", 1)).map((h) => h.title)).toEqual(["Notes on Page 1"]);
+      expect((await vault.search("page 1", 2)).map((h) => h.title)).toEqual(["Notes on Page 1", "Page 10"]);
+    } finally {
+      await vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("pins every page with the exact title, in path order", async () => {
     const { dir, vault } = await space({ "b/Plan.md": "x\n", "a/Plan.md": "y\n", "Plan B.md": "plan plan plan plan\n" });
     try {
