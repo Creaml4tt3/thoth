@@ -1244,13 +1244,26 @@ fn prevents_exit(windows: usize) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Terminate {
     Now,
+    /// Answer later, and start Thoth's Quit: every window saves, then the reply goes.
     Later,
+    /// Answer later; a Quit already going (or a pending Dock Quit) replies when it ends. Nothing new starts.
+    Join,
 }
 
-/// `quitting`: a Thoth Quit or Restart is under way. `pending`: a Dock Quit is waiting already (a second ask joins it).
+/// `exiting`: Thoth's Quit or Restart started (`EXITING`). `quitting`: it still waits for windows to save
+/// (`Closing::quitting`). `pending`: a Dock Quit is waiting already. Thoth's own exits never send `terminate:` (tao
+/// exits with `stop:`), so the only Now with windows open is after Thoth's Quit is done: they saved and are going.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn should_terminate(windows: usize, quitting: bool, _pending: bool) -> Terminate {
-    if quitting || windows == 0 { Terminate::Now } else { Terminate::Later }
+fn should_terminate(windows: usize, exiting: bool, quitting: bool, pending: bool) -> Terminate {
+    if windows == 0 {
+        Terminate::Now
+    } else if pending || quitting {
+        Terminate::Join
+    } else if exiting {
+        Terminate::Now
+    } else {
+        Terminate::Later
+    }
 }
 
 /// How a pending Dock Quit's Quit settled.
@@ -2051,20 +2064,35 @@ mod tests {
         assert_eq!(Lang::parse("fr"), None);
     }
 
+    // should_terminate(windows, exiting, quitting, pending)
     #[test]
     fn terminate_now_when_no_window() {
-        assert_eq!(should_terminate(0, false, false), Terminate::Now);
+        assert_eq!(should_terminate(0, false, false, false), Terminate::Now);
+        assert_eq!(should_terminate(0, true, true, true), Terminate::Now);
     }
 
     #[test]
-    fn terminate_now_during_thoths_own_quit() {
-        assert_eq!(should_terminate(2, true, false), Terminate::Now);
+    fn a_dock_quit_during_thoths_own_quit_or_restart_waits_for_it() {
+        // Cmd+Q or Restart is still waiting for the windows to save: answer later, the running Quit replies.
+        assert_eq!(should_terminate(2, true, true, false), Terminate::Join);
+    }
+
+    #[test]
+    fn terminate_now_once_thoths_quit_is_done() {
+        // QuitDone: every window saved and is being destroyed.
+        assert_eq!(should_terminate(2, true, false, false), Terminate::Now);
     }
 
     #[test]
     fn terminate_later_with_windows() {
-        assert_eq!(should_terminate(2, false, false), Terminate::Later);
-        assert_eq!(should_terminate(2, false, true), Terminate::Later);
+        assert_eq!(should_terminate(2, false, false, false), Terminate::Later);
+    }
+
+    #[test]
+    fn a_second_ask_while_pending_joins_the_first() {
+        assert_eq!(should_terminate(2, false, false, true), Terminate::Join); // its Quit not started yet
+        assert_eq!(should_terminate(2, true, true, true), Terminate::Join);
+        assert_eq!(should_terminate(2, true, false, true), Terminate::Join); // its Quit done: ExitRequested replies
     }
 
     #[test]

@@ -69,8 +69,8 @@ pub fn install(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// `applicationShouldTerminate:`: at once when no window is open or Thoth's own exit is under way; otherwise later,
-/// after Thoth's Quit has asked every window to save (`reply` answers).
+/// `applicationShouldTerminate:`: at once when no window is open or Thoth's Quit is done; otherwise later, once every
+/// window has saved in Thoth's Quit (started here, or the one already going), when `reply` answers.
 #[cfg(target_os = "macos")]
 extern "C-unwind" fn should_terminate_hook(_this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> NSUInteger {
     let Some(app) = APP.get() else { return NSApplicationTerminateReply::TerminateNow.0 };
@@ -82,12 +82,18 @@ extern "C-unwind" fn should_terminate_hook(_this: &AnyObject, _cmd: Sel, _sender
     } else {
         INSTALL_ALLOWED.store(allowed, Ordering::SeqCst);
     }
-    // The Quit a pending Dock Quit started is that Dock Quit: a second ask joins it.
-    let quitting = !pending && (EXITING.load(Ordering::SeqCst) || locked(&CLOSING).quitting());
-    match should_terminate(app.webview_windows().len(), quitting, pending) {
+    let windows = app.webview_windows().len();
+    // Under the CLOSING lock, where a Quit stops: a QuitStopped decided after this sees the pending reply and sends NO.
+    let closing = locked(&CLOSING);
+    let decision = should_terminate(windows, EXITING.load(Ordering::SeqCst), closing.quitting(), pending);
+    if decision != Terminate::Now {
+        TERMINATE_PENDING.store(true, Ordering::SeqCst);
+    }
+    drop(closing);
+    match decision {
         Terminate::Now => NSApplicationTerminateReply::TerminateNow.0,
+        Terminate::Join => NSApplicationTerminateReply::TerminateLater.0,
         Terminate::Later => {
-            TERMINATE_PENDING.store(true, Ordering::SeqCst);
             let handle = app.clone();
             if app.run_on_main_thread(move || quit(&handle)).is_err() {
                 TERMINATE_PENDING.store(false, Ordering::SeqCst);
