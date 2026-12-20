@@ -35,6 +35,11 @@ pnpm check   # type checks, schema/OpenAPI drift checks, all tests
 pnpm e2e     # end-to-end tests, when you changed the app, importer or host
 ```
 
+If you work in several git worktrees, give them one Rust build folder: each one
+otherwise builds its own `target` of several GB. Set it in your shell profile,
+for example `export CARGO_TARGET_DIR="$HOME/.cache/thoth-target"`. Builds in two
+worktrees at once then wait for each other.
+
 Read the relevant ADR in [`docs/adr/`](docs/adr/) first. Changing a decision an
 ADR records needs a new or amended ADR in the same pull request.
 

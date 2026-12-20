@@ -18,7 +18,9 @@ import { StdioTransport, type StdioTransportOptions } from "@thoth/platform/stdi
 
 export const REPO = resolve(import.meta.dirname, "../..");
 const EXE = process.platform === "win32" ? ".exe" : "";
-const BUILT = join(REPO, "target", "debug", `thoth-host-stdio${EXE}`);
+/** Cargo's build folder: `CARGO_TARGET_DIR` when set (one folder shared by every worktree), else `target`. */
+const TARGET = resolve(REPO, process.env.CARGO_TARGET_DIR || "target");
+const BUILT = join(TARGET, "debug", `thoth-host-stdio${EXE}`);
 
 let built: Promise<string> | undefined;
 
@@ -90,7 +92,7 @@ let mcpBuilt: Promise<string> | undefined;
 export function buildMcpServer(): Promise<string> {
   mcpBuilt ??= (async () => {
     execFileSync("cargo", ["build", "-p", "thoth-mcp"], { cwd: REPO, stdio: ["ignore", "ignore", "inherit"] });
-    return stableCopy(join(REPO, "target", "debug", `thoth-mcp${EXE}`), `thoth-mcp${EXE}`);
+    return stableCopy(join(TARGET, "debug", `thoth-mcp${EXE}`), `thoth-mcp${EXE}`);
   })();
   return mcpBuilt;
 }

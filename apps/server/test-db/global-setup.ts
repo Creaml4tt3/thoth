@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { promisify } from "node:util";
 import pg from "pg";
 import type { TestProject } from "vitest/node";
+import { sweepStaleTestFolders } from "./sweep.ts";
 
 const run = promisify(execFile);
 
@@ -48,6 +49,7 @@ async function waitUntilReady(url: string): Promise<void> {
  * unavailable the run fails with a single message saying how to fix it. Tests are never skipped.
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
+  await sweepStaleTestFolders();
   // THOTH_TEST_DB=pglite: every test database is its own PGlite folder (helpers.ts), so no container is needed.
   if (process.env.THOTH_TEST_DB === "pglite") return async () => undefined;
   try {

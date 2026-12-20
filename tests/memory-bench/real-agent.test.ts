@@ -227,7 +227,7 @@ async function binary(build: Build): Promise<string> {
   }
   if (build === "branch") {
     await cargoBuild([], "this branch");
-    return join(REPO, "target/release/thoth-mcp");
+    return join(resolve(REPO, process.env.CARGO_TARGET_DIR || "target"), "release/thoth-mcp");
   }
   // main, from a worktree outside the repo; its own target folder keeps the dependencies built for the next run.
   const tree = join(await realpath(await mkdtemp(join(tmpdir(), "thoth-real-main-"))), "main");
