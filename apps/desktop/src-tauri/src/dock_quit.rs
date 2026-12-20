@@ -2,11 +2,9 @@
 //! `applicationShouldTerminate:`, so Thoth adds one at start: it answers "later", runs Thoth's own Quit, and replies to
 //! AppKit once every window has answered. Windows and Linux build only the pure checks below.
 
-use super::{INSTALL_ALLOWED, QuitOutcome, TERMINATE_PENDING, terminate_reply};
-use std::sync::atomic::Ordering;
 #[cfg(target_os = "macos")]
 use {
-    super::{CLOSING, EXITING, Terminate, installs_after, locked, quit, should_terminate},
+    super::{CLOSING, QuitOutcome, Terminate, installs_after, locked, quit, terminate_reply},
     objc2::rc::Retained,
     objc2::runtime::{AnyObject, Imp, NSObjectProtocol, Sel},
     objc2::{MainThreadMarker, msg_send, sel},
@@ -29,17 +27,6 @@ pub fn hook_allowed(class_name: &str, already_answers: bool) -> Result<(), Strin
         return Err("already answers applicationShouldTerminate:".to_owned());
     }
     Ok(())
-}
-
-/// Consumes the pending Dock Quit: what AppKit hears, at most once (None: nothing pending). A NO ends the quit, so a
-/// cancelled logout's "no install" does not outlive it.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn take_reply(outcome: QuitOutcome) -> Option<bool> {
-    let yes = terminate_reply(TERMINATE_PENDING.swap(false, Ordering::SeqCst), outcome);
-    if yes == Some(false) {
-        INSTALL_ALLOWED.store(true, Ordering::SeqCst);
-    }
-    yes
 }
 
 #[cfg(target_os = "macos")]
@@ -75,29 +62,17 @@ pub fn install(app: AppHandle) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 extern "C-unwind" fn should_terminate_hook(_this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> NSUInteger {
     let Some(app) = APP.get() else { return NSApplicationTerminateReply::TerminateNow.0 };
-    let pending = TERMINATE_PENDING.load(Ordering::SeqCst);
     let allowed = installs_after(quit_reason());
-    // A second ask while one is pending may only take the install away (a logout's deadline outranks a Dock Quit).
-    if pending {
-        INSTALL_ALLOWED.fetch_and(allowed, Ordering::SeqCst);
-    } else {
-        INSTALL_ALLOWED.store(allowed, Ordering::SeqCst);
-    }
     let windows = app.webview_windows().len();
-    // Under the CLOSING lock, where a Quit stops: a QuitStopped decided after this sees the pending reply and sends NO.
-    let closing = locked(&CLOSING);
-    let decision = should_terminate(windows, EXITING.load(Ordering::SeqCst), closing.quitting(), pending);
-    if decision != Terminate::Now {
-        TERMINATE_PENDING.store(true, Ordering::SeqCst);
-    }
-    drop(closing);
+    // Under the CLOSING lock, where a Quit ends and stops: a stop answers NO only to a Dock Quit that joined it.
+    let decision = locked(&CLOSING).terminate(windows, allowed);
     match decision {
         Terminate::Now => NSApplicationTerminateReply::TerminateNow.0,
         Terminate::Join => NSApplicationTerminateReply::TerminateLater.0,
         Terminate::Later => {
             let handle = app.clone();
             if app.run_on_main_thread(move || quit(&handle)).is_err() {
-                TERMINATE_PENDING.store(false, Ordering::SeqCst);
+                locked(&CLOSING).take_pending();
                 return NSApplicationTerminateReply::TerminateNow.0;
             }
             NSApplicationTerminateReply::TerminateLater.0
@@ -122,10 +97,10 @@ fn reason_of(event: &NSAppleEventDescriptor) -> Option<u32> {
     Some(reason.enumCodeValue())
 }
 
-/// Replies to AppKit once (main thread). Does nothing when no reply is pending; true when it replied.
+/// Replies to AppKit (main thread) when a Dock Quit was `pending` (`Closing::take_pending`, so once); true when it replied.
 #[cfg(target_os = "macos")]
-pub fn reply<R: Runtime>(app: &AppHandle<R>, outcome: QuitOutcome) -> bool {
-    let Some(yes) = take_reply(outcome) else { return false };
+pub fn reply<R: Runtime>(app: &AppHandle<R>, pending: bool, outcome: QuitOutcome) -> bool {
+    let Some(yes) = terminate_reply(pending, outcome) else { return false };
     let sent = app.run_on_main_thread(move || {
         if let Some(mtm) = MainThreadMarker::new() {
             NSApplication::sharedApplication(mtm).replyToApplicationShouldTerminate(yes);
@@ -181,18 +156,5 @@ mod tests {
         assert!(!installs_after(reason_of(&quit_event(Some((b"logo", false))))));
         assert!(!installs_after(reason_of(&quit_event(Some((b"logo", true))))));
         assert!(installs_after(reason_of(&quit_event(None))));
-    }
-
-    #[test]
-    fn a_pending_dock_quit_is_answered_once() {
-        TERMINATE_PENDING.store(true, Ordering::SeqCst);
-        assert_eq!(take_reply(QuitOutcome::Saved), Some(true));
-        assert_eq!(take_reply(QuitOutcome::Saved), None);
-        assert!(!TERMINATE_PENDING.load(Ordering::SeqCst));
-        // One test, as both halves share the statics: a cancelled logout lets a later Quit install again.
-        TERMINATE_PENDING.store(true, Ordering::SeqCst);
-        INSTALL_ALLOWED.store(false, Ordering::SeqCst);
-        assert_eq!(take_reply(QuitOutcome::Stopped), Some(false));
-        assert!(INSTALL_ALLOWED.load(Ordering::SeqCst));
     }
 }
