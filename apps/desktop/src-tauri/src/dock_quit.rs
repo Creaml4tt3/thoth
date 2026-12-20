@@ -108,11 +108,17 @@ extern "C-unwind" fn should_terminate_hook(_this: &AnyObject, _cmd: Sel, _sender
 /// The quit Apple event's `keyAEQuitReason` (logout, restart, shutdown), or None (a Dock Quit, another app's Quit).
 #[cfg(target_os = "macos")]
 fn quit_reason() -> Option<u32> {
-    let event = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent()?;
+    reason_of(&*NSAppleEventManager::sharedAppleEventManager().currentAppleEvent()?)
+}
+
+/// A quit event's `keyAEQuitReason`: an attribute, or else a parameter (the SDK names it a parameter; senders use both).
+#[cfg(target_os = "macos")]
+fn reason_of(event: &NSAppleEventDescriptor) -> Option<u32> {
+    let why = u32::from_be_bytes(*b"why?");
     // Sent directly: objc2-foundation's binding needs its `objc2-core-services` feature, which adds crates to the lock.
-    // SAFETY: `attributeDescriptorForKeyword:` takes an AEKeyword (u32) and returns a nullable NSAppleEventDescriptor.
-    let reason: Option<Retained<NSAppleEventDescriptor>> = unsafe { msg_send![&*event, attributeDescriptorForKeyword: u32::from_be_bytes(*b"why?")] };
-    let reason = reason?;
+    // SAFETY: both take an AEKeyword (u32) and return a nullable NSAppleEventDescriptor.
+    let attribute: Option<Retained<NSAppleEventDescriptor>> = unsafe { msg_send![event, attributeDescriptorForKeyword: why] };
+    let reason = attribute.or_else(|| unsafe { msg_send![event, paramDescriptorForKeyword: why] })?;
     Some(reason.enumCodeValue())
 }
 
@@ -140,6 +146,41 @@ mod tests {
         assert_eq!(hook_allowed("TaoAppDelegateParent", false), Ok(()));
         assert!(hook_allowed("TaoAppDelegate2", false).is_err_and(|e| e.contains("TaoAppDelegate2")));
         assert_eq!(hook_allowed("TaoAppDelegateParent", true), Err("already answers applicationShouldTerminate:".to_owned()));
+    }
+
+    /// A quit Apple event ('aevt' 'quit'), with `why?` = `reason` as an attribute (true) or a parameter (false).
+    #[cfg(target_os = "macos")]
+    fn quit_event(reason: Option<(&[u8; 4], bool)>) -> Retained<NSAppleEventDescriptor> {
+        let code = |c: &[u8; 4]| u32::from_be_bytes(*c);
+        let target: Option<&NSAppleEventDescriptor> = None;
+        // SAFETY: AEEventClass, AEEventID (u32), a nullable target, AEReturnID (i16, -1 = generate), AETransactionID (i32).
+        let event: Retained<NSAppleEventDescriptor> = unsafe {
+            msg_send![objc2::class!(NSAppleEventDescriptor), appleEventWithEventClass: code(b"aevt"), eventID: code(b"quit"), targetDescriptor: target, returnID: -1i16, transactionID: 0i32]
+        };
+        if let Some((why, as_attribute)) = reason {
+            let value = NSAppleEventDescriptor::descriptorWithEnumCode(code(why));
+            // SAFETY: both take an NSAppleEventDescriptor and an AEKeyword (u32), and return nothing.
+            unsafe {
+                if as_attribute {
+                    let _: () = msg_send![&*event, setAttributeDescriptor: &*value, forKeyword: code(b"why?")];
+                } else {
+                    let _: () = msg_send![&*event, setParamDescriptor: &*value, forKeyword: code(b"why?")];
+                }
+            }
+        }
+        event
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_logout_reason_is_read_as_an_attribute_or_a_parameter() {
+        let logout = Some(u32::from_be_bytes(*b"logo"));
+        assert_eq!(reason_of(&quit_event(Some((b"logo", false)))), logout, "as a parameter");
+        assert_eq!(reason_of(&quit_event(Some((b"logo", true)))), logout, "as an attribute");
+        assert_eq!(reason_of(&quit_event(None)), None, "a Dock Quit");
+        assert!(!installs_after(reason_of(&quit_event(Some((b"logo", false))))));
+        assert!(!installs_after(reason_of(&quit_event(Some((b"logo", true))))));
+        assert!(installs_after(reason_of(&quit_event(None))));
     }
 
     #[test]
