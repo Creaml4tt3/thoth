@@ -154,7 +154,7 @@ async function main(argv: string[]): Promise<number> {
         // SQL cannot parse Markdown: pages written before 009 have no kind until the backfill has run.
         if (result.applied.includes("009_page_kind.sql")) console.log("hint: existing pages have no page kind yet. Run `node src/cli.ts backfill-kind` once so that folders written earlier show as folders (ADR-0017).");
         if (result.applied.includes("018_page_tags.sql")) console.log("hint: existing pages have no tags yet. Run `node src/cli.ts backfill-tags` once so that workspace Timelines can filter them by tag (ADR-0051).");
-        if (result.applied.includes("025_page_title_key.sql")) console.log("hint: existing pages have no title key yet. Run `node src/cli.ts backfill-title-keys` once so that search finds their exact titles through an index (it finds them without, more slowly).");
+        if (result.applied.includes("025_page_title_key.sql")) console.log("hint: existing pages have no title key yet. Run `node src/cli.ts backfill-title-keys` once, and again after the last older server instance stops, so that search finds their exact titles through an index (it finds them without, more slowly).");
         return 0;
       }
       case "backfill-kind": {

@@ -114,12 +114,15 @@ Domains used below (change them when you buy your own domain):
    `{"pages":{"scanned":…,"updated":…}}`. Until then, older pages show in a
    workspace Timeline without tags; new and edited pages are correct at once.
 
-   Migration `025_page_title_key.sql` (0.19.0, exact titles first in search)
-   only adds one nullable column (`pages.title_key`) and its index. The same
-   rule applies: **apply it to Neon before you deploy the server build that
-   contains it**, since that build writes the column on every page save. Then,
-   once: `scripts/prod-db.sh migrate backfill-title-keys` (or
-   `node apps/server/src/cli.ts backfill-title-keys` with the direct URL). Until
+   Migrations `025_page_title_key.sql` and `026_page_title_key_index.sql`
+   (0.19.0, exact titles first in search) add one nullable column
+   (`pages.title_key`), a trigger that clears it when an older build renames a
+   page, and its index; page saves wait while the index builds (seconds). The
+   same rule applies: **apply them to Neon before you deploy the server build
+   that contains them**, since that build writes the column on every page save.
+   Then `scripts/prod-db.sh migrate backfill-title-keys` (or
+   `node apps/server/src/cli.ts backfill-title-keys` with the direct URL), and
+   run the backfill once more after the old deployment stops serving. Until
    then, search finds older pages' exact titles by reading them, more slowly.
 
    Migration `019_team_memory.sql` (ADR-0052, Team memory) adds one column with

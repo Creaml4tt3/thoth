@@ -98,6 +98,20 @@ describe("search", () => {
     await expect(backfillTitleKeys(env.db, { batchSize: 0 })).rejects.toThrow(/batch size/);
   });
 
+  it("a rename by an older server build, which leaves the key alone, clears it so search still finds the new title", async () => {
+    const p = await createPage(env, owner, ws, { title: "Before", markdown: "nothing" });
+    // What a build without title keys writes: the title (row and revision), never title_key.
+    await env.db.tx(async (t) => {
+      await t.query("INSERT INTO page_revisions (id, workspace_id, page_id, rev_no, parent_revision_id, created_at, title, markdown, size, content_hash) VALUES ('rev_old_build', $1, $2, 2, $3, now(), $4, 'nothing', 7, $5)", [ws, p.id, p.revisionId, "Renamed  Café", "0".repeat(64)]);
+      await t.query("UPDATE pages SET title = $2, current_revision_id = 'rev_old_build', revision_count = 2, updated_at = now() WHERE id = $1", [p.id, "Renamed  Café"]);
+    });
+    expect((await env.db.query("SELECT title_key FROM pages WHERE id = $1", [p.id])).rows).toEqual([{ title_key: null }]);
+    expect((await search("renamed café")).json.items[0]).toMatchObject({ pageId: p.id, exact: true });
+    expect((await search("before")).json.items.filter((h: { pageId: string; exact?: boolean }) => h.exact && h.pageId === p.id)).toEqual([]);
+    await backfillTitleKeys(env.db);
+    expect((await env.db.query("SELECT title_key FROM pages WHERE id = $1", [p.id])).rows).toEqual([{ title_key: "renamed café" }]);
+  });
+
   it("pages past an exact title the substring filter misses, without repeats", async () => {
     const exact = await createPage(env, owner, ws, { title: "Paging  Exact", markdown: "unrelated" });
     const other = await createPage(env, owner, ws, { title: "other", markdown: "about paging exact here" });
