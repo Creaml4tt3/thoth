@@ -1021,7 +1021,8 @@ enum Answer {
     /// (the windows that saved, and the ones still saving), the answering window's too. True when a Dock Quit joined
     /// this Quit: it is answered NO (taken where the Quit stops, so a later Dock Quit is not).
     QuitStopped(Vec<(String, u64)>, bool),
-    /// Every window asked by the Quit saved: these close (unless a window the Quit did not ask is open, `Closing::rejoin`).
+    /// Every window asked by the Quit saved: these close once the shell finds no window the Quit did not ask
+    /// (`Closing::end_quit`); otherwise it asks those (`Closing::rejoin`). Until then the Quit is still going.
     QuitDone(Vec<(String, u64)>),
 }
 
@@ -1039,8 +1040,7 @@ struct Closing {
     /// The user chose to lose an unsaved window, or asked to close one anyway during the current Quit.
     unsaved_close: bool,
     forced: BTreeSet<String>,
-    /// Every window saved for the Quit (`QuitDone`) and is being destroyed: the app is ending. A window that rejoins
-    /// makes it a Quit again.
+    /// The Quit ended (`end_quit`): every open window saved for it and is being destroyed; the app is ending.
     done: bool,
     /// macOS: a Dock Quit or logout waits for AppKit's one reply (`dock_quit`), given when the Quit ends or stops.
     terminate_pending: bool,
@@ -1191,11 +1191,12 @@ impl Closing {
         self.asked.get(label).copied()
     }
 
-    /// The Quit was done, but `extra` windows it never asked are open (one opened meanwhile): it goes on, with `ready`
-    /// saved, and asks those. The requests to send.
-    fn rejoin(&mut self, ready: Vec<(String, u64)>, extra: &[String]) -> Vec<(String, u64)> {
-        self.quit = Some(ready.into_iter().collect());
-        self.done = false;
+    /// The Quit was done, but `extra` windows it never asked are open (one opened meanwhile): it goes on, with what
+    /// was saved, and asks those. The requests to send (none when it stopped meanwhile).
+    fn rejoin(&mut self, extra: &[String]) -> Vec<(String, u64)> {
+        if self.quit.is_none() {
+            return Vec::new();
+        }
         let mut sent = Vec::new();
         for label in extra {
             if !self.asked.contains_key(label) {
@@ -1205,7 +1206,17 @@ impl Closing {
         sent
     }
 
-    fn finish_quit(&mut self) -> Option<Vec<(String, u64)>> {
+    /// Every window asked has saved: the windows of `QuitDone`. The Quit goes on until `end_quit` or `rejoin`.
+    fn finish_quit(&self) -> Option<Vec<(String, u64)>> {
+        if !self.asked.is_empty() {
+            return None;
+        }
+        self.quit.as_ref().map(|ready| ready.iter().map(|(label, n)| (label.clone(), *n)).collect())
+    }
+
+    /// The shell found no window the done Quit did not ask: it ends (`done`), and these windows close. None when it
+    /// stopped meanwhile, or a window must save again (its page reloaded).
+    fn end_quit(&mut self) -> Option<Vec<(String, u64)>> {
         if !self.asked.is_empty() {
             return None;
         }
@@ -1395,11 +1406,12 @@ fn settle<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, answer: Answer) {
         Answer::QuitDone(ready) => {
             let extra: Vec<String> = app.webview_windows().keys().filter(|l| !ready.iter().any(|(r, _)| r == *l)).cloned().collect();
             if extra.is_empty() {
-                for (label, _) in ready {
+                let ended = locked(&CLOSING).end_quit();
+                for (label, _) in ended.into_iter().flatten() {
                     destroy(app, &label);
                 }
             } else {
-                let sent = locked(&CLOSING).rejoin(ready, &extra);
+                let sent = locked(&CLOSING).rejoin(&extra);
                 for (label, request) in sent {
                     send_close_request(app, &label, request);
                 }
@@ -1472,9 +1484,11 @@ fn quit<R: tauri::Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// While a Quit is going, no new window opens (it would outlive the Quit): `window_open` and `file_promote` refuse.
+/// While a Quit is going, no new window opens (it would outlive the Quit): `window_open` and `file_promote` refuse. On
+/// macOS also once it ended, while its windows go (a new one would hold a Dock Quit's reply).
 fn refuse_while_quitting() -> Result<(), InvokeError> {
-    if locked(&CLOSING).quitting() {
+    let closing = locked(&CLOSING);
+    if opens_wait(closing.quitting(), closing.done) {
         return Err(InvokeError::from(HostError::not_allowed("Thoth is closing")));
     }
     Ok(())
@@ -2000,7 +2014,9 @@ mod tests {
         assert_eq!(closing.answer("space-b", asks["space-b"], true), Answer::Wait);
         assert_eq!(closing.answer("main", asks["main"], true), Answer::Wait);
         let done = pairs(&[("main", asks["main"]), ("space-b", asks["space-b"]), ("space-c", asks["space-c"])]);
-        assert_eq!(closing.answer("space-c", asks["space-c"], true), Answer::QuitDone(done));
+        assert_eq!(closing.answer("space-c", asks["space-c"], true), Answer::QuitDone(done.clone()));
+        assert!(closing.quitting(), "until the shell has looked for windows the Quit did not ask");
+        assert_eq!(closing.end_quit(), Some(done));
         assert!(!closing.quitting());
     }
 
@@ -2077,9 +2093,9 @@ mod tests {
     fn a_window_that_opened_during_a_quit_is_asked_before_the_quit_ends() {
         let mut closing = Closing::default();
         let asks = quit_of(&mut closing, &["main"]);
-        let Answer::QuitDone(ready) = closing.answer("main", asks["main"], true) else { panic!("the quit should be done") };
+        assert!(matches!(closing.answer("main", asks["main"], true), Answer::QuitDone(_)));
         // At the end, a window the quit did not ask is there (Open With, a tab torn off): it is asked first.
-        let late: BTreeMap<String, u64> = closing.rejoin(ready, &labels(&["space-new"])).into_iter().collect();
+        let late: BTreeMap<String, u64> = closing.rejoin(&labels(&["space-new"])).into_iter().collect();
         assert!(closing.quitting());
         assert_eq!(closing.terminate(2), Terminate::Join, "not done: space-new has not saved");
         assert_eq!(
@@ -2108,12 +2124,36 @@ mod tests {
         let asks = quit_of(&mut closing, &["main", "space-b"]);
         assert_eq!(closing.answer("main", asks["main"], true), Answer::Wait);
         assert!(matches!(closing.answer("space-b", asks["space-b"], true), Answer::QuitDone(_)));
+        assert!(closing.end_quit().is_some());
         // The windows are being destroyed: a Cmd+Q now is that Quit, so nothing is asked that could go unanswered.
         assert_eq!(closing.start_quit(&labels(&["main", "space-b"])), None);
         assert_eq!(closing.gone("main"), None);
         assert_eq!(closing.gone("space-b"), None);
         assert!(closing.saved_exit(), "every window saved: a waiting update may install");
         assert_eq!(closing.terminate(1), Terminate::Now, "a Dock Quit now: the windows saved");
+    }
+
+    #[test]
+    fn a_quits_last_answer_is_not_done_before_the_shell_has_looked_for_other_windows() {
+        let mut closing = Closing::default();
+        let asks = quit_of(&mut closing, &["main"]);
+        assert!(matches!(closing.answer("main", asks["main"], true), Answer::QuitDone(_)));
+        // `settle` has not yet looked for a window the Quit never asked: a Dock Quit joins it, and so does a Cmd+Q.
+        assert_eq!(closing.terminate(2), Terminate::Join);
+        assert_eq!(closing.start_quit(&labels(&["main", "space-new"])), None);
+        // space-new is open: the Quit goes on and asks it, still not done.
+        let late: BTreeMap<String, u64> = closing.rejoin(&labels(&["space-new"])).into_iter().collect();
+        assert_eq!(closing.terminate(2), Terminate::Join);
+        let done = pairs(&[("main", asks["main"]), ("space-new", late["space-new"])]);
+        assert_eq!(closing.answer("space-new", late["space-new"], true), Answer::QuitDone(done.clone()));
+        // No other window: the Quit ends and its windows go; a Cmd+Q is that Quit. The waiting Dock Quit is answered
+        // when the last one has gone (ExitRequested); a new one now is answered at once.
+        assert_eq!(closing.end_quit(), Some(done));
+        assert_eq!(closing.end_quit(), None, "ended once");
+        assert_eq!(closing.terminate(2), Terminate::Join, "still waiting for its reply");
+        assert!(closing.take_pending());
+        assert_eq!(closing.terminate(2), Terminate::Now);
+        assert_eq!(closing.start_quit(&labels(&["main", "space-new"])), None);
     }
 
     #[test]
