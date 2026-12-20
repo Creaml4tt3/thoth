@@ -60,6 +60,16 @@ describe("plainWordKeymap", () => {
     Object.defineProperty(view, "composing", { value: true });
     expect(run(view, "ArrowRight")).toBe(false);
   });
+  it("leaves a key the input method marks as its own (isComposing, or keyCode 229 from Safari)", () => {
+    for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const key of ["ArrowRight", "Backspace"]) {
+        const view = make("ฉันชอบกิน", 6);
+        const event = new KeyboardEvent("keydown", { key, altKey: true, bubbles: true, cancelable: true, ...init });
+        expect(runScopeHandlers(view, event, "editor"), `${key} ${JSON.stringify(init)}`).toBe(false);
+        expect([view.state.doc.toString(), view.state.selection.main.head]).toEqual(["ฉันชอบกิน", 6]);
+      }
+    }
+  });
   it("never leaves half a grapheme when deleting from inside one (Review Focus 2)", () => {
     const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
     for (const t of ["ก่อนนี้", "น้ำ"]) {

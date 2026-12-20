@@ -1,6 +1,7 @@
 import { EditorSelection, type SelectionRange } from "@codemirror/state";
 import type { Command, KeyBinding } from "@codemirror/view";
 import type { Platform } from "../../keyboard/shortcuts.ts";
+import { wordKey } from "../../keyboard/word-input.ts";
 import { wordBoundary, wordDeleteRange, type WordDirection } from "../word-bounds.ts";
 
 /** Where a word move from `range.head` lands, or null when the line there is not unspaced text. */
@@ -44,13 +45,20 @@ const remove = (dir: WordDirection, platform: Platform): Command => (view) => {
   return true;
 };
 
-/** Word moves and deletes for Thai and other unspaced text; any other text falls through to CodeMirror's own bindings. */
+/**
+ * Word moves and deletes for Thai and other unspaced text; any other text falls through to CodeMirror's own bindings.
+ * One `any` binding, ahead of `defaultKeymap`, because a command never sees the key event: a key the input method
+ * still owns (isComposing, or Safari's keyCode 229) must reach it untouched (`wordKey` declines those).
+ */
 export function plainWordKeymap(platform: Platform): KeyBinding[] {
-  const mod = platform === "mac" ? "Alt" : "Ctrl";
   return [
-    { key: `${mod}-ArrowLeft`, run: move("backward", platform, false), shift: move("backward", platform, true) },
-    { key: `${mod}-ArrowRight`, run: move("forward", platform, false), shift: move("forward", platform, true) },
-    { key: `${mod}-Backspace`, run: remove("backward", platform) },
-    { key: `${mod}-Delete`, run: remove("forward", platform) },
+    {
+      any: (view, event) => {
+        const key = wordKey(event, platform);
+        if (!key) return false;
+        if (key.deleting) return !event.shiftKey && remove(key.dir, platform)(view);
+        return move(key.dir, platform, event.shiftKey)(view);
+      },
+    },
   ];
 }
