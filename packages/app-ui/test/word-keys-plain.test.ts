@@ -57,8 +57,17 @@ describe("plainWordKeymap", () => {
   });
   it("does nothing while composing", () => {
     const view = make("ฉันชอบกิน", 0);
-    Object.defineProperty(view, "composing", { value: true });
+    Object.defineProperty(view, "compositionStarted", { value: true });
     expect(run(view, "ArrowRight")).toBe(false);
+  });
+  it("does nothing once an input method starts, before its first update", () => {
+    // CodeMirror ignores keys only after the first compositionupdate; this is the key in between.
+    for (const k of ["ArrowRight", "Backspace"]) {
+      const view = make("ฉันชอบกิน", 3);
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      expect(run(view, k), k).toBe(false);
+      expect([view.state.doc.toString(), view.state.selection.main.head], k).toEqual(["ฉันชอบกิน", 3]);
+    }
   });
   it("never leaves half a grapheme when deleting from inside one (Review Focus 2)", () => {
     const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
