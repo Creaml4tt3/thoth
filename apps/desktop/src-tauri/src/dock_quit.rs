@@ -1,15 +1,15 @@
-//! macOS: a Dock Quit, logout, restart or shutdown saves every window first (ADR-0019). tao 0.37's app delegate has no
-//! `applicationShouldTerminate:`, so Thoth adds one at start: it answers "later", runs Thoth's own Quit, and replies to
-//! AppKit once every window has answered. Windows and Linux build only the pure checks below.
+//! macOS: a Dock Quit, logout, restart or shutdown saves every window first, and never installs an update (ADR-0019).
+//! tao 0.37's app delegate has no `applicationShouldTerminate:`, so Thoth adds one at start: it answers "later", runs
+//! Thoth's own Quit, and replies to AppKit once every window has answered. Windows and Linux build only the pure checks
+//! below.
 
 #[cfg(target_os = "macos")]
 use {
-    super::{CLOSING, QuitOutcome, Terminate, installs_after, locked, quit, terminate_reply},
-    objc2::rc::Retained,
+    super::{CLOSING, QuitOutcome, Terminate, locked, quit, terminate_reply},
+    objc2::ffi::NSUInteger,
     objc2::runtime::{AnyObject, Imp, NSObjectProtocol, Sel},
-    objc2::{MainThreadMarker, msg_send, sel},
+    objc2::{MainThreadMarker, sel},
     objc2_app_kit::{NSApplication, NSApplicationTerminateReply},
-    objc2_foundation::{NSAppleEventDescriptor, NSAppleEventManager, NSUInteger},
     std::sync::OnceLock,
     tauri::{AppHandle, Manager, Runtime},
 };
@@ -62,10 +62,9 @@ pub fn install(app: AppHandle) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 extern "C-unwind" fn should_terminate_hook(_this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> NSUInteger {
     let Some(app) = APP.get() else { return NSApplicationTerminateReply::TerminateNow.0 };
-    let allowed = installs_after(quit_reason());
     let windows = app.webview_windows().len();
     // Under the CLOSING lock, where a Quit ends and stops: a stop answers NO only to a Dock Quit that joined it.
-    let decision = locked(&CLOSING).terminate(windows, allowed);
+    let decision = locked(&CLOSING).terminate(windows);
     match decision {
         Terminate::Now => NSApplicationTerminateReply::TerminateNow.0,
         Terminate::Join => NSApplicationTerminateReply::TerminateLater.0,
@@ -78,23 +77,6 @@ extern "C-unwind" fn should_terminate_hook(_this: &AnyObject, _cmd: Sel, _sender
             NSApplicationTerminateReply::TerminateLater.0
         }
     }
-}
-
-/// The quit Apple event's `keyAEQuitReason` (logout, restart, shutdown), or None (a Dock Quit, another app's Quit).
-#[cfg(target_os = "macos")]
-fn quit_reason() -> Option<u32> {
-    reason_of(&*NSAppleEventManager::sharedAppleEventManager().currentAppleEvent()?)
-}
-
-/// A quit event's `keyAEQuitReason`: an attribute, or else a parameter (the SDK names it a parameter; senders use both).
-#[cfg(target_os = "macos")]
-fn reason_of(event: &NSAppleEventDescriptor) -> Option<u32> {
-    let why = u32::from_be_bytes(*b"why?");
-    // Sent directly: objc2-foundation's binding needs its `objc2-core-services` feature, which adds crates to the lock.
-    // SAFETY: both take an AEKeyword (u32) and return a nullable NSAppleEventDescriptor.
-    let attribute: Option<Retained<NSAppleEventDescriptor>> = unsafe { msg_send![event, attributeDescriptorForKeyword: why] };
-    let reason = attribute.or_else(|| unsafe { msg_send![event, paramDescriptorForKeyword: why] })?;
-    Some(reason.enumCodeValue())
 }
 
 /// Replies to AppKit (main thread) when a Dock Quit was `pending` (`Closing::take_pending`, so once); true when it replied.
@@ -121,40 +103,5 @@ mod tests {
         assert_eq!(hook_allowed("TaoAppDelegateParent", false), Ok(()));
         assert!(hook_allowed("TaoAppDelegate2", false).is_err_and(|e| e.contains("TaoAppDelegate2")));
         assert_eq!(hook_allowed("TaoAppDelegateParent", true), Err("already answers applicationShouldTerminate:".to_owned()));
-    }
-
-    /// A quit Apple event ('aevt' 'quit'), with `why?` = `reason` as an attribute (true) or a parameter (false).
-    #[cfg(target_os = "macos")]
-    fn quit_event(reason: Option<(&[u8; 4], bool)>) -> Retained<NSAppleEventDescriptor> {
-        let code = |c: &[u8; 4]| u32::from_be_bytes(*c);
-        let target: Option<&NSAppleEventDescriptor> = None;
-        // SAFETY: AEEventClass, AEEventID (u32), a nullable target, AEReturnID (i16, -1 = generate), AETransactionID (i32).
-        let event: Retained<NSAppleEventDescriptor> = unsafe {
-            msg_send![objc2::class!(NSAppleEventDescriptor), appleEventWithEventClass: code(b"aevt"), eventID: code(b"quit"), targetDescriptor: target, returnID: -1i16, transactionID: 0i32]
-        };
-        if let Some((why, as_attribute)) = reason {
-            let value = NSAppleEventDescriptor::descriptorWithEnumCode(code(why));
-            // SAFETY: both take an NSAppleEventDescriptor and an AEKeyword (u32), and return nothing.
-            unsafe {
-                if as_attribute {
-                    let _: () = msg_send![&*event, setAttributeDescriptor: &*value, forKeyword: code(b"why?")];
-                } else {
-                    let _: () = msg_send![&*event, setParamDescriptor: &*value, forKeyword: code(b"why?")];
-                }
-            }
-        }
-        event
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_logout_reason_is_read_as_an_attribute_or_a_parameter() {
-        let logout = Some(u32::from_be_bytes(*b"logo"));
-        assert_eq!(reason_of(&quit_event(Some((b"logo", false)))), logout, "as a parameter");
-        assert_eq!(reason_of(&quit_event(Some((b"logo", true)))), logout, "as an attribute");
-        assert_eq!(reason_of(&quit_event(None)), None, "a Dock Quit");
-        assert!(!installs_after(reason_of(&quit_event(Some((b"logo", false))))));
-        assert!(!installs_after(reason_of(&quit_event(Some((b"logo", true))))));
-        assert!(installs_after(reason_of(&quit_event(None))));
     }
 }

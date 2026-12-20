@@ -1044,7 +1044,8 @@ struct Closing {
     done: bool,
     /// macOS: a Dock Quit or logout waits for AppKit's one reply (`dock_quit`), given when the Quit ends or stops.
     terminate_pending: bool,
-    /// False after a logout, restart or shutdown asked to end the app (`keyAEQuitReason`): no update installs then.
+    /// False once the system asked the app to end (a Dock Quit, logout, restart or shutdown): those save but never
+    /// install. Only Thoth's own Quit installs (ADR-0063).
     install: bool,
 }
 
@@ -1131,7 +1132,7 @@ impl Closing {
                 self.reloading.clear();
                 self.forced.clear();
                 let pending = self.take_pending();
-                // A NO ends the Dock Quit: a cancelled logout's "no install" does not outlive it.
+                // A NO ends the Dock Quit: its "no install" does not outlive it, so a later Cmd+Q installs.
                 self.install |= pending;
                 Answer::QuitStopped(given_up, pending)
             }
@@ -1213,12 +1214,12 @@ impl Closing {
         Some(ready.into_iter().collect())
     }
 
-    /// macOS asks whether the app may end (a Dock Quit; a logout, restart or shutdown with `allowed` false) with
-    /// `windows` open. Decided here, under the lock where a Quit ends and stops (`should_terminate`).
+    /// macOS asks whether the app may end (a Dock Quit, logout, restart or shutdown) with `windows` open. Decided here,
+    /// under the lock where a Quit ends and stops (`should_terminate`). Never an install: a logout that follows a pending
+    /// Dock Quit is not asked again by AppKit, so the quit event's reason cannot tell them apart.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    fn terminate(&mut self, windows: usize, allowed: bool) -> Terminate {
-        // A second ask while one is pending may only take the install away (a logout's deadline outranks a Dock Quit).
-        self.install = allowed && (self.install || !self.terminate_pending);
+    fn terminate(&mut self, windows: usize) -> Terminate {
+        self.install = false;
         let decision = should_terminate(windows, self.done, self.quitting(), self.terminate_pending);
         if decision != Terminate::Now {
             self.terminate_pending = true;
@@ -1331,12 +1332,6 @@ enum QuitOutcome {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn terminate_reply(pending: bool, outcome: QuitOutcome) -> Option<bool> {
     pending.then_some(outcome != QuitOutcome::Stopped)
-}
-
-/// A quit Apple event's `keyAEQuitReason` (a four-char code), or None for a Dock Quit: only a Dock Quit installs an update.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn installs_after(reason: Option<u32>) -> bool {
-    reason.is_none()
 }
 
 /// Sent to the windows that saved for a Quit that stopped (another window could not save): they unlock and go on.
@@ -1727,7 +1722,8 @@ pub fn run(files: Vec<PathBuf>) {
                     host.shutdown();
                 }
                 // "Restart now" (ADR-0034): the windows have written their edits and closed, the runs have ended. A
-                // logout, restart or shutdown that joined it neither installs nor reopens Thoth: the update stays waiting.
+                // Dock Quit, logout, restart or shutdown that joined it neither installs nor reopens Thoth: the update
+                // stays waiting.
                 if RESTARTING.load(Ordering::SeqCst)
                     && locked(&CLOSING).install_allowed()
                     && let Some(installer) = INSTALLER.get()
@@ -1736,9 +1732,9 @@ pub fn run(files: Vec<PathBuf>) {
                 }
                 // "Install updates when you quit" (ADR-0063, O3), only after an exit the windows saved for. Checked in
                 // tao 0.37: Cmd+Q is Thoth's own Quit item, so it saves and reaches ExitRequested and then Exit. macOS's
-                // Dock Quit and logging out save through `dock_quit`'s hook, but only a Dock Quit installs (a logout's
-                // deadline, `Closing::install_allowed`). Windows' shutdown (WM_ENDSESSION) reaches Exit without the windows saving
-                // and leaves SAVED_EXIT unset, so it leaves the verified download uninstalled.
+                // Dock Quit and logging out save through `dock_quit`'s hook but never install (`Closing::install_allowed`).
+                // Windows' shutdown (WM_ENDSESSION) reaches Exit without the windows saving and leaves SAVED_EXIT unset,
+                // so it leaves the verified download uninstalled.
                 if !RESTARTING.load(Ordering::SeqCst)
                     && SAVED_EXIT.load(Ordering::SeqCst)
                     && locked(&CLOSING).saved_exit()
@@ -2085,7 +2081,7 @@ mod tests {
         // At the end, a window the quit did not ask is there (Open With, a tab torn off): it is asked first.
         let late: BTreeMap<String, u64> = closing.rejoin(ready, &labels(&["space-new"])).into_iter().collect();
         assert!(closing.quitting());
-        assert_eq!(closing.terminate(2, true), Terminate::Join, "not done: space-new has not saved");
+        assert_eq!(closing.terminate(2), Terminate::Join, "not done: space-new has not saved");
         assert_eq!(
             closing.answer("space-new", late["space-new"], false),
             Answer::QuitStopped(pairs(&[("main", asks["main"]), ("space-new", late["space-new"])]), true),
@@ -2117,7 +2113,7 @@ mod tests {
         assert_eq!(closing.gone("main"), None);
         assert_eq!(closing.gone("space-b"), None);
         assert!(closing.saved_exit(), "every window saved: a waiting update may install");
-        assert_eq!(closing.terminate(1, true), Terminate::Now, "a Dock Quit now: the windows saved");
+        assert_eq!(closing.terminate(1), Terminate::Now, "a Dock Quit now: the windows saved");
     }
 
     #[test]
@@ -2127,30 +2123,35 @@ mod tests {
         assert_eq!(closing.answer("main", asks["main"], true), Answer::Wait);
         assert!(matches!(closing.answer("space-b", asks["space-b"], false), Answer::QuitStopped(_, false)));
         // Before the shell has acted on the stop (`settle`): the windows hold edits not saved, so never "now".
-        assert_eq!(closing.terminate(2, true), Terminate::Later);
+        assert_eq!(closing.terminate(2), Terminate::Later);
     }
 
     #[test]
     fn a_stop_answers_only_the_dock_quit_that_joined_it() {
         let mut closing = Closing::default();
         let asks = quit_of(&mut closing, &["main"]); // Cmd+Q
-        assert_eq!(closing.terminate(1, false), Terminate::Join); // a logout joins it
+        assert_eq!(closing.terminate(1), Terminate::Join); // a logout joins it
         assert!(!closing.install_allowed());
         assert!(matches!(closing.answer("main", asks["main"], false), Answer::QuitStopped(_, true)), "its NO cancels the logout");
-        assert!(closing.install_allowed(), "a cancelled logout's no-install ends with it");
+        assert!(closing.install_allowed(), "a cancelled system quit's no-install ends with it");
         // A Dock Quit after the stop is its own Quit: the stop took nothing of it, and it is answered once.
-        assert_eq!(closing.terminate(1, true), Terminate::Later);
+        assert_eq!(closing.terminate(1), Terminate::Later);
         assert!(closing.take_pending());
         assert!(!closing.take_pending());
     }
 
     #[test]
-    fn a_logout_joining_a_dock_quit_takes_the_install_away_for_good() {
+    fn a_system_quit_never_installs_but_a_stopped_one_lets_a_later_quit_install() {
         let mut closing = Closing::default();
-        assert_eq!(closing.terminate(2, true), Terminate::Later);
-        assert_eq!(closing.terminate(2, false), Terminate::Join);
-        assert_eq!(closing.terminate(2, true), Terminate::Join);
+        assert!(closing.install_allowed(), "Thoth's own Quit installs");
+        // A Dock Quit (an Apple quit event with no reason) saves, but does not install.
+        assert_eq!(closing.terminate(2), Terminate::Later);
         assert!(!closing.install_allowed());
+        let asks = quit_of(&mut closing, &["main"]); // the Quit it started
+        assert!(matches!(closing.answer("main", asks["main"], false), Answer::QuitStopped(_, true)));
+        assert!(closing.install_allowed(), "after its NO, a Cmd+Q installs again");
+        assert_eq!(closing.terminate(0), Terminate::Now);
+        assert!(!closing.install_allowed(), "with no window open the app ends at once, still without installing");
     }
 
     #[test]
@@ -2217,14 +2218,6 @@ mod tests {
         assert_eq!(terminate_reply(true, QuitOutcome::ClosedAnyway), Some(true));
         assert_eq!(terminate_reply(true, QuitOutcome::Stopped), Some(false)); // "Keep open", or a window couldn't save
         assert_eq!(terminate_reply(false, QuitOutcome::Saved), None);
-    }
-
-    #[test]
-    fn only_a_dock_quit_installs() {
-        assert!(installs_after(None));
-        for code in [*b"logo", *b"rlgo", *b"rrst", *b"rsdn", *b"rest", *b"shut"] {
-            assert!(!installs_after(Some(u32::from_be_bytes(code))));
-        }
     }
 
     #[test]
