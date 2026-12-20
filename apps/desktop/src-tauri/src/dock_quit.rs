@@ -45,7 +45,8 @@ fn take_reply(outcome: QuitOutcome) -> Option<bool> {
 #[cfg(target_os = "macos")]
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
-/// Checks tao's delegate and adds `applicationShouldTerminate:`. Err(reason) leaves everything as it was.
+/// Checks tao's delegate and adds `applicationShouldTerminate:`. On Err(reason) the caller logs it and quitting works as in
+/// 0.18.0 (a method added before a failed last check stays, unseen by AppKit).
 #[cfg(target_os = "macos")]
 pub fn install(app: AppHandle) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
@@ -147,5 +148,10 @@ mod tests {
         assert_eq!(take_reply(QuitOutcome::Saved), Some(true));
         assert_eq!(take_reply(QuitOutcome::Saved), None);
         assert!(!TERMINATE_PENDING.load(Ordering::SeqCst));
+        // One test, as both halves share the statics: a cancelled logout lets a later Quit install again.
+        TERMINATE_PENDING.store(true, Ordering::SeqCst);
+        INSTALL_ALLOWED.store(false, Ordering::SeqCst);
+        assert_eq!(take_reply(QuitOutcome::Stopped), Some(false));
+        assert!(INSTALL_ALLOWED.load(Ordering::SeqCst));
     }
 }

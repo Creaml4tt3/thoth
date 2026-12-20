@@ -282,8 +282,8 @@ page that did not answer within 4 s. Now:
 The limit above is lifted on macOS (0.19.0, `apps/desktop/src-tauri/src/dock_quit.rs`):
 
 - At start Thoth adds `applicationShouldTerminate:` to tao's app delegate (`TaoAppDelegateParent`) through objc2. If
-  the delegate is another class, already answers it, or AppKit does not see the method, Thoth adds nothing and logs
-  `dock-quit hook not installed`; quitting then works as before.
+  the delegate is another class, already answers it, or AppKit does not see the method, Thoth logs
+  `dock-quit hook not installed` and quitting works as before.
 - A Dock Quit, logout, restart or shutdown with windows open answers "later" and runs the same Quit as Cmd+Q. Thoth
   replies once: YES when every window saved (or the person chose "Close anyway"), NO when the Quit stopped (a save
   failed, or "Keep open"), which cancels the logout and leaves every window open. While AppKit waits, the app's own
@@ -291,7 +291,8 @@ The limit above is lifted on macOS (0.19.0, `apps/desktop/src-tauri/src/dock_qui
 - With no windows, or once Thoth's own Quit has saved every window, the answer is "now". During Thoth's own Quit or
   Restart, or a second ask while one waits, it answers "later" and joins the Quit already going.
 - A Dock Quit (an Apple quit event with no reason) installs a waiting update as Cmd+Q does. A logout, restart or
-  shutdown (`keyAEQuitReason` set) saves but does not install: an install could miss the system's deadline.
+  shutdown (`keyAEQuitReason` set) saves but does not install: an install could miss the system's deadline. The
+  "Install updates when you quit" switch still applies.
 - Windows and Linux are unchanged.
 - Limit: a Dock Quit landing in the instant between a stopped Quit and the shell clearing its exit flag can still end
   the app without saving. Autosave (1 s) bounds what is lost.

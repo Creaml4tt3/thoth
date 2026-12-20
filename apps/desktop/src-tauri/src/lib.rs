@@ -741,8 +741,9 @@ fn open_paths<R: tauri::Runtime>(app: &AppHandle<R>, paths: Vec<PathBuf>) {
     if paths.is_empty() || queue.push(paths.clone()) {
         return;
     }
-    // During a Quit a new window would outlive it: the files wait until the Quit stops.
-    if locked(&CLOSING).quitting() {
+    // During a Quit a new window would outlive it: the files wait until the Quit stops. EXITING also covers the moment
+    // after a Quit's last answer while its windows are being destroyed (a new one would hold a Dock Quit's reply).
+    if locked(&CLOSING).quitting() || EXITING.load(Ordering::SeqCst) {
         locked(&DEFERRED).extend(paths);
         return;
     }
@@ -2118,9 +2119,7 @@ mod tests {
         assert!(closing.start_quit(&labels(&["main"])).is_none()); // Cmd+Q joins it
         let Answer::QuitDone(done) = closing.answer("main", asks["main"], true) else { panic!("the one Quit settles") };
         assert_eq!(done, pairs(&[("main", asks["main"])]));
-        let mut pending = true;
-        assert_eq!(terminate_reply(std::mem::take(&mut pending), QuitOutcome::Saved), Some(true));
-        assert_eq!(terminate_reply(std::mem::take(&mut pending), QuitOutcome::Saved), None); // pending already consumed
+        // One reply to AppKit: dock_quit's `a_pending_dock_quit_is_answered_once`.
     }
 
     #[test]
