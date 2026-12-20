@@ -24,6 +24,8 @@
 //! Workspace servers: the host is the HTTP client. Refresh tokens and personal access tokens go to the OS
 //! keychain (`KeychainStore`), sign-in opens the system browser from the host (`SystemBrowser`), and the
 //! webview gets no http, opener or shell permission.
+mod dock_quit;
+
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -974,8 +976,8 @@ static CLOSING: Mutex<Closing> = Mutex::new(Closing::new());
 /// Set by "Restart now" (ADR-0034): when the app exits, it starts the new version (`PluginInstaller::finish`).
 static RESTARTING: AtomicBool = AtomicBool::new(false);
 /// Set when the app is asked to exit with no window left: every window wrote its edits and closed (Quit, or the last
-/// window's close button). Not set by an exit that skips the windows (macOS's Dock Quit, logging out, Windows shutting
-/// down), so those never install an update at quit.
+/// window's close button; on macOS also a Dock Quit or logout, through `dock_quit`). Not set by an exit that skips the
+/// windows (Windows shutting down, or macOS when the Dock Quit hook is not installed), so those never install at quit.
 static SAVED_EXIT: AtomicBool = AtomicBool::new(false);
 static INSTALLER: OnceLock<Arc<PluginInstaller>> = OnceLock::new();
 /// Releases still ending in the background: the app waits for them before it exits, so no agent run outlives it.
@@ -1238,8 +1240,7 @@ fn prevents_exit(windows: usize) -> bool {
 }
 
 /// AppKit's answer to "may the app end?" (Dock Quit, logout): at once, or after every window has saved.
-// used by dock_quit.rs (Task 2)
-#[allow(dead_code)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Terminate {
     Now,
@@ -1247,15 +1248,13 @@ enum Terminate {
 }
 
 /// `quitting`: a Thoth Quit or Restart is under way. `pending`: a Dock Quit is waiting already (a second ask joins it).
-// used by dock_quit.rs (Task 2)
-#[allow(dead_code)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn should_terminate(windows: usize, quitting: bool, _pending: bool) -> Terminate {
     if quitting || windows == 0 { Terminate::Now } else { Terminate::Later }
 }
 
 /// How a pending Dock Quit's Quit settled.
-// used by dock_quit.rs (Task 2)
-#[allow(dead_code)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum QuitOutcome {
     Saved,
@@ -1264,27 +1263,22 @@ enum QuitOutcome {
 }
 
 /// What AppKit hears when a pending Dock Quit settles: Some(true) = YES, Some(false) = NO, None = not pending.
-// used by dock_quit.rs (Task 2)
-#[allow(dead_code)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn terminate_reply(pending: bool, outcome: QuitOutcome) -> Option<bool> {
     pending.then_some(outcome != QuitOutcome::Stopped)
 }
 
 /// A quit Apple event's `keyAEQuitReason` (a four-char code), or None for a Dock Quit: only a Dock Quit installs an update.
-// used by dock_quit.rs (Task 2)
-#[allow(dead_code)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn installs_after(reason: Option<u32>) -> bool {
     reason.is_none()
 }
 
 /// A Dock Quit is waiting for the windows to save.
-// used by dock_quit.rs (Task 2)
-#[allow(dead_code)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 static TERMINATE_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// False after a logout, restart or shutdown reason: no update installs then.
-// used by dock_quit.rs (Task 2)
-#[allow(dead_code)]
 static INSTALL_ALLOWED: AtomicBool = AtomicBool::new(true);
 
 /// Sent to the windows that saved for a Quit that stopped (another window could not save): they unlock and go on.
@@ -1326,6 +1320,9 @@ fn settle<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, answer: Answer) {
         }
         Answer::QuitStopped(given_up) => {
             EXITING.store(false, Ordering::SeqCst);
+            // A Dock Quit, logout or shutdown waiting on this Quit is cancelled.
+            #[cfg(target_os = "macos")]
+            dock_quit::reply(app, QuitOutcome::Stopped);
             if RESTARTING.swap(false, Ordering::SeqCst)
                 && let Some(host) = HOST.get()
             {
@@ -1616,6 +1613,11 @@ pub fn run(files: Vec<PathBuf>) {
             if let tauri::RunEvent::Ready = event {
                 let waiting = OPENED.get_or_init(OpenQueue::default).ready();
                 open_paths(app, waiting);
+                // macOS: a Dock Quit, logout or shutdown saves the windows first. If tao changed, the app quits as in 0.18.0.
+                #[cfg(target_os = "macos")]
+                if let Err(reason) = dock_quit::install(app.clone()) {
+                    log::warn!("dock-quit hook not installed: {reason}");
+                }
             }
             // macOS: Open With, a Dock drop or a double-click on a Markdown file, at start or while running.
             #[cfg(target_os = "macos")]
@@ -1623,8 +1625,8 @@ pub fn run(files: Vec<PathBuf>) {
                 open_paths(app, urls.iter().filter(|u| u.scheme() == "file").filter_map(|u| u.to_file_path().ok()).collect());
             }
             // An exit asked for with windows open (the system's, a plugin's) goes through Quit: the windows save first.
-            // The end of a Quit (the last window gone) exits. macOS's Dock Quit and logging out end the app without
-            // this event (ADR-0019, amendment of 2026-12-03).
+            // The end of a Quit (the last window gone) exits. macOS's Dock Quit and logging out reach `dock_quit`'s hook
+            // instead, which runs the same Quit and is answered here (ADR-0019).
             if let tauri::RunEvent::ExitRequested { api, .. } = &event {
                 if prevents_exit(app.webview_windows().len()) {
                     api.prevent_exit();
@@ -1632,6 +1634,11 @@ pub fn run(files: Vec<PathBuf>) {
                 } else {
                     EXITING.store(true, Ordering::SeqCst);
                     SAVED_EXIT.store(locked(&CLOSING).saved_exit(), Ordering::SeqCst);
+                    // A Dock Quit waiting on this Quit: AppKit ends the app once it has its reply (then RunEvent::Exit).
+                    #[cfg(target_os = "macos")]
+                    if dock_quit::reply(app, if SAVED_EXIT.load(Ordering::SeqCst) { QuitOutcome::Saved } else { QuitOutcome::ClosedAnyway }) {
+                        api.prevent_exit();
+                    }
                 }
             }
             if let tauri::RunEvent::Exit = event {
@@ -1651,12 +1658,13 @@ pub fn run(files: Vec<PathBuf>) {
                 }
                 // "Install updates when you quit" (ADR-0063, O3), only after an exit the windows saved for. Checked in
                 // tao 0.37: Cmd+Q is Thoth's own Quit item, so it saves and reaches ExitRequested and then Exit. macOS's
-                // Dock Quit and logging out end the app through `applicationWillTerminate`, which reaches Exit but not
-                // ExitRequested, without the windows saving; Windows' shutdown (WM_ENDSESSION) does the same. Those leave
-                // SAVED_EXIT unset, so they leave the verified download uninstalled.
+                // Dock Quit and logging out save through `dock_quit`'s hook, but only a Dock Quit installs (a logout's
+                // deadline, INSTALL_ALLOWED). Windows' shutdown (WM_ENDSESSION) reaches Exit without the windows saving
+                // and leaves SAVED_EXIT unset, so it leaves the verified download uninstalled.
                 if !RESTARTING.load(Ordering::SeqCst)
                     && SAVED_EXIT.load(Ordering::SeqCst)
                     && locked(&CLOSING).saved_exit()
+                    && INSTALL_ALLOWED.load(Ordering::SeqCst)
                     && let (Some(host), Some(installer)) = (HOST.get(), INSTALLER.get())
                     && host.install_at_quit()
                 {
