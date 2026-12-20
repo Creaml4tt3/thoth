@@ -297,7 +297,14 @@ The limit above is lifted on macOS (0.19.0, `apps/desktop/src-tauri/src/dock_qui
   saved. A Cmd+Q while those windows close joins that Quit.
 - A window whose page reloads during a Quit is asked again, timed from the reload: a page that never finishes loading
   gets the "not answering" question, so it cannot hold a logout forever.
-- Windows and Linux are unchanged.
+- Windows and Linux: no hook; system quits are unchanged. The shared Quit state does change one thing there too:
+  `window_open` and `file_promote` refuse until a finished Quit has checked for windows it did not ask.
+- Limits (macOS), both needing a window to open or a second Quit in the same instant a Quit ends:
+  - A window whose opening passed the Quit check before the Quit's last look at the windows can be missed (as in
+    0.18.0, backlog); with a Dock Quit waiting, AppKit then waits until that window is closed, or a system quit right
+    then ends the app before it saves (autosave, 1 s, bounds what is lost).
+  - A stopped Quit takes AppKit's pending reply under the lock but sends NO later from the main thread; a new Quit
+    started in between can end the app first. The windows have saved; only AppKit's NO arrives late.
 
 ## Consequences
 

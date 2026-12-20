@@ -2263,11 +2263,13 @@ mod tests {
     #[test]
     fn a_cmd_q_during_a_pending_dock_quit_is_the_same_quit() {
         let mut closing = Closing::default();
-        let asks = quit_of(&mut closing, &["main"]); // the Dock Quit
+        assert_eq!(closing.terminate(1), Terminate::Later); // the Dock Quit: AppKit waits
+        let asks = quit_of(&mut closing, &["main"]); // the Quit it queued
         assert!(closing.start_quit(&labels(&["main"])).is_none()); // Cmd+Q joins it
         let Answer::QuitDone(done) = closing.answer("main", asks["main"], true) else { panic!("the one Quit settles") };
         assert_eq!(done, pairs(&[("main", asks["main"])]));
-        // One reply to AppKit: dock_quit's `a_pending_dock_quit_is_answered_once`.
+        assert!(closing.take_pending(), "the saved Quit answers the waiting Dock Quit");
+        assert!(!closing.take_pending(), "and only once");
     }
 
     #[test]
