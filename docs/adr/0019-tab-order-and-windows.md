@@ -290,10 +290,8 @@ The limit above is lifted on macOS (0.19.0, `apps/desktop/src-tauri/src/dock_qui
   exit after the last window closes is held until the reply.
 - With no windows, or once Thoth's own Quit has saved every window, the answer is "now". During Thoth's own Quit or
   Restart, or a second ask while one waits, it answers "later" and joins the Quit already going.
-- A Dock Quit (an Apple quit event with no reason) installs a waiting update as Cmd+Q does. A logout, restart or
-  shutdown (`keyAEQuitReason` set, read as an attribute of the quit event or else as a parameter) saves but does not
-  install: an install could miss the system's deadline. One that joins "Restart now" neither installs nor reopens
-  Thoth; the update stays waiting. The "Install updates when you quit" switch still applies.
+- A Dock Quit, logout, restart or shutdown saves but doesn't install; a waiting update installs on Thoth's own Quit,
+  as before. One that joins "Restart now" neither installs nor reopens Thoth.
 - Whether a Quit is going, done or stopped, and whether AppKit waits for a reply, change together under one lock: a
   stop answers NO only to a Dock Quit that joined that Quit, and "now" with windows open comes only after every window
   saved. A Cmd+Q while those windows close joins that Quit.

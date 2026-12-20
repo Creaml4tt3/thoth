@@ -26,6 +26,9 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 ## Owner said later
 
+- Install on quit from the Dock (S), ADR-0063 follow-up: a Dock Quit saves (0.19.0) but doesn't install; a logout
+  that follows a pending Dock Quit isn't re-asked by AppKit, so the quit reason can't be trusted (needs the quit Apple
+  event read before AppKit).
 - Live co-editing (CRDT, shared cursors), "project B" of ADR-0041 (L). Option A shipped in 0.5.0.
 - Notifications for @ mentions of people (M), ADR-0049 follow-up.
 - Native mobile app, or capture-only first (L). The web app on phones comes first (ADR-0045).
