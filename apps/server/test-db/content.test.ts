@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { backfillTitleKeys } from "../src/backfill.ts";
 import { startTestEnv, type TestEnv, type TestPrincipal } from "./helpers.ts";
 import { createPage, uploadAttachment, uuid } from "./support.ts";
 
@@ -67,6 +68,34 @@ describe("search", () => {
       expect(items[0], query).toMatchObject({ pageId: page.id, exact: true });
       expect(items.filter((h: { exact?: boolean }) => h.exact), query).toHaveLength(1);
     }
+  });
+
+  it("stores each page's title key on every write, and the exact lookup can use its index", async () => {
+    const p = await createPage(env, owner, ws, { title: "Key  Café", markdown: "k" });
+    const key = async () => (await env.db.query<{ title_key: string | null }>("SELECT title_key FROM pages WHERE id = $1", [p.id])).rows[0]!.title_key;
+    expect(await key()).toBe("key café");
+    await env.api(owner, "PUT", `/workspaces/${ws}/pages/${p.id}`, { headers: { "if-match": `"${p.revisionId}"` }, json: { title: "Renamed\tKEY", markdown: "k" } });
+    expect(await key()).toBe("renamed key");
+    const plan = await env.db.tx(async (t) => {
+      await t.query("SET LOCAL enable_seqscan = off");
+      return (await t.query("EXPLAIN SELECT id FROM pages p WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND (p.title_key = $2 OR p.title_key IS NULL)", [ws, "renamed key"])).rows;
+    });
+    expect(JSON.stringify(plan)).toContain("pages_title_key");
+  });
+
+  it("finds exact titles of pages written before title keys, and backfill-title-keys fills them in", async () => {
+    const old = await createPage(env, owner, ws, { title: "Legacy  Title", markdown: "nothing" });
+    const renamed = await createPage(env, owner, ws, { title: "Before", markdown: "nothing" });
+    await env.db.query("UPDATE pages SET title_key = NULL WHERE id = ANY($1::uuid[])", [[old.id, renamed.id]]);
+    expect((await search("LEGACY TITLE")).json.items[0]).toMatchObject({ pageId: old.id, exact: true });
+
+    const result = await backfillTitleKeys(env.db, { batchSize: 1 });
+    expect(result.pages).toEqual({ scanned: 2, updated: 2 });
+    const keys = Object.fromEntries((await env.db.query<{ id: string; title_key: string }>("SELECT id, title_key FROM pages WHERE id = ANY($1::uuid[])", [[old.id, renamed.id]])).rows.map((r) => [r.id, r.title_key]));
+    expect(keys).toEqual({ [old.id]: "legacy title", [renamed.id]: "before" });
+    expect(await backfillTitleKeys(env.db)).toEqual({ pages: { scanned: 0, updated: 0 } });
+    expect((await search("legacy title")).json.items[0]).toMatchObject({ pageId: old.id, exact: true });
+    await expect(backfillTitleKeys(env.db, { batchSize: 0 })).rejects.toThrow(/batch size/);
   });
 
   it("pages past an exact title the substring filter misses, without repeats", async () => {

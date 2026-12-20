@@ -45,6 +45,12 @@ export interface RevisionRow {
 export const REVISION_COLUMNS = "id, page_id, rev_no, parent_revision_id, created_at, author_id, title, size, content_hash, page_parent_id";
 export const REVISION_COLUMNS_WITH_BODY = `${REVISION_COLUMNS}, markdown`;
 
+/**
+ * A title as the exact-title match compares it, stored as `pages.title_key` (migration 025). The same rule as
+ * packages/local-store/src/title-key.ts, so the desktop and the server agree on which title is exact.
+ */
+export const titleKey = (title: string): string => title.normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ");
+
 export const sha256Hex = (data: string | Buffer): string => createHash("sha256").update(data).digest("hex");
 
 export function revisionSummary(rev: Omit<RevisionRow, "markdown">) {
@@ -188,9 +194,9 @@ export async function writeRevision(
   if (created) {
     // The pages -> page_revisions pointer is deferred, so the page row may precede its first revision.
     await tx.query(
-      `INSERT INTO pages (workspace_id, id, parent_id, title, position, kind, tags, page_date, current_revision_id, revision_count, created_at, created_by, updated_at, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11, $10, $11)`,
-      [workspaceId, pageId, pageParentId, input.title, position, kind, tags, date, revisionId, now, userId],
+      `INSERT INTO pages (workspace_id, id, parent_id, title, title_key, position, kind, tags, page_date, current_revision_id, revision_count, created_at, created_by, updated_at, updated_by)
+       VALUES ($1, $2, $3, $4, $12, $5, $6, $7, $8, $9, 1, $10, $11, $10, $11)`,
+      [workspaceId, pageId, pageParentId, input.title, position, kind, tags, date, revisionId, now, userId, titleKey(input.title)],
     );
   }
   await tx.query(
@@ -199,7 +205,7 @@ export async function writeRevision(
     [revisionId, workspaceId, pageId, revNo, previous?.id ?? null, now, userId, input.title, input.markdown, pageParentId, size, contentHash],
   );
   if (!created) {
-    await tx.query("UPDATE pages SET parent_id = $3, title = $4, position = $5, kind = $6, tags = $7, page_date = $8, current_revision_id = $9, revision_count = $10, updated_at = $11, updated_by = $12 WHERE workspace_id = $1 AND id = $2", [workspaceId, pageId, pageParentId, input.title, position, kind, tags, date, revisionId, revNo, now, userId]);
+    await tx.query("UPDATE pages SET parent_id = $3, title = $4, title_key = $13, position = $5, kind = $6, tags = $7, page_date = $8, current_revision_id = $9, revision_count = $10, updated_at = $11, updated_by = $12 WHERE workspace_id = $1 AND id = $2", [workspaceId, pageId, pageParentId, input.title, position, kind, tags, date, revisionId, revNo, now, userId, titleKey(input.title)]);
   }
   await appendChange(tx, workspaceId, { kind: created ? "page.created" : "page.updated", actorId: userId, pageId, revisionId, parentId: pageParentId, title: input.title, position, pageKind: kind }, now);
 

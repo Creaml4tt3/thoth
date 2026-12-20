@@ -6,11 +6,8 @@ import { decodeIntCursor, encodeCursor } from "../cursor.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError, jsonReply, zodFailure } from "../errors.ts";
 import { parseJsonBody, principalOf, send } from "../http.ts";
-import { checkStorableText, limitFrom } from "../pages.ts";
+import { checkStorableText, limitFrom, titleKey } from "../pages.ts";
 import { HIDDEN } from "../visibility.ts";
-
-// shortcut: copied from packages/local-store/src/title-key.ts; share it if a third copy appears
-const titleKey = (title: string) => title.normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ");
 
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
 
@@ -73,10 +70,11 @@ export function registerSearchRoutes(app: FastifyInstance, deps: Deps): void {
         ORDER BY (r.title ILIKE $2 ESCAPE '\\') DESC, p.updated_at DESC, p.id ${tail}`;
     const shared = [ws.id, pattern, query, withinPageId ?? null, me.id];
 
-    // Exact titles come first and may not contain the query as typed ("Café  Notes" for "cafe\u0301 notes"). SQL finds
-    // every title that could have the query's key, then JS decides with the same `titleKey` the desktop index uses. A
-    // title can: its NFC form has the key's literal characters in order, and as many non-space characters as the key,
-    // or one fewer per "i\u0307" (lower case makes two of "İ", one of anything else).
+    // Exact titles come first and may not contain the query as typed ("Café  Notes" for "cafe\u0301 notes"). Every write
+    // stores the title's key (migration 025), found through its index. A page written before that has no key yet (until
+    // `backfill-title-keys`): SQL finds every such title that could have the query's key, then JS decides with the same
+    // `titleKey`. A title can: its NFC form has the key's literal characters in order, and as many non-space characters
+    // as the key, or one fewer per "i\u0307" (lower case makes two of "İ", one of anything else).
     const key = titleKey(query);
     const most = [...key.replace(/ /g, "")].length;
     const fewest = most - (key.match(/i\u0307/g)?.length ?? 0);
@@ -85,10 +83,11 @@ export function registerSearchRoutes(app: FastifyInstance, deps: Deps): void {
       : (
           await db.query<HitRow>(
             select(
-              `translate(normalize(r.title, NFC), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE $6 ESCAPE '\\'
-               AND char_length(translate(normalize(r.title, NFC), $7, '')) BETWEEN $8 AND $9`,
+              `(p.title_key = $10 OR (p.title_key IS NULL
+                 AND translate(normalize(r.title, NFC), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE $6 ESCAPE '\\'
+                 AND char_length(translate(normalize(r.title, NFC), $7, '')) BETWEEN $8 AND $9))`,
             ),
-            [...shared, `%${[...key].map((c) => (literal(c) ? escapeLike(c) : "%")).join("")}%`, SPACES, fewest, most],
+            [...shared, `%${[...key].map((c) => (literal(c) ? escapeLike(c) : "%")).join("")}%`, SPACES, fewest, most, key],
           )
         ).rows.filter((h) => titleKey(h.title) === key).map((h) => ({ ...h, exact: true }));
 

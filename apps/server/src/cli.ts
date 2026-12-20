@@ -4,6 +4,7 @@
  *   node src/cli.ts migrate
  *   node src/cli.ts backfill-kind [--batch <n>]
  *   node src/cli.ts backfill-tags [--batch <n>]
+ *   node src/cli.ts backfill-title-keys [--batch <n>]
  *   node src/cli.ts create-user --name "Ada" [--email ada@example.org] [--username ada --out <file>]
  *   node src/cli.ts reset-password (--user <id> | --username <name>) --out <file>
  *   node src/cli.ts list-admins
@@ -23,7 +24,7 @@
  * never printed, logged, or accepted on the command line.
  */
 import { parseArgs } from "node:util";
-import { BACKFILL_BATCH_DEFAULT, BACKFILL_BATCH_MAX, backfillPageKind, backfillPageTags } from "./backfill.ts";
+import { BACKFILL_BATCH_DEFAULT, BACKFILL_BATCH_MAX, backfillPageKind, backfillPageTags, backfillTitleKeys } from "./backfill.ts";
 import { AdminError, addMember, createToken, createUser, createWorkspace, makeAdmin, removeAdmin, revokeToken, writeSecretFile } from "./admin.ts";
 import { createPasswordAccount, listAdmins, resetPassword } from "./password-accounts.ts";
 import { ConfigError, loadConfig } from "./config.ts";
@@ -49,6 +50,9 @@ Commands:
                                                             while the server is serving; prints the counts as JSON
   backfill-tags [--batch <n>]                               fill in the tags and frontmatter date (ADR-0051) of pages written
                                                             before migration 018, for workspace Timelines; same rules as
+                                                            backfill-kind
+  backfill-title-keys [--batch <n>]                         fill in the title key of pages written before migration 025, so
+                                                            search finds exact titles through an index; same rules as
                                                             backfill-kind
   create-user --name <name> [--email <email>]               prints the user ID
   create-user --name <name> --username <name> --out <file>  a password account (ADR-0067): writes its temporary password
@@ -150,6 +154,7 @@ async function main(argv: string[]): Promise<number> {
         // SQL cannot parse Markdown: pages written before 009 have no kind until the backfill has run.
         if (result.applied.includes("009_page_kind.sql")) console.log("hint: existing pages have no page kind yet. Run `node src/cli.ts backfill-kind` once so that folders written earlier show as folders (ADR-0017).");
         if (result.applied.includes("018_page_tags.sql")) console.log("hint: existing pages have no tags yet. Run `node src/cli.ts backfill-tags` once so that workspace Timelines can filter them by tag (ADR-0051).");
+        if (result.applied.includes("025_page_title_key.sql")) console.log("hint: existing pages have no title key yet. Run `node src/cli.ts backfill-title-keys` once so that search finds their exact titles through an index (it finds them without, more slowly).");
         return 0;
       }
       case "backfill-kind": {
@@ -163,6 +168,13 @@ async function main(argv: string[]): Promise<number> {
         const raw = values.batch;
         if (raw !== undefined && (!/^[1-9]\d{0,3}$/.test(raw) || Number(raw) > BACKFILL_BATCH_MAX)) fail(`--batch must be an integer from 1 to ${BACKFILL_BATCH_MAX} (default ${BACKFILL_BATCH_DEFAULT})`);
         const result = await backfillPageTags(db, raw === undefined ? {} : { batchSize: Number(raw) });
+        console.log(JSON.stringify(result));
+        return 0;
+      }
+      case "backfill-title-keys": {
+        const raw = values.batch;
+        if (raw !== undefined && (!/^[1-9]\d{0,3}$/.test(raw) || Number(raw) > BACKFILL_BATCH_MAX)) fail(`--batch must be an integer from 1 to ${BACKFILL_BATCH_MAX} (default ${BACKFILL_BATCH_DEFAULT})`);
+        const result = await backfillTitleKeys(db, raw === undefined ? {} : { batchSize: Number(raw) });
         console.log(JSON.stringify(result));
         return 0;
       }
