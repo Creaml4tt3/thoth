@@ -1237,6 +1237,56 @@ fn prevents_exit(windows: usize) -> bool {
     windows > 0
 }
 
+/// AppKit's answer to "may the app end?" (Dock Quit, logout): at once, or after every window has saved.
+// used by dock_quit.rs (Task 2)
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Terminate {
+    Now,
+    Later,
+}
+
+/// `quitting`: a Thoth Quit or Restart is under way. `pending`: a Dock Quit is waiting already (a second ask joins it).
+// used by dock_quit.rs (Task 2)
+#[allow(dead_code)]
+fn should_terminate(windows: usize, quitting: bool, _pending: bool) -> Terminate {
+    if quitting || windows == 0 { Terminate::Now } else { Terminate::Later }
+}
+
+/// How a pending Dock Quit's Quit settled.
+// used by dock_quit.rs (Task 2)
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuitOutcome {
+    Saved,
+    ClosedAnyway,
+    Stopped,
+}
+
+/// What AppKit hears when a pending Dock Quit settles: Some(true) = YES, Some(false) = NO, None = not pending.
+// used by dock_quit.rs (Task 2)
+#[allow(dead_code)]
+fn terminate_reply(pending: bool, outcome: QuitOutcome) -> Option<bool> {
+    pending.then_some(outcome != QuitOutcome::Stopped)
+}
+
+/// A quit Apple event's `keyAEQuitReason` (a four-char code), or None for a Dock Quit: only a Dock Quit installs an update.
+// used by dock_quit.rs (Task 2)
+#[allow(dead_code)]
+fn installs_after(reason: Option<u32>) -> bool {
+    reason.is_none()
+}
+
+/// A Dock Quit is waiting for the windows to save.
+// used by dock_quit.rs (Task 2)
+#[allow(dead_code)]
+static TERMINATE_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// False after a logout, restart or shutdown reason: no update installs then.
+// used by dock_quit.rs (Task 2)
+#[allow(dead_code)]
+static INSTALL_ALLOWED: AtomicBool = AtomicBool::new(true);
+
 /// Sent to the windows that saved for a Quit that stopped (another window could not save): they unlock and go on.
 pub const CLOSE_CANCELLED_EVENT: &str = "thoth:close-cancelled";
 
@@ -1991,6 +2041,50 @@ mod tests {
         assert_eq!(not_answering(Lang::Th, "Plan").keep, "เปิดไว้ต่อ");
         assert_eq!(Lang::parse("th"), Some(Lang::Th));
         assert_eq!(Lang::parse("fr"), None);
+    }
+
+    #[test]
+    fn terminate_now_when_no_window() {
+        assert_eq!(should_terminate(0, false, false), Terminate::Now);
+    }
+
+    #[test]
+    fn terminate_now_during_thoths_own_quit() {
+        assert_eq!(should_terminate(2, true, false), Terminate::Now);
+    }
+
+    #[test]
+    fn terminate_later_with_windows() {
+        assert_eq!(should_terminate(2, false, false), Terminate::Later);
+        assert_eq!(should_terminate(2, false, true), Terminate::Later);
+    }
+
+    #[test]
+    fn reply_yes_only_when_saved_or_closed_anyway() {
+        assert_eq!(terminate_reply(true, QuitOutcome::Saved), Some(true));
+        assert_eq!(terminate_reply(true, QuitOutcome::ClosedAnyway), Some(true));
+        assert_eq!(terminate_reply(true, QuitOutcome::Stopped), Some(false)); // "Keep open", or a window couldn't save
+        assert_eq!(terminate_reply(false, QuitOutcome::Saved), None);
+    }
+
+    #[test]
+    fn only_a_dock_quit_installs() {
+        assert!(installs_after(None));
+        for code in [*b"logo", *b"rlgo", *b"rrst", *b"rsdn", *b"rest", *b"shut"] {
+            assert!(!installs_after(Some(u32::from_be_bytes(code))));
+        }
+    }
+
+    #[test]
+    fn a_cmd_q_during_a_pending_dock_quit_is_the_same_quit() {
+        let mut closing = Closing::default();
+        let asks = quit_of(&mut closing, &["main"]); // the Dock Quit
+        assert!(closing.start_quit(&labels(&["main"])).is_none()); // Cmd+Q joins it
+        let Answer::QuitDone(done) = closing.answer("main", asks["main"], true) else { panic!("the one Quit settles") };
+        assert_eq!(done, pairs(&[("main", asks["main"])]));
+        let mut pending = true;
+        assert_eq!(terminate_reply(std::mem::take(&mut pending), QuitOutcome::Saved), Some(true));
+        assert_eq!(terminate_reply(std::mem::take(&mut pending), QuitOutcome::Saved), None); // pending already consumed
     }
 
     #[test]
