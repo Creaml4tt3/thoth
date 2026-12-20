@@ -43,7 +43,7 @@ website's private repository (`Creaml4tt3/thoth-site`) holds the post, its pictu
 request that adds a file under `apps/server/migrations/` therefore needs, in this order:
 
 1. Apply the migration to Neon with the direct URL: `scripts/prod-db.sh migrate` (or `node apps/server/src/cli.ts
-   migrate`, `docs/deploy/trial.md`), and any backfill the migration's notes name (`backfill-kind`, `backfill-tags`).
+   migrate`, `docs/deploy/trial.md`), and any backfill the migration's notes name (`backfill-kind`, `backfill-tags`, `backfill-title-keys`).
    Migrations are additive, so the server already running keeps working.
 2. Only then merge the pull request (or push to `main`).
 3. Check the demo server: `curl -s https://api.thothnotes.com/api/v1/capabilities` reports the new version, and saving a page in the

@@ -35,6 +35,7 @@ import type { FileStat, ScanEntry, SqlDriver, SqlValue, VaultFs, Writer } from "
 import { scanByListing } from "./scan.ts";
 import { INDEX_DDL, INDEX_SCHEMA_VERSION } from "./schema.ts";
 import { likeAnywhere, markTerms, tokenize, trigramMatch, wordMatch } from "./search-query.ts";
+import { TITLE_SPACES, titleKey } from "./title-key.ts";
 
 export const THOTH_DIR = ".thoth";
 const CONFIG_PATH = ".thoth/config.json";
@@ -172,6 +173,8 @@ export interface SearchHit {
   meaningOnly?: true;
   /** A meaning-only hit less close than the model's `sure`: listed after the others. */
   weak?: true;
+  /** The page's title is the query (`titleKey`): such pages come first, in path order. */
+  exact?: true;
 }
 
 /**
@@ -329,6 +332,7 @@ export class Vault {
       report.removed.push(...after.removed);
       report.warnings = after.warnings;
     }
+    await whileBusy(() => vault.exclusive(() => vault.fillTitleKeys()), firstElsewhere);
     report.recoveredJournalEntries = recovered;
     for (const path of invalid) report.warnings.push({ path, code: "invalid_journal_entry", message: "Journal file ignored: it is malformed or names a path outside Thoth's temp directory" });
     return { vault, report };
@@ -374,7 +378,9 @@ export class Vault {
     try {
       await this.sql.exec("CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
       const row = await this.sql.get<{ value: string }>("SELECT value FROM schema_meta WHERE key = 'version'");
-      if (row && Number(row.value) !== INDEX_SCHEMA_VERSION) {
+      // 6 → 7 adds a column, filled after the reconcile (`fillTitleKeys`): no file is read again.
+      if (row && Number(row.value) === 6) await this.sql.exec("ALTER TABLE pages ADD COLUMN title_key TEXT NOT NULL DEFAULT ''");
+      else if (row && Number(row.value) !== INDEX_SCHEMA_VERSION) {
         // The index is a cache: drop everything and rebuild from files.
         // Drop every user table; dropping an FTS5 virtual table drops its shadow tables too.
         const tables = await this.sql.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");
@@ -387,6 +393,40 @@ export class Vault {
       await this.sql.exec("ROLLBACK").catch(() => undefined);
       throw error;
     }
+  }
+
+  /**
+   * Fills the `title_key` a 6 → 7 upgrade left empty, 500 pages a transaction: one that fails keeps the runs before it.
+   * Skips a title with no key (all spaces), whose empty `title_key` is right, so a later open finds nothing to write.
+   */
+  private async fillTitleKeys(): Promise<void> {
+    const pending = () => this.sql.get("SELECT 1 AS found FROM pages WHERE title_key = '' AND trim(title, ?) <> '' LIMIT 1", [TITLE_SPACES]);
+    let filled = 0;
+    // Until none is left: between runs another window's reconcile can give an unfilled page an ID behind the cursor.
+    while (await pending()) {
+      for (let after = ""; ; ) {
+        await this.sql.exec("BEGIN IMMEDIATE");
+        try {
+          // `+title_key`: walk the primary key from `after`, not the title_key index then a sort of every row left, per run.
+          const rows = await this.sql.all<{ id: string; title: string }>(
+            "SELECT id, title FROM pages WHERE id > ? AND +title_key = '' AND trim(title, ?) <> '' ORDER BY id LIMIT 500",
+            [after, TITLE_SPACES],
+          );
+          const writes = this.writes();
+          for (const { id, title } of rows) await writes.run("UPDATE pages SET title_key = ? WHERE id = ?", [titleKey(title), id]);
+          await writes.flush();
+          await this.sql.exec("COMMIT");
+          filled += rows.length;
+          if (rows.length < 500) break;
+          after = rows.at(-1)!.id;
+        } catch (error) {
+          await this.sql.exec("ROLLBACK").catch(() => undefined);
+          throw error;
+        }
+      }
+    }
+    // As after a big reconcile (`inIndexTransaction`): empty the write-ahead log these runs filled. Best effort.
+    if (filled >= READ_MANY) await this.checkpointNow().catch(() => undefined);
   }
 
   /**
@@ -924,8 +964,8 @@ export class Vault {
     await writes.run("DELETE FROM index_warnings WHERE path = ?", [path]);
     const claimed = this.pageIdFor(doc);
     await writes.run(
-      "INSERT INTO pages (id, claimed_id, path, path_key, title, content_hash, size, mtime_ms, page_date, stable_id, frontmatter_error, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [id, claimed, path, collisionKey(path), doc.title, hash, size, mtimeMs, doc.date ?? null, isStableId(id) ? 1 : 0, doc.frontmatterError ?? null, this.now()],
+      "INSERT INTO pages (id, claimed_id, path, path_key, title, title_key, content_hash, size, mtime_ms, page_date, stable_id, frontmatter_error, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [id, claimed, path, collisionKey(path), doc.title, titleKey(doc.title), hash, size, mtimeMs, doc.date ?? null, isStableId(id) ? 1 : 0, doc.frontmatterError ?? null, this.now()],
     );
     // Many rows per statement: a long page has a row per block.
     await this.insertRows(writes, "page_aliases (page_id, alias)", doc.aliases.map((alias) => [id, alias]));
@@ -1145,9 +1185,10 @@ export class Vault {
   }
 
   /**
-   * Pages by words. With `meaning` (a Private Space that searches all its notes by meaning), the pages close in meaning
-   * are merged in as recall merges memories: by reciprocal rank fusion, a meaning-only page below `sure` last. Without
-   * it, or when it has nothing or fails, the answer is the words' alone.
+   * Pages by words, those titled as the query first (`exact`). With `meaning` (a Private Space that searches all its
+   * notes by meaning), the pages close in meaning are merged in as recall merges memories: by reciprocal rank fusion, a
+   * meaning-only page below `sure` last, the exact titles still first. Without it, or when it has nothing or fails, the
+   * answer is the words' alone.
    */
   async search(query: string, limit = 20, meaning?: PageMeaningSource): Promise<SearchHit[]> {
     const byWords = await this.searchWords(query, limit);
@@ -1178,31 +1219,38 @@ export class Vault {
       if (near.similarity < found.sure) weak.push({ ...out, weak: true });
       else results.push(out);
     }
-    return [...results, ...weak].slice(0, limit);
+    // Fusion ranks by words and meaning alone: the exact titles go back to the top, in the words' order.
+    const exact = byWords.filter((h) => h.exact);
+    return [...exact, ...results.filter((h) => !h.exact), ...weak].slice(0, limit);
   }
 
   private async searchWords(query: string, limit: number): Promise<SearchHit[]> {
+    const key = titleKey(query);
+    const exact = key === "" ? [] : await this.sql.all<{ id: string; path: string; title: string }>("SELECT id, path, title FROM pages WHERE title_key = ? ORDER BY path", [key]);
     const tokens = tokenize(query);
+    // More candidates than `limit`, so the whole-word title tier below ranks before the cutoff, not inside it.
+    // shortcut: a whole-word title ranked below `pool` by the index is missed; query titles first if that shows up.
+    const pool = Math.max(limit * 4, 50);
     const hits = new Map<string, SearchHit>();
     const word = wordMatch(tokens);
     if (word) {
       for (const row of await this.sql.all<{ page_id: string; snippet: string }>(
         "SELECT page_id, snippet(search_content, 2, '[', ']', '…', 12) AS snippet FROM search_content WHERE search_content MATCH ? ORDER BY bm25(search_content, 0, 5, 1) LIMIT ?",
-        [word, limit],
+        [word, pool],
       ))
         hits.set(row.page_id, { id: row.page_id, path: "", title: "", snippet: row.snippet });
     }
     const tri = trigramMatch(tokens);
-    if (tri && hits.size < limit) {
+    if (tri && hits.size < pool) {
       for (const row of await this.sql.all<{ page_id: string; snippet: string }>(
         "SELECT page_id, snippet(search_trigram, 2, '[', ']', '…', 12) AS snippet FROM search_trigram WHERE search_trigram MATCH ? ORDER BY bm25(search_trigram, 0, 5, 1) LIMIT ?",
-        [tri, limit],
+        [tri, pool],
       ))
         if (!hits.has(row.page_id)) hits.set(row.page_id, { id: row.page_id, path: "", title: "", snippet: row.snippet });
     }
     // A term under 3 characters has no index (and Thai has no spaces for the word index), so match substrings, as the server does.
     // Substring hits only fill the slots the word index left, so they never push out a page it found.
-    if (!tri && tokens.length > 0 && hits.size < limit) {
+    if (!tri && tokens.length > 0 && hits.size < pool) {
       const patterns = tokens.map(likeAnywhere);
       const every = (column: string) => patterns.map(() => `${column} LIKE ? ESCAPE '\\'`).join(" AND ");
       // Cost: a full scan of the search table, only for such queries; LIMIT bounds the rows, not the scan.
@@ -1211,19 +1259,31 @@ export class Vault {
            FROM search_content s JOIN pages p ON p.id = s.page_id
           WHERE ${every("s.body")}
           ORDER BY (${every("s.title")}) DESC, p.mtime_ms DESC LIMIT ?`,
-        [tokens[0]!, tokens[0]!, ...patterns, ...patterns, limit],
+        [tokens[0]!, tokens[0]!, ...patterns, ...patterns, pool],
       ))
         if (!hits.has(row.page_id)) {
           const snippet = `${row.start > 1 ? "…" : ""}${markTerms(row.part.replace(/\s+/g, " ").trim(), tokens)}${row.start + 90 <= row.len ? "…" : ""}`;
           hits.set(row.page_id, { id: row.page_id, path: "", title: "", snippet });
         }
     }
-    const results: SearchHit[] = [];
-    for (const hit of [...hits.values()].slice(0, limit)) {
-      const page = await this.sql.get<{ path: string; title: string }>("SELECT path, title FROM pages WHERE id = ?", [hit.id]);
-      if (page) results.push({ ...hit, path: page.path, title: page.title });
+    const pinned = exact.map((p): SearchHit => ({ ...p, snippet: hits.get(p.id)?.snippet ?? "", exact: true }));
+    // One read for the whole pool, not one per hit.
+    const pages = new Map(
+      (await this.sql.all<{ id: string; path: string; title: string }>("SELECT id, path, title FROM pages WHERE id IN (SELECT value FROM json_each(?))", [JSON.stringify([...hits.keys()])])).map((p) => [p.id, p]),
+    );
+    const rest: SearchHit[] = [];
+    for (const hit of hits.values()) {
+      const page = pages.get(hit.id);
+      if (page && !pinned.some((p) => p.id === hit.id)) rest.push({ ...hit, path: page.path, title: page.title });
     }
-    return results;
+    // Then the titles that have every word of the query as a whole word ("Page 1" for "page 1", not "Page 10").
+    const words = tokenize(key);
+    const whole = (h: SearchHit) => {
+      const own = tokenize(titleKey(h.title));
+      return words.every((w) => own.includes(w));
+    };
+    rest.sort((a, b) => Number(whole(b)) - Number(whole(a)));
+    return [...pinned, ...rest].slice(0, limit);
   }
 
   async backlinks(path: string): Promise<Backlink[]> {

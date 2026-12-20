@@ -466,7 +466,12 @@ rules: for example, an account an admin disabled could still use its tokens ther
 Some updates also ask you to run a command once after the migration; `migrate` prints a hint when one applies. From
 0.7.0, `node src/cli.ts backfill-tags` fills in the tags and dates of pages written earlier, for workspace Timelines
 (`docker compose exec server node src/cli.ts backfill-tags`; safe to repeat and to run while the server is serving).
-A PGlite database is newer than those updates, so it never needs one.
+From 0.19.0, `node src/cli.ts backfill-title-keys` lets search find the exact titles of pages written earlier through an
+index; without it search still finds them, more slowly in big workspaces (same rules; with several instances, run it
+again after the last older one stops). Its migration builds an index: page saves wait while it builds (seconds).
+A PGlite database is newer than the first two, so it never needs those. It does need `backfill-title-keys` once if it
+had pages before 0.19.0, and only one process can open the folder: `docker compose -f compose.pglite.yaml stop server`,
+`docker compose -f compose.pglite.yaml run --rm server node src/cli.ts backfill-title-keys`, then `up -d`.
 
 **Username and password sign-in on a server you already had.** A desktop app keeps the sign-in options it saw when
 the server was added. To see **Sign in** on a server that used only access tokens, remove the server in **Settings →

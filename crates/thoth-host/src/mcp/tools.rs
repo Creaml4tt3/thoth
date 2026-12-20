@@ -651,8 +651,10 @@ pub fn answer(call: &Call, found: &[Found<'_>]) -> HostResult<Answer> {
     match call {
         Call::Search { limit, .. } => {
             let mut results = Vec::new();
+            let mut exact = Vec::new();
             for f in found {
                 for hit in list(f.value, "hits")? {
+                    exact.push(hit.get("exact").and_then(Value::as_bool).unwrap_or(false));
                     let mut out = json!({ "space": f.space, "path": text(hit, "path")?, "title": text(hit, "title")?, "id": text(hit, "id")?, "snippet": text(hit, "snippet")? });
                     // Found by meaning alone (all-notes meaning search): no word of the query is in the page.
                     if hit.get("meaningOnly").and_then(Value::as_bool).unwrap_or(false) {
@@ -662,7 +664,10 @@ pub fn answer(call: &Call, found: &[Found<'_>]) -> HostResult<Answer> {
                     results.push(out);
                 }
             }
-            results.truncate(*limit as usize);
+            // Exact title matches first (stable), then the order the Private Spaces were asked.
+            let mut ranked: Vec<(bool, Value)> = exact.into_iter().zip(results).collect();
+            ranked.sort_by_key(|(e, _)| !*e);
+            let results: Vec<Value> = ranked.into_iter().take(*limit as usize).map(|(_, r)| r).collect();
             let paths = paths_of(&results);
             Ok(as_json(json!({ "results": results }), paths))
         }
@@ -1682,6 +1687,25 @@ mod tests {
     fn recall(args: Value, spaces: &[(&str, Value)]) -> Answer {
         let found: Vec<Found<'_>> = spaces.iter().map(|(space, value)| Found { space, value }).collect();
         super::answer(&Call::parse("recall", &args).unwrap(), &found).unwrap()
+    }
+
+    #[test]
+    fn search_merge_puts_exact_hits_first() {
+        let hit = |title: &str, more: Value| {
+            let mut h = json!({ "path": format!("{title}.md"), "title": title, "id": title, "snippet": "" });
+            for (k, v) in more.as_object().unwrap() {
+                h[k] = v.clone();
+            }
+            h
+        };
+        let first = json!({ "hits": [hit("Page 10", json!({}))] });
+        let second = json!({ "hits": [hit("Page 1", json!({ "exact": true }))] });
+        let found = [Found { space: "A", value: &first }, Found { space: "B", value: &second }];
+        let call = Call::Search { query: "page 1".into(), limit: 1, space: None };
+        let answer = super::answer(&call, &found).unwrap();
+        assert_eq!(answer.structured["results"].as_array().unwrap().len(), 1);
+        assert_eq!(answer.structured["results"][0]["title"], "Page 1");
+        assert!(answer.structured["results"][0].get("exact").is_none());
     }
 
     #[test]

@@ -2,10 +2,10 @@
  * Local index schema (spec §6.3, ADR-001).
  *
  * Everything here is a cache derived from vault files and durable `.thoth/`
- * JSON records; a version mismatch simply drops and rebuilds the index.
+ * JSON records; a version mismatch simply drops and rebuilds the index (but 6 → 7, which adds a column in place).
  */
 // Bump it too when link resolution (`LinkResolver`) changes: a reconcile re-resolves only the links a change can affect.
-export const INDEX_SCHEMA_VERSION = 6; // 6: the tasks table (tasks across pages); 5: the search body has an `asks` line
+export const INDEX_SCHEMA_VERSION = 7; // 7: pages.title_key (exact titles first); 6: the tasks table (tasks across pages); 5: the search body has an `asks` line
 
 export const INDEX_DDL = `
 CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -24,10 +24,13 @@ CREATE TABLE IF NOT EXISTS pages (
   page_date TEXT,
   stable_id INTEGER NOT NULL,
   frontmatter_error TEXT,
-  indexed_at INTEGER NOT NULL
+  indexed_at INTEGER NOT NULL,
+  -- \`titleKey(title)\`, for exact-title search. Added in version 7, in place: last, as \`ALTER TABLE\` adds it to a version-6 table.
+  title_key TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS pages_path_key ON pages(path_key);
 CREATE INDEX IF NOT EXISTS pages_claimed_id ON pages(claimed_id);
+CREATE INDEX IF NOT EXISTS pages_title_key ON pages(title_key);
 
 CREATE TABLE IF NOT EXISTS page_aliases (page_id TEXT NOT NULL, alias TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS page_aliases_page ON page_aliases(page_id);

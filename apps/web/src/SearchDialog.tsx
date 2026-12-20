@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Workspace } from "@thoth/workspace-protocol";
+import { handleWordKey } from "@thoth/app-ui/keyboard/word-input.ts";
+import { currentPlatform } from "@thoth/app-ui/keyboard/shortcuts.ts";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
 import { CommandOptions, useCommandMode } from "@thoth/app-ui/keyboard/CommandOptions.tsx";
@@ -13,6 +15,7 @@ interface Hit {
   pageId: string;
   title: string;
   snippet?: string;
+  exact?: true;
 }
 
 const DEBOUNCE_MS = 250;
@@ -57,10 +60,10 @@ export function SearchDialog({ directory, workspaces, canSearch, commands, onRun
         searched.current();
       }
       const client = directory.client(SERVER_ID);
-      Promise.all(workspaces.map(async (workspace) => (await client.search(workspace.id, { query: q, limit: 20 })).items.map((h) => ({ workspace, pageId: h.pageId, title: h.title, ...(h.snippet ? { snippet: h.snippet } : {}) }))))
+      Promise.all(workspaces.map(async (workspace) => (await client.search(workspace.id, { query: q, limit: 20 })).items.map((h) => ({ workspace, pageId: h.pageId, title: h.title, ...(h.snippet ? { snippet: h.snippet } : {}), ...(h.exact ? { exact: true as const } : {}) }))))
         .then((lists) => {
           if (!live) return;
-          setHits(lists.flat());
+          setHits(lists.flat().sort((a, b) => Number(b.exact ?? false) - Number(a.exact ?? false))); // stable: exact titles first
           setActive(0);
           setError(null);
         })
@@ -92,7 +95,7 @@ export function SearchDialog({ directory, workspaces, canSearch, commands, onRun
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (cmd.onKeyDown(e) || cmd.on) return;
+          if (cmd.onKeyDown(e) || handleWordKey(e, e.currentTarget, currentPlatform()) || cmd.on) return;
           if (!hits || hits.length === 0) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();

@@ -1319,3 +1319,172 @@ describe("links after an add or remove", () => {
     }
   }, 60_000);
 });
+
+describe("exact titles first", () => {
+  /** A made-up Private Space in a temporary folder (never HOME). */
+  async function space(files: Record<string, string>): Promise<{ dir: string; vault: Vault }> {
+    const dir = await mkdtemp(join(tmpdir(), "thoth-exact-"));
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(join(dir, path, ".."), { recursive: true });
+      await writeFile(join(dir, path), text);
+    }
+    return { dir, vault: (await openNodeVault(dir)).vault };
+  }
+  const pages: Record<string, string> = { "Page 1.md": "A short page.\n", "Page 10.md": "page 1 page 1 page 1 page 1 page 1\n" };
+  for (let n = 11; n <= 19; n++) pages[`Page ${n}.md`] = `page ${n}\n`;
+
+  it("search pins an exact title first", async () => {
+    const { dir, vault } = await space(pages);
+    try {
+      const hits = await vault.search("page 1");
+      expect(hits[0]).toMatchObject({ title: "Page 1", exact: true });
+      expect(hits.filter((h) => h.exact)).toHaveLength(1);
+    } finally {
+      await vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ranks a title with every query word as a whole word before the cutoff, whatever the limit", async () => {
+    const { dir, vault } = await space({ "Page 10.md": "page 1 page 1 page 1 page 1 page 1\n", "Notes on Page 1.md": "A short note.\n" });
+    try {
+      expect((await vault.search("page 1", 1)).map((h) => h.title)).toEqual(["Notes on Page 1"]);
+      expect((await vault.search("page 1", 2)).map((h) => h.title)).toEqual(["Notes on Page 1", "Page 10"]);
+    } finally {
+      await vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("pins every page with the exact title, in path order", async () => {
+    const { dir, vault } = await space({ "b/Plan.md": "x\n", "a/Plan.md": "y\n", "Plan B.md": "plan plan plan plan\n" });
+    try {
+      const hits = await vault.search("plan");
+      expect(hits.slice(0, 2)).toMatchObject([{ path: "a/Plan.md", exact: true }, { path: "b/Plan.md", exact: true }]);
+      expect(hits[2]).not.toHaveProperty("exact");
+    } finally {
+      await vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("an exact title ignores Unicode form, case and doubled spaces (titles with NFD letters)", async () => {
+    const { dir, vault } = await space({ "x.md": "---\ntitle: Cafe\u0301  NOTES\n---\nnotes about cafés, café notes\n", "y.md": "café notes, café notes, café notes\n" });
+    try {
+      const hits = await vault.search("café notes");
+      expect(hits[0]).toMatchObject({ path: "x.md", exact: true });
+    } finally {
+      await vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("search with meaning keeps the exact title first", async () => {
+    const { dir, vault } = await space(pages);
+    try {
+      const meaning = { pages: async () => ({ hits: [{ path: "Page 10.md", similarity: 0.9, snippet: "close" }, { path: "Page 11.md", similarity: 0.8, snippet: "near" }], floor: 0.3, sure: 0.56, k: 60 }) };
+      const hits = await vault.search("page 1", 20, meaning);
+      expect(hits[0]).toMatchObject({ title: "Page 1", exact: true });
+    } finally {
+      await vault.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a page whose title has no key (all spaces) makes no later open write", async () => {
+    const { dir, vault } = await space({ "A.md": "a\n", "   .md": "blank\n" });
+    await vault.close();
+    const sql = new NodeSqlDriver(join(dir, ".thoth", "index.sqlite"));
+    const locks: string[] = [];
+    const exec = sql.exec.bind(sql);
+    sql.exec = (text) => (/BEGIN IMMEDIATE/.test(text) && locks.push(text), exec(text));
+    try {
+      expect(await sql.all("SELECT title, title_key FROM pages ORDER BY path")).toEqual([{ title: "   ", title_key: "" }, { title: "A", title_key: "a" }]);
+      const opened = await Vault.open({ fs: new NodeVaultFs(dir), sql });
+      await opened.vault.close();
+      // The schema check and the reconcile: nothing for title_key.
+      expect(locks).toHaveLength(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  /** Turns the pages table back into the version-6 one, as 0.18 wrote it, keeping the rows the open indexed. */
+  async function toVersion6(index: string): Promise<void> {
+    const old = new NodeSqlDriver(index);
+    await old.exec(`
+      CREATE TABLE pages_v6 (
+        id TEXT PRIMARY KEY, claimed_id TEXT NOT NULL, path TEXT NOT NULL UNIQUE, path_key TEXT NOT NULL, title TEXT NOT NULL,
+        content_hash TEXT NOT NULL, size INTEGER NOT NULL, mtime_ms REAL NOT NULL, page_date TEXT, stable_id INTEGER NOT NULL,
+        frontmatter_error TEXT, indexed_at INTEGER NOT NULL
+      );
+      INSERT INTO pages_v6 SELECT id, claimed_id, path, path_key, title, content_hash, size, mtime_ms, page_date, stable_id, frontmatter_error, indexed_at FROM pages;
+      DROP TABLE pages;
+      ALTER TABLE pages_v6 RENAME TO pages;
+      CREATE INDEX pages_path_key ON pages(path_key);
+      CREATE INDEX pages_claimed_id ON pages(claimed_id);
+      UPDATE schema_meta SET value = '6' WHERE key = 'version';
+    `);
+    await old.close();
+  }
+
+  it("upgrading a version-6 index keeps its rows and fills title_key", async () => {
+    const { dir, vault } = await space({ "A.md": "a\n", "Folder/B b.md": "b\n", "Café.md": "c\n" });
+    await vault.close();
+    const index = join(dir, ".thoth", "index.sqlite");
+    try {
+      await toVersion6(index);
+      const fs = new NodeVaultFs(dir);
+      let reads = 0;
+      const counted = Object.create(fs) as typeof fs;
+      counted.readFile = (path) => (reads++, fs.readFile(path));
+      if (fs.readFiles) counted.readFiles = (paths) => (reads++, fs.readFiles!(paths));
+      const sql = new NodeSqlDriver(index);
+      const opened = await Vault.open({ fs: counted, sql });
+      try {
+        expect(reads).toBe(0);
+        expect(await sql.get("SELECT COUNT(*) AS n FROM pages")).toEqual({ n: 3 });
+        expect(await sql.all("SELECT title, title_key FROM pages ORDER BY path")).toEqual([
+          { title: "A", title_key: "a" },
+          { title: "Café", title_key: "café" },
+          { title: "B b", title_key: "b b" },
+        ]);
+        expect(await sql.get("SELECT value FROM schema_meta WHERE key = 'version'")).toEqual({ value: "7" });
+        expect((await opened.vault.search("b b"))[0]).toMatchObject({ path: "Folder/B b.md", exact: true });
+      } finally {
+        await opened.vault.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  it("a page another window moves behind the fill's cursor still gets its title_key (501 pages)", async () => {
+    const files: Record<string, string> = {};
+    for (let n = 0; n < 501; n++) files[`P${n}.md`] = `${n}\n`;
+    const { dir, vault } = await space(files);
+    await vault.close();
+    const index = join(dir, ".thoth", "index.sqlite");
+    try {
+      await toVersion6(index);
+      const sql = new NodeSqlDriver(index);
+      const all = sql.all.bind(sql);
+      let runs = 0;
+      sql.all = (async (text: string, params?: unknown[]) => {
+        // After the first run of 500 commits: another window's reconcile gives the 501st page (by id) a stable id that sorts
+        // before the cursor, as `reassignPageId` does, keeping its empty title_key.
+        if (/\+title_key = ''/.test(text) && ++runs === 2) await sql.exec("UPDATE pages SET id = '!moved' WHERE id = (SELECT max(id) FROM pages)");
+        return all(text, params as never);
+      }) as typeof sql.all;
+      const opened = await Vault.open({ fs: new NodeVaultFs(dir), sql });
+      try {
+        expect(runs).toBe(3); // 500, then none past the cursor, then the moved page on the recheck
+        expect(await sql.get("SELECT COUNT(*) AS n FROM pages WHERE title_key = ''")).toEqual({ n: 0 });
+        expect(await sql.get("SELECT title_key FROM pages WHERE id = '!moved'")).toEqual({ title_key: expect.stringMatching(/^p\d+$/) });
+      } finally {
+        await opened.vault.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
