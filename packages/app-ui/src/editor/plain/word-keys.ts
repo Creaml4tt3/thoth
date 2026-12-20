@@ -12,7 +12,7 @@ const target = (view: Parameters<Command>[0], range: SelectionRange, dir: WordDi
 
 const move = (dir: WordDirection, platform: Platform, extend: boolean): Command => (view) => {
   // A move without Shift collapses a selection: CodeMirror's own command does that, as for English.
-  if (view.compositionStarted || (!extend && view.state.selection.ranges.some((r) => !r.empty))) return false;
+  if (view.composing || (!extend && view.state.selection.ranges.some((r) => !r.empty))) return false;
   const targets = view.state.selection.ranges.map((r) => target(view, r, dir, platform));
   if (targets.some((t) => t === null)) return false;
   let i = 0;
@@ -26,7 +26,7 @@ const move = (dir: WordDirection, platform: Platform, extend: boolean): Command 
 
 const remove = (dir: WordDirection, platform: Platform): Command => (view) => {
   // A selection is CodeMirror's to delete (and announce).
-  if (view.compositionStarted || view.state.readOnly || view.state.selection.ranges.some((r) => !r.empty)) return false;
+  if (view.composing || view.state.readOnly || view.state.selection.ranges.some((r) => !r.empty)) return false;
   const ranges = view.state.selection.ranges.map((r) => {
     const line = view.state.doc.lineAt(r.head);
     const range = wordDeleteRange(line.text, r.head - line.from, dir, platform);
