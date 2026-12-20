@@ -26,8 +26,6 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 ## Owner said later
 
-- Install on quit from the Dock (S), ADR-0063 follow-up: shipped in 0.16.0 for Quit in the menu and Cmd+Q, but a quit
-  that arrives as an Apple event (Dock → Quit, logging out) does not install, as that path never sets the saved exit.
 - Live co-editing (CRDT, shared cursors), "project B" of ADR-0041 (L). Option A shipped in 0.5.0.
 - Notifications for @ mentions of people (M), ADR-0049 follow-up.
 - Native mobile app, or capture-only first (L). The web app on phones comes first (ADR-0045).
@@ -146,7 +144,6 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - Quit: a window whose opening was already under way after the Quit's last look at the windows can be missed and outlive it (S) (`apps/desktop/src-tauri/src/lib.rs`, `QuitDone` and `refuse_while_quitting`).
 - Open With during a Quit: the waiting files and a Quit that stops at the same moment can race, so a file may not open (S) (`open_paths`, `DEFERRED`).
 - Open With replayed into a window whose save failed is dropped instead of opened after the person resolves it (S) (`apps/desktop/src/app/VaultHost.tsx`).
-- macOS Dock Quit, logging out and shutting down end Thoth without the windows saving: needs `applicationShouldTerminate` in tao (M) (ADR-0019, amendment of 2026-12-03).
 
 ## Waiting on the owner
 

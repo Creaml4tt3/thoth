@@ -95,6 +95,7 @@ Settled 2026-12-09 (the owner: "the rest is go" on the recommendations):
   the mock-up's 20 s). "Play a sound" (Notifications, off) and a Daily note switch (This Private Space, on) are plan
   Task 26. "Install updates when you quit" is 0.16.0 work (`docs/backlog.md`): it installs without reopening on three
   systems and only helps once updates download in the background.
+  Amendment (0.19.0): on macOS a Dock Quit installs too; a logout, restart or shutdown saves but doesn't install.
 - O4: no Undo under the bell; Undo stays on the toast for 8 s.
 - O5: per-workspace tabs are built, in 0.16.0 (plan Task 7).
 - O6: which fixes ship early as 0.14.x. Settled: all of them shipped in 0.14.3 (PR #105).

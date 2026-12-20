@@ -277,6 +277,25 @@ page that did not answer within 4 s. Now:
 - Limit: macOS's Dock Quit, logging out and shutting down end the app through `applicationWillTerminate`, which Tauri
   (tao) does not let the app refuse: those still end without the windows saving. Autosave (1 s) bounds what is lost.
 
+## Amendment 2026-12-21: a Dock Quit and a logout save first (macOS)
+
+The limit above is lifted on macOS (0.19.0, `apps/desktop/src-tauri/src/dock_quit.rs`):
+
+- At start Thoth adds `applicationShouldTerminate:` to tao's app delegate (`TaoAppDelegateParent`) through objc2. If
+  the delegate is another class, already answers it, or AppKit does not see the method, Thoth adds nothing and logs
+  `dock-quit hook not installed`; quitting then works as before.
+- A Dock Quit, logout, restart or shutdown with windows open answers "later" and runs the same Quit as Cmd+Q. Thoth
+  replies once: YES when every window saved (or the person chose "Close anyway"), NO when the Quit stopped (a save
+  failed, or "Keep open"), which cancels the logout and leaves every window open. While AppKit waits, the app's own
+  exit after the last window closes is held until the reply.
+- With no windows, or once Thoth's own Quit has saved every window, the answer is "now". During Thoth's own Quit or
+  Restart, or a second ask while one waits, it answers "later" and joins the Quit already going.
+- A Dock Quit (an Apple quit event with no reason) installs a waiting update as Cmd+Q does. A logout, restart or
+  shutdown (`keyAEQuitReason` set) saves but does not install: an install could miss the system's deadline.
+- Windows and Linux are unchanged.
+- Limit: a Dock Quit landing in the instant between a stopped Quit and the shell clearing its exit flag can still end
+  the app without saving. Autosave (1 s) bounds what is lost.
+
 ## Consequences
 
 - Positive:
@@ -345,8 +364,8 @@ client), 14.11 (browser contexts spawn nothing).
    out of order, and calls sent one after another need not start in that order. Index calls on one handle still run
    one at a time (the host's lock per connection) and `Vault` orders its own transactions, but a test that sends calls
    without waiting for each answer must not rely on their order. Blocks: nothing.
-8. **Quitting other ways.** Quit from the Dock and logging out still end the app without the windows writing their
-   edits: tao 0.37 gives no hook before the app ends that way. Blocks: nothing.
+8. **Quitting other ways.** Settled on macOS by the amendment of 2026-12-21: a Dock Quit and a logout save first.
+   Windows and Linux shutdowns still end without the windows writing their edits. Blocks: nothing.
 9. **Not yet checked in a real window:**
    - that WKWebView delivers the pointer release outside the window (the e2e suite drives Chromium);
    - the drop point on a second display;
