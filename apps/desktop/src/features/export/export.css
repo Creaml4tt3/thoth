@@ -29,6 +29,14 @@
 .export-view h2 { font-size: 1.5em; line-height: 1.25; margin: 1.2em 0 0.5em; }
 .export-view h3, .export-view h4, .export-view h5, .export-view h6 { font-size: 1.2em; line-height: 1.3; margin: 1em 0 0.4em; }
 .export-view p, .export-view ul, .export-view ol, .export-view blockquote, .export-view pre, .export-view table { margin: 0 0 0.9em; }
+.export-view .tc[data-color="gray"] { color: #787774; }
+.export-view .tc[data-color="brown"] { color: #9f6b53; }
+.export-view .tc[data-color="orange"] { color: #d9730d; }
+.export-view .tc[data-color="yellow"] { color: #b8860b; }
+.export-view .tc[data-color="green"] { color: #448361; }
+.export-view .tc[data-color="blue"] { color: #337ea9; }
+.export-view .tc[data-color="purple"] { color: #9065b0; }
+.export-view .tc[data-color="red"] { color: #d44c47; }
 .export-view a { color: var(--export-link); }
 .export-view mark { background: var(--export-mark); color: inherit; }
 .export-view blockquote { padding-left: 1em; border-left: 3px solid var(--export-line); color: var(--export-muted); }

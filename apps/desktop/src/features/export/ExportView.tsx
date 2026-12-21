@@ -1,5 +1,5 @@
 import { parseMarkdownTree, splitFrontmatter } from "@thoth/content";
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import "./export.css";
 
 export interface ExportPage {
@@ -14,6 +14,11 @@ type Phrasing = Extract<Node, { type: "paragraph" }>["children"][number];
 type MediaFn = ExportPage["media"];
 
 const DIRECT = /^(https?:|data:|blob:)/i;
+const WIKILINK = /(!?)\[\[([^[\]\n]+?)\]\]/g;
+const HIGHLIGHT = /==([^=\n](?:[^\n]*?[^=\n])?)==/g;
+const COLORS = new Set(["gray", "brown", "orange", "yellow", "green", "blue", "purple", "red"]);
+const COLOR_OPEN = /^<span[ \t]+data-color[ \t]*=[ \t]*(?:"([a-z]+)"|'([a-z]+)'|([a-z]+))[ \t]*>$/;
+const SIZE_LABEL = /^\d+(x\d+)?$/;
 const SAFE_LINK = /^(https?:\/\/|mailto:)/i;
 
 function Picture({ src, alt, media }: { src: string; alt: string; media: MediaFn }) {
@@ -38,30 +43,93 @@ function Picture({ src, alt, media }: { src: string; alt: string; media: MediaFn
   );
 }
 
-function inlines(nodes: readonly Phrasing[], media: MediaFn): ReactNode {
-  return nodes.map((n, i) => {
-    const kids = "children" in n ? inlines(n.children as Phrasing[], media) : null;
-    switch (n.type) {
-      case "text":
-        return n.value;
-      case "emphasis":
-        return <em key={i}>{kids}</em>;
-      case "strong":
-        return <strong key={i}>{kids}</strong>;
-      case "delete":
-        return <del key={i}>{kids}</del>;
-      case "inlineCode":
-        return <code key={i}>{n.value}</code>;
-      case "break":
-        return <br key={i} />;
-      case "link":
-        return SAFE_LINK.test(n.url) ? <a key={i} href={n.url}>{kids}</a> : <span key={i}>{kids}</span>;
-      case "image":
-        return <Picture key={i} src={n.url} alt={n.alt ?? ""} media={media} />;
-      default:
-        return "value" in n && typeof n.value === "string" ? n.value : kids;
+/** Text with Thoth's own syntax: `==mark==`, and wikilinks as their label (a page's id is never shown). */
+function richText(value: string, media: MediaFn, key: string): ReactNode[] {
+  const marked = (text: string, k: string) => {
+    const out: ReactNode[] = [];
+    let at = 0;
+    for (const m of text.matchAll(HIGHLIGHT)) {
+      out.push(text.slice(at, m.index), <mark key={`${k}${m.index}`}>{m[1]}</mark>);
+      at = m.index + m[0].length;
     }
+    out.push(text.slice(at));
+    return out;
+  };
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const m of value.matchAll(WIKILINK)) {
+    out.push(...marked(value.slice(at, m.index), `${key}h${m.index}`));
+    const embed = m[1] === "!";
+    const inner = m[2]!;
+    const pipe = inner.indexOf("|");
+    const target = (pipe === -1 ? inner : inner.slice(0, pipe)).replace(/\\$/, "").trim();
+    const label = pipe === -1 ? undefined : inner.slice(pipe + 1);
+    const thoth = target.startsWith("thoth:");
+    const shown = label !== undefined && !(embed && SIZE_LABEL.test(label)) ? label : undefined;
+    if (embed && /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(target) || (embed && target.startsWith("thoth:attachment/"))) {
+      out.push(<Picture key={`${key}w${m.index}`} src={target} alt={shown ?? ""} media={media} />);
+    } else out.push(shown ?? (thoth ? "" : target.split("#")[0]));
+    at = m.index + m[0].length;
+  }
+  out.push(...marked(value.slice(at), `${key}h${at}`));
+  return out;
+}
+
+/** Thoth's `<u>` and color spans arrive as html nodes; only these exact tags become elements, any other html stays text. */
+function styleTag(raw: string): { tag: "u" | "span"; open: boolean; color?: string } | null {
+  const v = raw.trim();
+  if (/^<u>$/i.test(v)) return { tag: "u", open: true };
+  if (/^<\/u>$/i.test(v)) return { tag: "u", open: false };
+  if (/^<\/span>$/i.test(v)) return { tag: "span", open: false };
+  const c = COLOR_OPEN.exec(v);
+  const color = c?.[1] ?? c?.[2] ?? c?.[3];
+  return color && COLORS.has(color) ? { tag: "span", open: true, color } : null;
+}
+
+function inlines(nodes: readonly Phrasing[], media: MediaFn): ReactNode {
+  const stack: { tag: "u" | "span"; color?: string; kids: ReactNode[] }[] = [{ tag: "span", kids: [] }];
+  const push = (n: ReactNode) => stack.at(-1)!.kids.push(n);
+  const close = () => {
+    const f = stack.pop()!;
+    const k = `s${stack.length}-${stack[stack.length - 1]!.kids.length}`;
+    push(f.tag === "u" ? <u key={k}>{f.kids}</u> : <span key={k} className="tc" data-color={f.color}>{f.kids}</span>);
+  };
+  nodes.forEach((n, i) => {
+    if (n.type === "html") {
+      const t = styleTag(n.value);
+      if (t?.open) stack.push({ tag: t.tag, color: t.color, kids: [] });
+      else if (t && stack.length > 1 && stack.at(-1)!.tag === t.tag) close();
+      else push(n.value);
+      return;
+    }
+    push(<Fragment key={i}>{inline(n, i, media)}</Fragment>);
   });
+  while (stack.length > 1) close();
+  return stack[0]!.kids;
+}
+
+function inline(n: Phrasing, i: number, media: MediaFn): ReactNode {
+  const kids = "children" in n ? inlines(n.children as Phrasing[], media) : null;
+  switch (n.type) {
+    case "text":
+      return richText(n.value, media, `t${i}`);
+    case "emphasis":
+      return <em>{kids}</em>;
+    case "strong":
+      return <strong>{kids}</strong>;
+    case "delete":
+      return <del>{kids}</del>;
+    case "inlineCode":
+      return <code>{n.value}</code>;
+    case "break":
+      return <br />;
+    case "link":
+      return SAFE_LINK.test(n.url) ? <a href={n.url}>{kids}</a> : <span>{kids}</span>;
+    case "image":
+      return <Picture src={n.url} alt={n.alt ?? ""} media={media} />;
+    default:
+      return "value" in n && typeof n.value === "string" ? n.value : kids;
+  }
 }
 
 function block(node: Node, media: MediaFn, key: number, mark: Record<string, string>): ReactNode {
@@ -120,13 +188,13 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
 export function ExportView({ page, theme, width }: { page: ExportPage; theme: "light" | "dark"; width: number }) {
   const tree = parseMarkdownTree(page.markdown.slice(splitFrontmatter(page.markdown).bodyOffset));
   const blocks = tree.children.filter((n) => n.type !== "definition" && n.type !== "footnoteDefinition");
-  // The title is the page's h1; a leading level-1 heading in the body would repeat it.
-  const body = blocks[0]?.type === "heading" && blocks[0].depth === 1 ? blocks.slice(1) : blocks;
+  // As the share page does: a body that opens with its own h1 keeps it and needs no separate title heading.
+  const opensWithTitle = blocks[0]?.type === "heading" && blocks[0].depth === 1;
   const mark = { "data-export-block": "" };
   return (
     <div className="export-view" data-theme={theme} style={{ width }}>
-      <h1 {...mark}>{page.title}</h1>
-      {body.map((n, i) => block(n, page.media, i, mark))}
+      {!opensWithTitle && <h1 {...mark}>{page.title}</h1>}
+      {blocks.map((n, i) => block(n, page.media, i, mark))}
     </div>
   );
 }

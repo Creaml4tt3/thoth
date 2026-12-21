@@ -31,6 +31,31 @@ describe("ExportView", () => {
     expect(await readFile(join(import.meta.dirname, "../src/features/export/export.css"), "utf8")).toMatch(/\.export-code \{ white-space: pre-wrap;/);
   });
 
+  it("keeps a body h1 that differs from the title, without a second h1", () => {
+    show(page("# Meeting with Ann\n\nbody\n"));
+    const h1 = screen.getAllByRole("heading", { level: 1 });
+    expect(h1.map((h) => h.textContent)).toEqual(["Meeting with Ann"]);
+    expect(h1[0]!.hasAttribute("data-export-block")).toBe(true);
+  });
+
+  it("renders Thoth's inline syntax and never raw syntax or ids", async () => {
+    const id = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+    const { container } = show(
+      page(`<u>under</u> <span data-color="red">hot</span> <span onclick="x()">bad</span> ==lit== [[Other page]] [[thoth:page/${id}|Label]] [[thoth:page/${id}]] ![[pic.png]]`, async (s) => (s === "pic.png" ? "blob:p" : null)),
+    );
+    await waitFor(() => expect(container.querySelector("img")).toBeTruthy());
+    expect(container.querySelector("u")!.textContent).toBe("under");
+    expect(container.querySelector('span.tc[data-color="red"]')!.textContent).toBe("hot");
+    expect(container.querySelector("mark")!.textContent).toBe("lit");
+    expect(container.querySelector("img")!.getAttribute("src")).toBe("blob:p");
+    const text = container.textContent!;
+    expect(text).toContain("Other page");
+    expect(text).toContain("Label");
+    expect(text).toContain('<span onclick="x()">bad</span>');
+    for (const raw of ["[[", "==", id, "thoth:"]) expect(text).not.toContain(raw);
+    expect(container.querySelector("[onclick]")).toBeNull();
+  });
+
   it("shows a placeholder for an image that cannot load", async () => {
     const { container } = show(page("![Map](map.png)\n\n![Gone](gone.png)", async (src) => (src === "map.png" ? "blob:x" : null)));
     await waitFor(() => expect(container.querySelectorAll(".export-image-placeholder").length).toBe(1));
@@ -52,6 +77,16 @@ describe("whenReady", () => {
     expect(done).toBe(false);
     await vi.advanceTimersByTimeAsync(200);
     expect(done).toBe(true);
+  });
+
+  it("stops polling at the timeout when an image never resolves", async () => {
+    vi.useFakeTimers();
+    const { container } = show(page("![a](a.png)", () => new Promise(() => {})));
+    let done = false;
+    void whenReady(container.firstElementChild as HTMLElement, 1_000).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("treats a failed decode as settled", async () => {
