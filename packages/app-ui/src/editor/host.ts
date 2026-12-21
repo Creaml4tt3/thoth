@@ -7,6 +7,9 @@ import type { LinkPreviewService } from "./link-previews.ts";
 import type { ImageFile } from "./media.ts";
 import type { EditorContext } from "./context.ts";
 
+/** The page an export reads: a Private Space page by path, or a workspace page. */
+export type ExportTarget = { kind: "private"; path: string } | { kind: "workspace"; server: string; workspace: string; page: string };
+
 export interface PageHost {
   /** Which app this is, for the keys the editor binds (the web client avoids keys a browser keeps). Default: the desktop app. */
   client?: "desktop" | "web";
@@ -23,6 +26,8 @@ export interface PageHost {
   ocr?: Pick<EditorContext, "ocr" | "cancelOcr" | "ocrModels" | "openModules">;
   /** Download as Markdown: saves `text` as `name`. The host's "Save as" on the desktop, the browser's download on the web. False: cancelled. */
   saveFile?(name: string, text: string): Promise<boolean>;
+  /** "Export as PDF…" / "Share as image…" on a page (0.19.0): only the desktop app. Absent: the items are not shown. */
+  exportPage?(kind: "pdf" | "image", target: ExportTarget): void;
   /** Writes every pending edit of the pages open in this window; false when one could not be written. */
   flushAll?(): Promise<boolean>;
 }

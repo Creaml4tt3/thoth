@@ -55,7 +55,11 @@ describe("History of a Private Space page", () => {
     const clock = () => screen.queryByRole("button", { name: "History" });
     const more = () => screen.queryByRole("button", { name: "More actions" });
     await screen.findByRole("button", { name: "History" });
-    expect(more()).toBeNull();
+    // Wide: the "…" holds the export items only; History is the clock.
+    await app.user.click(more()!);
+    const wide = within(await screen.findByRole("menu", { name: "More actions" }));
+    expect(wide.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Export as PDF…", "Share as image…"]);
+    await app.user.keyboard("{Escape}");
     await app.user.click(clock()!);
     await dialog();
     await app.user.keyboard("{Escape}");
@@ -78,7 +82,6 @@ describe("History of a Private Space page", () => {
 
     act(() => setWidth(1000));
     await screen.findByRole("button", { name: "History" });
-    expect(more()).toBeNull();
   });
 
   it("opens with Alt+Shift+V and from the command palette", async () => {

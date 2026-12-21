@@ -1,5 +1,5 @@
 import { requestHistory } from "../history/request.ts";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
 import { PAGE_TITLE_MAX, WORKSPACE_NAME_MAX, roleCan, type TreeNode, type Workspace } from "@thoth/workspace-protocol";
 import { ContextMenu, type MenuItem } from "../order/ContextMenu.tsx";
 import { useDropReady, useTreeDnd, type AcrossTarget, type DropZone, type TreeDnd } from "../order/dnd.ts";
@@ -21,6 +21,7 @@ import { TreeGroup } from "../order/TreeGroup.tsx";
 import { rowIndent } from "../order/TreeList.tsx";
 import { focusTreeItemSoon, treeKeyDown } from "../order/tree-keys.ts";
 import { useStrings } from "../strings/index.ts";
+import { PageHostContext } from "../editor/host.ts";
 import { requestShowSidebar } from "../ui/sidebar-hidden.ts";
 import { IconButton } from "../ui/IconButton.tsx";
 import { tipIfClipped } from "../ui/Tooltip.tsx";
@@ -274,6 +275,8 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
   const tw = useStrings().workspaces;
   const tf = useStrings().favorites;
   const td = useStrings().download;
+  const strings = useStrings();
+  const exportHost = useContext(PageHostContext);
   const th = useStrings().history;
   const favorites = useFavorites();
   const state = useSyncExternalStore(directory.subscribe, directory.getState);
@@ -724,6 +727,11 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
       download && tree?.kinds[id]?.folder !== true && workspaceCanDownload(state, { server, workspace: workspace.id })
         ? [{ id: "download", label: td.menu, onSelect: () => void download(titleOf(id), () => readWorkspaceMarkdown(directory, { server, workspace: workspace.id, page: id })) }]
         : [];
+    const exportPage = exportHost?.exportPage;
+    const exporting: MenuItem[] =
+      exportPage && tree?.kinds[id]?.folder !== true && workspaceCanDownload(state, { server, workspace: workspace.id })
+        ? (["pdf", "image"] as const).map((kind) => ({ id: `export-${kind}`, label: strings.export[kind], onSelect: () => exportPage(kind, { kind: "workspace", server, workspace: workspace.id, page: id }) }))
+        : [];
     const folder = tree?.kinds[id]?.folder === true;
     const open: MenuItem[] = folder ? [] : [{ id: "open-tab", label: tt.openNewTab, hint: newTabKeys, onSelect: () => openPage({ server, workspace: workspace.id, page: id }, { newTab: true }) }];
     // Opens the page, whose frame then shows its History (ADR-0059); viewers read it too.
@@ -739,7 +747,7 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
             },
           },
         ];
-    if (!canWrite) return [...open, ...star, ...history, ...toPrivate, ...toWorkspace, ...save];
+    if (!canWrite) return [...open, ...star, ...history, ...toPrivate, ...toWorkspace, ...save, ...exporting];
     return [
       ...open,
       ...star,
@@ -759,6 +767,7 @@ export function WorkspaceSection({ directory, server, serverLabel, workspace, cu
       ...toWorkspace,
       ...(canShare ? [{ id: "share", label: tt.share, onSelect: () => setSharing(id) }] : []),
       ...save,
+      ...exporting,
       { id: "delete", label: tt.delete, danger: true, onSelect: () => setDeleting(id) },
     ];
   };

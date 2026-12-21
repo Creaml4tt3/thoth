@@ -36,6 +36,11 @@ import { currentPlatform } from "@thoth/app-ui/keyboard/shortcuts.ts";
 import { buildCommands, type Command, type CommandActions } from "@thoth/app-ui/keyboard/commands.ts";
 import { hasOtherWritableWorkspace } from "@thoth/app-ui/transfer/targets.ts";
 import { useEditorActions } from "@thoth/app-ui/keyboard/editor-actions.ts";
+import { workspaceCanDownload } from "@thoth/app-ui/download/DownloadButton.tsx";
+import { createExportService, type ExportTarget } from "../export/export-service.ts";
+import { onExportRequest, requestExport } from "../export/request.ts";
+import { vaultPageMedia } from "../editor/vault-media.ts";
+import { workspacePageMedia } from "@thoth/app-ui/workspace/workspace-media.ts";
 import { requestHistory } from "@thoth/app-ui/history/request.ts";
 import { DeletedPages } from "../history/DeletedPages.tsx";
 import { ShortcutsDialog } from "@thoth/app-ui/keyboard/ShortcutsDialog.tsx";
@@ -165,6 +170,8 @@ export function Shell() {
   /** The page frame key of a tab's page, for its History (ADR-0059). */
   const historyKeyOf = (tab: TabTarget): string | null => (tab.kind === "page" ? (connection.history ? tab.path : null) : tab.kind === "workspace" ? tab.page : null);
   const historyHere = historyKeyOf(target);
+  // The open page, for "Export as PDF…" / "Share as image…" (a workspace page only where its workspace lets pages out).
+  const exportHere: ExportTarget | null = path !== null ? { kind: "private", path } : remote && workspaceCanDownload(directory, remote) ? { kind: "workspace", ...remote } : null;
   // "Start this page from a template…": offered by the active page while it is empty (ADR-0060 rule 6).
   const applyTemplate = useApplyTemplate();
 
@@ -276,6 +283,25 @@ export function Shell() {
     servers.expand(server, workspace);
     openWorkspacePage({ server, workspace, page: page.id });
   };
+  // One service for every export entry point; it asks the server about the workspace's rule on every use.
+  const exportService = useMemo(
+    () =>
+      createExportService({
+        vault: async (p) => (await vault.readPage(p)).source,
+        directory: servers,
+        media: (target) => (target.kind === "private" ? vaultPageMedia(vault, target.path) : workspacePageMedia(servers.client(target.server), target.workspace, { canWrite: false })),
+        restricted: strings.export.restricted,
+      }),
+    [vault, servers, strings.export.restricted],
+  );
+  useEffect(
+    () =>
+      onExportRequest((_kind, exportTarget) => {
+        // Tasks 4 and 6 fill in what happens to the page once it is open (the PDF, the image dialog).
+        void exportService.open(exportTarget).catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)));
+      }),
+    [exportService],
+  );
   const attempt = (job: () => Promise<void>) => void job().catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)));
 
   // More windows on this Private Space (ADR-0019, the desktop shell only).
@@ -385,6 +411,7 @@ export function Shell() {
       : {}),
     ...(favoriteHere && favorites.api.can(favoriteHere) ? { favorite: { on: favorites.api.has(favoriteHere), run: toggleFavorite } } : {}),
     ...(historyHere ? { history: () => requestHistory(historyHere) } : {}),
+    ...(exportHere ? { exportPage: (kind: "pdf" | "image") => requestExport(kind, exportHere) } : {}),
     ...(connection.history ? { deletedPages: { label: desktopStrings.pageHistory.deleted.command, run: () => setDialog({ kind: "deleted-pages" }) } } : {}),
     theme: { current: themeNow, set: setTheme },
     openSettings: () => openSettings(),

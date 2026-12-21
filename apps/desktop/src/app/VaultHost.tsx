@@ -12,6 +12,7 @@ import { requestFirstRunTour } from "../features/tour/store.ts";
 import { SessionContext, type AppOptions, type CloseFlush, type Session } from "./context.ts";
 import { createReconciler } from "./reconciler.ts";
 import { ServerDirectory } from "@thoth/app-ui/workspace/directory.ts";
+import { requestExport } from "../features/export/request.ts";
 import { PageHostContext, type PageHost } from "@thoth/app-ui/editor/host.ts";
 import { createLinkPreviewService } from "@thoth/app-ui/editor/link-previews.ts";
 import { useTabs } from "@thoth/app-ui/tabs/useTabs.ts";
@@ -361,6 +362,8 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
       ...(platform.modules ? { ocr: { ...pageOcr(platform.modules), openModules: () => tabsRef.current.open({ kind: "settings", section: "modules" }) } } : {}),
       // Download as Markdown: the host's "Save as"; the page never learns where it went.
       ...(platform.saveFile ? { saveFile: (name: string, text: string) => platform.saveFile!(name, new TextEncoder().encode(text)) } : {}),
+      // Export as PDF / Share as image: the shell listens (it shows a refusal where it shows other errors).
+      exportPage: requestExport,
       flushAll,
     }),
     [options.autosaveMs, options.now, registerFlush, linkPreviews, platform, flushAll],

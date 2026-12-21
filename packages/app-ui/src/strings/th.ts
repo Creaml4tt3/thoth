@@ -181,6 +181,22 @@ export const th: Strings = {
     },
   },
 
+  // REVIEW: the whole export block (0.19.0).
+  export: {
+    pdf: "ส่งออกเป็น PDF…",
+    image: "แชร์เป็นรูปภาพ…",
+    restricted: "เวิร์กสเปซนี้ไม่อนุญาตให้ส่งออกหน้า",
+    tooMany: "หน้านี้ต้องใช้รูปมากกว่า 10 รูป ส่งออกเป็น PDF แทนไหม",
+    mark: "แสดง \"ทำด้วย Thoth\"",
+    light: "สว่าง",
+    dark: "มืด",
+    png: "PNG",
+    jpg: "JPG",
+    save: "บันทึก…",
+    copy: "คัดลอก",
+    continued: "ต่อ",
+  },
+
   history: {
     button: "ประวัติ",
     more: "ตัวเลือกเพิ่มเติม",
