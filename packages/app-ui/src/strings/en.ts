@@ -227,6 +227,21 @@ export const en = {
     continued: "continued",
     tooBig: "This page is too big to export: with its images it's over 50 MB.",
     printFailed: "The page couldn't be printed. Try again.",
+    /** Share as image: the dialog. */
+    imageTitle: "Share as image",
+    theme: "Colors",
+    format: "Format",
+    /** Under each preview. */
+    count: (i: number, n: number) => `${i}/${n}`,
+    picture: (i: number, n: number) => `Picture ${i} of ${n}`,
+    making: "Making the pictures…",
+    /** At the bottom of each picture when the mark is on. */
+    madeWith: "made with Thoth",
+    pdfInstead: "Export as PDF",
+    saved: (n: number) => (n === 1 ? "Saved 1 picture." : `Saved ${n} pictures.`),
+    copied: "Picture 1 copied.",
+    copyUnavailable: "Copy isn't available here. Save the pictures instead.",
+    failed: "The pictures couldn't be made. Try again.",
   },
 
   history: {

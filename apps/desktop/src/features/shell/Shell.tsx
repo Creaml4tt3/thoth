@@ -92,7 +92,7 @@ import { usePageFade } from "./page-fade.ts";
 
 const noSubscribe = () => () => undefined;
 
-type Dialog = { kind: "search" } | { kind: "shortcuts" } | { kind: "feedback" } | { kind: "pdf" } | { kind: "deleted-pages" } | { kind: "rename"; target: RenameTarget } | { kind: "transfer"; target: TransferTarget } | null;
+type Dialog = { kind: "search" } | { kind: "shortcuts" } | { kind: "feedback" } | { kind: "pdf" } | { kind: "deleted-pages" } | { kind: "rename"; target: RenameTarget } | { kind: "transfer"; target: TransferTarget } | { kind: "share-image"; target: ExportTarget } | null;
 
 /** What startup recovery did, said once (ADR-0006 §7: an interrupted transfer is never silent). */
 function RecoveryNotice() {
@@ -123,6 +123,8 @@ export const NETWORK_NOTICE_KEY_PREFIX = "thoth.desktop.networkNotice.";
 // Loaded when first shown, not at startup: most sessions never open them.
 const AgentSessionView = lazy(() => import("../agents/AgentSessionView.tsx").then((m) => ({ default: m.AgentSessionView })));
 const TransferDialog = lazy(() => import("../transfer/TransferDialog.tsx").then((m) => ({ default: m.TransferDialog })));
+// html-to-image and the inlined fonts load only when a page is shared as pictures.
+const ShareImageDialog = lazy(() => import("../export/ShareImageDialog.tsx").then((m) => ({ default: m.ShareImageDialog })));
 
 /**
  * The Paper shell, in the frame (ADR-0063, spec 5.1): the sidebar on the window ground on the left; on the right the page
@@ -299,11 +301,9 @@ export function Shell() {
   useEffect(
     () =>
       onExportRequest((kind, exportTarget) => {
-        // The PDF goes to a hidden window that prints it (print.ts). Task 6 fills in the image dialog.
-        const job =
-          kind === "pdf"
-            ? loadExportOpener().then((api) => createPrintPage({ service: exportService, api, strings: strings.export })(exportTarget))
-            : exportService.open(exportTarget);
+        // The PDF goes to a hidden window that prints it (print.ts); the pictures are made in a dialog, which shows a refusal itself.
+        if (kind === "image") return setDialog({ kind: "share-image", target: exportTarget });
+        const job = loadExportOpener().then((api) => createPrintPage({ service: exportService, api, strings: strings.export })(exportTarget));
         void job.catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)));
       }),
     [exportService, strings.export],
@@ -782,6 +782,21 @@ export function Shell() {
       {dialog?.kind === "transfer" && (
         <Suspense fallback={null}>
           <TransferDialog target={dialog.target} onClose={() => setDialog(null)} />
+        </Suspense>
+      )}
+      {dialog?.kind === "share-image" && (
+        <Suspense fallback={null}>
+          <ShareImageDialog
+            target={dialog.target}
+            service={exportService}
+            saveFiles={host.saveFiles}
+            onPdf={() => {
+              const pdf = dialog.target;
+              setDialog(null);
+              requestExport("pdf", pdf);
+            }}
+            onClose={() => setDialog(null)}
+          />
         </Suspense>
       )}
       {obsidianDaily && (

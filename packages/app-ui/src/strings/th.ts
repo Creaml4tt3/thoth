@@ -197,6 +197,18 @@ export const th: Strings = {
     continued: "ต่อ",
     tooBig: "หน้านี้ใหญ่เกินกว่าจะส่งออก รวมรูปภาพแล้วเกิน 50 MB", // REVIEW
     printFailed: "พิมพ์หน้านี้ไม่ได้ ลองอีกครั้ง", // REVIEW
+    imageTitle: "แชร์เป็นรูปภาพ", // REVIEW
+    theme: "สี", // REVIEW
+    format: "รูปแบบไฟล์", // REVIEW
+    count: (i, n) => `${count(i)}/${count(n)}`,
+    picture: (i, n) => `รูปที่ ${count(i)} จาก ${count(n)}`, // REVIEW
+    making: "กำลังทำรูป…", // REVIEW
+    madeWith: "ทำด้วย Thoth", // REVIEW
+    pdfInstead: "ส่งออกเป็น PDF", // REVIEW
+    saved: (n) => `บันทึกแล้ว ${count(n)} รูป`, // REVIEW
+    copied: "คัดลอกรูปที่ 1 แล้ว", // REVIEW
+    copyUnavailable: "คัดลอกที่นี่ไม่ได้ บันทึกรูปแทนได้", // REVIEW
+    failed: "ทำรูปไม่ได้ ลองอีกครั้ง", // REVIEW
   },
 
   history: {

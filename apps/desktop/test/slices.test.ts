@@ -33,6 +33,18 @@ describe("slicePage", () => {
     expectCovers(slices, blocks);
   });
 
+  it("fills the picture before a long text block, instead of starting the block on a new one", () => {
+    const lines = Array.from({ length: 80 }, (_, i) => 70 + i * 30);
+    const blocks: Block[] = [
+      { top: 0, height: 50, kind: "text" },
+      { top: 70, height: 2400, kind: "list", lines },
+    ];
+    const { slices } = slicePage(blocks, 1000);
+    expect(slices[0]!.to).toBeGreaterThan(900);
+    for (const s of slices.slice(1)) expect(lines).toContain(s.from);
+    expectCovers(slices, blocks);
+  });
+
   it("cuts an image too tall to shrink, marking the slices after the first as continued", () => {
     const blocks: Block[] = [
       { top: 0, height: 100, kind: "text" },

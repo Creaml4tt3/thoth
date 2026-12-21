@@ -24,7 +24,7 @@ export const MIN_SCALE = 0.6;
 
 /**
  * Where to cut a laid-out page, `page` px of content per picture (after the mark and margins). Cuts fall between blocks,
- * else on a line top of a text-like block (else, with no line to cut on, at the page's end). An image taller than a
+ * else (a text-like block longer than a page) on a line top of it (else, with no line to cut on, at the page's end). An image taller than a
  * page gets a picture of its own, shrunk to fit when it needs no less than `MIN_SCALE`, else cut, the pictures after its
  * first `continued`. Slices follow each other with no gap or overlap; past `max` the rest is dropped and `tooMany` says so.
  */
@@ -41,8 +41,9 @@ export function slicePage(blocks: readonly Block[], page: number, max = 10): { s
   for (const b of blocks) {
     const bottom = b.top + b.height;
     if (bottom - from <= page) continue;
-    // A gap (a block's margin) never makes a slice longer than a page.
-    if (b.top > from) cut(Math.min(b.top, from + page));
+    // A block that fits on a picture, or an image, starts the next one; a longer text block fills this one first. A gap
+    // (a block's margin) never makes a slice longer than a page.
+    if (b.top > from && (b.kind === "image" || b.height <= page)) cut(Math.min(b.top, from + page));
     if (bottom - from <= page) continue;
     if (b.kind === "image") {
       if ((bottom - from) * MIN_SCALE <= page) {
