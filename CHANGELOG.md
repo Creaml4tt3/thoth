@@ -14,6 +14,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 - Opening a big Private Space for the first time shows your pages within about a second while Thoth gets them ready: a read-only "Getting ready" view lists the tree (Spaces with 1,000 pages or more). Later opens are unchanged.
 - Username and password sign-in on self-hosted servers. An admin creates accounts on the admin page, which shows a temporary password once (it works for 72 hours), and each person chooses their own password at first sign-in, in the desktop app or on the server's pages. It works on the server's own machine with no setup, and from other devices at `PUBLIC_URL` behind HTTPS with `TRUST_PROXY=true`. Admins reset forgotten passwords on the admin page; an admin's own is reset on the host with `node src/cli.ts reset-password`, and `list-admins` shows admins' usernames. `PASSWORD_SIGNIN=off` turns it off; the trial does not offer it.
+- Export a page as a PDF from the print dialog, or as pictures sized for LINE, Facebook and Instagram (desktop app). Pick it from the page's “…” menu, the sidebar or the command palette.
 
 ### Changed
 
