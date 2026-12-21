@@ -126,8 +126,11 @@ describe("ShareImageDialog", () => {
     const p = page(3);
     const { open, saveFiles } = setup(p);
     await waitFor(() => expect(screen.getAllByRole("img", { name: /^Picture/ })).toHaveLength(2));
-    // A preview cannot be dragged out: that would skip Save's check.
-    for (const img of screen.getAllByRole("img", { name: /^Picture/ })) expect(img.getAttribute("draggable")).toBe("false");
+    // A preview cannot be dragged out or copied from the webview's own menu: that would skip Save's and Copy's check.
+    for (const img of screen.getAllByRole("img", { name: /^Picture/ })) {
+      expect(img.getAttribute("draggable")).toBe("false");
+      expect(fireEvent.contextMenu(img)).toBe(false);
+    }
     expect(open).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Save…" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved 2 pictures."));

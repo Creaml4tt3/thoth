@@ -35,6 +35,7 @@ export interface ExportPayload {
 export async function exportPayload(page: ExportPage, tooBig: string): Promise<ExportPayload> {
   // Lengths, not bytes: data URLs are ASCII, so only non-Latin text is undercounted, and the images dwarf it.
   let size = page.title.length + page.markdown.length;
+  if (size > MAX_EXPORT_BYTES) throw new Error(tooBig);
   const media = new Map<string, string | null>();
   for (const src of imageSources(page.markdown)) {
     const url = await page.media(src);
@@ -69,7 +70,8 @@ export function createPrintPage(deps: { service: ExportService; api: OpenerApi; 
         wake();
       }),
       api.listen<{ window?: unknown; error?: unknown } | null>(EXPORT_DONE_EVENT, (p) => {
-        if (typeof p?.window === "string") done.set(p.window, typeof p.error === "string" ? p.error : null);
+        // The first word counts: the shell also says done (no error) when the window goes after the page reported.
+        if (typeof p?.window === "string" && !done.has(p.window)) done.set(p.window, typeof p.error === "string" ? p.error : null);
         wake();
       }),
       api.listen<unknown>(api.closedEvent, (label) => {
@@ -90,7 +92,13 @@ export function createPrintPage(deps: { service: ExportService; api: OpenerApi; 
     try {
       const label = await api.invoke("export_open", { args: { title: payload.title } });
       if (typeof label !== "string") throw new Error(strings.printFailed);
-      if (!(await until(() => ready.has(label), deps.timeoutMs ?? HANDSHAKE_MS))) throw new Error(strings.printFailed);
+      const ended = () => done.has(label) || closed.has(label);
+      if (!(await until(() => ready.has(label) || ended(), deps.timeoutMs ?? HANDSHAKE_MS))) throw new Error(strings.printFailed);
+      // Closed before it was ready: the person stopped it, nothing to send.
+      if (ended() && !ready.has(label)) {
+        if (done.has(label) && done.get(label) === null) return;
+        throw new Error(done.get(label) ?? strings.printFailed);
+      }
       await api.emitTo(label, EXPORT_PAGE_EVENT, { window: label, page: payload });
       // No time limit: the person may take a while in the print dialog. The window reports (also when the person closes
       // it), or goes without a word (shown as a failure).

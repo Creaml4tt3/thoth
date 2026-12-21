@@ -1,7 +1,7 @@
 // Share as image: where a laid-out page is cut into pictures. Cuts fall between blocks or on line tops, a tall image is
 // shrunk (never below 0.6) or cut with "continued", and the slices never overlap and cover everything.
 import { describe, expect, it } from "vitest";
-import { slicePage, type Block, type Slice } from "../src/features/export/slices.ts";
+import { MIN_SCALE, slicePage, type Block, type Slice } from "../src/features/export/slices.ts";
 
 /** Each slice starts where the one before ended, from the first block's top to the last block's bottom. */
 function expectCovers(slices: readonly Slice[], blocks: readonly Block[]) {
@@ -53,15 +53,18 @@ describe("slicePage", () => {
     ];
     const { slices } = slicePage(blocks, 1000);
     expectCovers(slices, blocks);
-    for (const s of slices) {
-      expect(s.scale).toBeUndefined();
-      expect(s.to - s.from).toBeLessThanOrEqual(1000);
-    }
+    // Shrunk to MIN_SCALE first, then cut: every piece the same width, 1000 / 0.6 px of the image a picture.
     const image = slices.filter((s) => s.from >= 120 && s.from < 4120);
+    expect(image).toHaveLength(3);
     expect(image[0]).toMatchObject({ from: 120 });
     expect(image[0]!.continued).toBeUndefined();
-    expect(image.length).toBeGreaterThan(1);
+    for (const s of image) {
+      expect(s.scale).toBe(MIN_SCALE);
+      expect((s.to - s.from) * MIN_SCALE).toBeLessThanOrEqual(1000 + 1e-9);
+    }
     for (const s of image.slice(1)) expect(s.continued).toBe(true);
+    // The text after it starts a picture of its own, not "continued".
+    expect(slices.at(-1)).toEqual({ from: 4120, to: 4240 });
   });
 
   it("shrinks an image a little too tall into one slice of its own", () => {

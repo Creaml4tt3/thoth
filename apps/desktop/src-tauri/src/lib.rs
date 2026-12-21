@@ -571,14 +571,16 @@ fn asks_to_close(label: &str) -> bool {
 }
 /// Sent to the window that opened an export window (`print.ts`): `{ window, error }`.
 pub const EXPORT_DONE_EVENT: &str = "thoth:export-done";
-/// The window an export window reports to: the `opener` in the address `export_window` gives it.
-fn export_opener(url: &tauri::Url) -> Option<String> {
-    url.query_pairs().find(|(key, _)| key == "opener").map(|(_, value)| value.into_owned())
+/// Each open export window and the window it reports to, kept from `export_open` (never read back from the page).
+static EXPORT_OPENERS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+/// The opener of export window `label`, once: whoever tells it first (closing, a Quit, or the window going) is the only one.
+fn take_export_opener(label: &str) -> Option<String> {
+    locked(&EXPORT_OPENERS).remove(label)
 }
 /// An export window goes without being asked: its opener hears it is done (as when the page reports itself), so its
-/// export stops waiting.
+/// export stops waiting. Also when it is destroyed, Quit or not, so an opener never waits on a window that is gone.
 fn export_done<R: tauri::Runtime>(app: &AppHandle<R>, label: &str) {
-    if let Some(opener) = app.get_webview_window(label).and_then(|w| w.url().ok()).and_then(|url| export_opener(&url)) {
+    if let Some(opener) = take_export_opener(label) {
         let _ = app.emit_to(opener.as_str(), EXPORT_DONE_EVENT, serde_json::json!({ "window": label, "error": null }));
     }
 }
@@ -1042,8 +1044,11 @@ fn handle_shell(host: &'static OnceLock<Arc<Host>>, invoke: Invoke) -> bool {
                 may_open_export(&caller, app.webview_windows().len()).map_err(InvokeError::from)?;
                 let title = args.get("title").and_then(Value::as_str).unwrap_or_default();
                 let label = new_label("export-");
-                export_window(&app, &label, &caller, title)
-                    .map_err(|e| InvokeError::from(HostError::internal(format!("The window could not be opened: {e}"))))?;
+                locked(&EXPORT_OPENERS).insert(label.clone(), caller.clone());
+                export_window(&app, &label, &caller, title).map_err(|e| {
+                    take_export_opener(&label);
+                    InvokeError::from(HostError::internal(format!("The window could not be opened: {e}")))
+                })?;
                 Ok(InvokeResponseBody::Json(Value::from(label).to_string()))
             }
             _ => Err(InvokeError::from(HostError::bad_argument("Unknown shell command"))),
@@ -1877,6 +1882,9 @@ pub fn run(files: Vec<PathBuf>) {
             tauri::WindowEvent::Destroyed => {
                 let label = window.label().to_owned();
                 locked(&LANGUAGES).remove(&label);
+                if is_export_window_label(&label) {
+                    export_done(window.app_handle(), &label);
+                }
                 // During a Quit, a window that went no longer holds the others up.
                 let done = locked(&CLOSING).gone(&label);
                 if let Some(labels) = done {
@@ -2083,10 +2091,10 @@ mod tests {
             assert!(asks_to_close(label), "{label}");
         }
         assert!(!asks_to_close("export-ab12"));
-        // Its opener hears it is done, from the address `export_window` gives it.
-        let url = tauri::Url::parse("tauri://localhost/export.html?window=export-ab12&opener=space-cd34").unwrap();
-        assert_eq!(export_opener(&url).as_deref(), Some("space-cd34"));
-        assert_eq!(export_opener(&tauri::Url::parse("tauri://localhost/export.html?window=export-ab12").unwrap()), None);
+        // Its opener, kept by `export_open`, hears it is done once, however the window went.
+        locked(&EXPORT_OPENERS).insert("export-ab12".into(), "space-cd34".into());
+        assert_eq!(take_export_opener("export-ab12").as_deref(), Some("space-cd34"));
+        assert_eq!(take_export_opener("export-ab12"), None);
         assert!(include_str!("../../src/features/export/print.ts").contains(&format!("EXPORT_DONE_EVENT = \"{EXPORT_DONE_EVENT}\"")));
     }
 

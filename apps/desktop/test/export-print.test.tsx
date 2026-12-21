@@ -48,10 +48,15 @@ describe("exportPayload", () => {
     expect(await exportPayload(page(4), "too big")).toEqual({ title: "T", markdown: "![a](a.png) ![b](b.png) ![c](c.png)", media: { "a.png": "data:image/png;base64,AAAA", "b.png": "data:image/png;base64,AAAA", "c.png": null } });
     await expect(exportPayload(page(MAX_EXPORT_BYTES / 2), "too big")).rejects.toThrow("too big");
   });
+
+  it("refuses a page whose text alone is past the cap, with no image to count", async () => {
+    const media = vi.fn(async () => null);
+    await expect(exportPayload({ title: "T", markdown: "x".repeat(MAX_EXPORT_BYTES + 1), media }, "too big")).rejects.toThrow("too big");
+  });
 });
 
 /** A shell with one window that answers like the export window would (or not at all). */
-function fakeShell(answer: "prints" | "silent" | "fails" | "gone") {
+function fakeShell(answer: "prints" | "silent" | "fails" | "gone" | "cancelled" | "fails, then goes") {
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const emit = (event: string, payload: unknown) => {
     for (const handler of listeners.get(event) ?? []) handler(payload);
@@ -63,7 +68,9 @@ function fakeShell(answer: "prints" | "silent" | "fails" | "gone") {
       expect(command).toBe("export_open");
       // Another export window is ready too: never this opener's.
       emit(EXPORT_READY_EVENT, { window: "export-other" });
-      if (answer !== "silent") emit(EXPORT_READY_EVENT, { window: "export-1" });
+      // Closed before it was ready: the shell says done for it.
+      if (answer === "cancelled") emit(EXPORT_DONE_EVENT, { window: "export-1", error: null });
+      else if (answer !== "silent") emit(EXPORT_READY_EVENT, { window: "export-1" });
       return "export-1";
     }),
     listen: async <T,>(event: string, handler: (payload: T) => void) => {
@@ -75,9 +82,12 @@ function fakeShell(answer: "prints" | "silent" | "fails" | "gone") {
     emitTo: async (label, event, payload) => {
       expect([label, event]).toEqual(["export-1", EXPORT_PAGE_EVENT]);
       sent.push(payload);
-      setTimeout(() =>
-        answer === "gone" ? emit("thoth:window-closed", "export-1") : emit(EXPORT_DONE_EVENT, { window: "export-1", error: answer === "fails" ? "No printer" : null }),
-      );
+      setTimeout(() => {
+        if (answer === "gone") return emit("thoth:window-closed", "export-1");
+        emit(EXPORT_DONE_EVENT, { window: "export-1", error: answer === "prints" ? null : "No printer" });
+        // The page reported, then its window went: the shell's own done must not hide the page's error.
+        if (answer === "fails, then goes") emit(EXPORT_DONE_EVENT, { window: "export-1", error: null });
+      });
     },
   };
   const service = { open: vi.fn(async () => ({ title: "Plan", markdown: "Body", media: async () => null })), allowed: async () => true } satisfies ExportService;
@@ -103,6 +113,17 @@ describe("printPage (the opener)", () => {
     const silent = fakeShell("silent");
     await expect(createPrintPage({ service: silent.service, api: silent.api, strings, timeoutMs: 20 })(target)).rejects.toThrow("could not print");
     expect(silent.sent).toEqual([]);
+  });
+
+  it("keeps the page's error when the shell says done as the window goes", async () => {
+    const shell = fakeShell("fails, then goes");
+    await expect(createPrintPage({ service: shell.service, api: shell.api, strings })(target)).rejects.toThrow("No printer");
+  });
+
+  it("stops at once, sending nothing, when the window is closed before it is ready", async () => {
+    const shell = fakeShell("cancelled");
+    await createPrintPage({ service: shell.service, api: shell.api, strings, timeoutMs: 60_000 })(target);
+    expect(shell.sent).toEqual([]);
   });
 
   it("stops waiting when the window goes without a word", async () => {

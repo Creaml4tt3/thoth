@@ -25,8 +25,8 @@ export const MIN_SCALE = 0.6;
 /**
  * Where to cut a laid-out page, `page` px of content per picture (after the mark and margins). Cuts fall between blocks,
  * else (a text-like block longer than a page) on a line top of it, else at the page's end. An image or a table taller
- * than a page gets a picture of its own, shrunk to fit when it needs no less than `MIN_SCALE`, else cut (a table on its
- * row tops), the pictures after its first `continued`. Slices follow each other with no gap or overlap; past `max` the
+ * than a page gets a picture of its own, shrunk to fit when it needs no less than `MIN_SCALE`, else cut (an image shrunk
+ * to `MIN_SCALE` first, a table on its row tops), the pictures after its first `continued`. Slices follow each other with no gap or overlap; past `max` the
  * rest is dropped and `tooMany` says so.
  */
 export function slicePage(blocks: readonly Block[], page: number, max = 10): { slices: Slice[]; tooMany: boolean } {
@@ -51,7 +51,16 @@ export function slicePage(blocks: readonly Block[], page: number, max = 10): { s
       cut(bottom, page / (bottom - from));
       continue;
     }
-    // Text on its line tops, a table on its row tops (an image has none): at the page's end when none is in reach.
+    // An image too tall even at MIN_SCALE: shrunk to it, then cut, so every piece is as wide and fewer pictures are made.
+    if (b.kind === "image") {
+      while (bottom > from) {
+        const to = Math.min(from + page / MIN_SCALE, bottom);
+        cut(to, MIN_SCALE);
+        continued = to < bottom;
+      }
+      continue;
+    }
+    // Text on its line tops, a table on its row tops: at the page's end when none is in reach.
     while (bottom - from > page) {
       const at = (b.lines ?? []).filter((l) => l > from && l <= from + page).at(-1);
       cut(at ?? from + page);
