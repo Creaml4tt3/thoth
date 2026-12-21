@@ -19,14 +19,15 @@ export interface Slice {
   continued?: boolean;
 }
 
-/** An image is never shrunk below this; past it, it is cut. */
+/** An image or a table is never shrunk below this; past it, it is cut. */
 export const MIN_SCALE = 0.6;
 
 /**
  * Where to cut a laid-out page, `page` px of content per picture (after the mark and margins). Cuts fall between blocks,
- * else (a text-like block longer than a page) on a line top of it (else, with no line to cut on, at the page's end). An image taller than a
- * page gets a picture of its own, shrunk to fit when it needs no less than `MIN_SCALE`, else cut, the pictures after its
- * first `continued`. Slices follow each other with no gap or overlap; past `max` the rest is dropped and `tooMany` says so.
+ * else (a text-like block longer than a page) on a line top of it, else at the page's end. An image or a table taller
+ * than a page gets a picture of its own, shrunk to fit when it needs no less than `MIN_SCALE`, else cut (a table on its
+ * row tops), the pictures after its first `continued`. Slices follow each other with no gap or overlap; past `max` the
+ * rest is dropped and `tooMany` says so.
  */
 export function slicePage(blocks: readonly Block[], page: number, max = 10): { slices: Slice[]; tooMany: boolean } {
   const slices: Slice[] = [];
@@ -41,24 +42,20 @@ export function slicePage(blocks: readonly Block[], page: number, max = 10): { s
   for (const b of blocks) {
     const bottom = b.top + b.height;
     if (bottom - from <= page) continue;
-    // A block that fits on a picture, or an image, starts the next one; a longer text block fills this one first. A gap
-    // (a block's margin) never makes a slice longer than a page.
-    if (b.top > from && (b.kind === "image" || b.height <= page)) cut(Math.min(b.top, from + page));
+    const whole = b.kind === "image" || b.kind === "table";
+    // A block that fits on a picture, an image or a table starts the next one; a longer text block fills this one first.
+    // A gap (a block's margin) never makes a slice longer than a page.
+    if (b.top > from && (whole || b.height <= page)) cut(Math.min(b.top, from + page));
     if (bottom - from <= page) continue;
-    if (b.kind === "image") {
-      if ((bottom - from) * MIN_SCALE <= page) {
-        cut(bottom, page / (bottom - from));
-        continue;
-      }
-      while (bottom - from > page) {
-        cut(from + page);
-        continued = true;
-      }
+    if (whole && (bottom - from) * MIN_SCALE <= page) {
+      cut(bottom, page / (bottom - from));
       continue;
     }
+    // Text on its line tops, a table on its row tops (an image has none): at the page's end when none is in reach.
     while (bottom - from > page) {
       const at = (b.lines ?? []).filter((l) => l > from && l <= from + page).at(-1);
       cut(at ?? from + page);
+      if (whole) continued = true;
     }
   }
   const last = blocks.at(-1)!;
@@ -67,24 +64,29 @@ export function slicePage(blocks: readonly Block[], page: number, max = 10): { s
   return { slices: slices.slice(0, max), tooMany: slices.length > max };
 }
 
-const KINDS: Record<string, Block["kind"]> = { PRE: "code", UL: "list", OL: "list", TABLE: "table" };
+const KINDS: Record<string, Block["kind"]> = { PRE: "code", UL: "list", OL: "list" };
 
 /**
  * The `data-export-block` children of a laid-out export view, relative to its top. A block holding only an image is
- * "image". For the others the line tops are the tops of the text's line boxes (`Range.getClientRects` over the block,
- * which also gives each list item's, row's and cell's own box), so a cut never runs through a line of text.
+ * "image"; a table's line tops are its rows' tops. For the others they are the tops of the text's line boxes (from
+ * `Range.getClientRects` over the block, which also gives each list item's own box), so a cut never runs through a line.
  */
 export function measureBlocks(view: HTMLElement): Block[] {
   const origin = view.getBoundingClientRect().top;
   return [...view.querySelectorAll<HTMLElement>("[data-export-block]")].map((el) => {
     const box = el.getBoundingClientRect();
     const top = box.top - origin;
+    // A table is cut between rows only: a cell's line tops need not line up with its neighbours'.
+    if (el.tagName === "TABLE") return { top, height: box.height, kind: "table", lines: [...el.querySelectorAll("tr")].map((tr) => tr.getBoundingClientRect().top - origin) };
     const image = (el.textContent ?? "").trim() === "" && el.querySelector("img, .export-image-placeholder") !== null;
     if (image) return { top, height: box.height, kind: "image" };
     const range = document.createRange();
     range.selectNodeContents(el);
     const rects = typeof range.getClientRects === "function" ? [...range.getClientRects()] : [];
-    const lines = [...new Set(rects.map((r) => r.top - origin).filter((t) => t > top && t < top + box.height))].sort((a, b) => a - b);
+    // A text rect is the glyphs' box; its line's box starts half the leading higher, where Thai marks above can reach.
+    const leading = parseFloat(getComputedStyle(el).lineHeight);
+    const lineTop = (r: DOMRect) => r.top - origin - (leading > r.height ? (leading - r.height) / 2 : 0);
+    const lines = [...new Set(rects.map(lineTop).filter((t) => t > top && t < top + box.height))].sort((a, b) => a - b);
     return { top, height: box.height, kind: KINDS[el.tagName] ?? "text", lines };
   });
 }

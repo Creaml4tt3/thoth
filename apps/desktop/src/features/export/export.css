@@ -54,25 +54,29 @@
 .export-view .export-code { white-space: pre-wrap; word-break: break-word; }
 .export-view pre code { background: none; padding: 0; }
 .export-view table { border-collapse: collapse; width: 100%; }
-.export-view th, .export-view td { border: 1px solid var(--export-line); padding: 6px 10px; text-align: left; }
+/* `anywhere` would let a column shrink to one character ("10" on two lines); a cell breaks a word only when it must. */
+.export-view th, .export-view td { border: 1px solid var(--export-line); padding: 6px 10px; text-align: left; overflow-wrap: break-word; }
 .export-view ul.export-tasks { list-style: none; padding-left: 0.4em; }
 .export-view img { display: block; width: 100%; height: auto; break-inside: avoid; }
 .export-view .export-image-placeholder { display: block; padding: 24px; text-align: center; color: var(--export-muted); border: 1px dashed var(--export-line); border-radius: 8px; break-inside: avoid; }
 
-/* Share as image: one 1080 x 1350 picture. The view shows through a window at the slice's place (ShareImageDialog). */
+/*
+ * Share as image: one picture, laid out at 540 x 675 CSS px and drawn at 2x (1080 x 1350), so the view's 18 px text
+ * reads at a phone's size. The view shows through a window at the slice's place (ShareImageDialog).
+ */
 .export-slice {
   position: relative;
   overflow: hidden;
   font-family: "Inter Variable", "Noto Sans Thai", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  font-size: 18px;
+  font-size: 9px;
 }
 .export-slice[data-theme="light"] { background: #ffffff; color: #6b6b6b; }
 .export-slice[data-theme="dark"] { background: #1b1b1b; color: #a0a0a0; }
 .export-slice-window, .export-slice-content { position: absolute; left: 0; width: 100%; }
 .export-slice-window { overflow: hidden; }
-.export-slice .export-view { padding-top: 0; padding-bottom: 0; }
-.export-slice-continued { position: absolute; top: 28px; left: 48px; font-style: italic; }
-.export-slice-mark { position: absolute; bottom: 28px; left: 0; width: 100%; text-align: center; }
+.export-slice .export-view { padding: 0 24px; }
+.export-slice-continued { position: absolute; top: 14px; left: 24px; font-style: italic; }
+.export-slice-mark { position: absolute; bottom: 14px; left: 0; width: 100%; text-align: center; }
 /* Laid out for drawing, never seen: off screen, not focusable (inert), gone with the dialog. */
 .export-offscreen { position: fixed; top: 0; left: -20000px; pointer-events: none; }
 .share-image-previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; max-height: 50vh; overflow: auto; }

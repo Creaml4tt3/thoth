@@ -18,9 +18,9 @@ import { PICTURE_HEIGHT, PICTURE_WIDTH, drawSlice } from "./draw.ts";
 import { whenReady } from "./ready.ts";
 import { measureBlocks, slicePage, type Slice } from "./slices.ts";
 
-/** Room above the content (where "continued" goes) and below it, and the mark's line when it is on. */
-const MARGIN = 72;
-const MARK = 40;
+/** Room above the content (where "continued" goes) and below it, and the mark's line when it is on, in CSS px (drawn 2×). */
+const MARGIN = 36;
+const MARK = 20;
 
 type Format = "png" | "jpg";
 type Picture = { bytes: Uint8Array; url: string };

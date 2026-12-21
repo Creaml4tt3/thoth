@@ -69,6 +69,52 @@ describe("slicePage", () => {
     expect(slices).toEqual([{ from: 0, to: 1500, scale: 1000 / 1500 }]);
   });
 
+  it("shrinks a table a little too tall into one slice of its own", () => {
+    const blocks: Block[] = [
+      { top: 0, height: 300, kind: "text" },
+      { top: 320, height: 1400, kind: "table", lines: Array.from({ length: 35 }, (_, i) => 320 + i * 40) },
+    ];
+    const { slices } = slicePage(blocks, 1000);
+    expect(slices).toEqual([
+      { from: 0, to: 320 },
+      { from: 320, to: 1720, scale: 1000 / 1400 },
+    ]);
+  });
+
+  it("cuts a table too tall to shrink on its row tops, marking the slices after the first as continued", () => {
+    // Rows of 70 px: no cut can land at from + 1000 by chance.
+    const rows = Array.from({ length: 50 }, (_, i) => 100 + i * 70);
+    const blocks: Block[] = [
+      { top: 0, height: 80, kind: "text" },
+      { top: 100, height: 3500, kind: "table", lines: rows },
+      { top: 3620, height: 60, kind: "text" },
+    ];
+    const { slices } = slicePage(blocks, 1000);
+    expectCovers(slices, blocks);
+    const table = slices.filter((s) => s.from >= 100 && s.from < 3600);
+    expect(table.length).toBeGreaterThan(1);
+    expect(table[0]).toMatchObject({ from: 100 });
+    expect(table[0]!.continued).toBeUndefined();
+    for (const s of table.slice(1)) {
+      expect(s.continued).toBe(true);
+      expect(rows).toContain(s.from);
+    }
+    for (const s of slices) {
+      expect(s.scale).toBeUndefined();
+      expect(s.to - s.from).toBeLessThanOrEqual(1000);
+    }
+  });
+
+  it("cuts a single row taller than a page at the page's end", () => {
+    const blocks: Block[] = [{ top: 0, height: 2400, kind: "table", lines: [0] }];
+    const { slices } = slicePage(blocks, 1000);
+    expect(slices.map((s) => [s.from, s.to, s.continued])).toEqual([
+      [0, 1000, undefined],
+      [1000, 2000, true],
+      [2000, 2400, true],
+    ]);
+  });
+
   it("stops at 10 pictures and says the page needs more", () => {
     const blocks: Block[] = Array.from({ length: 11 }, (_, i) => ({ top: i * 1000, height: 1000, kind: "text" }));
     const { slices, tooMany } = slicePage(blocks, 1000);

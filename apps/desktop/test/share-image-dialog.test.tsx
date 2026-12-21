@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Share as image, the dialog: it measures the off-screen view, cuts it, draws each slice (drawSlice is mocked: jsdom
-// cannot draw; the real drawing is the e2e test's), and Save/Copy ask the export service again first.
+// Share as image, the dialog: it measures the off-screen view, cuts it, draws each slice (drawSlice is mocked and gives
+// a 1080 × 1350 PNG: jsdom cannot draw; the real drawing is the e2e test's), and Save/Copy ask the export service again.
 import { crc32, deflateSync } from "node:zlib";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,8 +39,8 @@ const drawn = vi.hoisted(() => [] as { mark: boolean; text: string }[]);
 vi.mock("../src/features/export/draw.ts", async () => {
   const picture = png(1080, 1350);
   return {
-    PICTURE_WIDTH: 1080,
-    PICTURE_HEIGHT: 1350,
+    PICTURE_WIDTH: 540,
+    PICTURE_HEIGHT: 675,
     drawSlice: vi.fn(async (box: HTMLElement) => {
       drawn.push({ mark: box.querySelector("[data-export-mark]") !== null, text: box.textContent ?? "" });
       return picture;
@@ -51,17 +51,17 @@ vi.mock("../src/features/export/draw.ts", async () => {
 const target = { kind: "workspace" as const, server: "s", workspace: "w", page: "p" };
 const page = (paragraphs: number): ExportPage => ({ title: "Trip notes", markdown: Array.from({ length: paragraphs }, (_, i) => `Para ${i}`).join("\n\n"), media: async () => null });
 
-let blockHeight = 300;
+let blockHeight = 150;
 let urls = 0;
 
 beforeEach(() => {
   drawn.length = 0;
-  blockHeight = 300;
+  blockHeight = 150;
   // jsdom lays nothing out: each export block is `blockHeight` tall, one under the other.
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const i = this.hasAttribute("data-export-block") ? [...this.parentElement!.children].indexOf(this) : 0;
     const height = this.hasAttribute("data-export-block") ? blockHeight : 0;
-    return { x: 0, y: i * blockHeight, top: i * blockHeight, left: 0, width: 1080, height, bottom: i * blockHeight + height, right: 1080, toJSON: () => ({}) } as DOMRect;
+    return { x: 0, y: i * blockHeight, top: i * blockHeight, left: 0, width: 540, height, bottom: i * blockHeight + height, right: 540, toJSON: () => ({}) } as DOMRect;
   });
   URL.createObjectURL = vi.fn(() => `blob:picture-${urls++}`);
   URL.revokeObjectURL = vi.fn();
@@ -97,7 +97,7 @@ function clipboard(written: Blob[]) {
 
 describe("ShareImageDialog", () => {
   it("draws with the mark by default, and without it once unchecked", async () => {
-    // Title + 3 paragraphs, 300 px each: 1200 px, two pictures with the mark (1166 px each), one without (1206 px).
+    // Title + 3 paragraphs, 150 px each: 600 px, two pictures with the mark (583 px of 675 each), one without (603 px).
     setup(page(3));
     const box = screen.getByRole("checkbox", { name: 'Show "made with Thoth"' }) as HTMLInputElement;
     expect(box.checked).toBe(true);
