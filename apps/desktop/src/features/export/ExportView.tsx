@@ -27,12 +27,21 @@ function Picture({ src, alt, media }: { src: string; alt: string; media: MediaFn
   useEffect(() => {
     if (DIRECT.test(src)) return;
     let live = true;
+    let mine: string | null = null;
+    // Every media() call makes its own URL, so it is ours to release; only when this picture goes away, never earlier
+    // (the image export draws the view while it is mounted).
+    const release = (u: string | null) => u?.startsWith("blob:") && URL.revokeObjectURL(u);
     media(src).then(
-      (u) => live && setUrl(u),
+      (u) => {
+        if (!live) return release(u);
+        mine = u;
+        setUrl(u);
+      },
       () => live && setUrl(null),
     );
     return () => {
       live = false;
+      release(mine);
     };
   }, [src, media]);
   if (url && !failed) return <img src={url} alt={alt} onError={() => setFailed(true)} />;

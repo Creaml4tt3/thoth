@@ -95,4 +95,19 @@ describe("whenReady", () => {
     (root.querySelector("img") as HTMLImageElement).decode = () => Promise.reject(new Error("broken"));
     await expect(whenReady(root)).resolves.toBeUndefined();
   });
+
+  it("revokes the blob URL it showed on unmount, and one that resolves after unmount", async () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const shown = show(page("![a](a.png)\n", async () => "blob:shown"));
+    await waitFor(() => expect(shown.container.querySelector("img")?.getAttribute("src")).toBe("blob:shown"));
+    expect(revoke).not.toHaveBeenCalled();
+    shown.unmount();
+    expect(revoke).toHaveBeenCalledWith("blob:shown");
+    let resolve!: (u: string) => void;
+    const late = show(page("![b](b.png)\n", () => new Promise<string>((r) => (resolve = r))));
+    late.unmount();
+    await act(async () => resolve("blob:late"));
+    expect(revoke).toHaveBeenCalledWith("blob:late");
+    revoke.mockRestore();
+  });
 });
