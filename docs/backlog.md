@@ -26,9 +26,6 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 ## Owner said later
 
-- Quit state on the main thread (M): the Quit, the Dock Quit's reply and window creation change state from workers and
-  the main thread, which leaves the narrow races in ADR-0019's 2026-12-21 amendment ("Limits"). Running every Quit
-  transition, including `window_open`'s check-and-build, on the main thread would close them.
 - Install on quit from the Dock (S), ADR-0063 follow-up: a Dock Quit saves (0.19.0) but doesn't install; a logout
   that follows a pending Dock Quit isn't re-asked by AppKit, so the quit reason can't be trusted (needs the quit Apple
   event read before AppKit).

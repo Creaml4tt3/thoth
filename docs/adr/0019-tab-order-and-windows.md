@@ -299,12 +299,11 @@ The limit above is lifted on macOS (0.19.0, `apps/desktop/src-tauri/src/dock_qui
   gets the "not answering" question, so it cannot hold a logout forever.
 - Windows and Linux: no hook; system quits are unchanged. The shared Quit state does change one thing there too:
   `window_open` and `file_promote` refuse until a finished Quit has checked for windows it did not ask.
-- Limits (macOS), both needing a window to open or a second Quit in the same instant a Quit ends:
-  - A window whose opening passed the Quit check before the Quit's last look at the windows can be missed (as in
-    0.18.0, backlog); with a Dock Quit waiting, AppKit then waits until that window is closed, or a system quit right
-    then ends the app before it saves (autosave, 1 s, bounds what is lost).
-  - A stopped Quit takes AppKit's pending reply under the lock but sends NO later from the main thread; a new Quit
-    started in between can end the app first. The windows have saved; only AppKit's NO arrives late.
+- macOS: every step of a Quit runs on the main thread, one at a time: the hook, window events, page loads, the
+  shell's window commands (`window_open`, `window_close`, `file_promote`) and the answer to the "not answering"
+  question. So no window opens half-way through a Quit's last look at the windows, and a stopped Quit's NO reaches
+  AppKit in the same step it stops, before any new Quit can start. Windows and Linux run those commands off the main
+  thread, as in 0.18.0 (they have no Dock Quit reply to hold).
 
 ## Consequences
 

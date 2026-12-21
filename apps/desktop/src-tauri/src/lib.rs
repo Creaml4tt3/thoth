@@ -802,7 +802,8 @@ fn handle_shell(host: &'static OnceLock<Arc<Host>>, invoke: Invoke) -> bool {
     let caller = webview.label().to_owned();
     let command = invoke.message.command().to_owned();
     let args = request_parts(invoke.message.payload(), None).map(|(args, _)| args);
-    invoke.resolver.respond_async_serialized(async move {
+    let (resolver, main) = (invoke.resolver, app.clone());
+    let run = move || -> Result<InvokeResponseBody, InvokeError> {
         let args = args.map_err(InvokeError::from)?;
         match command.as_str() {
             "window_open" => {
@@ -881,7 +882,9 @@ fn handle_shell(host: &'static OnceLock<Arc<Host>>, invoke: Invoke) -> bool {
             }
             _ => Err(InvokeError::from(HostError::bad_argument("Unknown shell command"))),
         }
-    });
+    };
+    // Sent from a task: on macOS it runs on the main thread after this IPC callback returns, never inside it.
+    tauri::async_runtime::spawn(async move { on_main(&main, move || resolver.respond(run())) });
     true
 }
 
@@ -1359,6 +1362,21 @@ fn show_window<R: tauri::Runtime>(app: &AppHandle<R>, label: &str) {
     }
 }
 
+/// macOS: runs `f` on the main thread, where every step of a Quit runs (the hook, window events, page loads, the
+/// Run events), one at a time: no window opens, and no answer counts, half-way through another step, and a Dock Quit's
+/// reply goes in the same step as the Quit ends or stops (ADR-0019). Elsewhere it runs here, as in 0.18.0.
+fn on_main<R: tauri::Runtime>(app: &AppHandle<R>, f: impl FnOnce() + Send + 'static) {
+    #[cfg(target_os = "macos")]
+    if app.run_on_main_thread(f).is_err() {
+        log::warn!(target: "shell", "a window step could not reach the main thread");
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        f();
+    }
+}
+
 fn destroy<R: tauri::Runtime>(app: &AppHandle<R>, label: &str) {
     if let Some(window) = app.get_webview_window(label) {
         let _ = window.destroy();
@@ -1375,6 +1393,8 @@ fn give_up<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, request: u64) {
 /// comes to the front (its page says what was not saved). Not under the `CLOSING` lock: destroying a window runs the
 /// Destroyed handler, which takes it.
 fn settle<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, answer: Answer) {
+    #[cfg(target_os = "macos")]
+    debug_assert!(objc2::MainThreadMarker::new().is_some(), "a Quit settles on the main thread");
     match answer {
         Answer::NotAsked | Answer::Wait => {}
         Answer::Close(label) => destroy(app, &label),
@@ -1460,9 +1480,12 @@ fn time_close_request<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, reques
             .parent(&window)
             .blocking_show_with_result();
         let close = closes_anyway(&result, &words);
-        // It answered while the question was up: that answer counted, and `answer` says so.
-        let answer = locked(&CLOSING).close_timeout(&label, request, close);
-        settle(&app, &label, answer);
+        let main = app.clone();
+        on_main(&main, move || {
+            // It answered while the question was up: that answer counted, and `answer` says so.
+            let answer = locked(&CLOSING).close_timeout(&label, request, close);
+            settle(&app, &label, answer);
+        });
     });
 }
 
