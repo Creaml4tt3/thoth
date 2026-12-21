@@ -287,8 +287,12 @@ pub fn create_new_in(dir: &OwnedFd, name: &str, data: &[u8]) -> Result<(), Errno
     }
     let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
     let fd = openat(dir, name, flags, Mode::from_raw_mode(0o644))?;
-    write_all(&fd, data)?;
-    full_sync(&fd)
+    let written = write_all(&fd, data).and_then(|()| full_sync(&fd));
+    if written.is_err() {
+        // Never leave a cut-short file behind under the name.
+        let _ = unlinkat(dir, name, AtFlags::empty());
+    }
+    written
 }
 
 /// fsync that reaches the disk: libuv (Node) uses F_FULLFSYNC on Apple platforms, falling back to fsync.

@@ -1430,16 +1430,18 @@ impl Host {
         }
         let base = base[..end].trim_end();
         let Some(picked) = self.config.picker.pick_folder() else { return Ok(json!({ "cancelled": true })) };
+        // Errors name the folder, never its path: the page never learns where it is.
+        let shown = picked.file_name().map_or_else(|| "folder".to_owned(), |n| n.to_string_lossy().into_owned());
         // The parent is resolved, the folder itself is opened without following a link.
         let folder = match (picked.parent(), picked.file_name()) {
-            (Some(parent), Some(name)) => canonicalize_path(parent).map_err(|e| HostError::io(&e, "open", &parent.to_string_lossy()))?.join(name),
+            (Some(parent), Some(name)) => canonicalize_path(parent).map_err(|e| HostError::io(&e, "open", &shown))?.join(name),
             _ => picked.clone(),
         };
         let dir = open_root_dir(&folder).map_err(|e| {
             if std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink()) {
-                HostError::unsafe_path(&folder.to_string_lossy(), "the folder is a symlink")
+                HostError::unsafe_path(&shown, "the folder is a symlink")
             } else {
-                e
+                HostError::new(e.code, format!("{}: could not open '{shown}'", e.code))
             }
         })?;
         let mut saved = Vec::with_capacity(files.len());
@@ -2010,6 +2012,26 @@ mod save_many_tests {
         let refused = host.call("file.save_many", &args, Some(b"a")).unwrap_err();
         assert_eq!(refused.code, "UNSAFE_PATH", "{refused:?}");
         assert!(names(&real).is_empty());
+    }
+
+    #[test]
+    fn save_many_errors_name_the_folder_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let args = json!({ "base": "Plan", "sizes": [1], "exts": ["png"] });
+        // The page never learns where the folder is: an error names it, not its path.
+        for picked in [dir.path().join("gone"), dir.path().join("no").join("gone")] {
+            let (host, _) = saving(Some(picked));
+            let refused = host.call("file.save_many", &args, Some(b"a")).unwrap_err();
+            assert!(refused.message.contains("gone") && !refused.message.contains(&*dir.path().to_string_lossy()), "{refused:?}");
+        }
+        #[cfg(unix)]
+        {
+            std::fs::create_dir(dir.path().join("real")).unwrap();
+            std::os::unix::fs::symlink(dir.path().join("real"), dir.path().join("link")).unwrap();
+            let (host, _) = saving(Some(dir.path().join("link")));
+            let refused = host.call("file.save_many", &args, Some(b"a")).unwrap_err();
+            assert!(refused.message.contains("link") && !refused.message.contains(&*dir.path().to_string_lossy()), "{refused:?}");
+        }
     }
 
     #[test]
