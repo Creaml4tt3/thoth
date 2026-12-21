@@ -5,7 +5,8 @@
  * the page (to that window only), and the window shows the export view in light as the print preview, waits for the
  * fonts and images, prints (`export_print`: the shell's native print on macOS, `window.print()` elsewhere), says how it
  * went and closes itself. Each side gives up after `HANDSHAKE_MS`; the window then closes, the opener shows the problem.
- * The person may close the preview at any time: it says it is done as it goes, and the opener stops waiting.
+ * The person may close the preview at any time (or quit): the shell closes it without asking and tells the opener it is
+ * done, and the opener stops waiting.
  */
 import { createElement } from "react";
 import { flushSync } from "react-dom";

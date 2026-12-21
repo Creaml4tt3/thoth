@@ -31,9 +31,8 @@ export async function loadExportOpener(): Promise<import("../features/export/pri
 }
 
 /**
- * Export as PDF, the export window's side: `label` is this window, `opener` the window that sends it the page. A Quit
- * or the close button asks every window to save: this one holds nothing, so it answers at once that it has, after
- * telling the opener it is done (the person closed the preview), so the opener stops waiting.
+ * Export as PDF, the export window's side: `label` is this window, `opener` the window that sends it the page. The shell
+ * never asks this window to save (its close button, a Quit): it closes it at once and tells the opener it is done.
  */
 export async function loadExportHooks(label: string, opener: string): Promise<import("../features/export/print.ts").ExportWindowHooks> {
   const [{ tauriWindows }, { invoke }, { listen, emitTo }, { EXPORT_DONE_EVENT, EXPORT_PAGE_EVENT, EXPORT_READY_EVENT, HANDSHAKE_MS }] = await Promise.all([
@@ -43,12 +42,6 @@ export async function loadExportHooks(label: string, opener: string): Promise<im
     import("../features/export/print.ts"),
   ]);
   const windows = tauriWindows({ invoke: (command, args, options) => invoke(command, args, options), listen: (event, handler) => listen(event, handler), label: () => label });
-  await windows.onCloseRequested(
-    (request) =>
-      void emitTo(opener, EXPORT_DONE_EVENT, { window: label, error: null })
-        .catch(() => undefined)
-        .then(() => windows.closeThis({ evenIfLast: true, request })),
-  );
   return {
     receive: () =>
       new Promise((resolve, reject) => {

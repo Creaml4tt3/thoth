@@ -563,10 +563,38 @@ fn is_export_window_label(label: &str) -> bool {
 fn closes_without_asking<'a>(caller: &str, open: impl IntoIterator<Item = &'a str>) -> bool {
     is_export_window_label(caller) || open.into_iter().any(|label| label != caller && !is_export_window_label(label))
 }
-/// macOS: how long the print sheet has to appear on the export window, and how long it must stay gone (the print panel
-/// hands over to the "Save as PDF" sheet) before the window may close.
+/// Does the shell ask `label` to write its edits before it closes (its close button, a Quit)? Not an export window: it
+/// holds nothing, and off macOS its page sits in `window.print()`, which blocks it until the dialog closes, so it could
+/// not answer. It closes at once (`export_done`).
+fn asks_to_close(label: &str) -> bool {
+    !is_export_window_label(label)
+}
+/// Sent to the window that opened an export window (`print.ts`): `{ window, error }`.
+pub const EXPORT_DONE_EVENT: &str = "thoth:export-done";
+/// The window an export window reports to: the `opener` in the address `export_window` gives it.
+fn export_opener(url: &tauri::Url) -> Option<String> {
+    url.query_pairs().find(|(key, _)| key == "opener").map(|(_, value)| value.into_owned())
+}
+/// An export window goes without being asked: its opener hears it is done (as when the page reports itself), so its
+/// export stops waiting.
+fn export_done<R: tauri::Runtime>(app: &AppHandle<R>, label: &str) {
+    if let Some(opener) = app.get_webview_window(label).and_then(|w| w.url().ok()).and_then(|url| export_opener(&url)) {
+        let _ = app.emit_to(opener.as_str(), EXPORT_DONE_EVENT, serde_json::json!({ "window": label, "error": null }));
+    }
+}
+/// Is `url` the app's own page, where an export window stays (a link in the page never opens there)? `tauri://localhost`
+/// (macOS, Linux), `http(s)://tauri.localhost` (Windows), or the dev server `dev` while developing.
+fn is_app_url(url: &tauri::Url, dev: Option<&tauri::Url>) -> bool {
+    let host = url.host_str();
+    (url.scheme() == "tauri" && host == Some("localhost"))
+        || (matches!(url.scheme(), "http" | "https") && host == Some("tauri.localhost"))
+        || dev.is_some_and(|dev| dev.origin() == url.origin())
+}
+/// macOS: how long the print sheet has to appear on the export window (a cold print system may look for printers
+/// first), and how long it must stay gone (the print panel hands over to the "Save as PDF" sheet) before the window may
+/// close.
 #[cfg(target_os = "macos")]
-const PRINT_SHEET_APPEARS: Duration = Duration::from_secs(5);
+const PRINT_SHEET_APPEARS: Duration = Duration::from_secs(30);
 #[cfg(target_os = "macos")]
 const PRINT_SHEET_GONE: Duration = Duration::from_secs(1);
 
@@ -588,7 +616,9 @@ fn may_open_export(caller: &str, open: usize) -> HostResult<()> {
 fn export_window<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, opener: &str, title: &str) -> tauri::Result<tauri::WebviewWindow<R>> {
     let title: String = title.chars().filter(|c| !c.is_control()).take(200).collect();
     let page = format!("export.html?window={label}&opener={}", query_escape(opener));
+    let dev = if tauri::is_dev() { app.config().build.dev_url.clone() } else { None };
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .on_navigation(move |url| is_app_url(url, dev.as_ref()))
         .title(if title.trim().is_empty() { "Thoth".to_owned() } else { title })
         // About A4's proportions; the print layout sets the page itself.
         .inner_size(820.0, 1060.0)
@@ -1560,7 +1590,9 @@ fn settle<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, answer: Answer) {
             }
         }
         Answer::QuitDone(ready) => {
-            let extra: Vec<String> = app.webview_windows().keys().filter(|l| !ready.iter().any(|(r, _)| r == *l)).cloned().collect();
+            let (extra, exports): (Vec<String>, Vec<String>) =
+                app.webview_windows().keys().filter(|l| !ready.iter().any(|(r, _)| r == *l)).cloned().partition(|label| asks_to_close(label));
+            close_exports(app, &exports);
             if extra.is_empty() {
                 let ended = locked(&CLOSING).end_quit();
                 for (label, _) in ended.into_iter().flatten() {
@@ -1630,16 +1662,29 @@ fn time_close_request<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, reques
 /// exits when the last one has gone. A window that could not save stays, and so do the others (the Quit stops). A
 /// second Quit while one is going is that one. The windows open now are not forgotten: they come back with the Space.
 fn quit<R: tauri::Runtime>(app: &AppHandle<R>) {
-    let labels: Vec<String> = app.webview_windows().keys().cloned().collect();
+    let (labels, exports): (Vec<String>, Vec<String>) = app.webview_windows().keys().cloned().partition(|label| asks_to_close(label));
     if labels.is_empty() {
         EXITING.store(true, Ordering::SeqCst);
-        return app.exit(0);
+        if exports.is_empty() {
+            return app.exit(0);
+        }
+        // The app ends when the last of them has gone.
+        return close_exports(app, &exports);
     }
     let sent = locked(&CLOSING).start_quit(&labels);
     let Some(sent) = sent else { return };
     EXITING.store(true, Ordering::SeqCst);
+    close_exports(app, &exports);
     for (label, request) in sent {
         send_close_request(app, &label, request);
+    }
+}
+
+/// Export windows are never asked (`asks_to_close`): they close at once, their openers told.
+fn close_exports<R: tauri::Runtime>(app: &AppHandle<R>, labels: &[String]) {
+    for label in labels {
+        export_done(app, label);
+        destroy(app, label);
     }
 }
 
@@ -1822,8 +1867,12 @@ pub fn run(files: Vec<PathBuf>) {
         .on_window_event(|window, event| match event {
             // The close button: the page writes its edits first (ADR-0019), then closes itself.
             tauri::WindowEvent::CloseRequested { api, .. } => {
-                api.prevent_close();
-                ask_to_close(window.app_handle(), window.label());
+                if asks_to_close(window.label()) {
+                    api.prevent_close();
+                    ask_to_close(window.app_handle(), window.label());
+                } else {
+                    export_done(window.app_handle(), window.label());
+                }
             }
             tauri::WindowEvent::Destroyed => {
                 let label = window.label().to_owned();
@@ -2025,6 +2074,35 @@ mod tests {
         // The export window closes itself when it is done, alone or not.
         assert!(closes_without_asking("export-ab12", ["export-ab12"]));
         assert!(closes_without_asking("export-ab12", ["main", "export-ab12"]));
+    }
+
+    #[test]
+    fn an_export_window_is_never_asked_to_close() {
+        // Off macOS its page sits in `window.print()` and could not answer: its close button and a Quit close it at once.
+        for label in ["main", "space-ab12", "file-ab12"] {
+            assert!(asks_to_close(label), "{label}");
+        }
+        assert!(!asks_to_close("export-ab12"));
+        // Its opener hears it is done, from the address `export_window` gives it.
+        let url = tauri::Url::parse("tauri://localhost/export.html?window=export-ab12&opener=space-cd34").unwrap();
+        assert_eq!(export_opener(&url).as_deref(), Some("space-cd34"));
+        assert_eq!(export_opener(&tauri::Url::parse("tauri://localhost/export.html?window=export-ab12").unwrap()), None);
+        assert!(include_str!("../../src/features/export/print.ts").contains(&format!("EXPORT_DONE_EVENT = \"{EXPORT_DONE_EVENT}\"")));
+    }
+
+    #[test]
+    fn an_export_window_stays_on_the_app_s_own_page() {
+        let url = |s: &str| tauri::Url::parse(s).unwrap();
+        let dev = url("http://localhost:1420");
+        for own in ["tauri://localhost/export.html?window=export-a", "http://tauri.localhost/export.html", "https://tauri.localhost/export.html"] {
+            assert!(is_app_url(&url(own), None), "{own}");
+        }
+        assert!(is_app_url(&url("http://localhost:1420/export.html?window=export-a"), Some(&dev)));
+        for away in ["https://example.com/", "http://localhost:1420/export.html", "tauri://evil/x", "http://tauri.localhost.example.com/", "file:///etc/passwd"]
+        {
+            assert!(!is_app_url(&url(away), None), "{away}");
+        }
+        assert!(!is_app_url(&url("http://localhost:1421/"), Some(&dev)));
     }
 
     #[test]
