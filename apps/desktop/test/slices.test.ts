@@ -1,0 +1,70 @@
+// Share as image: where a laid-out page is cut into pictures. Cuts fall between blocks or on line tops, a tall image is
+// shrunk (never below 0.6) or cut with "continued", and the slices never overlap and cover everything.
+import { describe, expect, it } from "vitest";
+import { slicePage, type Block, type Slice } from "../src/features/export/slices.ts";
+
+/** Each slice starts where the one before ended, from the first block's top to the last block's bottom. */
+function expectCovers(slices: readonly Slice[], blocks: readonly Block[]) {
+  expect(slices[0]!.from).toBe(blocks[0]!.top);
+  for (let i = 1; i < slices.length; i++) expect(slices[i]!.from).toBe(slices[i - 1]!.to);
+  for (const s of slices) expect(s.to).toBeGreaterThan(s.from);
+  const last = blocks.at(-1)!;
+  expect(slices.at(-1)!.to).toBe(last.top + last.height);
+}
+
+describe("slicePage", () => {
+  it("cuts between blocks: three of 400 px on a 1000 px page make 2 slices, cut before the third", () => {
+    const blocks: Block[] = [0, 400, 800].map((top) => ({ top, height: 400, kind: "text" }));
+    const { slices, tooMany } = slicePage(blocks, 1000);
+    expect(slices).toEqual([
+      { from: 0, to: 800 },
+      { from: 800, to: 1200 },
+    ]);
+    expect(tooMany).toBe(false);
+  });
+
+  it("cuts a long text block on its line tops only", () => {
+    const lines = Array.from({ length: 2500 / 30 + 1 }, (_, i) => i * 30).filter((t) => t < 2500);
+    const blocks: Block[] = [{ top: 0, height: 2500, kind: "text", lines }];
+    const { slices } = slicePage(blocks, 1000);
+    expect(slices.length).toBe(3);
+    for (const s of slices.slice(1)) expect(lines).toContain(s.from);
+    for (const s of slices) expect(s.to - s.from).toBeLessThanOrEqual(1000);
+    expectCovers(slices, blocks);
+  });
+
+  it("cuts an image too tall to shrink, marking the slices after the first as continued", () => {
+    const blocks: Block[] = [
+      { top: 0, height: 100, kind: "text" },
+      { top: 120, height: 4000, kind: "image" },
+      { top: 4140, height: 100, kind: "text" },
+    ];
+    const { slices } = slicePage(blocks, 1000);
+    expectCovers(slices, blocks);
+    for (const s of slices) {
+      expect(s.scale).toBeUndefined();
+      expect(s.to - s.from).toBeLessThanOrEqual(1000);
+    }
+    const image = slices.filter((s) => s.from >= 120 && s.from < 4120);
+    expect(image[0]).toMatchObject({ from: 120 });
+    expect(image[0]!.continued).toBeUndefined();
+    expect(image.length).toBeGreaterThan(1);
+    for (const s of image.slice(1)) expect(s.continued).toBe(true);
+  });
+
+  it("shrinks an image a little too tall into one slice of its own", () => {
+    const { slices } = slicePage([{ top: 0, height: 1500, kind: "image" }], 1000);
+    expect(slices).toEqual([{ from: 0, to: 1500, scale: 1000 / 1500 }]);
+  });
+
+  it("stops at 10 pictures and says the page needs more", () => {
+    const blocks: Block[] = Array.from({ length: 11 }, (_, i) => ({ top: i * 1000, height: 1000, kind: "text" }));
+    const { slices, tooMany } = slicePage(blocks, 1000);
+    expect(tooMany).toBe(true);
+    expect(slices.length).toBe(10);
+  });
+
+  it("makes nothing for an empty page", () => {
+    expect(slicePage([], 1000)).toEqual({ slices: [], tooMany: false });
+  });
+});
