@@ -513,8 +513,9 @@ fn contract_name(tauri_command: &str) -> Option<&'static str> {
     thoth_host::COMMANDS.iter().copied().find(|c| c.replace('.', "_") == tauri_command)
 }
 
-/// The shell's own commands (not the host's): Thoth's windows on a Private Space (ADR-0019).
-pub const SHELL_COMMANDS: &[&str] = &["window_open", "window_close", "window_language", "file_promote"];
+/// The shell's own commands (not the host's): Thoth's windows on a Private Space (ADR-0019), and the hidden window
+/// that prints a page (Export as PDF, 0.19.0).
+pub const SHELL_COMMANDS: &[&str] = &["window_open", "window_close", "window_language", "file_promote", "export_open", "export_print"];
 /// Sent to the other windows when the user closes one (never while the app quits): they forget it, so it does not come back.
 pub const WINDOW_CLOSED_EVENT: &str = "thoth:window-closed";
 /// The longest tab list a new window starts with (30 tabs of long paths fit many times over).
@@ -531,13 +532,123 @@ const CLOSE_ANSWER_TIMEOUT: Duration = Duration::from_secs(4);
 /// Is `label` one of the windows the app opens (`space-` and 1 to 32 lowercase letters or digits)? The capability
 /// grants Thoth's commands to `main` and `space-*`; nothing else can be made through `window_open`.
 fn is_window_label(label: &str) -> bool {
-    label.strip_prefix("space-").is_some_and(|id| (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+    has_id(label, "space-")
+}
+
+/// `label` is `prefix` and 1 to 32 lowercase letters or digits.
+fn has_id(label: &str, prefix: &str) -> bool {
+    label.strip_prefix(prefix).is_some_and(|id| (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
 }
 
 /// Is `label` a window on one Markdown file the system handed over (`file-` and 1 to 32 lowercase letters or digits,
 /// ADR-0057)? Only the shell makes these (`open_paths`); `capabilities/file.json` grants them the `opened.*` commands only.
 fn is_file_window_label(label: &str) -> bool {
-    label.strip_prefix("file-").is_some_and(|id| (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+    has_id(label, "file-")
+}
+
+/// Is `label` the hidden window that prints one page (`export-` and 1 to 32 lowercase letters or digits; Export as PDF)?
+/// Only `export_open` makes these; `capabilities/export.json` grants them events, `export_print` and `window_close` only.
+fn is_export_window_label(label: &str) -> bool {
+    has_id(label, "export-")
+}
+
+/// The export window is hidden: the print dialog is all the person sees. The one switch if macOS shows no dialog for a
+/// hidden window (a sheet needs a window to hang from); checked by hand on macOS.
+const EXPORT_WINDOW_VISIBLE: bool = false;
+/// macOS: how long the print sheet has to appear on the export window, and how long it must stay gone (the print panel
+/// hands over to the "Save as PDF" sheet) before the window may close.
+#[cfg(target_os = "macos")]
+const PRINT_SHEET_APPEARS: Duration = Duration::from_secs(5);
+#[cfg(target_os = "macos")]
+const PRINT_SHEET_GONE: Duration = Duration::from_secs(1);
+
+/// `export_open`'s own checks, after `refuse_while_quitting`: only a page window (main or Space, the ones with the export
+/// menu) starts an export, within the app's window cap.
+fn may_open_export(caller: &str, open: usize) -> HostResult<()> {
+    if caller != "main" && !is_window_label(caller) {
+        return Err(HostError::not_allowed("Only a page window exports"));
+    }
+    if open >= MAX_WINDOWS {
+        return Err(HostError::not_allowed(format!("Thoth opens at most {MAX_WINDOWS} windows: close one first")));
+    }
+    Ok(())
+}
+
+/// The hidden window that prints one page: the app's own `export.html`, told its label and the window to say it is
+/// ready to (the opener). `title` names it, which the print dialog offers as the PDF's name.
+fn export_window<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, opener: &str, title: &str) -> tauri::Result<tauri::WebviewWindow<R>> {
+    let title: String = title.chars().filter(|c| !c.is_control()).take(200).collect();
+    let page = format!("export.html?window={label}&opener={}", query_escape(opener));
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .title(if title.trim().is_empty() { "Thoth".to_owned() } else { title })
+        // A4 at 96 dpi; the print layout sets the page itself.
+        .inner_size(794.0, 1123.0)
+        .visible(EXPORT_WINDOW_VISIBLE)
+        .focused(false)
+        .disable_drag_drop_handler()
+        .build()
+}
+
+/// `export_print`, for an export window only: on macOS the shell prints the window's webview (WKWebView has no
+/// `window.print()`) and answers "native" once the print sheet has gone, so the page never closes its window under the
+/// print; elsewhere it answers "web" and the page calls `window.print()`, which returns when the dialog closes.
+fn export_print<R: tauri::Runtime>(app: AppHandle<R>, caller: String, resolver: tauri::ipc::InvokeResolver<R>) {
+    if !is_export_window_label(&caller) {
+        return resolver.reject(HostError::not_allowed("Only an export window prints"));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        resolver.respond(Ok(InvokeResponseBody::Json("\"web\"".to_owned())));
+    }
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(move || {
+        let printed = main_thread(&app, {
+            let (app, caller) = (app.clone(), caller.clone());
+            move || app.get_webview_window(&caller).map(|w| w.print())
+        });
+        if let Some(Some(Err(e))) = printed {
+            return resolver.reject(HostError::internal(format!("The page could not be printed: {e}")));
+        }
+        let tick = Duration::from_millis(250);
+        let (mut waited, mut gone, mut seen) = (Duration::ZERO, Duration::ZERO, false);
+        loop {
+            std::thread::sleep(tick);
+            waited += tick;
+            let sheet = main_thread(&app, {
+                let (app, caller) = (app.clone(), caller.clone());
+                move || app.get_webview_window(&caller).map(|w| has_sheet(&w))
+            });
+            match sheet.flatten() {
+                None => break, // the window went (a Quit)
+                Some(true) => (seen, gone) = (true, Duration::ZERO),
+                Some(false) => gone += tick,
+            }
+            if (seen && gone >= PRINT_SHEET_GONE) || (!seen && waited >= PRINT_SHEET_APPEARS) {
+                break;
+            }
+        }
+        resolver.respond(Ok(InvokeResponseBody::Json("\"native\"".to_owned())));
+    });
+}
+
+/// macOS: runs `f` on the main thread and waits for its result (None when the main thread could not be reached).
+#[cfg(target_os = "macos")]
+fn main_thread<R: tauri::Runtime, T: Send + 'static>(app: &AppHandle<R>, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(f());
+    })
+    .ok()?;
+    rx.recv().ok()
+}
+
+/// macOS: does the window show a sheet (the print panel, or its "Save as PDF" panel)? Main thread only.
+#[cfg(target_os = "macos")]
+fn has_sheet<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> bool {
+    let Ok(ns) = window.ns_window() else { return false };
+    // SAFETY: Tauri's pointer to the live window's NSWindow, read on the main thread (`main_thread`).
+    unsafe { (*ns.cast::<objc2_app_kit::NSWindow>()).attachedSheet().is_some() }
 }
 
 /// Sent to the window that has a Private Space open, to open one of its pages as a tab (ADR-0057): `{ root, page }`.
@@ -801,6 +912,11 @@ fn handle_shell(host: &'static OnceLock<Arc<Host>>, invoke: Invoke) -> bool {
     let app = webview.app_handle().clone();
     let caller = webview.label().to_owned();
     let command = invoke.message.command().to_owned();
+    // Answered when the print is over, not in one step on the main thread.
+    if command == "export_print" {
+        export_print(app, caller, invoke.resolver);
+        return true;
+    }
     let args = request_parts(invoke.message.payload(), None).map(|(args, _)| args);
     let (resolver, main) = (invoke.resolver, app.clone());
     let run = move || -> Result<InvokeResponseBody, InvokeError> {
@@ -879,6 +995,16 @@ fn handle_shell(host: &'static OnceLock<Arc<Host>>, invoke: Invoke) -> bool {
                     let _ = window.destroy();
                 }
                 Ok(InvokeResponseBody::Json("null".to_owned()))
+            }
+            // Export as PDF: a hidden window on `export.html`, which the caller then hands the page (`print.ts`). Its label.
+            "export_open" => {
+                refuse_while_quitting()?;
+                may_open_export(&caller, app.webview_windows().len()).map_err(InvokeError::from)?;
+                let title = args.get("title").and_then(Value::as_str).unwrap_or_default();
+                let label = new_label("export-");
+                export_window(&app, &label, &caller, title)
+                    .map_err(|e| InvokeError::from(HostError::internal(format!("The window could not be opened: {e}"))))?;
+                Ok(InvokeResponseBody::Json(Value::from(label).to_string()))
             }
             _ => Err(InvokeError::from(HostError::bad_argument("Unknown shell command"))),
         }
@@ -1507,12 +1633,15 @@ fn quit<R: tauri::Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// While a Quit is going, no new window opens (it would outlive the Quit): `window_open` and `file_promote` refuse. On
-/// macOS also once it ended, while its windows go (a new one would hold a Dock Quit's reply).
+/// While a Quit is going, no new window opens (it would outlive the Quit): `window_open`, `file_promote` and
+/// `export_open` refuse. On macOS also once it ended, while its windows go (a new one would hold a Dock Quit's reply).
 fn refuse_while_quitting() -> Result<(), InvokeError> {
-    let closing = locked(&CLOSING);
+    quit_refusal(&locked(&CLOSING)).map_err(InvokeError::from)
+}
+
+fn quit_refusal(closing: &Closing) -> HostResult<()> {
     if opens_wait(closing.quitting(), closing.done) {
-        return Err(InvokeError::from(HostError::not_allowed("Thoth is closing")));
+        return Err(HostError::not_allowed("Thoth is closing"));
     }
     Ok(())
 }
@@ -1853,6 +1982,42 @@ mod tests {
     }
 
     #[test]
+    fn export_window_label_rules() {
+        assert!(is_export_window_label("export-0123456789abcdef"));
+        assert!(is_export_window_label(&new_label("export-")));
+        for bad in ["export-", "export-ABC", "exports-a", "space-a", "file-a", "main", "export-a.b", &format!("export-{}", "a".repeat(33))] {
+            assert!(!is_export_window_label(bad), "{bad}");
+        }
+        assert!(!is_window_label("export-abc") && !is_file_window_label("export-abc"), "an export window gets no Space or file command");
+    }
+
+    #[test]
+    fn export_open_refuses_during_a_quit_and_from_other_windows() {
+        let mut closing = Closing::default();
+        assert!(quit_refusal(&closing).is_ok());
+        closing.start_quit(&labels(&["main", "space-a"])).unwrap();
+        assert_eq!(quit_refusal(&closing).unwrap_err().code, "NOT_ALLOWED", "no export window opens during a Quit");
+
+        assert!(may_open_export("main", 1).is_ok());
+        assert!(may_open_export("space-ab12", MAX_WINDOWS - 1).is_ok());
+        for caller in ["file-abc", "export-abc", "other"] {
+            assert_eq!(may_open_export(caller, 1).unwrap_err().code, "NOT_ALLOWED", "{caller}");
+        }
+        assert_eq!(may_open_export("main", MAX_WINDOWS).unwrap_err().code, "NOT_ALLOWED");
+    }
+
+    #[test]
+    fn export_capability_is_least_privilege() {
+        let export: Value = serde_json::from_str(include_str!("../capabilities/export.json")).unwrap();
+        assert_eq!(export["windows"], json!(["export-*"]));
+        let granted: BTreeSet<&str> = export["permissions"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        let allowed = ["core:event:allow-listen", "core:event:allow-unlisten", "core:event:allow-emit-to", "allow-export-print", "allow-window-close"];
+        assert_eq!(granted, BTreeSet::from(allowed));
+        assert!(!include_str!("../capabilities/main.json").contains("allow-export-print"));
+        assert!(!include_str!("../capabilities/file.json").contains("allow-export-"));
+    }
+
+    #[test]
     fn file_capability_is_least_privilege() {
         let file: Value = serde_json::from_str(include_str!("../capabilities/file.json")).unwrap();
         assert_eq!(file["windows"], json!(["file-*"]));
@@ -1970,15 +2135,26 @@ mod tests {
         let build = include_str!("../build.rs");
         let capability = include_str!("../capabilities/main.json");
         let file_window = include_str!("../capabilities/file.json");
+        let export_window = include_str!("../capabilities/export.json");
         for command in SHELL_COMMANDS {
             assert!(build.contains(&format!("\"{command}\"")), "{command} missing from build.rs");
             let permission = format!("\"allow-{}\"", command.replace('_', "-"));
-            // `file_promote` is a file window's (ADR-0057); the others are Space windows'.
-            let (mine, other) = if *command == "file_promote" { (file_window, capability) } else { (capability, file_window) };
-            assert!(
-                mine.contains(&permission) && (!other.contains(&permission) || matches!(*command, "window_close" | "window_language")),
-                "{command} granted to the wrong windows"
-            );
+            // `file_promote` is a file window's (ADR-0057), `export_print` an export window's; the others are Space windows'.
+            let files = [capability, file_window, export_window];
+            let mine = match *command {
+                "file_promote" => 1,
+                "export_print" => 2,
+                _ => 0,
+            };
+            // Every window closes itself; file windows also tell the shell their language.
+            let shared: &[usize] = match *command {
+                "window_close" => &[1, 2],
+                "window_language" => &[1],
+                _ => &[],
+            };
+            for (i, file) in files.iter().enumerate() {
+                assert_eq!(file.contains(&permission), i == mine || shared.contains(&i), "{command} granted to the wrong windows");
+            }
             assert_eq!(contract_name(command), None, "{command} must not reach the host");
         }
     }
@@ -2375,6 +2551,8 @@ mod tests {
                 p.starts_with("allow-")
                     || p == "core:event:allow-listen"
                     || p == "core:event:allow-unlisten"
+                    // Export as PDF hands the page to its export window: an event to one window, not to every one.
+                    || p == "core:event:allow-emit-to"
                     // The zoom keys (zoomHotkeysEnabled): set the webview's own zoom, nothing else of core:webview.
                     || p == "core:webview:allow-set-webview-zoom"
                     // The window's light or dark appearance, so the macOS sidebar material follows Thoth's theme
@@ -2412,7 +2590,7 @@ mod tests {
             .iter()
             .filter(|c| !c.starts_with("opened."))
             .map(|c| c.replace('.', "_"))
-            .chain(SHELL_COMMANDS.iter().filter(|c| **c != "file_promote").map(|c| (*c).to_owned()))
+            .chain(SHELL_COMMANDS.iter().filter(|c| !matches!(**c, "file_promote" | "export_print")).map(|c| (*c).to_owned()))
             .map(|c| format!("allow-{}", c.replace('_', "-")))
             .collect();
         assert_eq!(granted, expected);

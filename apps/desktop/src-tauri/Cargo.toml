@@ -32,7 +32,7 @@ trash.workspace = true
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 tauri-plugin-single-instance.workspace = true
 
-# The Dock Quit hook (`src/dock_quit.rs`): the versions wry already locks.
+# The Dock Quit hook (`src/dock_quit.rs`) and the print sheet of Export as PDF (`has_sheet`): the versions wry already locks.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }

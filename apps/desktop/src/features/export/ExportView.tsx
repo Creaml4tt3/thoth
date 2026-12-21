@@ -52,6 +52,17 @@ function Picture({ src, alt, media }: { src: string; alt: string; media: MediaFn
   );
 }
 
+/** A `[[…]]` or `![[…]]` match: what it points at, the label it shows, and whether it shows an image. */
+function wikilink(m: RegExpMatchArray): { target: string; shown: string | undefined; image: boolean } {
+  const embed = m[1] === "!";
+  const inner = m[2]!;
+  const pipe = inner.indexOf("|");
+  const target = (pipe === -1 ? inner : inner.slice(0, pipe)).replace(/\\$/, "").trim();
+  const label = pipe === -1 ? undefined : inner.slice(pipe + 1);
+  const shown = label !== undefined && !(embed && SIZE_LABEL.test(label)) ? label : undefined;
+  return { target, shown, image: embed && (/\.(png|jpe?g|gif|webp|svg|avif)$/i.test(target) || target.startsWith("thoth:attachment/")) };
+}
+
 /** Text with Thoth's own syntax: `==mark==`, and wikilinks as their label (a page's id is never shown). */
 function richText(value: string, media: MediaFn, key: string): ReactNode[] {
   const marked = (text: string, k: string) => {
@@ -68,16 +79,9 @@ function richText(value: string, media: MediaFn, key: string): ReactNode[] {
   let at = 0;
   for (const m of value.matchAll(WIKILINK)) {
     out.push(...marked(value.slice(at, m.index), `${key}h${m.index}`));
-    const embed = m[1] === "!";
-    const inner = m[2]!;
-    const pipe = inner.indexOf("|");
-    const target = (pipe === -1 ? inner : inner.slice(0, pipe)).replace(/\\$/, "").trim();
-    const label = pipe === -1 ? undefined : inner.slice(pipe + 1);
-    const thoth = target.startsWith("thoth:");
-    const shown = label !== undefined && !(embed && SIZE_LABEL.test(label)) ? label : undefined;
-    if (embed && /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(target) || (embed && target.startsWith("thoth:attachment/"))) {
-      out.push(<Picture key={`${key}w${m.index}`} src={target} alt={shown ?? ""} media={media} />);
-    } else out.push(shown ?? (thoth ? "" : target.split("#")[0]));
+    const { target, shown, image } = wikilink(m);
+    if (image) out.push(<Picture key={`${key}w${m.index}`} src={target} alt={shown ?? ""} media={media} />);
+    else out.push(shown ?? (target.startsWith("thoth:") ? "" : target.split("#")[0]));
     at = m.index + m[0].length;
   }
   out.push(...marked(value.slice(at), `${key}h${at}`));
@@ -190,12 +194,32 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
   }
 }
 
+const parse = (markdown: string) => parseMarkdownTree(markdown.slice(splitFrontmatter(markdown).bodyOffset));
+
+/**
+ * Every image `src` the view asks `media` for (not the ones it loads directly), each once: what a page sent to another
+ * window must carry with it (Export as PDF). Walks the same tree and the same wikilink rule as the view.
+ */
+export function imageSources(markdown: string): string[] {
+  const found = new Set<string>();
+  const walk = (node: { type: string; children?: unknown[]; value?: unknown; url?: unknown }) => {
+    if (node.type === "definition" || node.type === "footnoteDefinition") return;
+    if (node.type === "image" && typeof node.url === "string") found.add(node.url);
+    if (node.type === "text" && typeof node.value === "string") {
+      for (const link of [...node.value.matchAll(WIKILINK)].map(wikilink)) if (link.image) found.add(link.target);
+    }
+    for (const child of node.children ?? []) walk(child as Parameters<typeof walk>[0]);
+  };
+  walk(parse(markdown));
+  return [...found].filter((src) => !DIRECT.test(src));
+}
+
 /**
  * A page as plain read-only DOM, from the repository's parser (`@thoth/content`, mdast). The share page's renderer
  * (apps/server) builds HTML strings for a browser reader and cannot be imported here, so this walks the same tree.
  */
 export function ExportView({ page, theme, width }: { page: ExportPage; theme: "light" | "dark"; width: number }) {
-  const tree = parseMarkdownTree(page.markdown.slice(splitFrontmatter(page.markdown).bodyOffset));
+  const tree = parse(page.markdown);
   const blocks = tree.children.filter((n) => n.type !== "definition" && n.type !== "footnoteDefinition");
   // As the share page does: a body that opens with its own h1 keeps it and needs no separate title heading.
   const opensWithTitle = blocks[0]?.type === "heading" && blocks[0].depth === 1;

@@ -61,6 +61,8 @@ pub const TAURI_COMMANDS: &[&str] = &[
     "window_open", "window_close", "window_language",
     // A file window opens its file's folder as a Private Space (ADR-0057); granted to file-* windows only.
     "file_promote",
+    // Export as PDF (0.19.0): a page window opens the hidden export window; only export-* windows print.
+    "export_open", "export_print",
 ];
 
 /// An address from the environment, for the app's build (ADR-0022): `https`, or empty (no update notice); never a

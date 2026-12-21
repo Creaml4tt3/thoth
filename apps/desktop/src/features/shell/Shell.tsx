@@ -39,6 +39,8 @@ import { useEditorActions } from "@thoth/app-ui/keyboard/editor-actions.ts";
 import { workspaceCanDownload } from "@thoth/app-ui/download/DownloadButton.tsx";
 import { createExportService, type ExportTarget } from "../export/export-service.ts";
 import { onExportRequest, requestExport } from "../export/request.ts";
+import { createPrintPage } from "../export/print.ts";
+import { loadExportOpener } from "../../platform/load-tauri.ts";
 import { vaultPageMedia } from "../editor/vault-media.ts";
 import { workspacePageMedia } from "@thoth/app-ui/workspace/workspace-media.ts";
 import { requestHistory } from "@thoth/app-ui/history/request.ts";
@@ -296,11 +298,15 @@ export function Shell() {
   );
   useEffect(
     () =>
-      onExportRequest((_kind, exportTarget) => {
-        // Tasks 4 and 6 fill in what happens to the page once it is open (the PDF, the image dialog).
-        void exportService.open(exportTarget).catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)));
+      onExportRequest((kind, exportTarget) => {
+        // The PDF goes to a hidden window that prints it (print.ts). Task 6 fills in the image dialog.
+        const job =
+          kind === "pdf"
+            ? loadExportOpener().then((api) => createPrintPage({ service: exportService, api, strings: strings.export })(exportTarget))
+            : exportService.open(exportTarget);
+        void job.catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)));
       }),
-    [exportService],
+    [exportService, strings.export],
   );
   const attempt = (job: () => Promise<void>) => void job().catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)));
 

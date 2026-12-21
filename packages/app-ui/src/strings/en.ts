@@ -225,6 +225,8 @@ export const en = {
     save: "Save…",
     copy: "Copy",
     continued: "continued",
+    tooBig: "This page is too big to export: with its images it's over 50 MB.",
+    printFailed: "The page couldn't be printed. Try again.",
   },
 
   history: {

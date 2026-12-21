@@ -195,6 +195,8 @@ export const th: Strings = {
     save: "บันทึก…",
     copy: "คัดลอก",
     continued: "ต่อ",
+    tooBig: "หน้านี้ใหญ่เกินกว่าจะส่งออก รวมรูปภาพแล้วเกิน 50 MB", // REVIEW
+    printFailed: "พิมพ์หน้านี้ไม่ได้ ลองอีกครั้ง", // REVIEW
   },
 
   history: {

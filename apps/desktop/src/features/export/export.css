@@ -51,8 +51,10 @@
 .export-view img { display: block; width: 100%; height: auto; break-inside: avoid; }
 .export-view .export-image-placeholder { display: block; padding: 24px; text-align: center; color: var(--export-muted); border: 1px dashed var(--export-line); border-radius: 8px; break-inside: avoid; }
 
+@page { margin: 16mm; }
 @media print {
-  .export-view { padding: 0; }
+  /* The page's width is the paper's, never the on-screen width the view is given inline. */
+  .export-view { padding: 0; width: auto !important; }
   .export-view img, .export-view .export-image-placeholder, .export-view pre, .export-view tr, .export-view blockquote { break-inside: avoid; }
   .export-view h1, .export-view h2, .export-view h3 { break-after: avoid; }
   .export-view .export-code { white-space: pre-wrap; }
