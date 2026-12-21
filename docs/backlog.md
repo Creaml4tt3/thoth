@@ -26,8 +26,9 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 ## Owner said later
 
-- Install on quit from the Dock (S), ADR-0063 follow-up: shipped in 0.16.0 for Quit in the menu and Cmd+Q, but a quit
-  that arrives as an Apple event (Dock → Quit, logging out) does not install, as that path never sets the saved exit.
+- Install on quit from the Dock (S), ADR-0063 follow-up: a Dock Quit saves (0.19.0) but doesn't install; a logout
+  that follows a pending Dock Quit isn't re-asked by AppKit, so the quit reason can't be trusted (needs the quit Apple
+  event read before AppKit).
 - Live co-editing (CRDT, shared cursors), "project B" of ADR-0041 (L). Option A shipped in 0.5.0.
 - Notifications for @ mentions of people (M), ADR-0049 follow-up.
 - Native mobile app, or capture-only first (L). The web app on phones comes first (ADR-0045).
@@ -129,6 +130,9 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - The meaning index reads at most 20,000 pages, so a 50k Space is only 40% covered (M), `MAX_PAGES` in `crates/thoth-host/src/page_meaning.rs`.
 - At 50k pages the exact title "Page 25000" was missing from the palette results entirely in 2 of 3 recorded runs (S): prefix match plus the result limit; Task 4 of `docs/superpowers/plans/2026-12-18-0.19.0-thai-search.md` fixes it, then make the bench step fail again (`open_page_not_found` in `tests/e2e/space-bench.e2e.ts`).
 - ImportWizard still parses files on the main thread (S).
+- macOS Open With checks each file (`check_opened`: canonicalize, metadata) on the app's main thread (S), since
+  0.18.0; a file on a share that stops answering freezes every window until the call returns. Check on a worker, then
+  open on the main thread after rechecking the Quit state.
 - The workspace tree still builds the rows of closed folders (S).
 - Measure scrolling a large open list: a flat Space with thousands of pages at the top level, and a folder of thousands
   opened, during Getting ready and in the Shell (S); the space bench only scrolled 100 closed folders
@@ -146,7 +150,6 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - Quit: a window whose opening was already under way after the Quit's last look at the windows can be missed and outlive it (S) (`apps/desktop/src-tauri/src/lib.rs`, `QuitDone` and `refuse_while_quitting`).
 - Open With during a Quit: the waiting files and a Quit that stops at the same moment can race, so a file may not open (S) (`open_paths`, `DEFERRED`).
 - Open With replayed into a window whose save failed is dropped instead of opened after the person resolves it (S) (`apps/desktop/src/app/VaultHost.tsx`).
-- macOS Dock Quit, logging out and shutting down end Thoth without the windows saving: needs `applicationShouldTerminate` in tao (M) (ADR-0019, amendment of 2026-12-03).
 
 ## Waiting on the owner
 

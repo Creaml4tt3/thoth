@@ -277,6 +277,34 @@ page that did not answer within 4 s. Now:
 - Limit: macOS's Dock Quit, logging out and shutting down end the app through `applicationWillTerminate`, which Tauri
   (tao) does not let the app refuse: those still end without the windows saving. Autosave (1 s) bounds what is lost.
 
+## Amendment 2026-12-21: a Dock Quit and a logout save first (macOS)
+
+The limit above is lifted on macOS (0.19.0, `apps/desktop/src-tauri/src/dock_quit.rs`):
+
+- At start Thoth adds `applicationShouldTerminate:` to tao's app delegate (`TaoAppDelegateParent`) through objc2. If
+  the delegate is another class, already answers it, or AppKit does not see the method, Thoth logs
+  `dock-quit hook not installed` and quitting works as before.
+- A Dock Quit, logout, restart or shutdown with windows open answers "later" and runs the same Quit as Cmd+Q. Thoth
+  replies once: YES when every window saved (or the person chose "Close anyway"), NO when the Quit stopped (a save
+  failed, or "Keep open"), which cancels the logout and leaves every window open. While AppKit waits, the app's own
+  exit after the last window closes is held until the reply.
+- With no windows, or once Thoth's own Quit has saved every window, the answer is "now". During Thoth's own Quit or
+  Restart, or a second ask while one waits, it answers "later" and joins the Quit already going.
+- A Dock Quit, logout, restart or shutdown saves but doesn't install; a waiting update installs on Thoth's own Quit,
+  as before. One that joins "Restart now" neither installs nor reopens Thoth.
+- Whether a Quit is going, done or stopped, and whether AppKit waits for a reply, change together under one lock: a
+  stop answers NO only to a Dock Quit that joined that Quit, and "now" with windows open comes only after every window
+  saved. A Cmd+Q while those windows close joins that Quit.
+- A window whose page reloads during a Quit is asked again, timed from the reload: a page that never finishes loading
+  gets the "not answering" question, so it cannot hold a logout forever.
+- Windows and Linux: no hook; system quits are unchanged. The shared Quit state does change one thing there too:
+  `window_open` and `file_promote` refuse until a finished Quit has checked for windows it did not ask.
+- macOS: every step of a Quit runs on the main thread, one at a time: the hook, window events, page loads, the
+  shell's window commands (`window_open`, `window_close`, `file_promote`) and the answer to the "not answering"
+  question. So no window opens half-way through a Quit's last look at the windows, and a stopped Quit's NO reaches
+  AppKit in the same step it stops, before any new Quit can start. Windows and Linux run those commands off the main
+  thread, as in 0.18.0 (they have no Dock Quit reply to hold).
+
 ## Consequences
 
 - Positive:
@@ -345,8 +373,8 @@ client), 14.11 (browser contexts spawn nothing).
    out of order, and calls sent one after another need not start in that order. Index calls on one handle still run
    one at a time (the host's lock per connection) and `Vault` orders its own transactions, but a test that sends calls
    without waiting for each answer must not rely on their order. Blocks: nothing.
-8. **Quitting other ways.** Quit from the Dock and logging out still end the app without the windows writing their
-   edits: tao 0.37 gives no hook before the app ends that way. Blocks: nothing.
+8. **Quitting other ways.** Settled on macOS by the amendment of 2026-12-21: a Dock Quit and a logout save first.
+   Windows and Linux shutdowns still end without the windows writing their edits. Blocks: nothing.
 9. **Not yet checked in a real window:**
    - that WKWebView delivers the pointer release outside the window (the e2e suite drives Chromium);
    - the drop point on a second display;
