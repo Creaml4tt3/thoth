@@ -185,7 +185,7 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
             {ready.pictures.map((p, i) => (
               <li key={p.url}>
                 <figure>
-                  <img src={p.url} alt={t.picture(i + 1, n)} />
+                  <img src={p.url} alt={t.picture(i + 1, n)} draggable={false} />
                   <figcaption className="share-note">{t.count(i + 1, n)}</figcaption>
                 </figure>
               </li>

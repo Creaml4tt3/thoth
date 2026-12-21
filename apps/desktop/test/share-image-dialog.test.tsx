@@ -99,7 +99,7 @@ describe("ShareImageDialog", () => {
   it("draws with the mark by default, and without it once unchecked", async () => {
     // Title + 3 paragraphs, 150 px each: 600 px, two pictures with the mark (583 px of 675 each), one without (603 px).
     setup(page(3));
-    const box = screen.getByRole("checkbox", { name: 'Show "made with Thoth"' }) as HTMLInputElement;
+    const box = screen.getByRole("checkbox", { name: "Show “made with Thoth”" }) as HTMLInputElement;
     expect(box.checked).toBe(true);
     await waitFor(() => expect(screen.getAllByRole("img", { name: /^Picture \d of 2$/ })).toHaveLength(2));
     expect(screen.getByText("1/2")).toBeTruthy();
@@ -126,6 +126,8 @@ describe("ShareImageDialog", () => {
     const p = page(3);
     const { open, saveFiles } = setup(p);
     await waitFor(() => expect(screen.getAllByRole("img", { name: /^Picture/ })).toHaveLength(2));
+    // A preview cannot be dragged out: that would skip Save's check.
+    for (const img of screen.getAllByRole("img", { name: /^Picture/ })) expect(img.getAttribute("draggable")).toBe("false");
     expect(open).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Save…" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved 2 pictures."));

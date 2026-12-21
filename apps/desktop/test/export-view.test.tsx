@@ -38,6 +38,13 @@ describe("ExportView", () => {
     expect(h1[0]!.hasAttribute("data-export-block")).toBe(true);
   });
 
+  it("keeps an ordered list's start number", () => {
+    const { container } = show(page("1. a\n\n```\ncode\n```\n\n2. b\n\n- c\n"));
+    const lists = Array.from(container.querySelectorAll("ol"));
+    expect(lists.map((ol) => ol.getAttribute("start"))).toEqual([null, "2"]);
+    expect(container.querySelector("ul")!.hasAttribute("start")).toBe(false);
+  });
+
   it("renders Thoth's inline syntax and never raw syntax or ids", async () => {
     const id = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
     const { container } = show(

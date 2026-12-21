@@ -21,7 +21,7 @@ export interface ExportService {
 }
 
 /** An image the page refers to as a URL an <img> can load; null when it cannot be shown. */
-export async function imageUrl(media: PageMedia, src: string): Promise<string | null> {
+async function imageUrl(media: PageMedia, src: string): Promise<string | null> {
   const loaded = await media.load(src);
   if (loaded.state === "ready") return URL.createObjectURL(new Blob([loaded.bytes as BlobPart], { type: loaded.mimeType }));
   return loaded.state === "remote" ? loaded.url : null;

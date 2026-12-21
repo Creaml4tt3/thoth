@@ -164,7 +164,7 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
       const Tag = node.ordered ? "ol" : "ul";
       const tasks = node.children.some((i) => typeof i.checked === "boolean");
       return (
-        <Tag key={key} className={tasks ? "export-tasks" : undefined} {...mark}>
+        <Tag key={key} className={tasks ? "export-tasks" : undefined} start={node.ordered && node.start != null && node.start !== 1 ? node.start : undefined} {...mark}>
           {node.children.map((item, i) => (
             <li key={i}>
               {typeof item.checked === "boolean" ? (item.checked ? "☑ " : "☐ ") : null}

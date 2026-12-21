@@ -217,7 +217,7 @@ export const en = {
     image: "Share as image…",
     restricted: "This workspace doesn't allow pages to be exported.",
     tooMany: "This page needs more than 10 pictures. Export it as a PDF instead?",
-    mark: "Show \"made with Thoth\"",
+    mark: "Show “made with Thoth”",
     light: "Light",
     dark: "Dark",
     png: "PNG",
