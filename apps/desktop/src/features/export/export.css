@@ -1,0 +1,51 @@
+/* The read-only export view (PDF and image): plain DOM and CSS, so html-to-image can copy it. */
+.export-view {
+  --export-bg: #ffffff;
+  --export-text: #1a1a1a;
+  --export-muted: #6b6b6b;
+  --export-line: #e2e2e2;
+  --export-code-bg: #f4f4f4;
+  --export-link: #2563eb;
+  --export-mark: #fff1a8;
+  box-sizing: border-box;
+  padding: 48px;
+  background: var(--export-bg);
+  color: var(--export-text);
+  font-family: "Inter Variable", "Noto Sans Thai", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: 18px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.export-view[data-theme="dark"] {
+  --export-bg: #1b1b1b;
+  --export-text: #ececec;
+  --export-muted: #a0a0a0;
+  --export-line: #333333;
+  --export-code-bg: #262626;
+  --export-link: #7aa7ff;
+  --export-mark: #5c4d00;
+}
+.export-view h1 { font-size: 2em; line-height: 1.2; margin: 0 0 0.6em; }
+.export-view h2 { font-size: 1.5em; line-height: 1.25; margin: 1.2em 0 0.5em; }
+.export-view h3, .export-view h4, .export-view h5, .export-view h6 { font-size: 1.2em; line-height: 1.3; margin: 1em 0 0.4em; }
+.export-view p, .export-view ul, .export-view ol, .export-view blockquote, .export-view pre, .export-view table { margin: 0 0 0.9em; }
+.export-view a { color: var(--export-link); }
+.export-view mark { background: var(--export-mark); color: inherit; }
+.export-view blockquote { padding-left: 1em; border-left: 3px solid var(--export-line); color: var(--export-muted); }
+.export-view hr { border: 0; border-top: 1px solid var(--export-line); margin: 1.2em 0; }
+.export-view code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: var(--export-code-bg); padding: 0.1em 0.3em; border-radius: 4px; }
+.export-view pre { background: var(--export-code-bg); padding: 12px 14px; border-radius: 8px; }
+.export-view .export-code { white-space: pre-wrap; word-break: break-word; }
+.export-view pre code { background: none; padding: 0; }
+.export-view table { border-collapse: collapse; width: 100%; }
+.export-view th, .export-view td { border: 1px solid var(--export-line); padding: 6px 10px; text-align: left; }
+.export-view ul.export-tasks { list-style: none; padding-left: 0.4em; }
+.export-view img { display: block; width: 100%; height: auto; break-inside: avoid; }
+.export-view .export-image-placeholder { display: block; padding: 24px; text-align: center; color: var(--export-muted); border: 1px dashed var(--export-line); border-radius: 8px; break-inside: avoid; }
+
+@media print {
+  .export-view { padding: 0; }
+  .export-view img, .export-view .export-image-placeholder, .export-view pre, .export-view tr, .export-view blockquote { break-inside: avoid; }
+  .export-view h1, .export-view h2, .export-view h3 { break-after: avoid; }
+  .export-view .export-code { white-space: pre-wrap; }
+}
