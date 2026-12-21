@@ -320,6 +320,10 @@ impl Picker for DialogPicker {
         };
         dialog.blocking_pick_file()?.into_path().ok()
     }
+
+    fn pick_folder(&self) -> Option<PathBuf> {
+        self.app.dialog().file().set_title("Save the pictures in a folder").blocking_pick_folder()?.into_path().ok()
+    }
 }
 
 /// Workspace-server secrets in the OS keychain (macOS Keychain, Windows Credential Manager, Linux keyutils),

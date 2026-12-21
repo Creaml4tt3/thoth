@@ -72,6 +72,10 @@ impl Picker for FixedPicker {
     fn pick_backup(&self, _start: Option<&std::path::Path>) -> Option<PathBuf> {
         self.backup.clone()
     }
+    /// `--pick-save <dir>` answers the folder picker (`file.save_many`) with that folder.
+    fn pick_folder(&self) -> Option<PathBuf> {
+        self.save.clone()
+    }
 }
 
 /// The harness's stand-in for the Tauri updater (ADR-0034), by name.

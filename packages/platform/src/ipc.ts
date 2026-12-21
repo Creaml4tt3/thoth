@@ -233,6 +233,13 @@ export interface Commands {
    */
   "file.save": { args: { name: string }; result: boolean };
   /**
+   * Share as image: a folder dialog, then each picture written there as a new file, `<base> <i>.<ext>` (`<base> <i>
+   * 2.<ext>` … when taken; never replacing a file or following a link). The request bytes are the pictures one after
+   * another, cut by `sizes`; at most 10 pictures and 50 MB together (`TOO_LARGE`, before the dialog). The saved names,
+   * or `cancelled`. The webview never names or learns the folder.
+   */
+  "file.save_many": { args: { base: string; sizes: number[]; exts: ("png" | "jpg")[] }; result: { saved: string[] } | { cancelled: true } };
+  /**
    * A Markdown file the system handed to a file window (ADR-0057), named by the token in the window's address; only
    * that window may use it, and the page never learns the path. `folder` is the folder's name only.
    */

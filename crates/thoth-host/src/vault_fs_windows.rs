@@ -420,6 +420,20 @@ fn refuse_index_files(raw: &str) -> HostResult<()> {
     Ok(())
 }
 
+/// Creates `name` in `dir` as a new file (`FILE_CREATE`, never replacing one, never through a reparse point), writes
+/// `data` and flushes it. `name` is one file name, never a path.
+pub fn create_new_in(dir: &OwnedHandle, name: &str, data: &[u8]) -> Result<(), OsError> {
+    if name.contains(['/', '\\']) || segment_problem(name).is_some() {
+        return Err(OsError(f::ERROR_INVALID_NAME));
+    }
+    let wide: Vec<u16> = name.encode_utf16().collect();
+    let handle = nt::open_at_wide(dir, &wide, nt::WRITE_ACCESS, FILE_CREATE, FILE_NON_DIRECTORY_FILE)?;
+    let io_error = |e: std::io::Error| OsError(e.raw_os_error().map_or(f::ERROR_WRITE_FAULT, |c| c as u32));
+    let mut file = std::fs::File::from(handle);
+    file.write_all(data).map_err(io_error)?;
+    file.sync_all().map_err(io_error)
+}
+
 /// Exclusive copy of a regular file, never through a link. A partial copy is deleted.
 fn copy_exclusive(src: &Target, dst: &Target) -> Result<(), OsError> {
     let input = nt::open_at_wide(&src.dir, &src.name, nt::READ_ACCESS, FILE_OPEN, FILE_NON_DIRECTORY_FILE)?;

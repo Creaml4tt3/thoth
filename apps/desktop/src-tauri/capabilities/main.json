@@ -57,6 +57,7 @@
     "allow-image-pick",
     "allow-image-read",
     "allow-file-save",
+    "allow-file-save-many",
     "allow-server-list",
     "allow-server-add",
     "allow-server-remove",

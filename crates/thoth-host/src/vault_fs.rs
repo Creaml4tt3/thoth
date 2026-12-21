@@ -279,6 +279,18 @@ fn write_all(fd: &OwnedFd, mut data: &[u8]) -> Result<(), Errno> {
     Ok(())
 }
 
+/// Creates `name` in `dir` as a new file (never replacing one, never through a symlink), writes `data` and syncs it to
+/// the disk. `name` is one file name, never a path.
+pub fn create_new_in(dir: &OwnedFd, name: &str, data: &[u8]) -> Result<(), Errno> {
+    if name.contains('/') {
+        return Err(Errno::INVAL);
+    }
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let fd = openat(dir, name, flags, Mode::from_raw_mode(0o644))?;
+    write_all(&fd, data)?;
+    full_sync(&fd)
+}
+
 /// fsync that reaches the disk: libuv (Node) uses F_FULLFSYNC on Apple platforms, falling back to fsync.
 pub fn full_sync(fd: &OwnedFd) -> Result<(), Errno> {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -381,5 +393,27 @@ fn remove_tree(parent: BorrowedFd<'_>, name: &str, depth: usize) -> Result<(), E
     match unlinkat(parent, name, AtFlags::REMOVEDIR) {
         Ok(()) | Err(Errno::NOENT) => Ok(()),
         Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn create_new_in_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let fd = crate::open_root_dir(&dir.path().canonicalize().unwrap()).unwrap();
+        create_new_in(&fd, "a.png", b"new").unwrap();
+        assert_eq!(std::fs::read(dir.path().join("a.png")).unwrap(), b"new");
+        assert_eq!(create_new_in(&fd, "a.png", b"other"), Err(Errno::EXIST));
+        assert_eq!(std::fs::read(dir.path().join("a.png")).unwrap(), b"new");
+        // A symlink in the name's place is not followed, even a dangling one.
+        std::os::unix::fs::symlink(dir.path().join("gone.png"), dir.path().join("b.png")).unwrap();
+        assert_eq!(create_new_in(&fd, "b.png", b"x"), Err(Errno::EXIST));
+        assert!(!dir.path().join("gone.png").exists());
+        // One name only: never a path into a subfolder.
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        assert_eq!(create_new_in(&fd, "sub/c.png", b"x"), Err(Errno::INVAL));
     }
 }
