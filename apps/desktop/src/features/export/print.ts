@@ -1,10 +1,11 @@
 /**
  * Export as PDF (0.19.0). The window that asks (the opener) reads the page through the export service, turns every
- * image the view will show into a data URL (object URLs belong to one document) and asks the shell for a hidden window
+ * image the view will show into a data URL (object URLs belong to one document) and asks the shell for a window
  * (`export_open`, which refuses during a Quit). That window says it is ready (to the opener only), the opener sends it
- * the page (to that window only), and the window renders the export view in light, waits for the fonts and images,
- * prints (`export_print`: the shell's native print on macOS, `window.print()` elsewhere), says how it went and closes
- * itself. Each side gives up after `HANDSHAKE_MS`; the window then closes, the opener shows the problem.
+ * the page (to that window only), and the window shows the export view in light as the print preview, waits for the
+ * fonts and images, prints (`export_print`: the shell's native print on macOS, `window.print()` elsewhere), says how it
+ * went and closes itself. Each side gives up after `HANDSHAKE_MS`; the window then closes, the opener shows the problem.
+ * The person may close the preview at any time: it says it is done as it goes, and the opener stops waiting.
  */
 import { createElement } from "react";
 import { flushSync } from "react-dom";
@@ -90,7 +91,8 @@ export function createPrintPage(deps: { service: ExportService; api: OpenerApi; 
       if (typeof label !== "string") throw new Error(strings.printFailed);
       if (!(await until(() => ready.has(label), deps.timeoutMs ?? HANDSHAKE_MS))) throw new Error(strings.printFailed);
       await api.emitTo(label, EXPORT_PAGE_EVENT, { window: label, page: payload });
-      // No time limit: the person may take a while in the print dialog. The window reports, or goes.
+      // No time limit: the person may take a while in the print dialog. The window reports (also when the person closes
+      // it), or goes without a word (shown as a failure).
       await until(() => done.has(label) || closed.has(label));
       const error = done.has(label) ? done.get(label) : strings.printFailed;
       if (error) throw new Error(error);

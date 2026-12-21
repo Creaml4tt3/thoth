@@ -51,7 +51,7 @@ describe("exportPayload", () => {
 });
 
 /** A shell with one window that answers like the export window would (or not at all). */
-function fakeShell(answer: "prints" | "silent" | "fails") {
+function fakeShell(answer: "prints" | "silent" | "fails" | "gone") {
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const emit = (event: string, payload: unknown) => {
     for (const handler of listeners.get(event) ?? []) handler(payload);
@@ -75,7 +75,9 @@ function fakeShell(answer: "prints" | "silent" | "fails") {
     emitTo: async (label, event, payload) => {
       expect([label, event]).toEqual(["export-1", EXPORT_PAGE_EVENT]);
       sent.push(payload);
-      setTimeout(() => emit(EXPORT_DONE_EVENT, { window: "export-1", error: answer === "fails" ? "No printer" : null }));
+      setTimeout(() =>
+        answer === "gone" ? emit("thoth:window-closed", "export-1") : emit(EXPORT_DONE_EVENT, { window: "export-1", error: answer === "fails" ? "No printer" : null }),
+      );
     },
   };
   const service = { open: vi.fn(async () => ({ title: "Plan", markdown: "Body", media: async () => null })), allowed: async () => true } satisfies ExportService;
@@ -101,5 +103,10 @@ describe("printPage (the opener)", () => {
     const silent = fakeShell("silent");
     await expect(createPrintPage({ service: silent.service, api: silent.api, strings, timeoutMs: 20 })(target)).rejects.toThrow("could not print");
     expect(silent.sent).toEqual([]);
+  });
+
+  it("stops waiting when the window goes without a word", async () => {
+    const gone = fakeShell("gone");
+    await expect(createPrintPage({ service: gone.service, api: gone.api, strings })(target)).rejects.toThrow("could not print");
   });
 });

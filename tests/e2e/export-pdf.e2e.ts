@@ -4,7 +4,7 @@
  * (`window.__THOTH_EXPORT__`, the seam the Tauri hooks fill in the app): the page renders the title and a Thai
  * paragraph, prints (`export_print` says "web", so `window.print()`) only once its image decoded, then reports and
  * closes itself. Making the window, its label and its refusal during a Quit are the shell's unit tests (lib.rs); the
- * print dialog itself is checked by hand on macOS.
+ * print dialog itself is checked by hand on macOS. The window is shown: the view on screen is the print preview.
  */
 import { expect, test } from "@playwright/test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";

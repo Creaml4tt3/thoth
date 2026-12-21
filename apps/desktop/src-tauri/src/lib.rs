@@ -513,7 +513,7 @@ fn contract_name(tauri_command: &str) -> Option<&'static str> {
     thoth_host::COMMANDS.iter().copied().find(|c| c.replace('.', "_") == tauri_command)
 }
 
-/// The shell's own commands (not the host's): Thoth's windows on a Private Space (ADR-0019), and the hidden window
+/// The shell's own commands (not the host's): Thoth's windows on a Private Space (ADR-0019), and the window
 /// that prints a page (Export as PDF, 0.19.0).
 pub const SHELL_COMMANDS: &[&str] = &["window_open", "window_close", "window_language", "file_promote", "export_open", "export_print"];
 /// Sent to the other windows when the user closes one (never while the app quits): they forget it, so it does not come back.
@@ -546,15 +546,19 @@ fn is_file_window_label(label: &str) -> bool {
     has_id(label, "file-")
 }
 
-/// Is `label` the hidden window that prints one page (`export-` and 1 to 32 lowercase letters or digits; Export as PDF)?
+/// Is `label` the window that prints one page (`export-` and 1 to 32 lowercase letters or digits; Export as PDF)?
 /// Only `export_open` makes these; `capabilities/export.json` grants them events, `export_print` and `window_close` only.
 fn is_export_window_label(label: &str) -> bool {
     has_id(label, "export-")
 }
 
-/// The export window is hidden: the print dialog is all the person sees. The one switch if macOS shows no dialog for a
-/// hidden window (a sheet needs a window to hang from); checked by hand on macOS.
-const EXPORT_WINDOW_VISIBLE: bool = false;
+/// `window_close` without `evenIfLast` (Cmd/Ctrl+W, or an export window done printing): does `caller` close, with the
+/// windows `open`? An export window always does (alone, its going ends the app as the last window's would). Any other
+/// window closes only when another page window stays: an export window does not count, or Cmd/Ctrl+W on the last tab
+/// would leave only a print preview.
+fn closes_without_asking<'a>(caller: &str, open: impl IntoIterator<Item = &'a str>) -> bool {
+    is_export_window_label(caller) || open.into_iter().any(|label| label != caller && !is_export_window_label(label))
+}
 /// macOS: how long the print sheet has to appear on the export window, and how long it must stay gone (the print panel
 /// hands over to the "Save as PDF" sheet) before the window may close.
 #[cfg(target_os = "macos")]
@@ -574,17 +578,19 @@ fn may_open_export(caller: &str, open: usize) -> HostResult<()> {
     Ok(())
 }
 
-/// The hidden window that prints one page: the app's own `export.html`, told its label and the window to say it is
-/// ready to (the opener). `title` names it, which the print dialog offers as the PDF's name.
+/// The window that prints one page, shown (it is the print preview: WebView2 draws its print dialog inside the page,
+/// and a macOS print sheet needs a window on screen): the app's own `export.html`, told its label and the window to say
+/// it is ready to (the opener). `title` names it, which the print dialog offers as the PDF's name.
 fn export_window<R: tauri::Runtime>(app: &AppHandle<R>, label: &str, opener: &str, title: &str) -> tauri::Result<tauri::WebviewWindow<R>> {
     let title: String = title.chars().filter(|c| !c.is_control()).take(200).collect();
     let page = format!("export.html?window={label}&opener={}", query_escape(opener));
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
         .title(if title.trim().is_empty() { "Thoth".to_owned() } else { title })
-        // A4 at 96 dpi; the print layout sets the page itself.
-        .inner_size(794.0, 1123.0)
-        .visible(EXPORT_WINDOW_VISIBLE)
-        .focused(false)
+        // About A4's proportions; the print layout sets the page itself.
+        .inner_size(820.0, 1060.0)
+        .min_inner_size(480.0, 480.0)
+        .center()
+        .resizable(true)
         .disable_drag_drop_handler()
         .build()
 }
@@ -620,7 +626,7 @@ fn export_print<R: tauri::Runtime>(app: AppHandle<R>, caller: String, resolver: 
                 move || app.get_webview_window(&caller).map(|w| has_sheet(&w))
             });
             match sheet.flatten() {
-                None => break, // the window went (a Quit)
+                None => break, // the window went (closed, or a Quit)
                 Some(true) => (seen, gone) = (true, Duration::ZERO),
                 Some(false) => gone += tick,
             }
@@ -957,14 +963,14 @@ fn handle_shell(host: &'static OnceLock<Arc<Host>>, invoke: Invoke) -> bool {
                     settle(&app, &caller, answer);
                     closes
                 } else {
-                    let others_open = app.webview_windows().keys().any(|label| label != &caller);
-                    if others_open && let Some(window) = app.get_webview_window(&caller) {
+                    let closes = closes_without_asking(&caller, app.webview_windows().keys().map(String::as_str));
+                    if closes && let Some(window) = app.get_webview_window(&caller) {
                         if !saved {
                             locked(&CLOSING).discard();
                         }
                         window.destroy().map_err(|e| InvokeError::from(HostError::internal(format!("The window could not be closed: {e}"))))?;
                     }
-                    others_open
+                    closes
                 };
                 Ok(InvokeResponseBody::Json(closes.to_string()))
             }
@@ -996,7 +1002,7 @@ fn handle_shell(host: &'static OnceLock<Arc<Host>>, invoke: Invoke) -> bool {
                 }
                 Ok(InvokeResponseBody::Json("null".to_owned()))
             }
-            // Export as PDF: a hidden window on `export.html`, which the caller then hands the page (`print.ts`). Its label.
+            // Export as PDF: a window on `export.html`, which the caller then hands the page (`print.ts`). Its label.
             "export_open" => {
                 refuse_while_quitting()?;
                 may_open_export(&caller, app.webview_windows().len()).map_err(InvokeError::from)?;
@@ -2004,6 +2010,17 @@ mod tests {
             assert_eq!(may_open_export(caller, 1).unwrap_err().code, "NOT_ALLOWED", "{caller}");
         }
         assert_eq!(may_open_export("main", MAX_WINDOWS).unwrap_err().code, "NOT_ALLOWED");
+    }
+
+    #[test]
+    fn an_export_window_never_keeps_a_window_open_nor_is_kept_open() {
+        // Cmd/Ctrl+W on main's last tab while a page prints: main stays (it gets an empty tab).
+        assert!(!closes_without_asking("main", ["main", "export-ab12"]));
+        assert!(closes_without_asking("main", ["main", "space-a", "export-ab12"]));
+        assert!(!closes_without_asking("space-a", ["space-a"]));
+        // The export window closes itself when it is done, alone or not.
+        assert!(closes_without_asking("export-ab12", ["export-ab12"]));
+        assert!(closes_without_asking("export-ab12", ["main", "export-ab12"]));
     }
 
     #[test]

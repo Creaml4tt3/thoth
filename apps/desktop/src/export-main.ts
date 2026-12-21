@@ -1,5 +1,5 @@
 /**
- * The hidden window of Export as PDF (`export.html`, made by the shell's `export_open`): it shows one page in the
+ * The window of Export as PDF (`export.html`, made by the shell's `export_open`): it shows one page in the
  * export view and prints it (`features/export/print.ts`). The app's own fonts, so Thai prints as it reads in the app.
  */
 import "./fonts/fonts.css";

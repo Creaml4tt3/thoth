@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "export",
-  "description": "Least privilege for the hidden window that prints one page (export-*, Export as PDF): it listens for events and sends them to the window that opened it (the page arrives that way, and it says how the print went), prints itself (export-print, which the shell checks) and closes itself. No vault, fs, sql, agent, server, update, module, Connected apps, diagnostics or window plugin command.",
+  "description": "Least privilege for the window that prints one page and shows it as the print preview (export-*, Export as PDF): it listens for events and sends them to the window that opened it (the page arrives that way, and it says how the print went), prints itself (export-print, which the shell checks) and closes itself. No vault, fs, sql, agent, server, update, module, Connected apps, diagnostics or window plugin command.",
   "windows": [
     "export-*"
   ],
