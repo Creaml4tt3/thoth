@@ -87,7 +87,7 @@ function styleTag(raw: string): { tag: "u" | "span"; open: boolean; color?: stri
 }
 
 function inlines(nodes: readonly Phrasing[], media: MediaFn): ReactNode {
-  const stack: { tag: "u" | "span"; color?: string; kids: ReactNode[] }[] = [{ tag: "span", kids: [] }];
+  const stack: { tag: "u" | "span"; color?: string | undefined; kids: ReactNode[] }[] = [{ tag: "span", kids: [] }];
   const push = (n: ReactNode) => stack.at(-1)!.kids.push(n);
   const close = () => {
     const f = stack.pop()!;
