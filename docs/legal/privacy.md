@@ -24,6 +24,9 @@ the Thoth demo server at `api.thothnotes.com`, and the download site at
 described here, Creaml4tt3 is the data controller under Thailand's Personal
 Data Protection Act B.E. 2562 (2019) ("PDPA").
 
+Data controller: Teekayu Poongkawabutr (Creaml4tt3), Bang Talat, Pak Kret,
+Nonthaburi, Thailand
+
 Contact: privacy@thothnotes.com
 
 ## What this notice covers
