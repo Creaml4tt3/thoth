@@ -82,6 +82,12 @@ export function open(layout: Layout, target: TabTarget, options: OpenOptions = {
     const found = findOnePerWindow(layout, target);
     if (found) return withPane({ ...layout, active: found.pane }, found.pane, (s) => model.open(s, target, options));
   }
+  // The sidebar's Home: the new tab already open, not a second one (ADR-0029, 2026-12-23).
+  if (target.kind === "blank" && !options.newTab) {
+    if (activeTabOf(layout).target.kind === "blank") return layout;
+    const found = findOnePerWindow(layout, target);
+    if (found) return activate(layout, found.tab.id);
+  }
   return withPane(layout, layout.active, (s) => model.open(s, target, options));
 }
 

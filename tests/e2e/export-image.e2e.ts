@@ -19,12 +19,14 @@ let built: { dist: string; bridgeDir: string; binary: string };
 let scratch: string;
 let saved: string;
 let bridge: Bridge;
+const revealed: unknown[] = [];
 
 test.beforeAll(async () => {
   built = await buildAll();
 });
 
 test.beforeEach(async ({ page, context }) => {
+  revealed.length = 0;
   scratch = await realpath(await mkdtemp(join(tmpdir(), "thoth-e2e-export-image-")));
   const vault = join(scratch, "Vault");
   saved = join(scratch, "Pictures");
@@ -33,7 +35,7 @@ test.beforeEach(async ({ page, context }) => {
   const body = (n: number) => Array.from({ length: n }, (_, i) => `${i + 1}. ${THAI}`).join("\n\n");
   await writeFile(join(vault, "Trip notes.md"), `# Trip notes\n\n${body(12)}\n`);
   await writeFile(join(vault, "Long trip.md"), `# Long trip\n\n${body(120)}\n`);
-  bridge = await startBridge({ dist: built.dist, bridgeDir: built.bridgeDir, host: { binary: built.binary, pickVault: vault, pickSave: saved, dataDir: join(scratch, "data") } });
+  bridge = await startBridge({ dist: built.dist, bridgeDir: built.bridgeDir, host: { binary: built.binary, pickVault: vault, pickSave: saved, dataDir: join(scratch, "data"), onHostEvent: (event, payload) => event === "vault.revealed" && revealed.push(payload) } });
   await context.route((url) => !url.href.startsWith(bridge.url), (route) => route.abort());
   await page.addInitScript(bridge.initScript);
   await page.setViewportSize({ width: 1200, height: 800 });
@@ -71,6 +73,18 @@ test("a Thai page shared as pictures: previews, then 1080 × 1350 PNGs saved as 
   // The off-screen layout is never on screen.
   expect(await page.locator(".export-offscreen").evaluate((el) => el.getBoundingClientRect().right <= 0)).toBe(true);
 
+  // A click shows a preview large, big enough to read; Esc goes back to the previews.
+  const small = (await previews.first().boundingBox())!;
+  await dialog.getByRole("button", { name: `Picture 1 of ${n}` }).click();
+  const large = page.getByRole("dialog", { name: `Picture 1 of ${n}` });
+  const shown = (await large.getByRole("img").boundingBox())!;
+  expect(shown.width).toBeGreaterThan(2 * small.width);
+  expect(Math.abs(shown.height / shown.width - 1350 / 1080)).toBeLessThan(0.01);
+  expect(await large.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(large).toBeHidden();
+  await expect(dialog).toBeVisible();
+
   await dialog.getByRole("button", { name: "Save…" }).click();
   await expect(dialog.getByRole("status")).toHaveText(`Saved ${n} pictures.`);
   const names = (await readdir(saved)).sort();
@@ -81,6 +95,10 @@ test("a Thai page shared as pictures: previews, then 1080 × 1350 PNGs saved as 
     // Text was drawn: a blank 1080 × 1350 picture compresses to a few kB.
     expect(bytes.length).toBeGreaterThan(20_000);
   }
+
+  // The first picture, selected in the file manager.
+  await dialog.getByRole("button", { name: /^Show in/ }).click();
+  await expect.poll(() => revealed).toEqual([{ root: saved, entry: join(saved, "Trip notes 1.png") }]);
 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();

@@ -2,7 +2,7 @@
 // Share as image, the dialog: it measures the off-screen view, cuts it, draws each slice (drawSlice is mocked and gives
 // a 1080 × 1350 PNG: jsdom cannot draw; the real drawing is the e2e test's), and Save/Copy ask the export service again.
 import { crc32, deflateSync } from "node:zlib";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExportRefused, type ExportService } from "../src/features/export/export-service.ts";
 import type { ExportPage } from "../src/features/export/ExportView.tsx";
@@ -76,10 +76,11 @@ afterEach(() => {
 function setup(p: ExportPage, extra: { open?: ExportService["open"] } = {}) {
   const open = vi.fn(extra.open ?? (async () => p));
   const service: ExportService = { open, allowed: async () => true };
-  const saveFiles = vi.fn(async (base: string, files: { ext: "png" | "jpg"; bytes: Uint8Array }[]) => files.map((f, i) => `${base} ${i + 1}.${f.ext}`));
+  const reveal = vi.fn(async () => {});
+  const saveFiles = vi.fn(async (base: string, files: { ext: "png" | "jpg"; bytes: Uint8Array }[]) => ({ names: files.map((f, i) => `${base} ${i + 1}.${f.ext}`), reveal }));
   const onPdf = vi.fn();
   render(<ShareImageDialog target={target} service={service} saveFiles={saveFiles} onPdf={onPdf} onClose={() => {}} />);
-  return { open, saveFiles, onPdf };
+  return { open, saveFiles, reveal, onPdf };
 }
 
 /** A clipboard that, like WebKit's, waits for the item's promised blob and fails when it rejects. */
@@ -113,10 +114,41 @@ describe("ShareImageDialog", () => {
     expect(drawn[0]!.text).not.toContain("made with Thoth");
   });
 
-  it("starts on the first choice, and the previews can be scrolled with the keyboard", async () => {
+  it("starts on the first choice, in a named group", async () => {
     setup(page(3));
-    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Light" }));
-    await waitFor(() => expect(screen.getByRole("list", { name: "Share as image" }).tabIndex).toBe(0));
+    expect(document.activeElement).toBe(within(screen.getByRole("radiogroup", { name: "Colors" })).getByRole("radio", { name: "Light" }));
+    expect(within(screen.getByRole("radiogroup", { name: "Format" })).getAllByRole("radio")).toHaveLength(2);
+  });
+
+  it("a click on a preview shows that picture large; closing goes back to the preview", async () => {
+    setup(page(3));
+    const preview = await screen.findByRole("button", { name: "Picture 2 of 2" });
+    preview.focus();
+    fireEvent.click(preview);
+    const large = screen.getByRole("dialog", { name: "Picture 2 of 2" });
+    const img = within(large).getByRole("img");
+    expect(img.getAttribute("src")).toBe(within(preview).getByRole("img").getAttribute("src"));
+    // The large picture cannot be dragged or copied out either.
+    expect(img.getAttribute("draggable")).toBe("false");
+    expect(fireEvent.contextMenu(img)).toBe(false);
+    fireEvent.keyDown(within(large).getByRole("button", { name: "Close" }), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Picture 2 of 2" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Share as image" })).toBeTruthy();
+    expect(document.activeElement).toBe(preview);
+  });
+
+  it("after saving, offers to show the pictures in the file manager, and says when it cannot", async () => {
+    const { reveal } = setup(page(3));
+    await screen.findByRole("button", { name: "Picture 1 of 2" });
+    expect(screen.queryByRole("button", { name: /^Show in/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save…" }));
+    const show = await screen.findByRole("button", { name: /^Show in/ });
+    fireEvent.click(show);
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("status").textContent).toBe("Saved 2 pictures.");
+    reveal.mockRejectedValueOnce(new Error("gone"));
+    fireEvent.click(show);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Could not show it in the file manager: gone"));
   });
 
   it("offers a PDF instead when the page needs more than 10 pictures, and draws nothing", async () => {

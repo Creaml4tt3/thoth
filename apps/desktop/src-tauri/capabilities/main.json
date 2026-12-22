@@ -58,6 +58,7 @@
     "allow-image-read",
     "allow-file-save",
     "allow-file-save-many",
+    "allow-file-reveal-saved",
     "allow-server-list",
     "allow-server-add",
     "allow-server-remove",

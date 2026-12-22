@@ -87,10 +87,15 @@
 .export-offscreen { position: fixed; top: 0; left: -20000px; pointer-events: none; }
 .share-image-previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; max-height: 50vh; overflow: auto; overscroll-behavior: contain; }
 .share-image-previews figure { margin: 0; text-align: center; }
-.share-image-previews img { display: block; width: 100%; aspect-ratio: 1080 / 1350; border: 1px solid var(--thoth-border-strong); border-radius: 6px; }
+.share-image-previews button { all: unset; display: block; width: 100%; border-radius: 6px; cursor: zoom-in; }
+.share-image-previews button:focus-visible { outline: 2px solid var(--thoth-accent); outline-offset: -2px; }
+.share-image-previews img { display: block; box-sizing: border-box; width: 100%; aspect-ratio: 1080 / 1350; border: 1px solid var(--thoth-border-strong); border-radius: 6px; }
 .share-image-options { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; margin: 0 0 16px; }
-.share-image-options fieldset { display: flex; align-items: center; gap: 12px; border: 0; margin: 0; padding: 0; }
-.share-image-options legend { float: left; margin-right: 8px; }
+.share-image-group { display: flex; align-items: center; gap: 12px; }
+.share-image-said { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.share-image-said p { margin: 0; }
+/* The whole picture, with the dialog's head and padding above and below it. */
+.share-image-large { display: block; margin: 0 auto; max-width: 100%; max-height: calc(100vh - 160px); border: 1px solid var(--thoth-border-strong); border-radius: 6px; }
 
 @page { margin: 16mm; }
 @media print {

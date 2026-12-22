@@ -46,6 +46,22 @@ describe("splitting", () => {
     expect(new Set(ids(l)).size).toBe(ids(l).length);
   });
 
+  it("Home (open a blank target) goes to the new tab already open, in either pane, and takes the current tab when there is none", () => {
+    const blank = { kind: "blank" } as const;
+    const l = two(); // [A, C] | [B], say: no new tab yet
+    const first = L.open(l, blank);
+    expect(ids(first)).toEqual(ids(l));
+    expect(L.activeTabOf(first).target).toEqual(blank);
+    expect(L.open(first, blank)).toBe(first);
+    const away = L.focusOther(first);
+    expect(L.activeTabOf(away).target).not.toEqual(blank);
+    const back = L.open(away, blank);
+    expect(shape(back)).toEqual(shape(first));
+    expect(back.active).toBe(first.active);
+    // Mod+T and "+" still add one.
+    expect(ids(L.newTab(back))).toHaveLength(ids(l).length + 1);
+  });
+
   it("keeps a pinned tab pinned when it moves", () => {
     let one = L.single(initialTabs([page("A.md"), page("B.md")]));
     one = L.setPinned(one, idOf(one, "B.md"), true);

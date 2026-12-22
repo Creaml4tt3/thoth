@@ -128,7 +128,12 @@ describe("the sidebar's buttons (spec 5.2)", () => {
     // The arrow keys belong to the tree, not to the switch: focus stays.
     await app.user.keyboard("{ArrowDown}");
     expect(document.activeElement).toBe(button("Board"));
-    // Home shows Home in the current tab.
+    // Home shows Home in the current tab; from another tab it goes back to the one already open.
+    await app.user.click(button("Home"));
+    await waitFor(() => expect(pressed()).toEqual(["Home"]));
+    expect(tabNames()).toEqual(["Alpha", "Timeline", "New tab"]);
+    await app.user.click(button("Timeline"));
+    await waitFor(() => expect(pressed()).toEqual(["Timeline"]));
     await app.user.click(button("Home"));
     await waitFor(() => expect(pressed()).toEqual(["Home"]));
     expect(tabNames()).toEqual(["Alpha", "Timeline", "New tab"]);

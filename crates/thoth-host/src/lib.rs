@@ -86,7 +86,7 @@ pub const COMMANDS: &[&str] = &[
     "source.pick", "source.open", "source.list", "source.file.open", "source.file.read", "source.file.close",
     "source.temp.create", "source.temp.write", "source.close",
     "image.pick", "image.read",
-    "file.save", "file.save_many",
+    "file.save", "file.save_many", "file.reveal_saved",
     "opened.stat", "opened.read", "opened.write", "opened.copy",
     "server.list", "server.add", "server.remove", "server.signIn", "server.signInCancel", "server.useToken", "server.signOut",
     "api.call",
@@ -121,6 +121,8 @@ const MAX_MEANING_PATHS: usize = 5000;
 const MAX_MEANING_FILE: u64 = 1024 * 1024;
 /// The most pages `meaning.pages` returns.
 const MAX_MEANING_PAGES: u64 = 50;
+/// The most `file.save_many` saves kept for `file.reveal_saved`; past it the earlier ones are forgotten.
+const MAX_SAVED_PICTURES: usize = 16;
 /// The most pictures one `file.save_many` saves, the most bytes they have together, and the longest their base name is.
 const MAX_SAVE_MANY_FILES: usize = 10;
 const MAX_SAVE_MANY_BYTES: usize = 50 * 1024 * 1024;
@@ -163,7 +165,9 @@ pub trait Picker: Send + Sync {
 /// Shows an open vault's folder in the system file manager (Finder, File Explorer, Files), or an entry in it selected.
 /// The desktop shell launches it; the harness and tests record the paths. `root` is always the canonical root of an
 /// open vault; `entry`, when given, is `root` joined with a vault-relative path the host has checked: an existing file
-/// or folder inside the root, reached without following a symlink, and not in `.thoth/`.
+/// or folder inside the root, reached without following a symlink, and not in `.thoth/`. Two exceptions, neither named
+/// by the webview: the backup folder (`backup.reveal`), and a picture this host saved in the folder the person picked
+/// for it (`file.reveal_saved`).
 pub trait FileManager: Send + Sync {
     fn reveal(&self, root: &Path, entry: Option<&Path>) -> HostResult<()>;
     /// Moves `entry` (checked as for `reveal`, and never the root) to the system Trash, where it can be put back from.
@@ -223,6 +227,8 @@ struct State {
     picked_sources: HashSet<PathBuf>,
     /// Images the user picked and the page has not read yet (`image.pick`, then `image.read` once).
     picked_images: HashMap<String, PathBuf>,
+    /// Each `file.save_many`'s folder and its first picture's name, by handle (`file.reveal_saved`).
+    saved_pictures: HashMap<String, (PathBuf, String)>,
     vaults: HashMap<String, Arc<VaultEntry>>,
     sources: HashMap<String, Arc<Mutex<Source>>>,
     files: HashMap<String, Arc<FileEntry>>,
@@ -654,6 +660,10 @@ impl Host {
                 json(json!(self.save_file(str_arg(args, "name")?, data)?))
             }
             "file.save_many" => json(self.save_many(args, bytes.unwrap_or_default())?),
+            "file.reveal_saved" => {
+                self.reveal_saved(str_arg(args, "folder")?)?;
+                null()
+            }
             "server.list" => json(self.remote.list()),
             "server.add" => json(self.remote.add(str_arg(args, "url")?)?),
             "server.remove" => {
@@ -1462,7 +1472,21 @@ impl Host {
                 }
             }
         }
-        Ok(json!({ "saved": saved }))
+        let handle = handles::new_handle("saved")?;
+        let mut state = self.state();
+        if state.saved_pictures.len() >= MAX_SAVED_PICTURES {
+            state.saved_pictures.clear();
+        }
+        state.saved_pictures.insert(handle.clone(), (folder, saved[0].clone()));
+        Ok(json!({ "saved": saved, "folder": handle }))
+    }
+
+    /// Shows the first picture of one `file.save_many` in the file manager. By handle: the webview names no path.
+    fn reveal_saved(&self, handle: &str) -> HostResult<()> {
+        let (folder, name) = self.state().saved_pictures.get(handle).cloned().ok_or_else(|| HostError::bad_handle("folder"))?;
+        let picture = folder.join(&name);
+        std::fs::symlink_metadata(&picture).map_err(|e| HostError::io(&e, "show", &name))?;
+        self.config.file_manager.reveal(&folder, Some(&picture))
     }
 
     /// The bytes of a picked image; the handle is used up.
@@ -1950,13 +1974,21 @@ mod save_many_tests {
             Ok(())
         }
     }
-    impl FileManager for Nothing {
-        fn reveal(&self, _: &Path, _: Option<&Path>) -> HostResult<()> {
+    /// Records what was shown.
+    #[derive(Default)]
+    struct Shown(Mutex<Vec<(PathBuf, Option<PathBuf>)>>);
+    impl FileManager for Shown {
+        fn reveal(&self, root: &Path, entry: Option<&Path>) -> HostResult<()> {
+            self.0.lock().unwrap().push((root.to_owned(), entry.map(Path::to_owned)));
             Ok(())
         }
     }
 
     fn saving(folder: Option<PathBuf>) -> (Host, Arc<Folder>) {
+        saving_shown(folder, Arc::new(Shown::default()))
+    }
+
+    fn saving_shown(folder: Option<PathBuf>, shown: Arc<Shown>) -> (Host, Arc<Folder>) {
         let picker = Arc::new(Folder { folder: Mutex::new(folder), asked: AtomicUsize::new(0) });
         let host = Host::new(HostConfig {
             data_dir: None,
@@ -1966,7 +1998,7 @@ mod save_many_tests {
             disable_hardlink: false,
             secrets: Arc::new(MemorySecretStore::default()),
             browser: Arc::new(Nothing),
-            file_manager: Arc::new(Nothing),
+            file_manager: shown,
             agent_search_dirs: Some(Vec::new()),
             link_preview_loopback: false,
         });
@@ -1986,7 +2018,7 @@ mod save_many_tests {
         let (host, _) = saving(Some(dir.path().to_owned()));
         let args = json!({ "base": "Plan", "sizes": [1, 2], "exts": ["png", "png"] });
         let saved = host.call("file.save_many", &args, Some(b"abb")).unwrap().0;
-        assert_eq!(saved, json!({ "saved": ["Plan 1 2.png", "Plan 2.png"] }));
+        assert_eq!(saved["saved"], json!(["Plan 1 2.png", "Plan 2.png"]));
         assert_eq!(std::fs::read(dir.path().join("Plan 1.png")).unwrap(), b"old", "never overwritten");
         assert_eq!(std::fs::read(dir.path().join("Plan 1 2.png")).unwrap(), b"a");
         assert_eq!(std::fs::read(dir.path().join("Plan 2.png")).unwrap(), b"bb");
@@ -1998,6 +2030,34 @@ mod save_many_tests {
         let gif = json!({ "base": "Plan", "sizes": [3], "exts": ["gif"] });
         assert_eq!(host.call("file.save_many", &gif, Some(b"abb")).unwrap_err().code, "BAD_ARGUMENT");
         assert_eq!(names(dir.path()), ["Plan 1 2.png", "Plan 1.png", "Plan 2.png"]);
+    }
+
+    #[test]
+    fn reveal_saved_shows_the_first_picture_of_that_save_only() {
+        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let shown = Arc::new(Shown::default());
+        let (host, picker) = saving_shown(Some(one.path().to_owned()), shown.clone());
+        let args = json!({ "base": "Plan", "sizes": [1, 1], "exts": ["png", "png"] });
+        let first = host.call("file.save_many", &args, Some(b"ab")).unwrap().0;
+        *picker.folder.lock().unwrap() = Some(two.path().to_owned());
+        let second = host.call("file.save_many", &args, Some(b"ab")).unwrap().0;
+        // The handle names the save, so another window's later save does not change what this one shows.
+        for (reply, dir) in [(&first, one.path()), (&second, two.path())] {
+            host.call("file.reveal_saved", &json!({ "folder": reply["folder"] }), None).unwrap();
+            let dir = dir.canonicalize().unwrap();
+            let (root, entry) = shown.0.lock().unwrap().pop().unwrap();
+            assert_eq!(root.canonicalize().unwrap(), dir);
+            assert_eq!(entry.unwrap().canonicalize().unwrap(), dir.join("Plan 1.png"));
+        }
+        // Neither the handle nor an error says where the folder is.
+        assert!(!first.to_string().contains(&*one.path().file_name().unwrap().to_string_lossy()), "{first}");
+        std::fs::remove_file(one.path().join("Plan 1.png")).unwrap();
+        let gone = host.call("file.reveal_saved", &json!({ "folder": first["folder"] }), None).unwrap_err();
+        assert!(gone.message.contains("Plan 1.png") && !gone.message.contains(&*one.path().to_string_lossy()), "{gone:?}");
+        for made_up in [json!({ "folder": "saved_nope" }), json!({ "folder": one.path() }), json!({})] {
+            assert!(host.call("file.reveal_saved", &made_up, None).is_err());
+        }
+        assert!(shown.0.lock().unwrap().is_empty());
     }
 
     #[cfg(unix)]
@@ -2058,7 +2118,7 @@ mod save_many_tests {
         assert!(name.len() < 255 - " 10 99.jpg".len() + " 1.png".len(), "{} bytes", name.len());
         assert_eq!(names(dir.path()), [name]);
         let untitled = host.call("file.save_many", &json!({ "base": " / ", "sizes": [1], "exts": ["jpg"] }), Some(b"a")).unwrap().0;
-        assert_eq!(untitled, json!({ "saved": ["Untitled 1.jpg"] }));
+        assert_eq!(untitled["saved"], json!(["Untitled 1.jpg"]));
     }
 }
 

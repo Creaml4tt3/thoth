@@ -66,6 +66,10 @@ describe("Home's New page in, in this Private Space", () => {
     expect(names).toEqual(["Blank page", expect.stringMatching(/today's page$/), "Retro", "Meeting notes"]);
     expect(within(cards).getByRole("button", { name: /^Retro/ }).textContent).toContain("One of your templates.");
     expect(within(cards).getByRole("button", { name: /^Meeting notes/ }).textContent).toContain("Walk out of every meeting knowing who does what by when.");
+    // The line is cut at two lines: the card (hovered or focused) shows it in full when it is.
+    const meeting = within(cards).getByRole("button", { name: /^Meeting notes/ });
+    expect(meeting.dataset["tip"]).toBe("Walk out of every meeting knowing who does what by when.");
+    expect(meeting.dataset["tipFit"]).toBe("");
     expect(within(view).getByRole("button", { name: "All templates…" }).getAttribute("aria-haspopup")).toBe("dialog");
     expect(within(view).queryByRole("status")).toBeNull(); // nobody else sees a Private Space page
     expect(await axeViolations(view)).toEqual([]);

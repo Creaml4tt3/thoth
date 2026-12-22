@@ -495,7 +495,8 @@ export function createRemotePlatform(transport: Transport, kind: Platform["kind"
       }
       const sizes = files.map((f) => f.bytes.length);
       const reply = await transport.call("file.save_many", { base, sizes, exts: files.map((f) => f.ext) }, body);
-      return "saved" in reply ? reply.saved : null;
+      if (!("saved" in reply)) return null;
+      return { names: reply.saved, reveal: async () => void (await transport.call("file.reveal_saved", { folder: reply.folder })) };
     },
     openedFile: {
       stat: (token) => transport.call("opened.stat", { token }),
