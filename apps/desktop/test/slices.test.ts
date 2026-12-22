@@ -1,12 +1,17 @@
+// @vitest-environment jsdom
 // Share as image: where a laid-out page is cut into pictures. Cuts fall between blocks or on line tops, a tall image is
 // shrunk (never below 0.6) or cut with "continued", and the slices never overlap and cover everything.
-import { describe, expect, it } from "vitest";
-import { MIN_SCALE, slicePage, type Block, type Slice } from "../src/features/export/slices.ts";
+import { describe, expect, it, vi } from "vitest";
+import { measureBlocks, MIN_SCALE, slicePage, type Block, type Slice } from "../src/features/export/slices.ts";
 
-/** Each slice starts where the one before ended, from the first block's top to the last block's bottom. */
+/** Slices never overlap and leave out only gaps between blocks, from the first block's top to the last block's bottom. */
 function expectCovers(slices: readonly Slice[], blocks: readonly Block[]) {
   expect(slices[0]!.from).toBe(blocks[0]!.top);
-  for (let i = 1; i < slices.length; i++) expect(slices[i]!.from).toBe(slices[i - 1]!.to);
+  for (let i = 1; i < slices.length; i++) {
+    const [end, start] = [slices[i - 1]!.to, slices[i]!.from];
+    expect(start).toBeGreaterThanOrEqual(end);
+    if (start > end) expect(blocks.filter((b) => b.top < start && b.top + b.height > end)).toEqual([]);
+  }
   for (const s of slices) expect(s.to).toBeGreaterThan(s.from);
   const last = blocks.at(-1)!;
   expect(slices.at(-1)!.to).toBe(last.top + last.height);
@@ -65,6 +70,24 @@ describe("slicePage", () => {
     expectCovers(slices, blocks);
   });
 
+  it("makes no picture of the empty gap between two blocks", () => {
+    // An image drawn to its bottom, then a block that fits on a picture but not together with the gap above it.
+    const image: Block = { top: 0, height: 900, kind: "image" };
+    const from900 = { from: 0, to: 900, scale: 583 / 900 };
+    expect(slicePage([image, { top: 916, height: 575, kind: "text" }], 583).slices).toEqual([from900, { from: 916, to: 1491 }]);
+    const heading: Block = { top: 916, height: 40, kind: "text", heading: true };
+    expect(slicePage([image, heading, { top: 976, height: 510, kind: "text" }], 583).slices).toEqual([from900, { from: 916, to: 1486 }]);
+    // A long block with no line in reach.
+    expect(slicePage([image, { top: 916, height: 900, kind: "text" }], 583).slices).toEqual([from900, { from: 916, to: 1499 }, { from: 1499, to: 1816 }]);
+    // A table whose first row nearly fills a picture: its first picture is not "continued".
+    const rows = [596, ...Array.from({ length: 13 }, (_, i) => 1176 + i * 40)];
+    expect(slicePage([{ top: 0, height: 580, kind: "text" }, { top: 596, height: 1100, kind: "table", lines: rows }], 583).slices).toEqual([
+      { from: 0, to: 583 },
+      { from: 596, to: 1176 },
+      { from: 1176, to: 1696, continued: true },
+    ]);
+  });
+
   it("cuts a long text block on its line tops only", () => {
     const lines = Array.from({ length: 2500 / 30 + 1 }, (_, i) => i * 30).filter((t) => t < 2500);
     const blocks: Block[] = [{ top: 0, height: 2500, kind: "text", lines }];
@@ -106,7 +129,7 @@ describe("slicePage", () => {
     }
     for (const s of image.slice(1)) expect(s.continued).toBe(true);
     // The text after it starts a picture of its own, not "continued".
-    expect(slices.at(-1)).toEqual({ from: 4120, to: 4240 });
+    expect(slices.at(-1)).toEqual({ from: 4140, to: 4240 });
   });
 
   it("shrinks an image a little too tall into one slice of its own", () => {
@@ -167,7 +190,35 @@ describe("slicePage", () => {
     expect(slices.length).toBe(10);
   });
 
+  it("lets a heading go without its text when keeping them together needs more than 10 pictures", () => {
+    const blocks: Block[] = [
+      { top: 0, height: 450, kind: "text" },
+      { top: 470, height: 36, kind: "text", heading: true },
+      { top: 526, height: 27, kind: "text", heading: true },
+      { top: 570, height: 510, kind: "text" },
+      { top: 1096, height: 40, kind: "text" },
+    ];
+    expect(slicePage(blocks, 583, 3).slices.map((s) => s.from)).toEqual([0, 526, 1096]);
+    const { slices, tooMany } = slicePage(blocks, 583, 2);
+    expect(tooMany).toBe(false);
+    expect(slices.map((s) => s.from)).toEqual([0, 570]);
+  });
+
   it("makes nothing for an empty page", () => {
     expect(slicePage([], 1000)).toEqual({ slices: [], tooMany: false });
+  });
+});
+
+describe("measureBlocks", () => {
+  it("gives no line top for a block's first line: a cut there would leave only its padding above", () => {
+    const rect = (top: number, height: number) => ({ top, height }) as DOMRect;
+    const view = document.createElement("div");
+    view.innerHTML = "<pre data-export-block>a\nb\nc</pre>";
+    view.getBoundingClientRect = () => rect(100, 200);
+    view.querySelector("pre")!.getBoundingClientRect = () => rect(200, 108);
+    const range = { selectNodeContents: () => {}, getClientRects: () => [212, 240, 268].map((t) => rect(t, 28)) };
+    const createRange = vi.spyOn(document, "createRange").mockReturnValue(range as unknown as Range);
+    expect(measureBlocks(view)).toEqual([{ top: 100, height: 108, kind: "code", lines: [140, 168] }]);
+    createRange.mockRestore();
   });
 });

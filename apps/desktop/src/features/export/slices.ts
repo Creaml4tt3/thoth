@@ -3,7 +3,7 @@
  * laid-out export view it works from.
  */
 
-/** A top-level block of the export view, in px from the view's top. `lines`: line tops (same px), for text-like blocks. */
+/** A top-level block of the export view, in px from the view's top. `lines`: tops of the lines after the first (same px), for text-like blocks. */
 export interface Block {
   top: number;
   height: number;
@@ -28,8 +28,9 @@ export const MIN_SCALE = 0.6;
  * Where to cut a laid-out page, `page` px of content per picture (after the mark and margins). Cuts fall between blocks,
  * else (a text-like block longer than a page) on a line top of it, else at the page's end. An image or a table taller
  * than a page gets a picture of its own, shrunk to fit when it needs no less than `MIN_SCALE`, else cut (an image shrunk
- * to `MIN_SCALE` first, a table on its row tops), the pictures after its first `continued`. Slices follow each other with no gap or overlap; past `max` the
- * rest is dropped and `tooMany` says so.
+ * to `MIN_SCALE` first, a table on its row tops), the pictures after its first `continued`. Slices never overlap and leave out only gaps between blocks. A page that
+ * needs more than `max` is cut again without keeping headings with their text; past `max` even so, the rest is dropped
+ * and `tooMany` says so.
  */
 export function slicePage(blocks: readonly Block[], page: number, max = 10): { slices: Slice[]; tooMany: boolean } {
   const slices: Slice[] = [];
@@ -38,7 +39,8 @@ export function slicePage(blocks: readonly Block[], page: number, max = 10): { s
   let continued = false;
   const cut = (to: number, scale?: number) => {
     slices.push({ from, to, ...(scale === undefined ? {} : { scale }), ...(continued ? { continued } : {}) });
-    from = to;
+    // The gap to the next block is never at a picture's top: it would make some pictures blank.
+    from = Math.max(to, blocks.find((b) => b.top + b.height > to)?.top ?? to);
     continued = false;
   };
   // What must be in one picture of a block: all of it, or the first line of a text block longer than a picture.
@@ -74,17 +76,18 @@ export function slicePage(blocks: readonly Block[], page: number, max = 10): { s
       }
       continue;
     }
-    // Text on its line tops, a table on its row tops; before the block when not even its first line fits here; else at the
-    // page's end.
+    // Text on its line tops, a table on its row tops; before the block when its first line fits only on the next picture;
+    // else at the page's end.
     while (bottom - from > page) {
       const at = (b.lines ?? []).filter((l) => l > from && l <= from + page).at(-1);
-      cut(at ?? (b.top > from ? Math.min(startOf(i), from + page) : from + page));
+      cut(at ?? Math.min(b.top > from && needed(b) - b.top <= page ? startOf(i) : Infinity, from + page));
       if (whole) continued = true;
     }
   }
   const last = blocks.at(-1)!;
   const end = last.top + last.height;
   if (end > from) cut(end);
+  if (slices.length > max && blocks.some((b) => b.heading)) return slicePage(blocks.map((b) => ({ ...b, heading: false })), page, max);
   return { slices: slices.slice(0, max), tooMany: slices.length > max };
 }
 
@@ -110,7 +113,9 @@ export function measureBlocks(view: HTMLElement): Block[] {
     // A text rect is the glyphs' box; its line's box starts half the leading higher, where Thai marks above can reach.
     const leading = parseFloat(getComputedStyle(el).lineHeight);
     const lineTop = (r: DOMRect) => r.top - origin - (leading > r.height ? (leading - r.height) / 2 : 0);
-    const lines = [...new Set(rects.map(lineTop).filter((t) => t > top && t < top + box.height))].sort((a, b) => a - b);
+    // Not the first line's: only the block's own padding is above it.
+    const first = rects.reduce((min, r) => Math.min(min, r.top - origin + r.height / 2), Infinity);
+    const lines = [...new Set(rects.map(lineTop).filter((t) => t > first && t < top + box.height))].sort((a, b) => a - b);
     return { top, height: box.height, kind: KINDS[el.tagName] ?? "text", lines, ...(/^H[1-6]$/.test(el.tagName) ? { heading: true } : {}) };
   });
 }
