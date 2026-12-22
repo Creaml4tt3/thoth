@@ -60,18 +60,26 @@ describe("ExportView", () => {
     expect(quotes.map((q) => q.querySelector(".export-callout-title") !== null)).toEqual([true, true, true, false]);
   });
 
+  // Each part of a note is its own block, so a photo or a table in it is fitted and cut like any other.
   it("shows footnotes as written: the mark in the text, and the note with all its blocks", () => {
-    const { container } = show(page("A claim[^1] and[^ก].\n\n[^1]: The **source**.\n\n    Second part.\n\n[^ก]:\n    - item\n\n> Quote\n>\n> [^q]: Inside\n"));
+    const { container } = show(page("A claim[^1] and[^ก].\n\n[^1]: The **source**.\n\n    ![Map](map.png)\n\n    | a |\n    | - |\n\n[^ก]:\n    - item\n\n> Quote\n>\n> [^q]: Inside\n"));
     expect(container.querySelector("p")!.textContent).toBe("A claim[1] and[ก].");
-    const notes = Array.from(container.querySelectorAll(".export-footnote"));
-    expect(notes.map((n) => Array.from(n.children).map((c) => c.textContent))).toEqual([["[1] The source.", "Second part."], ["[ก] ", "item"], ["[q] Inside"]]);
-    expect(notes.map((n) => n.hasAttribute("data-export-block"))).toEqual([true, true, false]);
+    const notes = Array.from(container.querySelectorAll("[data-footnote]"));
+    expect(notes.map((n) => `${n.tagName} ${n.textContent}`)).toEqual(["P [1] The source.", "P Map", "TABLE a", "P [ก] ", "UL item", "P [q] Inside"]);
+    expect(notes.map((n) => n.hasAttribute("data-export-block"))).toEqual([true, true, true, true, true, false]);
   });
 
   it("shows an image and a link written with a reference", () => {
     const { container } = show(page("![Map][m] and [site][s]\n\n[m]: https://example.org/m.png\n[s]: https://example.org/\n"));
     expect(container.querySelector("img")!.getAttribute("src")).toBe("https://example.org/m.png");
     expect(container.querySelector("a")!.outerHTML).toBe('<a href="https://example.org/">site</a>');
+  });
+
+  // The app never loads images from the web (its CSP); without a description, an empty box would say nothing.
+  it("shows a web image that didn't load as its description, else its address", () => {
+    const { container } = show(page("![](https://example.org/a.png) ![Map](https://example.org/b.png)\n"));
+    act(() => container.querySelectorAll("img").forEach((img) => void img.dispatchEvent(new Event("error"))));
+    expect(Array.from(container.querySelectorAll(".export-image-placeholder")).map((p) => p.textContent)).toEqual(["https://example.org/a.png", "Map"]);
   });
 
   it("aligns a table's columns as the page does", () => {

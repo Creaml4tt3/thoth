@@ -46,9 +46,10 @@ function Picture({ src, alt, media }: { src: string; alt: string; media: MediaFn
     };
   }, [src, media]);
   if (url && !failed) return <img src={url} alt={alt} onError={() => setFailed(true)} />;
+  const label = alt || (/^https?:/i.test(src) ? src : "");
   return (
-    <span className="export-image-placeholder" role="img" aria-label={alt} data-export-pending={url === undefined ? "" : undefined}>
-      {alt}
+    <span className="export-image-placeholder" role="img" aria-label={label} data-export-pending={url === undefined ? "" : undefined}>
+      {label}
     </span>
   );
 }
@@ -228,14 +229,15 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
     case "definition":
       return null;
     case "footnoteDefinition": {
-      const label = `[${node.label ?? node.identifier}] `;
       const first = node.children[0];
       const opens = first?.type === "paragraph";
+      // Its parts are blocks of their own, so the pictures fit and cut an image or a table in it like any other.
+      const note = { ...mark, "data-footnote": "" };
       return (
-        <div key={key} className="export-footnote" {...mark}>
-          <p>{label}{opens && inlines(first.children, media)}</p>
-          {kids(opens ? node.children.slice(1) : node.children)}
-        </div>
+        <Fragment key={key}>
+          <p {...note}>{`[${node.label ?? node.identifier}] `}{opens && inlines(first.children, media)}</p>
+          {(opens ? node.children.slice(1) : node.children).map((c, i) => block(c, media, i, note))}
+        </Fragment>
       );
     }
     default:

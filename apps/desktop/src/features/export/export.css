@@ -32,7 +32,7 @@
 .export-view h3, .export-view h4, .export-view h5, .export-view h6 { font-size: 1.2em; line-height: 1.3; margin: 0.8em 0 0.4em; }
 /* Thai marks reach above these tight lines; a picture that starts at a heading would clip them. */
 .export-view :is(h1, h2, h3, h4, h5, h6) { padding-top: 0.2em; }
-.export-view p, .export-view ul, .export-view ol, .export-view blockquote, .export-view pre, .export-view table, .export-footnote { margin: 0 0 0.9em; }
+.export-view p, .export-view ul, .export-view ol, .export-view blockquote, .export-view pre, .export-view table { margin: 0 0 0.9em; }
 /*
  * The same space as the paragraph's margin collapsing out of the item, but kept by the item: html-to-image fixes every
  * box's height, and a fixed height stops a child's bottom margin collapsing through, so without this the pictures
@@ -50,7 +50,7 @@
 .export-view a { color: var(--export-link); }
 .export-view mark { background: var(--export-mark); color: inherit; }
 .export-view blockquote { padding-left: 1em; border-left: 3px solid var(--export-line); color: var(--export-muted); }
-.export-footnote { color: var(--export-muted); }
+.export-view [data-footnote] { color: var(--export-muted); }
 .export-view .export-callout-title { font-weight: 600; color: var(--export-text); }
 /* No box on screen (html-to-image would fix its height, and margins would stop collapsing); print makes it one. */
 .export-keep { display: contents; }
