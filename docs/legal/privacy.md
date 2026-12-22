@@ -13,7 +13,7 @@
 > change both together, or the site build fails.
 <!-- repo-only:end -->
 
-Last updated: 2 December 2026
+Last updated: 22 December 2026
 
 ## Who we are
 
@@ -28,8 +28,8 @@ Contact: privacy@thothnotes.com
 
 ## What this notice covers
 
-This notice covers the website, the web version, the demo server and the
-download site. It does not cover:
+This notice covers the website, the web version, the demo server, the
+download site and email you send us. It does not cover:
 
 - **The Thoth desktop app.** Your Private Space stays on your own computer.
   The app has no analytics and never sends your notes anywhere you didn't
@@ -79,6 +79,7 @@ download site. It does not cover:
 | IP address, country, user agent (for the app, its version number), time and path of each request to the download site: update checks, installer downloads, and OCR module downloads and model list checks | Your app or your browser | Delivering the files; counting, once a week, how many different addresses check for updates or download an installer, which tells us roughly how many people use Thoth | Our legitimate interest in running the download site and knowing whether Thoth is used |
 | Server logs: time, method, path without query, status code, request ID | Each request to the demo server | Running and fixing the service | Our legitimate interest in running the service |
 | Feedback you send from the website, the web version or the desktop app: your message, the kind, and, only if you give or include them, your email address, the app version, operating system, processor type and language, and the recent app log (from the desktop app, only if you tick "Include recent app log", after you have seen every line; built to leave out page text and titles; file paths, links and emails masked). If you are signed in when you send it, it is linked to your account | You, when you send it; the demo server only receives it if the app sends it there | To read and answer problems, ideas and questions, and to fix bugs | Our legitimate interest in answering you and fixing the app; for the app log, your consent, given by ticking the box |
+| Email you send to a thothnotes.com address, such as support@ or privacy@: your email address, your name if your email shows it, what you write or attach, and the date, time and technical details that come with every email | You, when you write to us | To answer you, fix problems and handle requests about your personal data | Our legitimate interest in answering you and fixing problems; for requests about your rights, our legal obligations under the PDPA |
 | Visit counts on the website: the page, the page that sent you, your approximate location, device type, operating system and browser (see below) | Your browser, on every visit to thothnotes.com | Counting visits and where they come from, including visitors who decline cookies | Our legitimate interest in knowing whether the website is used |
 | Website and web version analytics (see below) | Your browser, only if you accept analytics | Learning which pages and features people use, so we can improve them | Your consent |
 
@@ -149,14 +150,24 @@ We use these providers, each under its own terms and privacy policy:
   demo server, and the website's visit counts;
 - **Neon** (United States), with the database in the AWS Asia Pacific
   (Singapore) region: the demo server's database;
-- **Google** (United States): sign-in, and analytics if you accept it;
+- **Google** (United States): sign-in, analytics if you accept it, and the Gmail
+  mailbox where email you send us arrives;
 - **GitHub** (United States): sign-in;
-- **Cloudflare** (United States): the download site.
+- **Cloudflare** (United States): the download site, and forwarding email sent to
+  thothnotes.com addresses.
 
 Your data may therefore be transferred to and processed in other countries,
 including the United States and Singapore, whose data protection standards may
 differ from Thailand's. We rely on the providers' data processing terms and
 contractual safeguards, as the PDPA allows for transfers abroad.
+
+**Email is the exception.** Our Gmail mailbox is a personal Google account under
+Google's own terms, without a data processing agreement. For email, we rely
+instead on the PDPA's rule for transfers needed to perform our agreement with
+you, or to do what you ask before one. Please do not email us anything
+sensitive. You can use the form on the
+[support page](https://thothnotes.com/support/) instead; if you ask for an
+answer there, we reply by email.
 
 ## How long we keep data
 
@@ -175,6 +186,11 @@ contractual safeguards, as the PDPA allows for transfers abroad.
        (developers.cloudflare.com/analytics/graphql-api/limits/). Check your zone's settings and match this if it differs. -->
 - **Rate-limit counters** are deleted within a day.
 - **Feedback**, and any app log sent with it, is deleted 90 days after it arrives.
+- **Email you send us** is deleted from our mailbox within 90 days of the last
+  message in the conversation. Google may keep deleted email in its own systems
+  and backups for some months after that. We keep email longer only if the law
+  requires it or we need it for a legal claim. If we refuse a request about your
+  rights, we keep a short record of the request and the reason for 3 years.
 - **Analytics data** is kept in Google Analytics for 2 months.
 - **Website visit counts** in Vercel Web Analytics are kept as totals; the value
   that tells visits apart is discarded after 24 hours.
@@ -230,7 +246,8 @@ minor's personal data without that consent, we delete it.
 
 ## Security
 
-Connections use HTTPS. Sign-in sessions and access tokens are stored only as
+Connections to our website, web version, demo server and download site use HTTPS.
+Email is not end-to-end encrypted. Sign-in sessions and access tokens are stored only as
 hashes, and we do not store passwords. No system is perfectly secure, so do
 not store sensitive data on the demo server.
 
