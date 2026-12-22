@@ -24,8 +24,8 @@ it("draws a word of each font until it differs from the drawing without fonts", 
     return options.fontEmbedCSS !== "" && ++withFonts !== 1 ? "bundled" : "system";
   });
   await drawnFontsReady();
-  // The first word took two drawings with fonts, the second one.
-  expect(seen).toEqual(["Rag1", "Rag1", "Rag1", "กขที่", "กขที่"]);
+  // The first word took two drawings with fonts, the others one.
+  expect(seen).toEqual(["Rag1", "Rag1", "Rag1", "ąęłč", "ąęłč", "กขที่", "กขที่"]);
   expect(document.body.childElementCount).toBe(0);
 });
 

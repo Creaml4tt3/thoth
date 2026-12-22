@@ -39,6 +39,32 @@ describe("slicePage", () => {
     expect(slicePage(tall, 1000).slices[0]).toEqual({ from: 0, to: 780 });
   });
 
+  it("moves only the headings that fit with the block after them, so no picture holds headings alone", () => {
+    const blocks: Block[] = [
+      { top: 0, height: 500, kind: "text" },
+      { top: 520, height: 36, kind: "text", heading: true },
+      { top: 576, height: 27, kind: "text", heading: true },
+      { top: 613, height: 500, kind: "text" },
+    ];
+    expect(slicePage(blocks, 583).slices).toEqual([
+      { from: 0, to: 576 },
+      { from: 576, to: 1113 },
+    ]);
+  });
+
+  it("starts a long text block on the next picture, with its heading, when not even one line of it fits", () => {
+    const lines = Array.from({ length: 73 }, (_, i) => 587 + i * 27);
+    const blocks: Block[] = [
+      { top: 0, height: 480, kind: "text" },
+      { top: 500, height: 40, kind: "text", heading: true },
+      { top: 560, height: 2000, kind: "list", lines },
+    ];
+    const { slices } = slicePage(blocks, 583);
+    expect(slices[0]).toEqual({ from: 0, to: 500 });
+    for (const s of slices.slice(2)) expect(lines).toContain(s.from);
+    expectCovers(slices, blocks);
+  });
+
   it("cuts a long text block on its line tops only", () => {
     const lines = Array.from({ length: 2500 / 30 + 1 }, (_, i) => i * 30).filter((t) => t < 2500);
     const blocks: Block[] = [{ top: 0, height: 2500, kind: "text", lines }];

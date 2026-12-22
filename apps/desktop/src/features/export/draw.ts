@@ -25,15 +25,17 @@ const FONTS: Record<string, string> = {
 };
 const FONT_CSS = fontsCss.replace(/url\("\.\/([^"]+)"\)/g, (whole, file: string) => (FONTS[file] ? `url("${FONTS[file]}")` : whole));
 
+/** A word for each file in fonts.css: each loads on its own. */
 const PROBES = [
   ['"Inter Variable"', "Rag1"],
+  ['"Inter Variable"', "ąęłč"],
   ['"Noto Sans Thai"', "กขที่"],
 ];
 
 /**
  * Waits until a drawing really uses the bundled fonts. A drawing is its own small document, and in the app's WKWebView
  * the first one after start is drawn before its fonts have loaded (its Thai came out in the system's font; seen in the
- * real app, not in Playwright's WebKit); later ones have them. So a word of each font is drawn with and without the font
+ * real app, not in Playwright's WebKit); later ones have them. So a word of each font file is drawn with and without the font
  * until the two differ. Gives up after about 2 s: with the same font installed on the machine they never differ.
  */
 export async function drawnFontsReady(): Promise<void> {

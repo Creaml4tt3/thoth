@@ -41,18 +41,25 @@ export function slicePage(blocks: readonly Block[], page: number, max = 10): { s
     from = to;
     continued = false;
   };
+  // What must be in one picture of a block: all of it, or the first line of a text block longer than a picture.
+  const needed = (b: Block) => (b.height > page && b.kind !== "image" && b.kind !== "table" && b.lines?.find((l) => l > b.top)) || b.top + b.height;
+  // Where the picture for block `i` starts: at the headings right before it that fit with it. A heading
+  // `i` counts with the block after it.
+  const startOf = (i: number) => {
+    let body = i;
+    while (blocks[body]!.heading && blocks[body + 1]) body++;
+    let at = blocks[i]!.top;
+    const end = needed(blocks[body]!);
+    for (let h = i - 1; h >= 0 && blocks[h]!.heading && blocks[h]!.top > from && end - blocks[h]!.top <= page; h--) at = blocks[h]!.top;
+    return at;
+  };
   for (const [i, b] of blocks.entries()) {
     const bottom = b.top + b.height;
     if (bottom - from <= page) continue;
     const whole = b.kind === "image" || b.kind === "table";
     // A block that fits on a picture, an image or a table starts the next one; a longer text block fills this one first.
     // A gap (a block's margin) never makes a slice longer than a page.
-    if (b.top > from && (whole || b.height <= page)) {
-      let first = i;
-      while (first > 0 && blocks[first - 1]!.heading) first--;
-      const start = blocks[first]!.top;
-      cut(Math.min(start > from && bottom - start <= page ? start : b.top, from + page));
-    }
+    if (b.top > from && (whole || b.height <= page)) cut(Math.min(startOf(i), from + page));
     if (bottom - from <= page) continue;
     if (whole && (bottom - from) * MIN_SCALE <= page) {
       cut(bottom, page / (bottom - from));
@@ -67,10 +74,11 @@ export function slicePage(blocks: readonly Block[], page: number, max = 10): { s
       }
       continue;
     }
-    // Text on its line tops, a table on its row tops: at the page's end when none is in reach.
+    // Text on its line tops, a table on its row tops; before the block when not even its first line fits here; else at the
+    // page's end.
     while (bottom - from > page) {
       const at = (b.lines ?? []).filter((l) => l > from && l <= from + page).at(-1);
-      cut(at ?? from + page);
+      cut(at ?? (b.top > from ? Math.min(startOf(i), from + page) : from + page));
       if (whole) continued = true;
     }
   }
