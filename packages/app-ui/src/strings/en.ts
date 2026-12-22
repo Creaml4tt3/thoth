@@ -224,6 +224,8 @@ export const en = {
     jpg: "JPG",
     save: "Save…",
     copy: "Copy",
+    /** With more than one picture: Copy takes only the first. */
+    copyFirst: "Copy picture 1",
     continued: "continued",
     tooBig: "This page is too big to export. Its images can be about 37 MB in total. Use smaller images or split the page.",
     printFailed: "The page couldn't be printed. Try again.",

@@ -113,10 +113,17 @@ describe("ShareImageDialog", () => {
     expect(drawn[0]!.text).not.toContain("made with Thoth");
   });
 
+  it("starts on the first choice, and the previews can be scrolled with the keyboard", async () => {
+    setup(page(3));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Light" }));
+    await waitFor(() => expect(screen.getByRole("list", { name: "Share as image" }).tabIndex).toBe(0));
+  });
+
   it("offers a PDF instead when the page needs more than 10 pictures, and draws nothing", async () => {
     blockHeight = 1300;
     const { onPdf } = setup(page(12));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("This page needs more than 10 pictures. Export it as a PDF instead?"));
+    expect(screen.getByRole("alert").className).toBe("alert"); // a choice, not a failure: no red
     fireEvent.click(screen.getByRole("button", { name: "Export as PDF" }));
     expect(onPdf).toHaveBeenCalledTimes(1);
     expect(drawn).toEqual([]);
@@ -164,13 +171,13 @@ describe("ShareImageDialog", () => {
     const written: Blob[] = [];
     clipboard(written);
     await waitFor(() => expect(screen.getAllByRole("img", { name: /^Picture/ })).toHaveLength(2));
-    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy picture 1" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Picture 1 copied."));
     expect(written.map((b) => b.type)).toEqual(["image/png"]);
     expect(pngSize(new Uint8Array(await written[0]!.arrayBuffer()))).toEqual({ width: 1080, height: 1350 });
     vi.unstubAllGlobals();
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
-    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy picture 1" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Copy isn't available here. Save the pictures instead."));
   });
 });

@@ -194,6 +194,7 @@ export const th: Strings = {
     jpg: "JPG",
     save: "บันทึก…",
     copy: "คัดลอก",
+    copyFirst: "คัดลอกรูปที่ 1", // REVIEW
     continued: "ต่อ",
     tooBig: "หน้านี้ใหญ่เกินกว่าจะส่งออก รูปภาพรวมกันได้ประมาณ 37 MB ลองใช้รูปที่เล็กลงหรือแบ่งหน้า", // REVIEW
     printFailed: "พิมพ์หน้านี้ไม่ได้ ลองอีกครั้ง", // REVIEW

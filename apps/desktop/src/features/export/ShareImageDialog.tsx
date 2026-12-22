@@ -131,9 +131,9 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
     }
   };
 
-  const choice = <T extends string>(name: string, value: T, chosen: T, set: (v: T) => void, label: string) => (
+  const choice = <T extends string>(name: string, value: T, chosen: T, set: (v: T) => void, label: string, focus?: boolean) => (
     <label className="share-choice">
-      <input type="radio" name={name} checked={chosen === value} onChange={() => set(value)} />
+      <input type="radio" name={name} checked={chosen === value} onChange={() => set(value)} data-autofocus={focus ? "" : undefined} />
       <span>{label}</span>
     </label>
   );
@@ -145,7 +145,7 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
         <div className="share-image-options">
           <fieldset>
             <legend className="share-note">{t.theme}</legend>
-            {choice("share-image-theme", "light", theme, setTheme, t.light)}
+            {choice("share-image-theme", "light", theme, setTheme, t.light, true)}
             {choice("share-image-theme", "dark", theme, setTheme, t.dark)}
           </fieldset>
           <fieldset>
@@ -170,7 +170,7 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
         )}
         {result.kind === "tooMany" && (
           <>
-            <p role="alert" className="alert alert-danger">
+            <p role="alert" className="alert">
               {t.tooMany}
             </p>
             <div className="move-actions">
@@ -181,7 +181,7 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
           </>
         )}
         {ready && (
-          <ul className="share-image-previews">
+          <ul className="share-image-previews" tabIndex={0} aria-label={t.imageTitle}>
             {ready.pictures.map((p, i) => (
               <li key={p.url}>
                 <figure>
@@ -200,7 +200,7 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
         {result.kind !== "tooMany" && (
           <div className="move-actions">
             <Button variant="quiet" disabled={!ready} onClick={() => void copy()}>
-              {t.copy}
+              {n > 1 ? t.copyFirst : t.copy}
             </Button>
             {saveFiles && (
               <Button variant="primary" disabled={!ready} onClick={() => void save()}>
