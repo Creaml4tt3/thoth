@@ -17,6 +17,7 @@ const MARKDOWN = [
   "| a |\n| - |\n| ![Cell](cell.webp) |",
   "`![[code.png]]`\n\n```\n![x](fenced.png)\n```",
   "![Map again](map.png)",
+  "Claim[^1] ![By reference][ref]\n\n[ref]: ref.png\n\n[^1]: ![Proof](proof.png)",
 ].join("\n\n");
 
 describe("imageSources", () => {
@@ -27,8 +28,8 @@ describe("imageSources", () => {
       return null;
     };
     render(<ExportView page={{ title: "Trip", markdown: MARKDOWN, media }} theme="light" width={800} />);
-    await waitFor(() => expect(asked.size).toBe(5));
-    expect(imageSources(MARKDOWN)).toEqual(["cover.png", "map.png", "thoth:attachment/abc", "deep/one.jpg", "cell.webp"]);
+    await waitFor(() => expect(asked.size).toBe(7));
+    expect(imageSources(MARKDOWN)).toEqual(["cover.png", "map.png", "thoth:attachment/abc", "deep/one.jpg", "cell.webp", "ref.png", "proof.png"]);
     expect(new Set(imageSources(MARKDOWN))).toEqual(asked);
   });
 });

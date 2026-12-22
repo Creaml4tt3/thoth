@@ -225,7 +225,7 @@ export const en = {
     save: "Save…",
     copy: "Copy",
     continued: "continued",
-    tooBig: "This page is too big to export: with its images it's over 50 MB.",
+    tooBig: "This page is too big to export. Its images can be about 37 MB in total. Use smaller images or split the page.",
     printFailed: "The page couldn't be printed. Try again.",
     /** Share as image: the dialog. */
     imageTitle: "Share as image",

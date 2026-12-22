@@ -141,6 +141,8 @@ function inline(n: Phrasing, i: number, media: MediaFn): ReactNode {
       return SAFE_LINK.test(n.url) ? <a href={n.url}>{kids}</a> : <span>{kids}</span>;
     case "image":
       return <Picture src={n.url} alt={n.alt ?? ""} media={media} />;
+    case "footnoteReference":
+      return `[${n.label ?? n.identifier}]`;
     default:
       return "value" in n && typeof n.value === "string" ? n.value : kids;
   }
@@ -213,7 +215,7 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
     }
     case "table": {
       const [head, ...rows] = node.children;
-      const cells = (row: typeof head, Cell: "th" | "td") => row!.children.map((c, i) => <Cell key={i}>{inlines(c.children, media)}</Cell>);
+      const cells = (row: typeof head, Cell: "th" | "td") => row!.children.map((c, i) => <Cell key={i} style={{ textAlign: node.align?.[i] ?? undefined }}>{inlines(c.children, media)}</Cell>);
       return (
         <table key={key} {...mark}>
           <thead><tr>{cells(head, "th")}</tr></thead>
@@ -224,8 +226,18 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
     case "html":
       return <p key={key} {...mark}>{node.value}</p>;
     case "definition":
-    case "footnoteDefinition":
       return null;
+    case "footnoteDefinition": {
+      const label = `[${node.label ?? node.identifier}] `;
+      const first = node.children[0];
+      const opens = first?.type === "paragraph";
+      return (
+        <div key={key} className="export-footnote" {...mark}>
+          <p>{label}{opens && inlines(first.children, media)}</p>
+          {kids(opens ? node.children.slice(1) : node.children)}
+        </div>
+      );
+    }
     default:
       return "value" in node && typeof node.value === "string" ? <p key={key} {...mark}>{node.value}</p> : null;
   }
@@ -251,7 +263,33 @@ function keepHeadings(nodes: readonly Node[], show: (n: Node, i: number) => Reac
   return out;
 }
 
-const parse = (markdown: string) => parseMarkdownTree(markdown.slice(splitFrontmatter(markdown).bodyOffset));
+interface TreeNode {
+  type: string;
+  children?: TreeNode[];
+  value?: unknown;
+  url?: unknown;
+  identifier?: string;
+}
+
+function walk(node: TreeNode, visit: (n: TreeNode) => void) {
+  visit(node);
+  for (const child of node.children ?? []) walk(child, visit);
+}
+
+/** The page's tree, with links and images written by reference (`![Map][m]`) as plain ones. */
+function parse(markdown: string) {
+  const tree = parseMarkdownTree(markdown.slice(splitFrontmatter(markdown).bodyOffset));
+  const urls = new Map<string, unknown>();
+  walk(tree as TreeNode, (n) => {
+    if (n.type === "definition" && !urls.has(n.identifier!)) urls.set(n.identifier!, n.url);
+  });
+  walk(tree as TreeNode, (n) => {
+    if (n.type !== "linkReference" && n.type !== "imageReference") return;
+    n.type = n.type === "linkReference" ? "link" : "image";
+    n.url = urls.get(n.identifier!) ?? "";
+  });
+  return tree;
+}
 
 /**
  * Every image `src` the view asks `media` for (not the ones it loads directly), each once: what a page sent to another
@@ -259,15 +297,12 @@ const parse = (markdown: string) => parseMarkdownTree(markdown.slice(splitFrontm
  */
 export function imageSources(markdown: string): string[] {
   const found = new Set<string>();
-  const walk = (node: { type: string; children?: unknown[]; value?: unknown; url?: unknown }) => {
-    if (node.type === "definition" || node.type === "footnoteDefinition") return;
+  walk(parse(markdown) as TreeNode, (node) => {
     if (node.type === "image" && typeof node.url === "string") found.add(node.url);
     if (node.type === "text" && typeof node.value === "string") {
       for (const link of [...node.value.matchAll(WIKILINK)].map(wikilink)) if (link.image) found.add(link.target);
     }
-    for (const child of node.children ?? []) walk(child as Parameters<typeof walk>[0]);
-  };
-  walk(parse(markdown));
+  });
   return [...found].filter((src) => !DIRECT.test(src));
 }
 
@@ -277,7 +312,7 @@ export function imageSources(markdown: string): string[] {
  */
 export function ExportView({ page, theme, width }: { page: ExportPage; theme: "light" | "dark"; width: number }) {
   const tree = parse(page.markdown);
-  const blocks = tree.children.filter((n) => n.type !== "definition" && n.type !== "footnoteDefinition");
+  const blocks = tree.children.filter((n) => n.type !== "definition");
   // As the share page does: a body that opens with its own h1 keeps it and needs no separate title heading.
   const opensWithTitle = blocks[0]?.type === "heading" && blocks[0].depth === 1;
   const mark = { "data-export-block": "" };

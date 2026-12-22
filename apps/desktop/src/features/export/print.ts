@@ -18,7 +18,7 @@ import { whenReady } from "./ready.ts";
 export const EXPORT_READY_EVENT = "thoth:export-ready";
 export const EXPORT_PAGE_EVENT = "thoth:export-page";
 export const EXPORT_DONE_EVENT = "thoth:export-done";
-/** The whole export's cap: its text and its images. */
+/** The whole export's cap: its text and its images as data URLs, a third bigger than their files (so about 37 MB of images, as `export.tooBig` says). */
 export const MAX_EXPORT_BYTES = 50 * 1024 * 1024;
 export const HANDSHAKE_MS = 15_000;
 /** The view's width on screen; the print layout sets its own (export.css). */

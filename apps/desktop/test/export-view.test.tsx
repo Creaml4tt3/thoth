@@ -60,6 +60,25 @@ describe("ExportView", () => {
     expect(quotes.map((q) => q.querySelector(".export-callout-title") !== null)).toEqual([true, true, true, false]);
   });
 
+  it("shows footnotes as written: the mark in the text, and the note with all its blocks", () => {
+    const { container } = show(page("A claim[^1] and[^ก].\n\n[^1]: The **source**.\n\n    Second part.\n\n[^ก]:\n    - item\n\n> Quote\n>\n> [^q]: Inside\n"));
+    expect(container.querySelector("p")!.textContent).toBe("A claim[1] and[ก].");
+    const notes = Array.from(container.querySelectorAll(".export-footnote"));
+    expect(notes.map((n) => Array.from(n.children).map((c) => c.textContent))).toEqual([["[1] The source.", "Second part."], ["[ก] ", "item"], ["[q] Inside"]]);
+    expect(notes.map((n) => n.hasAttribute("data-export-block"))).toEqual([true, true, false]);
+  });
+
+  it("shows an image and a link written with a reference", () => {
+    const { container } = show(page("![Map][m] and [site][s]\n\n[m]: https://example.org/m.png\n[s]: https://example.org/\n"));
+    expect(container.querySelector("img")!.getAttribute("src")).toBe("https://example.org/m.png");
+    expect(container.querySelector("a")!.outerHTML).toBe('<a href="https://example.org/">site</a>');
+  });
+
+  it("aligns a table's columns as the page does", () => {
+    const { container } = show(page("| a | b | c |\n| - | -: | :-: |\n| 1 | 2 | 3 |\n"));
+    for (const tag of ["th", "td"]) expect(Array.from(container.querySelectorAll<HTMLElement>(tag)).map((c) => c.style.textAlign)).toEqual(["", "right", "center"]);
+  });
+
   // Thai marks reach above a heading's tight line, and a picture that starts at the heading would clip them.
   it("leaves room above a heading's text for Thai marks", async () => {
     expect(await readFile(join(import.meta.dirname, "../src/features/export/export.css"), "utf8")).toMatch(/\.export-view :is\(h1, h2, h3, h4, h5, h6\) \{ padding-top: 0\.2em; \}/);
