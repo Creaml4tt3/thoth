@@ -22,6 +22,11 @@ const COLOR_OPEN = /^<span[ \t]+data-color[ \t]*=[ \t]*(?:"([a-z]+)"|'([a-z]+)'|
 const SIZE_LABEL = /^\d+(x\d+)?$/;
 const SAFE_LINK = /^(https?:\/\/|mailto:)/i;
 
+/** The site a web image is on. Never the rest of its address: an export is passed on, and a signed link is a key. */
+function site(src: string): string {
+  return /^https?:\/\/(?:[^/?#\\]*@)?([^/?#\\@]+)/i.exec(src)?.[1] ?? "";
+}
+
 function Picture({ src, alt, media }: { src: string; alt: string; media: MediaFn }) {
   const [url, setUrl] = useState<string | null | undefined>(DIRECT.test(src) ? src : undefined);
   const [failed, setFailed] = useState(false);
@@ -46,7 +51,7 @@ function Picture({ src, alt, media }: { src: string; alt: string; media: MediaFn
     };
   }, [src, media]);
   if (url && !failed) return <img src={url} alt={alt} onError={() => setFailed(true)} />;
-  const label = alt || (/^https?:/i.test(src) ? src : "");
+  const label = alt || site(src);
   return (
     <span className="export-image-placeholder" role="img" aria-label={label} data-export-pending={url === undefined ? "" : undefined}>
       {label}
@@ -230,7 +235,8 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
       return null;
     case "footnoteDefinition": {
       const first = node.children[0];
-      const opens = first?.type === "paragraph";
+      // A picture alone stays a block of its own (measureBlocks), so the note's mark goes on a line before it.
+      const opens = first?.type === "paragraph" && !onlyPictures(first.children);
       // Its parts are blocks of their own, so the pictures fit and cut an image or a table in it like any other.
       const note = { ...mark, "data-footnote": "" };
       return (
@@ -243,6 +249,21 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
     default:
       return "value" in node && typeof node.value === "string" ? <p key={key} {...mark}>{node.value}</p> : null;
   }
+}
+
+/** Images and nothing else that shows (Markdown's, or `![[…]]` in text). */
+function onlyPictures(nodes: readonly Node[]): boolean {
+  let pictures = 0;
+  const blank = (n: Node): boolean => {
+    if (n.type === "image" || n.type === "imageReference") return ++pictures > 0;
+    if (n.type === "text") {
+      const links = [...n.value.matchAll(WIKILINK)].map(wikilink);
+      pictures += links.length;
+      return links.every((l) => l.image) && n.value.replace(WIKILINK, "").trim() === "";
+    }
+    return n.type === "break" || ("children" in n && n.children.every(blank));
+  };
+  return nodes.every(blank) && pictures > 0;
 }
 
 /** Short enough to stay on one printed page with the headings before it (a longer one would leave a big gap). */

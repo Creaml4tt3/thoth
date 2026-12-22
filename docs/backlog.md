@@ -150,6 +150,10 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - Quit: a window whose opening was already under way after the Quit's last look at the windows can be missed and outlive it (S) (`apps/desktop/src-tauri/src/lib.rs`, `QuitDone` and `refuse_while_quitting`).
 - Open With during a Quit: the waiting files and a Quit that stops at the same moment can race, so a file may not open (S) (`open_paths`, `DEFERRED`).
 - Open With replayed into a window whose save failed is dropped instead of opened after the person resolves it (S) (`apps/desktop/src/app/VaultHost.tsx`).
+- Linux: every "Show in Files" says nothing when `xdg-open` starts but finds no file manager (S) (`SystemFileManager::reveal`, `apps/desktop/src-tauri/src/lib.rs`).
+- UX notes from the 0.19.0 check, not picked for it (S each): the Board toolbar wraps to two rows with two similar
+  switches; the Board sky looks empty with few pages; Tasks checkboxes are small and "+ date" shows only on hover;
+  Home's Timeline link repeats the sidebar's; the sidebar's labels are 10–11 px.
 
 ## Waiting on the owner
 

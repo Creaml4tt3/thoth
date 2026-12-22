@@ -401,7 +401,8 @@ impl Browser for SystemBrowser {
 
 /// Shows a vault folder in Finder, File Explorer or the Linux file manager, or an entry in it selected. The host
 /// passes only the canonical root of an open vault, and an entry it has checked under that root (`vault.reveal`); the
-/// path goes to the launcher as one argument (no shell). An absolute path starts with `/` or a drive letter, so the
+/// path goes to the launcher as one argument (no shell). The same for the folder a page's pictures were saved in
+/// (`file.reveal_saved`), which the person picked. An absolute path starts with `/` or a drive letter, so the
 /// launcher cannot read it as an option.
 ///
 /// An entry: macOS `open -R` (Finder, selected); Windows `explorer.exe /select,"<path>"`; Linux opens the folder that

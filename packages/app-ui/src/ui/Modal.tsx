@@ -12,6 +12,8 @@ interface ModalProps {
   wide?: boolean;
   /** A command palette: placed near the top, no visible title or close button (Esc and a click outside still close it). */
   palette?: boolean;
+  /** Another dialog is open on top of this one: nothing in it can be reached meanwhile. */
+  covered?: boolean;
   children: ReactNode;
 }
 
@@ -29,7 +31,7 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
  * still removes the modal at once, however it was closed: focus is back where it was in that same moment, and the exit
  * plays on an inert copy (`leaveAsGhost`), so a dialog never holds focus or the keyboard while it fades.
  */
-export function Modal({ title, onClose, theme = "paper", wide, palette, children }: ModalProps) {
+export function Modal({ title, onClose, theme = "paper", wide, palette, covered, children }: ModalProps) {
   const titleId = useId();
   const t = useStrings().modal;
   const box = useRef<HTMLDivElement>(null);
@@ -83,6 +85,7 @@ export function Modal({ title, onClose, theme = "paper", wide, palette, children
   return (
     <div
       ref={scrim}
+      inert={covered}
       className={`modal-scrim${palette ? " modal-scrim-palette" : ""}`}
       data-theme={theme === "night" ? "night" : undefined}
       // Only a press that starts on the backdrop itself closes: a text selection dragged out of the dialog does not, nor

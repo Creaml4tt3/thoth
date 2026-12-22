@@ -11,7 +11,7 @@ pub const TAURI_COMMANDS: &[&str] = &[
     "source_pick", "source_open", "source_list", "source_file_open", "source_file_read", "source_file_close",
     "source_temp_create", "source_temp_write", "source_close",
     "image_pick", "image_read",
-    "file_save", "file_save_many",
+    "file_save", "file_save_many", "file_reveal_saved",
     // A Markdown file the system handed to a file window (ADR-0057): granted to `file-*` windows only (capabilities/file.json).
     "opened_stat", "opened_read", "opened_write", "opened_copy",
     "server_list", "server_add", "server_remove", "server_signIn", "server_signInCancel", "server_useToken", "server_signOut",

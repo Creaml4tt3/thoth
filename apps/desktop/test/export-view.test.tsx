@@ -69,6 +69,14 @@ describe("ExportView", () => {
     expect(notes.map((n) => n.hasAttribute("data-export-block"))).toEqual([true, true, true, true, true, false]);
   });
 
+  // With the mark in the photo's own paragraph, the photo would count as text and could be cut through.
+  it("keeps a note's mark apart from a photo it opens with, so the photo stays a block of its own", () => {
+    const { container } = show(page("A[^1] B[^2] C[^3] D[^4] E[^5].\n\n[^1]: ![Map](https://example.org/m.png)\n\n[^2]: ![[pic.png]]\n\n[^3]: ![Map](https://example.org/m.png) from 1890\n\n[^4]: ![A](https://example.org/a.png)\\\n    [![B](https://example.org/b.png)](https://example.org)\n\n[^5]: ![[Trip itinerary]]\n"));
+    const notes = Array.from(container.querySelectorAll("[data-footnote][data-export-block]"));
+    const parts = notes.map((n) => [n.textContent!.trim(), n.querySelector("img, .export-image-placeholder") !== null]);
+    expect(parts).toEqual([["[1]", false], ["", true], ["[2]", false], ["", true], ["[3]  from 1890", true], ["[4]", false], ["", true], ["[5] Trip itinerary", false]]);
+  });
+
   it("shows an image and a link written with a reference", () => {
     const { container } = show(page("![Map][m] and [site][s]\n\n[m]: https://example.org/m.png\n[s]: https://example.org/\n"));
     expect(container.querySelector("img")!.getAttribute("src")).toBe("https://example.org/m.png");
@@ -76,10 +84,11 @@ describe("ExportView", () => {
   });
 
   // The app never loads images from the web (its CSP); without a description, an empty box would say nothing.
-  it("shows a web image that didn't load as its description, else its address", () => {
-    const { container } = show(page("![](https://example.org/a.png) ![Map](https://example.org/b.png)\n"));
+  it("shows a web image that didn't load as its description, else the site it is on (the rest of an address can hold a key)", () => {
+    const { container } = show(page("![](https://example.org/a.png) ![Map](https://example.org/b.png) ![](https://me:pw@example.org/s--Signature--/c.png?X-Amz-Signature=abc#t) ![](http://[bad)\n"));
     act(() => container.querySelectorAll("img").forEach((img) => void img.dispatchEvent(new Event("error"))));
-    expect(Array.from(container.querySelectorAll(".export-image-placeholder")).map((p) => p.textContent)).toEqual(["https://example.org/a.png", "Map"]);
+    expect(Array.from(container.querySelectorAll(".export-image-placeholder")).map((p) => p.textContent)).toEqual(["example.org", "Map", "example.org", "[bad"]);
+    expect(container.querySelector(".export-view")!.outerHTML).not.toMatch(/Signature|pw@/);
   });
 
   it("aligns a table's columns as the page does", () => {

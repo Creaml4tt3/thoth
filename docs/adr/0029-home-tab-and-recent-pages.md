@@ -136,3 +136,9 @@ every launch was one more click. Decisions:
 
 Consequences: the app opens straight into the notes; someone who wants the picker at every launch leaves through Back
 to Private Spaces before quitting. Tests that start at the picker pass `reopenLast: false` (the test default).
+
+## Amendment (2026-12-23, 0.19.0): the sidebar's Home goes back to the new tab already open
+
+With a new tab open in the background, Home in the sidebar's views turned the current tab into a second "New tab" and
+took the page in it away. Home now goes to the new tab already open, in either pane. With none open it still shows Home
+in the current tab, so going between Home and pages does not pile up tabs. "+" and Mod+T still always open another.

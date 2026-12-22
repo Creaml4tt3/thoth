@@ -15,6 +15,7 @@ import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { clickOpens } from "@thoth/app-ui/tabs/open-keys.ts";
 import { once } from "@thoth/app-ui/ui/guards.ts";
 import { Icon } from "@thoth/app-ui/ui/Icon.tsx";
+import { tipIfClipped } from "@thoth/app-ui/ui/Tooltip.tsx";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { exampleOf } from "./examples.ts";
@@ -135,7 +136,7 @@ export function NewPageIn({ today, newWorkspacePage }: { today?: HomeToday; newW
         </p>
       )}
       <div className="home-cards" role="group" aria-labelledby={headingId}>
-        <button type="button" className="home-card" data-blank="" onClick={once(blank)}>
+        <button type="button" className="home-card" data-blank="" {...tipIfClipped(n.blankLine)} onClick={once(blank)}>
           <Icon name="page-plus" size={18} />
           <span className="home-card-name">{n.blank}</span>
           <span className="home-card-line">{n.blankLine}</span>
@@ -149,7 +150,7 @@ export function NewPageIn({ today, newWorkspacePage }: { today?: HomeToday; newW
         )}
         {!place &&
           templates.map((card) => (
-            <button key={card.id} type="button" className="home-card" onClick={once(() => requestNewPage({ use: card.id }))}>
+            <button key={card.id} type="button" className="home-card" {...tipIfClipped(card.line)} onClick={once(() => requestNewPage({ use: card.id }))}>
               <Icon name="page" size={18} />
               <span className="home-card-name">{card.name}</span>
               <span className="home-card-line">{card.line}</span>

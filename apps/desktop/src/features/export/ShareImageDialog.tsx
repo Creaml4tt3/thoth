@@ -2,16 +2,18 @@
  * Share as image (0.19.0): a page as up to ten 1080 × 1350 pictures, for LINE, Facebook or Instagram. The page is laid
  * out in the export view at the pictures' width, off screen; its blocks are measured and cut (`slicePage`), and each
  * slice is drawn from one picture box (`drawSlice`) that shows the view through a window at the slice's place. The
- * previews show here; Save puts every picture in a folder the person picks, Copy puts picture 1 on the clipboard. Save
+ * previews show here, and a click shows one large; Save puts every picture in a folder the person picks, Copy puts picture 1 on the clipboard. Save
  * and Copy ask the export service again first (ADR-0009): a workspace that turned export off meanwhile gets nothing.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import type { Platform } from "@thoth/platform";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
 import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
+import { useDesktopStrings } from "../../strings/index.ts";
+import { currentOs } from "../settings/path.ts";
 import { ExportView, type ExportPage } from "./ExportView.tsx";
 import type { ExportService, ExportTarget } from "./export-service.ts";
 import { PICTURE_HEIGHT, PICTURE_WIDTH, drawSlice, drawnFontsReady } from "./draw.ts";
@@ -30,13 +32,17 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 
 export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }: { target: ExportTarget; service: ExportService; saveFiles: Platform["saveFiles"]; onPdf(): void; onClose(): void }) {
   const t = useStrings().export;
+  const d = useDesktopStrings();
+  const id = useId();
   const [page, setPage] = useState<ExportPage | null>(null);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [format, setFormat] = useState<Format>("png");
   const [mark, setMark] = useState(true);
   const [current, setCurrent] = useState<Slice | null>(null);
   const [result, setResult] = useState<Result>({ kind: "making" });
-  const [note, setNote] = useState<{ text: string; alert: boolean } | null>(null);
+  const [note, setNote] = useState<{ text: string; alert: boolean; reveal?: () => Promise<void> } | null>(null);
+  /** The preview shown large, by its place. */
+  const [large, setLarge] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -59,6 +65,7 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
     const urls: string[] = [];
     setResult({ kind: "making" });
     setNote(null);
+    setLarge(null);
     const draw = async (slice: Slice, as: Format) => {
       flushSync(() => setCurrent(slice));
       return drawSlice(box.current!, as);
@@ -104,7 +111,7 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
     try {
       await service.open(target);
       const saved = await saveFiles(page.title, ready.pictures.map((p) => ({ ext: format, bytes: p.bytes })));
-      if (saved) setNote({ text: t.saved(saved.length), alert: false });
+      if (saved) setNote({ text: t.saved(saved.names.length), alert: false, reveal: saved.reveal });
     } catch (error) {
       setNote({ text: reason(error), alert: true });
     } finally {
@@ -138,21 +145,30 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
     </label>
   );
 
+  // Never dragged out or copied from the webview's own menu: that would skip Save's and Copy's check.
+  const picture = (i: number, className?: string) => (
+    <img src={ready!.pictures[i]!.url} alt={t.picture(i + 1, n)} className={className} draggable={false} onContextMenu={(e) => e.preventDefault()} />
+  );
+
   const n = ready?.pictures.length ?? 0;
   return (
     <>
-      <Modal title={t.imageTitle} wide onClose={onClose}>
+      <Modal title={t.imageTitle} wide covered={large !== null} onClose={onClose}>
         <div className="share-image-options">
-          <fieldset>
-            <legend className="share-note">{t.theme}</legend>
+          <div className="share-image-group" role="radiogroup" aria-labelledby={`${id}theme`}>
+            <span id={`${id}theme`} className="share-note">
+              {t.theme}
+            </span>
             {choice("share-image-theme", "light", theme, setTheme, t.light, true)}
             {choice("share-image-theme", "dark", theme, setTheme, t.dark)}
-          </fieldset>
-          <fieldset>
-            <legend className="share-note">{t.format}</legend>
+          </div>
+          <div className="share-image-group" role="radiogroup" aria-labelledby={`${id}format`}>
+            <span id={`${id}format`} className="share-note">
+              {t.format}
+            </span>
             {choice("share-image-format", "png", format, setFormat, t.png)}
             {choice("share-image-format", "jpg", format, setFormat, t.jpg)}
-          </fieldset>
+          </div>
           <label className="share-choice">
             <input type="checkbox" checked={mark} onChange={(e) => setMark(e.target.checked)} />
             <span>{t.mark}</span>
@@ -181,11 +197,17 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
           </>
         )}
         {ready && (
-          <ul className="share-image-previews" tabIndex={0} aria-label={t.imageTitle}>
+          <ul className="share-image-previews">
             {ready.pictures.map((p, i) => (
               <li key={p.url}>
                 <figure>
-                  <img src={p.url} alt={t.picture(i + 1, n)} draggable={false} onContextMenu={(e) => e.preventDefault()} />
+                  <button type="button" aria-haspopup="dialog" onClick={(e) => {
+                    // WebKit leaves a clicked button unfocused, and closing the large picture returns to what had focus.
+                    e.currentTarget.focus();
+                    setLarge(i);
+                  }}>
+                    {picture(i)}
+                  </button>
                   <figcaption className="share-note">{t.count(i + 1, n)}</figcaption>
                 </figure>
               </li>
@@ -193,9 +215,16 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
           </ul>
         )}
         {note && (
-          <p role={note.alert ? "alert" : "status"} className={note.alert ? "alert alert-danger" : "share-note"}>
-            {note.text}
-          </p>
+          <div className="share-image-said">
+            <p role={note.alert ? "alert" : "status"} className={note.alert ? "alert alert-danger" : "share-note"}>
+              {note.text}
+            </p>
+            {note.reveal && (
+              <Button variant="ghost" onClick={() => void note.reveal!().catch((error: unknown) => setNote({ ...note, text: d.shell.revealFailed(reason(error)), alert: true }))}>
+                {d.settings.reveal[currentOs()]}
+              </Button>
+            )}
+          </div>
         )}
         {result.kind !== "tooMany" && (
           <div className="move-actions">
@@ -210,6 +239,11 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
           </div>
         )}
       </Modal>
+      {ready && large !== null && (
+        <Modal title={t.picture(large + 1, n)} wide onClose={() => setLarge(null)}>
+          {picture(large, "share-image-large")}
+        </Modal>
+      )}
       {page &&
         createPortal(
           <div className="export-offscreen" aria-hidden="true" inert>

@@ -109,9 +109,10 @@ export interface Platform {
   saveFile?(name: string, bytes: Uint8Array): Promise<boolean>;
   /**
    * Share as image: a folder dialog, then each picture saved there as a new file named from `base` (never replacing
-   * one). The saved file names, or null when cancelled. Absent where the host has none.
+   * one). The saved file names, and a way to show them in the file manager; null when cancelled. Absent where the host
+   * has none.
    */
-  saveFiles?(base: string, files: { ext: "png" | "jpg"; bytes: Uint8Array }[]): Promise<string[] | null>;
+  saveFiles?(base: string, files: { ext: "png" | "jpg"; bytes: Uint8Array }[]): Promise<{ names: string[]; reveal(): Promise<void> } | null>;
   /** One Markdown file the system handed to this window (ADR-0057), by its token. Absent where the host has none. */
   openedFile?: OpenedFiles;
   /** Workspace servers. The host holds every credential; the webview only names a server by its handle. */
