@@ -2060,7 +2060,7 @@ mod save_many_tests {
         // A link that took the picture's name is not shown.
         #[cfg(unix)]
         {
-            std::os::unix::fs::symlink(two.path(), one.path().join("Plan 1.png")).unwrap();
+            std::os::unix::fs::symlink(two.path().join("Plan 1.png"), one.path().join("Plan 1.png")).unwrap();
             let link = host.call("file.reveal_saved", &json!({ "folder": first["folder"] }), None).unwrap_err();
             assert_eq!(link.code, "NOT_A_REGULAR_FILE");
         }

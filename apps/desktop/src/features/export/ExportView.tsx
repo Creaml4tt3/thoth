@@ -22,10 +22,9 @@ const COLOR_OPEN = /^<span[ \t]+data-color[ \t]*=[ \t]*(?:"([a-z]+)"|'([a-z]+)'|
 const SIZE_LABEL = /^\d+(x\d+)?$/;
 const SAFE_LINK = /^(https?:\/\/|mailto:)/i;
 
-/** A web image's address without its login, query and fragment: an export is passed on, and a signed link is a key. */
-function address(src: string): string {
-  const url = /^https?:/i.test(src) && URL.canParse(src) ? new URL(src) : null;
-  return url ? url.origin + url.pathname : "";
+/** The site a web image is on. Never the rest of its address: an export is passed on, and a signed link is a key. */
+function site(src: string): string {
+  return /^https?:\/\/(?:[^/?#\\]*@)?([^/?#\\@]+)/i.exec(src)?.[1] ?? "";
 }
 
 function Picture({ src, alt, media }: { src: string; alt: string; media: MediaFn }) {
@@ -52,7 +51,7 @@ function Picture({ src, alt, media }: { src: string; alt: string; media: MediaFn
     };
   }, [src, media]);
   if (url && !failed) return <img src={url} alt={alt} onError={() => setFailed(true)} />;
-  const label = alt || address(src);
+  const label = alt || site(src);
   return (
     <span className="export-image-placeholder" role="img" aria-label={label} data-export-pending={url === undefined ? "" : undefined}>
       {label}
@@ -252,9 +251,20 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
   }
 }
 
-/** Only images: Markdown's, or `![[…]]` in text. */
-const onlyPictures = (nodes: readonly Node[]): boolean =>
-  nodes.every((n) => n.type === "image" || n.type === "imageReference" || (n.type === "text" ? n.value.replace(/!\[\[[^\]]*\]\]/g, "").trim() === "" : "children" in n && onlyPictures(n.children)));
+/** Images and nothing else that shows (Markdown's, or `![[…]]` in text). */
+function onlyPictures(nodes: readonly Node[]): boolean {
+  let pictures = 0;
+  const blank = (n: Node): boolean => {
+    if (n.type === "image" || n.type === "imageReference") return ++pictures > 0;
+    if (n.type === "text") {
+      const links = [...n.value.matchAll(WIKILINK)].map(wikilink);
+      pictures += links.length;
+      return links.every((l) => l.image) && n.value.replace(WIKILINK, "").trim() === "";
+    }
+    return n.type === "break" || ("children" in n && n.children.every(blank));
+  };
+  return nodes.every(blank) && pictures > 0;
+}
 
 /** Short enough to stay on one printed page with the headings before it (a longer one would leave a big gap). */
 const short = (n: Node) => n.position !== undefined && n.position.end.line - n.position.start.line < 20 && n.position.end.offset! - n.position.start.offset! <= 1500;
