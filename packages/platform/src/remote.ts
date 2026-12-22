@@ -486,6 +486,17 @@ export function createRemotePlatform(transport: Transport, kind: Platform["kind"
       return { name: picked.name, bytes: await transport.call("image.read", { image: picked.image }) };
     },
     saveFile: (name, bytes) => transport.call("file.save", { name }, bytes),
+    async saveFiles(base, files) {
+      const body = new Uint8Array(files.reduce((n, f) => n + f.bytes.length, 0));
+      let at = 0;
+      for (const f of files) {
+        body.set(f.bytes, at);
+        at += f.bytes.length;
+      }
+      const sizes = files.map((f) => f.bytes.length);
+      const reply = await transport.call("file.save_many", { base, sizes, exts: files.map((f) => f.ext) }, body);
+      return "saved" in reply ? reply.saved : null;
+    },
     openedFile: {
       stat: (token) => transport.call("opened.stat", { token }),
       read: (token) => transport.call("opened.read", { token }),

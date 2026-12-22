@@ -1,0 +1,103 @@
+/* The read-only export view (PDF and image): plain DOM and CSS, so html-to-image can copy it. */
+.export-view {
+  --export-bg: #ffffff;
+  --export-text: #1a1a1a;
+  --export-muted: #6b6b6b;
+  --export-line: #e2e2e2;
+  --export-code-bg: #f4f4f4;
+  --export-link: #2563eb;
+  --export-mark: #fff1a8;
+  box-sizing: border-box;
+  padding: 48px;
+  background: var(--export-bg);
+  color: var(--export-text);
+  font-family: "Inter Variable", "Noto Sans Thai", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: 18px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+/* Beats the app's own `[data-theme] { color }` (tokens.css) when the view is laid out in the app's window (Share as image). */
+.export-view[data-theme] { color: var(--export-text); }
+.export-view[data-theme="dark"] {
+  --export-bg: #1b1b1b;
+  --export-text: #ececec;
+  --export-muted: #a0a0a0;
+  --export-line: #333333;
+  --export-code-bg: #262626;
+  --export-link: #7aa7ff;
+  --export-mark: #5c4d00;
+}
+.export-view h1 { font-size: 2em; line-height: 1.2; margin: 0 0 0.6em; }
+.export-view h2 { font-size: 1.5em; line-height: 1.25; margin: 1em 0 0.5em; }
+.export-view h3, .export-view h4, .export-view h5, .export-view h6 { font-size: 1.2em; line-height: 1.3; margin: 0.8em 0 0.4em; }
+/* Thai marks reach above these tight lines; a picture that starts at a heading would clip them. */
+.export-view :is(h1, h2, h3, h4, h5, h6) { padding-top: 0.2em; }
+.export-view p, .export-view ul, .export-view ol, .export-view blockquote, .export-view pre, .export-view table { margin: 0 0 0.9em; }
+/*
+ * The same space as the paragraph's margin collapsing out of the item, but kept by the item: html-to-image fixes every
+ * box's height, and a fixed height stops a child's bottom margin collapsing through, so without this the pictures
+ * would draw list items closer together than the layout they were cut from.
+ */
+.export-view li { margin-bottom: 0.9em; }
+.export-view .tc[data-color="gray"] { color: #787774; }
+.export-view .tc[data-color="brown"] { color: #9f6b53; }
+.export-view .tc[data-color="orange"] { color: #d9730d; }
+.export-view .tc[data-color="yellow"] { color: #b8860b; }
+.export-view .tc[data-color="green"] { color: #448361; }
+.export-view .tc[data-color="blue"] { color: #337ea9; }
+.export-view .tc[data-color="purple"] { color: #9065b0; }
+.export-view .tc[data-color="red"] { color: #d44c47; }
+.export-view a { color: var(--export-link); }
+.export-view mark { background: var(--export-mark); color: inherit; }
+.export-view blockquote { padding-left: 1em; border-left: 3px solid var(--export-line); color: var(--export-muted); }
+.export-view [data-footnote] { color: var(--export-muted); }
+.export-view .export-callout-title { font-weight: 600; color: var(--export-text); }
+/* No box on screen (html-to-image would fix its height, and margins would stop collapsing); print makes it one. */
+.export-keep { display: contents; }
+.export-view hr { border: 0; border-top: 1px solid var(--export-line); margin: 1.2em 0; }
+.export-view code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: var(--export-code-bg); padding: 0.1em 0.3em; border-radius: 4px; }
+.export-view pre { background: var(--export-code-bg); padding: 12px 14px; border-radius: 8px; }
+.export-view .export-code { white-space: pre-wrap; word-break: break-word; }
+.export-view pre code { background: none; padding: 0; }
+.export-view table { border-collapse: collapse; width: 100%; }
+/* `anywhere` would let a column shrink to one character ("10" on two lines); a cell breaks a word only when it must. */
+.export-view th, .export-view td { border: 1px solid var(--export-line); padding: 6px 10px; text-align: left; overflow-wrap: break-word; }
+.export-view ul.export-tasks { list-style: none; padding-left: 0.4em; }
+.export-view img { display: block; width: 100%; height: auto; break-inside: avoid; }
+.export-view .export-image-placeholder { display: block; padding: 24px; text-align: center; color: var(--export-muted); border: 1px dashed var(--export-line); border-radius: 8px; break-inside: avoid; }
+
+/*
+ * Share as image: one picture, laid out at 540 x 675 CSS px and drawn at 2x (1080 x 1350), so the view's 18 px text
+ * reads at a phone's size. The view shows through a window at the slice's place (ShareImageDialog).
+ */
+.export-slice {
+  position: relative;
+  overflow: hidden;
+  font-family: "Inter Variable", "Noto Sans Thai", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: 9px;
+}
+.export-slice[data-theme="light"] { background: #ffffff; color: #6b6b6b; }
+.export-slice[data-theme="dark"] { background: #1b1b1b; color: #a0a0a0; }
+.export-slice-window, .export-slice-content { position: absolute; left: 0; width: 100%; }
+.export-slice-window { overflow: hidden; }
+.export-slice .export-view { padding: 0 24px; }
+.export-slice-continued { position: absolute; top: 14px; left: 24px; font-style: italic; }
+.export-slice-mark { position: absolute; bottom: 14px; left: 0; width: 100%; text-align: center; }
+/* Laid out for drawing, never seen: off screen, not focusable (inert), gone with the dialog. */
+.export-offscreen { position: fixed; top: 0; left: -20000px; pointer-events: none; }
+.share-image-previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; max-height: 50vh; overflow: auto; overscroll-behavior: contain; }
+.share-image-previews figure { margin: 0; text-align: center; }
+.share-image-previews img { display: block; width: 100%; aspect-ratio: 1080 / 1350; border: 1px solid var(--thoth-border-strong); border-radius: 6px; }
+.share-image-options { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; margin: 0 0 16px; }
+.share-image-options fieldset { display: flex; align-items: center; gap: 12px; border: 0; margin: 0; padding: 0; }
+.share-image-options legend { float: left; margin-right: 8px; }
+
+@page { margin: 16mm; }
+@media print {
+  /* The page's width is the paper's, never the on-screen width the view is given inline. */
+  .export-view { padding: 0; width: auto !important; }
+  .export-view img, .export-view .export-image-placeholder, .export-view pre, .export-view tr, .export-view blockquote { break-inside: avoid; }
+  .export-view h1, .export-view h2, .export-view h3, .export-view h4, .export-view h5, .export-view h6 { break-after: avoid; }
+  .export-keep { display: block; break-inside: avoid; }
+  .export-view .export-code { white-space: pre-wrap; }
+}

@@ -211,6 +211,41 @@ export const en = {
   },
 
   /** Page history (ADR-0059): the History dialog of Private Space and workspace pages. */
+  /** Export as PDF and Share as image (0.19.0). */
+  export: {
+    pdf: "Export as PDF…",
+    image: "Share as image…",
+    restricted: "This workspace doesn't allow pages to be exported.",
+    tooMany: "This page needs more than 10 pictures. Export it as a PDF instead?",
+    mark: "Show “made with Thoth”",
+    light: "Light",
+    dark: "Dark",
+    png: "PNG",
+    jpg: "JPG",
+    save: "Save…",
+    copy: "Copy",
+    /** With more than one picture: Copy takes only the first. */
+    copyFirst: "Copy picture 1",
+    continued: "continued",
+    tooBig: "This page is too big to export. Its images can be about 37 MB in total. Use smaller images or split the page.",
+    printFailed: "The page couldn't be printed. Try again.",
+    /** Share as image: the dialog. */
+    imageTitle: "Share as image",
+    theme: "Colors",
+    format: "Format",
+    /** Under each preview. */
+    count: (i: number, n: number) => `${i}/${n}`,
+    picture: (i: number, n: number) => `Picture ${i} of ${n}`,
+    making: "Making the pictures…",
+    /** At the bottom of each picture when the mark is on. */
+    madeWith: "made with Thoth",
+    pdfInstead: "Export as PDF",
+    saved: (n: number) => (n === 1 ? "Saved 1 picture." : `Saved ${n} pictures.`),
+    copied: "Picture 1 copied.",
+    copyUnavailable: "Copy isn't available here. Save the pictures instead.",
+    failed: "The pictures couldn't be made. Try again.",
+  },
+
   history: {
     button: "History",
     /** The "…" button that holds History when the page header has no room for its own button. */

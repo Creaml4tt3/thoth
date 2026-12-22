@@ -3,6 +3,7 @@ import type { Role } from "@thoth/workspace-protocol";
 import { PageFrame, type PageFrameProps } from "../editor/PageFrame.tsx";
 import { useStrings } from "../strings/index.ts";
 import { Notice } from "../ui/Notice.tsx";
+import { workspaceCanDownload } from "../download/DownloadButton.tsx";
 import { presenceKey, workspaceKey, type ServerDirectory, type WorkspacePageRef } from "./directory.ts";
 import { workspacePageStore } from "./workspace-store.ts";
 import { workspacePageMedia } from "./workspace-media.ts";
@@ -172,6 +173,7 @@ export function WorkspacePage({ directory, target, modeSpace, openPage, signedOu
       label={title}
       store={store}
       media={media}
+      {...(workspaceCanDownload(state, target) ? { exportTarget: { kind: "workspace" as const, server: target.server, workspace: target.workspace, page: target.page } } : {})}
       modeKey={{ space: `${modeSpace}\n${target.workspace}`, page: target.page }}
       crumbs={{ badge: <span className="badge badge-workspace">{t.badge(name)}</span>, parts: [title] }}
       checkTick={tree?.ticks[target.page] ?? 0}

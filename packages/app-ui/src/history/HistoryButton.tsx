@@ -10,11 +10,13 @@ export function HistoryButton({ onClick }: { onClick(): void }) {
 }
 
 /**
- * The "…" in a page's header when it has no room for the clock: its menu holds History, with the shortcut shown.
- * The shortcut itself is global (Alt+Shift+V), so it works the same with the clock or this menu.
+ * The "…" in a page's header. Its menu always holds the export items (where the host exports); it holds History too
+ * when `onOpen` is given, which is when the header has no room for the clock. The History shortcut is global
+ * (Alt+Shift+V), so it works the same with the clock or this menu.
  */
-export function HistoryMenuButton({ onOpen }: { onOpen(): void }) {
+export function HistoryMenuButton({ onOpen, onExport }: { onOpen?: (() => void) | undefined; onExport?: ((kind: "pdf" | "image") => void) | undefined }) {
   const t = useStrings().history;
+  const te = useStrings().export;
   const keys = useShortcutHint("page.history");
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -36,7 +38,15 @@ export function HistoryMenuButton({ onOpen }: { onOpen(): void }) {
         <ContextMenu
           label={t.more}
           at={at}
-          items={[{ id: "history", label: t.button, ...(keys ? { hint: keys.keys } : {}), onSelect: onOpen }]}
+          items={[
+            ...(onOpen ? [{ id: "history", label: t.button, ...(keys ? { hint: keys.keys } : {}), onSelect: onOpen }] : []),
+            ...(onExport
+              ? [
+                  { id: "export-pdf", label: te.pdf, onSelect: () => onExport("pdf") },
+                  { id: "export-image", label: te.image, onSelect: () => onExport("image") },
+                ]
+              : []),
+          ]}
           onClose={(restore) => {
             setAt(null);
             if (restore) button.current?.focus();

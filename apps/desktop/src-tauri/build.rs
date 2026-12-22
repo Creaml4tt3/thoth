@@ -11,7 +11,7 @@ pub const TAURI_COMMANDS: &[&str] = &[
     "source_pick", "source_open", "source_list", "source_file_open", "source_file_read", "source_file_close",
     "source_temp_create", "source_temp_write", "source_close",
     "image_pick", "image_read",
-    "file_save",
+    "file_save", "file_save_many",
     // A Markdown file the system handed to a file window (ADR-0057): granted to `file-*` windows only (capabilities/file.json).
     "opened_stat", "opened_read", "opened_write", "opened_copy",
     "server_list", "server_add", "server_remove", "server_signIn", "server_signInCancel", "server_useToken", "server_signOut",
@@ -61,6 +61,8 @@ pub const TAURI_COMMANDS: &[&str] = &[
     "window_open", "window_close", "window_language",
     // A file window opens its file's folder as a Private Space (ADR-0057); granted to file-* windows only.
     "file_promote",
+    // Export as PDF (0.19.0): a page window opens the hidden export window; only export-* windows print.
+    "export_open", "export_print",
 ];
 
 /// An address from the environment, for the app's build (ADR-0022): `https`, or empty (no update notice); never a

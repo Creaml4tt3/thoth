@@ -86,7 +86,7 @@ pub const COMMANDS: &[&str] = &[
     "source.pick", "source.open", "source.list", "source.file.open", "source.file.read", "source.file.close",
     "source.temp.create", "source.temp.write", "source.close",
     "image.pick", "image.read",
-    "file.save",
+    "file.save", "file.save_many",
     "opened.stat", "opened.read", "opened.write", "opened.copy",
     "server.list", "server.add", "server.remove", "server.signIn", "server.signInCancel", "server.useToken", "server.signOut",
     "api.call",
@@ -121,6 +121,10 @@ const MAX_MEANING_PATHS: usize = 5000;
 const MAX_MEANING_FILE: u64 = 1024 * 1024;
 /// The most pages `meaning.pages` returns.
 const MAX_MEANING_PAGES: u64 = 50;
+/// The most pictures one `file.save_many` saves, the most bytes they have together, and the longest their base name is.
+const MAX_SAVE_MANY_FILES: usize = 10;
+const MAX_SAVE_MANY_BYTES: usize = 50 * 1024 * 1024;
+const MAX_SAVE_BASE_BYTES: usize = 200;
 /// The most webview error reports one Host logs (`diag.report`); later ones are accepted and dropped.
 const MAX_REPORTS: usize = 50;
 /// A reported message or stack is cut to this many characters before it is formatted, so a huge one costs little.
@@ -148,6 +152,10 @@ pub trait Picker: Send + Sync {
     /// A Thoth backup to restore (ADR-0059, `backup.restore`), the dialog opening in `start` (the backup folder) when
     /// given. None: cancelled, or no picker (the default).
     fn pick_backup(&self, _start: Option<&Path>) -> Option<PathBuf> {
+        None
+    }
+    /// The folder to save pictures into (`file.save_many`, Share as image). None: cancelled, or no picker (the default).
+    fn pick_folder(&self) -> Option<PathBuf> {
         None
     }
 }
@@ -396,6 +404,7 @@ impl Host {
                 | "agent.start"
                 | "agent.history.write"
                 | "file.save"
+                | "file.save_many"
                 | "ocr.read"
                 | "opened.write"
                 | "opened.copy"
@@ -644,6 +653,7 @@ impl Host {
                 let data = bytes.ok_or_else(|| HostError::bad_argument("file.save needs request bytes"))?;
                 json(json!(self.save_file(str_arg(args, "name")?, data)?))
             }
+            "file.save_many" => json(self.save_many(args, bytes.unwrap_or_default())?),
             "server.list" => json(self.remote.list()),
             "server.add" => json(self.remote.add(str_arg(args, "url")?)?),
             "server.remove" => {
@@ -1385,6 +1395,76 @@ impl Host {
         Ok(true)
     }
 
+    /// Share as image: the person picks a folder and each picture is written there as a new file, `<base> <i>.<ext>`, or
+    /// `<base> <i> 2.<ext>` … ` 99` when the name is taken. Nothing is ever replaced, and nothing is written through a
+    /// link, the folder itself included. The request bytes are the pictures one after another, cut by `sizes`. A
+    /// picture that fails stops the rest; those already saved stay.
+    fn save_many(&self, args: &Value, data: &[u8]) -> HostResult<Value> {
+        let sizes = args.get("sizes").and_then(Value::as_array).ok_or_else(|| HostError::bad_argument("sizes must be an array"))?;
+        let exts = args.get("exts").and_then(Value::as_array).ok_or_else(|| HostError::bad_argument("exts must be an array"))?;
+        if sizes.is_empty() || sizes.len() > MAX_SAVE_MANY_FILES || exts.len() != sizes.len() {
+            return Err(HostError::bad_argument(format!("1 to {MAX_SAVE_MANY_FILES} sizes, and one ext for each")));
+        }
+        if data.len() > MAX_SAVE_MANY_BYTES {
+            return Err(HostError::new("TOO_LARGE", "The pictures are larger than 50 MB together"));
+        }
+        let mut files = Vec::with_capacity(sizes.len());
+        let mut rest = data;
+        for (size, ext) in sizes.iter().zip(exts) {
+            let size = size.as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n <= rest.len());
+            let size = size.ok_or_else(|| HostError::bad_argument("sizes must add up to the request bytes"))?;
+            let ext = ext.as_str().filter(|e| matches!(*e, "png" | "jpg")).ok_or_else(|| HostError::bad_argument("exts must be \"png\" or \"jpg\""))?;
+            let (bytes, after) = rest.split_at(size);
+            files.push((ext, bytes));
+            rest = after;
+        }
+        if !rest.is_empty() {
+            return Err(HostError::bad_argument("sizes must add up to the request bytes"));
+        }
+        let base = save_name(str_arg(args, "base")?);
+        let base = base.strip_suffix(".md").unwrap_or(&base);
+        // Under 255 bytes with " 10 99.jpg" added, the longest a name gets; never split a character.
+        let mut end = base.len().min(MAX_SAVE_BASE_BYTES);
+        while !base.is_char_boundary(end) {
+            end -= 1;
+        }
+        let base = base[..end].trim_end();
+        let Some(picked) = self.config.picker.pick_folder() else { return Ok(json!({ "cancelled": true })) };
+        // Errors name the folder, never its path: the page never learns where it is.
+        let shown = picked.file_name().map_or_else(|| "folder".to_owned(), |n| n.to_string_lossy().into_owned());
+        // The parent is resolved, the folder itself is opened without following a link.
+        let folder = match (picked.parent(), picked.file_name()) {
+            (Some(parent), Some(name)) => canonicalize_path(parent).map_err(|e| HostError::io(&e, "open", &shown))?.join(name),
+            _ => picked.clone(),
+        };
+        let dir = open_root_dir(&folder).map_err(|e| {
+            if std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink()) {
+                HostError::unsafe_path(&shown, "the folder is a symlink")
+            } else {
+                HostError::new(e.code, format!("{}: could not open '{shown}'", e.code))
+            }
+        })?;
+        let mut saved = Vec::with_capacity(files.len());
+        for (i, (ext, bytes)) in files.into_iter().enumerate() {
+            for k in 1..=99 {
+                let name = if k == 1 { format!("{base} {}.{ext}", i + 1) } else { format!("{base} {} {k}.{ext}", i + 1) };
+                #[cfg(unix)]
+                let created = vault_fs::create_new_in(&dir, &name, bytes).map_err(|e| HostError::errno(e, "save", &name));
+                #[cfg(windows)]
+                let created = vault_fs::create_new_in(&dir, &name, bytes).map_err(|e| HostError::win32(e.0, "save", &name));
+                match created {
+                    Ok(()) => {
+                        saved.push(name);
+                        break;
+                    }
+                    Err(e) if e.code == "EEXIST" && k < 99 => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(json!({ "saved": saved }))
+    }
+
     /// The bytes of a picked image; the handle is used up.
     fn read_picked_image(&self, handle: &str) -> HostResult<Vec<u8>> {
         let path = self.state().picked_images.remove(handle).ok_or_else(|| HostError::bad_handle("image"))?;
@@ -1840,6 +1920,145 @@ mod save_name_tests {
         assert_eq!(save_name("  "), "Untitled.md");
         assert_eq!(save_name("..."), "Untitled.md");
         assert_eq!(save_name(&"x".repeat(300)), format!("{}.md", "x".repeat(120)));
+    }
+}
+
+#[cfg(test)]
+mod save_many_tests {
+    use super::*;
+
+    /// Answers the folder dialog with `folder` (None: cancelled) and counts how often it was shown.
+    struct Folder {
+        folder: Mutex<Option<PathBuf>>,
+        asked: AtomicUsize,
+    }
+    impl Picker for Folder {
+        fn pick_vault(&self) -> Option<PathBuf> {
+            None
+        }
+        fn pick_source(&self, _: bool) -> Option<PathBuf> {
+            None
+        }
+        fn pick_folder(&self) -> Option<PathBuf> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            self.folder.lock().unwrap().clone()
+        }
+    }
+    struct Nothing;
+    impl Browser for Nothing {
+        fn open(&self, _: &str) -> HostResult<()> {
+            Ok(())
+        }
+    }
+    impl FileManager for Nothing {
+        fn reveal(&self, _: &Path, _: Option<&Path>) -> HostResult<()> {
+            Ok(())
+        }
+    }
+
+    fn saving(folder: Option<PathBuf>) -> (Host, Arc<Folder>) {
+        let picker = Arc::new(Folder { folder: Mutex::new(folder), asked: AtomicUsize::new(0) });
+        let host = Host::new(HostConfig {
+            data_dir: None,
+            allow_roots: vec![],
+            picker: picker.clone(),
+            events: Arc::new(|_, _| {}),
+            disable_hardlink: false,
+            secrets: Arc::new(MemorySecretStore::default()),
+            browser: Arc::new(Nothing),
+            file_manager: Arc::new(Nothing),
+            agent_search_dirs: Some(Vec::new()),
+            link_preview_loopback: false,
+        });
+        (host, picker)
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn save_many_numbers_and_skips_taken_names() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Plan 1.png"), "old").unwrap();
+        let (host, _) = saving(Some(dir.path().to_owned()));
+        let args = json!({ "base": "Plan", "sizes": [1, 2], "exts": ["png", "png"] });
+        let saved = host.call("file.save_many", &args, Some(b"abb")).unwrap().0;
+        assert_eq!(saved, json!({ "saved": ["Plan 1 2.png", "Plan 2.png"] }));
+        assert_eq!(std::fs::read(dir.path().join("Plan 1.png")).unwrap(), b"old", "never overwritten");
+        assert_eq!(std::fs::read(dir.path().join("Plan 1 2.png")).unwrap(), b"a");
+        assert_eq!(std::fs::read(dir.path().join("Plan 2.png")).unwrap(), b"bb");
+        // A cancelled dialog writes nothing.
+        let (cancelled, _) = saving(None);
+        assert_eq!(cancelled.call("file.save_many", &args, Some(b"abb")).unwrap().0, json!({ "cancelled": true }));
+        // The sizes must add up to the bytes, and only png and jpg are saved.
+        assert_eq!(host.call("file.save_many", &args, Some(b"ab")).unwrap_err().code, "BAD_ARGUMENT");
+        let gif = json!({ "base": "Plan", "sizes": [3], "exts": ["gif"] });
+        assert_eq!(host.call("file.save_many", &gif, Some(b"abb")).unwrap_err().code, "BAD_ARGUMENT");
+        assert_eq!(names(dir.path()), ["Plan 1 2.png", "Plan 1.png", "Plan 2.png"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_many_refuses_a_symlinked_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
+        let (host, _) = saving(Some(dir.path().join("link")));
+        let args = json!({ "base": "Plan", "sizes": [1], "exts": ["jpg"] });
+        let refused = host.call("file.save_many", &args, Some(b"a")).unwrap_err();
+        assert_eq!(refused.code, "UNSAFE_PATH", "{refused:?}");
+        assert!(names(&real).is_empty());
+    }
+
+    #[test]
+    fn save_many_errors_name_the_folder_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let args = json!({ "base": "Plan", "sizes": [1], "exts": ["png"] });
+        // The page never learns where the folder is: an error names it, not its path.
+        for picked in [dir.path().join("gone"), dir.path().join("no").join("gone")] {
+            let (host, _) = saving(Some(picked));
+            let refused = host.call("file.save_many", &args, Some(b"a")).unwrap_err();
+            assert!(refused.message.contains("gone") && !refused.message.contains(&*dir.path().to_string_lossy()), "{refused:?}");
+        }
+        #[cfg(unix)]
+        {
+            std::fs::create_dir(dir.path().join("real")).unwrap();
+            std::os::unix::fs::symlink(dir.path().join("real"), dir.path().join("link")).unwrap();
+            let (host, _) = saving(Some(dir.path().join("link")));
+            let refused = host.call("file.save_many", &args, Some(b"a")).unwrap_err();
+            assert!(refused.message.contains("link") && !refused.message.contains(&*dir.path().to_string_lossy()), "{refused:?}");
+        }
+    }
+
+    #[test]
+    fn save_many_refuses_over_50_mb() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, picker) = saving(Some(dir.path().to_owned()));
+        let half = 25 * 1024 * 1024 + 1;
+        let args = json!({ "base": "Plan", "sizes": [half, half], "exts": ["png", "png"] });
+        let refused = host.call("file.save_many", &args, Some(&vec![0u8; 2 * half])).unwrap_err();
+        assert_eq!(refused.code, "TOO_LARGE");
+        assert_eq!(picker.asked.load(Ordering::SeqCst), 0, "refused before the dialog");
+        assert!(names(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn save_many_cleans_the_base_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = saving(Some(dir.path().to_owned()));
+        let base = format!("a/b: 🙂{}", "🙂".repeat(200));
+        let args = json!({ "base": base, "sizes": [1], "exts": ["png"] });
+        let saved = host.call("file.save_many", &args, Some(b"a")).unwrap().0;
+        let name = saved["saved"][0].as_str().unwrap().to_owned();
+        assert!(name.starts_with("a b  🙂") && name.ends_with("🙂 1.png"), "{name}");
+        assert!(name.len() < 255 - " 10 99.jpg".len() + " 1.png".len(), "{} bytes", name.len());
+        assert_eq!(names(dir.path()), [name]);
+        let untitled = host.call("file.save_many", &json!({ "base": " / ", "sizes": [1], "exts": ["jpg"] }), Some(b"a")).unwrap().0;
+        assert_eq!(untitled, json!({ "saved": ["Untitled 1.jpg"] }));
     }
 }
 

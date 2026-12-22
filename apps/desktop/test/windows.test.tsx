@@ -222,6 +222,9 @@ describe("a window opened on a Private Space", () => {
     rememberWindow("space-0000000000000003", root);
     localStorage.setItem(tabsKey(root, "space-0000000000000003"), serializeTabs(initialTabs([page("Gamma.md"), page("Beta.md")], 1)));
     rememberWindow("space-0000000000000004", `${root}-elsewhere`);
+    // Export as PDF's hidden window is never one to bring back.
+    rememberWindow("export-0000000000000009", root);
+    expect(windowsOn(root)).toEqual(["space-0000000000000003"]);
     await openApp(root, {}, createNodePlatform({ vault: root, windows }));
     await waitFor(() => expect(windows.opened.map((w) => w.id)).toEqual(["space-0000000000000003"]));
     expect(opened()).toEqual(["Gamma.md", "Beta.md"]);

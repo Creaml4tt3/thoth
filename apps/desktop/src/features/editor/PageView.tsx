@@ -100,6 +100,7 @@ export function PageView({ path }: { path: string }) {
       below={({ session, focus }) => <PageTemplates path={path} session={session} focus={focus} />}
       onEdited={() => dropFresh(path)}
       {...(history ? { history } : {})}
+      exportTarget={{ kind: "private", path }}
       actions={
         <span className="page-actions">
           <FavoriteButton target={{ kind: "private", path }} />

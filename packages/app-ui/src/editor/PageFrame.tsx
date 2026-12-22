@@ -13,7 +13,7 @@ import type { PageMedia } from "./media.ts";
 import { EMPTY_SUGGESTER, type LinkSuggester } from "./link-suggest.ts";
 import { registerEditorActions } from "../keyboard/editor-actions.ts";
 import { usePageSession } from "./usePageSession.ts";
-import { usePageHost } from "./host.ts";
+import { usePageHost, type ExportTarget } from "./host.ts";
 import { canType, type PageDates, type PageStore, type SaveStatus } from "./page-session.ts";
 import type { EditorStrings } from "../strings/en.ts";
 import { EDITOR_MODES, pageEditorMode, rememberPageEditorMode, type EditorMode } from "./mode.ts";
@@ -78,7 +78,7 @@ function useNarrow(el: RefObject<HTMLElement | null>, below: number): boolean {
   return narrow;
 }
 
-function Breadcrumbs({ badge, parts, onCrumb, onBadge, info, status, announce, onHistory, children }: PageFrameProps["crumbs"] & { info?: ReactNode; status: SaveStatus; announce: string; onHistory?: (() => void) | undefined; children?: ReactNode }) {
+function Breadcrumbs({ badge, parts, onCrumb, onBadge, info, status, announce, onHistory, onExport, children }: PageFrameProps["crumbs"] & { info?: ReactNode; status: SaveStatus; announce: string; onHistory?: (() => void) | undefined; onExport?: ((kind: "pdf" | "image") => void) | undefined; children?: ReactNode }) {
   const t = useStrings().editor;
   const header = useRef<HTMLElement>(null);
   const compact = useNarrow(header, HEADER_COMPACT_BELOW);
@@ -158,8 +158,9 @@ function Breadcrumbs({ badge, parts, onCrumb, onBadge, info, status, announce, o
         <span className="sr-only" role="status">
           {announce}
         </span>
-        {/* Exactly one of the two is rendered: wide, the clock; narrow, the "…" menu that holds it. */}
-        {onHistory && (compact ? <HistoryMenuButton onOpen={onHistory} /> : <HistoryButton onClick={onHistory} />)}
+        {/* Wide: the clock; narrow: History moves into the "…" menu. The "…" is always there where the page can be exported. */}
+        {onHistory && !compact && <HistoryButton onClick={onHistory} />}
+        {(onExport || (onHistory && compact)) && <HistoryMenuButton onOpen={compact ? onHistory : undefined} onExport={onExport} />}
         {children}
       </div>
     </header>
@@ -196,6 +197,8 @@ export interface PageFrameProps {
   /** Shown under a save error (for example a Sign in button). */
   errorAction?: ReactNode;
   footer?: ReactNode;
+  /** The page for "Export as PDF…" / "Share as image…" in the header's "…" menu. Absent: no export items. */
+  exportTarget?: ExportTarget;
   /** Extra controls in the breadcrumb bar (the desktop's Copy / Move to Private Space). */
   actions?: ReactNode;
   /** Told when the conflict dialog opens and how it was resolved (the web client's anonymous analytics, and the save-conflict notification of ADR-0018). */
@@ -478,6 +481,7 @@ function PageFrameReady(props: PageFrameProps) {
         status={state.save}
         announce={announce}
         onHistory={history ? () => setHistoryOpen({}) : undefined}
+        onExport={pageHost.exportPage && props.exportTarget ? (kind) => pageHost.exportPage!(kind, props.exportTarget!) : undefined}
       >
         {props.actions}
         <ModeSwitch mode={mode} disabled={!canSwitch} onChange={switchMode} />

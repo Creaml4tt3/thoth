@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, 
 import { createPortal } from "react-dom";
 import { requestShowSidebar } from "@thoth/app-ui/ui/sidebar-hidden.ts";
 import { loadSidebarLayout, saveSectionCollapsed } from "../../app/sidebar-store.ts";
+import { requestExport } from "../export/request.ts";
 import { PRIVATE_SECTION } from "./sections.ts";
 import { basename, dirname, extname, stripExtension } from "@thoth/domain";
 import { roleCan } from "@thoth/workspace-protocol";
@@ -456,6 +457,12 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
       // The host checks the path itself (inside the folder, no symlink, not .thoth/) and shows it selected.
       ...(connection.reveal ? [{ id: "reveal", label: revealName, onSelect: () => void revealEntry(node.path) }] : []),
       ...(download && page ? [{ id: "download", label: td.menu, onSelect: () => void download(stripExtension(basename(node.path)), async () => (await vault.readPage(node.path)).source) }] : []),
+      ...(page
+        ? [
+            { id: "export-pdf", label: strings.export.pdf, onSelect: () => requestExport("pdf", { kind: "private", path: node.path }) },
+            { id: "export-image", label: strings.export.image, onSelect: () => requestExport("image", { kind: "private", path: node.path }) },
+          ]
+        : []),
       ...(connection.trash ? [{ id: "delete", label: tt.delete, danger: true, onSelect: () => setDeleting(node.path) }] : []),
     ];
   };

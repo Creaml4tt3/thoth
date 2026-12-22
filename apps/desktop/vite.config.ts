@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { thirdPartyLicenses } from "../../scripts/third-party-licenses.ts";
@@ -41,6 +42,7 @@ export default defineConfig({
   clearScreen: false,
   envPrefix: ["VITE_", "TAURI_ENV_"],
   server: { port: 1420, strictPort: true },
-  build: { outDir: "dist", emptyOutDir: true, target: "safari15" },
+  // Two pages: the app, and the hidden window that prints a page (Export as PDF, `export_open` in the shell).
+  build: { outDir: "dist", emptyOutDir: true, target: "safari15", rollupOptions: { input: { main: fileURLToPath(new URL("./index.html", import.meta.url)), export: fileURLToPath(new URL("./export.html", import.meta.url)) } } },
   worker: { plugins: () => [workerEntities()] },
 });

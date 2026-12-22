@@ -119,6 +119,8 @@ export interface CommandActions {
     focusOtherPane?(): void;
   };
   toggleMode?(): void;
+  /** Export the current page as a PDF or a shareable image (0.19.0). */
+  exportPage?(kind: "pdf" | "image"): void;
   showShortcuts(): void;
   /** Send feedback (ADR-0033): the dialog with the kind, the message and an optional email. */
   sendFeedback?(): void;
@@ -161,6 +163,11 @@ export function buildCommands(a: CommandActions, strings: Strings, client: Clien
   if (a.favorite) add("page.favorite", a.favorite.on ? strings.favorites.remove : strings.favorites.add, a.favorite.run, { ...key("page.favorite"), keywords: "favourite favorite star bookmark pin sidebar" });
   if (a.applyTemplate) add("page.applyTemplate", t.applyTemplate, a.applyTemplate, { keywords: "template templates start fill empty แม่แบบ" });
   if (a.history) add("page.history", strings.history.command, a.history, { ...key("page.history"), keywords: "history versions version restore undo revisions earlier ประวัติ ฉบับ กู้คืน" });
+  if (a.exportPage) {
+    const run = a.exportPage;
+    add("page.export-pdf", strings.export.pdf, () => run("pdf"), { keywords: "export pdf print save document ส่งออก" });
+    add("page.export-image", strings.export.image, () => run("image"), { keywords: "share image picture png jpg screenshot export แชร์ รูป" });
+  }
   if (a.deletedPages) add("history.deleted", a.deletedPages.label, a.deletedPages.run, { keywords: "deleted removed trash bring back restore recover undelete history หน้าที่ลบแล้ว นำกลับมา" });
   for (const theme of THEMES) add(`theme.${theme}`, t.theme(strings.theme[theme]), () => a.theme.set(theme), { keywords: `appearance colour mode ${theme === "dark" ? "night" : ""}`.trim() });
   add("settings.open", t.settings, a.openSettings, { ...key("settings.open"), keywords: "preferences" });
