@@ -60,6 +60,11 @@ describe("ExportView", () => {
     expect(quotes.map((q) => q.querySelector(".export-callout-title") !== null)).toEqual([true, true, true, false]);
   });
 
+  // Thai marks reach above a heading's tight line, and a picture that starts at the heading would clip them.
+  it("leaves room above a heading's text for Thai marks", async () => {
+    expect(await readFile(join(import.meta.dirname, "../src/features/export/export.css"), "utf8")).toMatch(/\.export-view :is\(h1, h2, h3, h4, h5, h6\) \{ padding-top: 0\.2em; \}/);
+  });
+
   it("keeps headings with the block after them, but not with a long list", () => {
     const long = Array.from({ length: 30 }, (_, i) => `- ${i}`).join("\n");
     const { container } = show(page(`## A\n\n### B\n\n\`\`\`\ncode\n\`\`\`\n\ntext\n\n## C\n\n${long}\n\n## End\n`));

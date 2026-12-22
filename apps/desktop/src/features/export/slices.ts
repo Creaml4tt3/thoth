@@ -94,28 +94,45 @@ export function slicePage(blocks: readonly Block[], page: number, max = 10): { s
 const KINDS: Record<string, Block["kind"]> = { PRE: "code", UL: "list", OL: "list" };
 
 /**
- * The `data-export-block` children of a laid-out export view, relative to its top. A block holding only an image is
- * "image"; a table's line tops are its rows' tops. For the others they are the tops of the text's line boxes (from
- * `Range.getClientRects` over the block, which also gives each list item's own box), so a cut never runs through a line.
+ * The `data-export-block` children of a laid-out export view that have a height, relative to its top. A block holding
+ * only an image is "image"; a table's line tops are its rows' tops. For the others they are the tops of its lines of
+ * text and its images. The first line's or row's top is left out: only padding or a border is above it.
  */
 export function measureBlocks(view: HTMLElement): Block[] {
   const origin = view.getBoundingClientRect().top;
-  return [...view.querySelectorAll<HTMLElement>("[data-export-block]")].map((el) => {
+  return [...view.querySelectorAll<HTMLElement>("[data-export-block]")].flatMap((el): Block[] => {
     const box = el.getBoundingClientRect();
-    const top = box.top - origin;
+    if (box.height === 0) return [];
+    const at = { top: box.top - origin, height: box.height };
     // A table is cut between rows only: a cell's line tops need not line up with its neighbours'.
-    if (el.tagName === "TABLE") return { top, height: box.height, kind: "table", lines: [...el.querySelectorAll("tr")].map((tr) => tr.getBoundingClientRect().top - origin) };
+    if (el.tagName === "TABLE") return [{ ...at, kind: "table", lines: [...el.querySelectorAll("tr")].slice(1).map((tr) => tr.getBoundingClientRect().top - origin) }];
     const image = (el.textContent ?? "").trim() === "" && el.querySelector("img, .export-image-placeholder") !== null;
-    if (image) return { top, height: box.height, kind: "image" };
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const rects = typeof range.getClientRects === "function" ? [...range.getClientRects()] : [];
-    // A text rect is the glyphs' box; its line's box starts half the leading higher, where Thai marks above can reach.
-    const leading = parseFloat(getComputedStyle(el).lineHeight);
-    const lineTop = (r: DOMRect) => r.top - origin - (leading > r.height ? (leading - r.height) / 2 : 0);
-    // Not the first line's: only the block's own padding is above it.
-    const first = rects.reduce((min, r) => Math.min(min, r.top - origin + r.height / 2), Infinity);
-    const lines = [...new Set(rects.map(lineTop).filter((t) => t > first && t < top + box.height))].sort((a, b) => a - b);
-    return { top, height: box.height, kind: KINDS[el.tagName] ?? "text", lines, ...(/^H[1-6]$/.test(el.tagName) ? { heading: true } : {}) };
+    if (image) return [{ ...at, kind: "image" }];
+    return [{ ...at, kind: KINDS[el.tagName] ?? "text", lines: lineTops(el).map((t) => t - origin), ...(/^H[1-6]$/.test(el.tagName) ? { heading: true } : {}) }];
   });
+}
+
+/** The tops of a block's lines after the first, in viewport px. */
+function lineTops(el: HTMLElement): number[] {
+  const leading = parseFloat(getComputedStyle(el).lineHeight) || 0;
+  const range = document.createRange();
+  const rects: DOMRect[] = [];
+  const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = nodes.nextNode(); n; n = nodes.nextNode()) {
+    if (n instanceof HTMLImageElement) rects.push(n.getBoundingClientRect());
+    if (n.nodeType !== Node.TEXT_NODE) continue;
+    range.selectNodeContents(n);
+    if (typeof range.getClientRects === "function") rects.push(...range.getClientRects());
+  }
+  const middle = (r: DOMRect) => r.top + r.height / 2;
+  // A text rect is the glyphs' box; its line's box starts half the leading higher, where Thai marks above can reach.
+  const top = (r: DOMRect) => r.top - Math.max(0, leading - r.height) / 2;
+  // Thai, Latin and code have different boxes on one line, so a line is the rects whose middles are close.
+  const lines: { middle: number; top: number }[] = [];
+  for (const r of rects.filter((r) => r.height > 0).sort((a, b) => middle(a) - middle(b))) {
+    const line = lines.at(-1);
+    if (line && middle(r) - line.middle < leading / 2) line.top = Math.min(line.top, top(r));
+    else lines.push({ middle: middle(r), top: top(r) });
+  }
+  return lines.slice(1).map((l) => l.top);
 }

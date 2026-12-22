@@ -210,15 +210,37 @@ describe("slicePage", () => {
 });
 
 describe("measureBlocks", () => {
-  it("gives no line top for a block's first line: a cut there would leave only its padding above", () => {
-    const rect = (top: number, height: number) => ({ top, height }) as DOMRect;
+  const rect = (top: number, height: number) => ({ top, height }) as DOMRect;
+  /** The blocks of `html`, laid out by hand (jsdom lays nothing out): each element's box, and all text's rects. */
+  const measure = (html: string, boxes: Record<string, DOMRect[]>, text: DOMRect[] = []) => {
     const view = document.createElement("div");
-    view.innerHTML = "<pre data-export-block>a\nb\nc</pre>";
-    view.getBoundingClientRect = () => rect(100, 200);
-    view.querySelector("pre")!.getBoundingClientRect = () => rect(200, 108);
-    const range = { selectNodeContents: () => {}, getClientRects: () => [212, 240, 268].map((t) => rect(t, 28)) };
-    const createRange = vi.spyOn(document, "createRange").mockReturnValue(range as unknown as Range);
-    expect(measureBlocks(view)).toEqual([{ top: 100, height: 108, kind: "code", lines: [140, 168] }]);
+    view.innerHTML = html;
+    view.getBoundingClientRect = () => rect(100, 2000);
+    for (const [selector, rects] of Object.entries(boxes)) view.querySelectorAll(selector).forEach((el, i) => (el.getBoundingClientRect = () => rects[i]!));
+    const range = { selectNodeContents: () => {}, getClientRects: () => text } as unknown as Range;
+    const createRange = vi.spyOn(document, "createRange").mockReturnValue(range);
+    const blocks = measureBlocks(view);
     createRange.mockRestore();
+    return blocks;
+  };
+
+  it("gives no line top for a block's first line: a cut there would leave only its padding above", () => {
+    expect(measure("<pre data-export-block>a\nb\nc</pre>", { pre: [rect(200, 108)] }, [212, 240, 268].map((t) => rect(t, 28)))).toEqual([
+      { top: 100, height: 108, kind: "code", lines: [140, 168] },
+    ]);
+  });
+
+  it("gives no line top for a table's first row, which starts inside the table's border", () => {
+    const html = "<table data-export-block><tr></tr><tr></tr><tr></tr></table>";
+    expect(measure(html, { table: [rect(200, 100)], tr: [rect(200.5, 40), rect(240.5, 30), rect(270.5, 30)] })).toEqual([{ top: 100, height: 100, kind: "table", lines: [140.5, 170.5] }]);
+  });
+
+  it("gives one line top for a line of Thai and Latin, whose boxes differ", () => {
+    const html = '<p data-export-block style="line-height: 28px">text</p>';
+    expect(measure(html, { p: [rect(200, 84)] }, [rect(203, 22), rect(226, 32), rect(236, 20), rect(259, 22)])).toEqual([{ top: 100, height: 84, kind: "text", lines: [126, 156] }]);
+  });
+
+  it("leaves out a block with no height, such as an empty quote", () => {
+    expect(measure("<blockquote data-export-block></blockquote><hr data-export-block>", { blockquote: [rect(200, 0)], hr: [rect(220, 1)] })).toEqual([{ top: 120, height: 1, kind: "text", lines: [] }]);
   });
 });
