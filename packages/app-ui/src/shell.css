@@ -249,7 +249,7 @@ div.tree-empty > p { margin: 0 0 6px; }
 .share-choice { box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--thoth-space-2); min-height: var(--thoth-control); padding: 0 var(--thoth-space-3); border: 1px solid var(--thoth-outline); border-radius: var(--thoth-radius-pill); font: var(--thoth-text-ui); }
 .share-choice:hover:not([data-disabled], :has(input:checked)) { background: var(--thoth-bg-hover); }
 .share-choice:has(input:focus-visible) { outline: 2px solid var(--thoth-accent); outline-offset: 1px; }
-.share-choice input:focus-visible { outline: none; }
+.share-choice:has(input:focus-visible) input { outline: none; }
 .share-choice input { margin: 0; accent-color: var(--thoth-accent); }
 .share-new { display: grid; gap: 6px; padding: var(--thoth-space-3); border: 1px solid var(--thoth-border); border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-sidebar); }
 .share-label { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }

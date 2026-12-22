@@ -22,6 +22,12 @@ const COLOR_OPEN = /^<span[ \t]+data-color[ \t]*=[ \t]*(?:"([a-z]+)"|'([a-z]+)'|
 const SIZE_LABEL = /^\d+(x\d+)?$/;
 const SAFE_LINK = /^(https?:\/\/|mailto:)/i;
 
+/** A web image's address without its login, query and fragment: an export is passed on, and a signed link is a key. */
+function address(src: string): string {
+  const url = /^https?:/i.test(src) && URL.canParse(src) ? new URL(src) : null;
+  return url ? url.origin + url.pathname : "";
+}
+
 function Picture({ src, alt, media }: { src: string; alt: string; media: MediaFn }) {
   const [url, setUrl] = useState<string | null | undefined>(DIRECT.test(src) ? src : undefined);
   const [failed, setFailed] = useState(false);
@@ -46,7 +52,7 @@ function Picture({ src, alt, media }: { src: string; alt: string; media: MediaFn
     };
   }, [src, media]);
   if (url && !failed) return <img src={url} alt={alt} onError={() => setFailed(true)} />;
-  const label = alt || (/^https?:/i.test(src) ? src : "");
+  const label = alt || address(src);
   return (
     <span className="export-image-placeholder" role="img" aria-label={label} data-export-pending={url === undefined ? "" : undefined}>
       {label}
@@ -230,7 +236,8 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
       return null;
     case "footnoteDefinition": {
       const first = node.children[0];
-      const opens = first?.type === "paragraph";
+      // A picture alone stays a block of its own (measureBlocks), so the note's mark goes on a line before it.
+      const opens = first?.type === "paragraph" && !onlyPictures(first.children);
       // Its parts are blocks of their own, so the pictures fit and cut an image or a table in it like any other.
       const note = { ...mark, "data-footnote": "" };
       return (
@@ -244,6 +251,10 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
       return "value" in node && typeof node.value === "string" ? <p key={key} {...mark}>{node.value}</p> : null;
   }
 }
+
+/** Only images: Markdown's, or `![[…]]` in text. */
+const onlyPictures = (nodes: readonly Node[]): boolean =>
+  nodes.every((n) => n.type === "image" || n.type === "imageReference" || (n.type === "text" ? n.value.replace(/!\[\[[^\]]*\]\]/g, "").trim() === "" : "children" in n && onlyPictures(n.children)));
 
 /** Short enough to stay on one printed page with the headings before it (a longer one would leave a big gap). */
 const short = (n: Node) => n.position !== undefined && n.position.end.line - n.position.start.line < 20 && n.position.end.offset! - n.position.start.offset! <= 1500;

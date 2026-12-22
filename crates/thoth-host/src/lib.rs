@@ -1485,7 +1485,10 @@ impl Host {
     fn reveal_saved(&self, handle: &str) -> HostResult<()> {
         let (folder, name) = self.state().saved_pictures.get(handle).cloned().ok_or_else(|| HostError::bad_handle("folder"))?;
         let picture = folder.join(&name);
-        std::fs::symlink_metadata(&picture).map_err(|e| HostError::io(&e, "show", &name))?;
+        let meta = std::fs::symlink_metadata(&picture).map_err(|e| HostError::io(&e, "show", &name))?;
+        if !meta.is_file() {
+            return Err(HostError::new("NOT_A_REGULAR_FILE", format!("Not a regular file: {name}")));
+        }
         self.config.file_manager.reveal(&folder, Some(&picture))
     }
 
@@ -2054,6 +2057,13 @@ mod save_many_tests {
         std::fs::remove_file(one.path().join("Plan 1.png")).unwrap();
         let gone = host.call("file.reveal_saved", &json!({ "folder": first["folder"] }), None).unwrap_err();
         assert!(gone.message.contains("Plan 1.png") && !gone.message.contains(&*one.path().to_string_lossy()), "{gone:?}");
+        // A link that took the picture's name is not shown.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(two.path(), one.path().join("Plan 1.png")).unwrap();
+            let link = host.call("file.reveal_saved", &json!({ "folder": first["folder"] }), None).unwrap_err();
+            assert_eq!(link.code, "NOT_A_REGULAR_FILE");
+        }
         for made_up in [json!({ "folder": "saved_nope" }), json!({ "folder": one.path() }), json!({})] {
             assert!(host.call("file.reveal_saved", &made_up, None).is_err());
         }

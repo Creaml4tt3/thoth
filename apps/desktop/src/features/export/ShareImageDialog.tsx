@@ -65,6 +65,7 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
     const urls: string[] = [];
     setResult({ kind: "making" });
     setNote(null);
+    setLarge(null);
     const draw = async (slice: Slice, as: Format) => {
       flushSync(() => setCurrent(slice));
       return drawSlice(box.current!, as);
@@ -152,7 +153,7 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
   const n = ready?.pictures.length ?? 0;
   return (
     <>
-      <Modal title={t.imageTitle} wide onClose={onClose}>
+      <Modal title={t.imageTitle} wide covered={large !== null} onClose={onClose}>
         <div className="share-image-options">
           <div className="share-image-group" role="radiogroup" aria-labelledby={`${id}theme`}>
             <span id={`${id}theme`} className="share-note">
@@ -200,7 +201,11 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
             {ready.pictures.map((p, i) => (
               <li key={p.url}>
                 <figure>
-                  <button type="button" aria-haspopup="dialog" onClick={() => setLarge(i)}>
+                  <button type="button" aria-haspopup="dialog" onClick={(e) => {
+                    // WebKit leaves a clicked button unfocused, and closing the large picture returns to what had focus.
+                    e.currentTarget.focus();
+                    setLarge(i);
+                  }}>
                     {picture(i)}
                   </button>
                   <figcaption className="share-note">{t.count(i + 1, n)}</figcaption>

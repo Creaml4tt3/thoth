@@ -83,7 +83,7 @@ test("a Thai page shared as pictures: previews, then 1080 × 1350 PNGs saved as 
   expect(await large.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
   await page.keyboard.press("Escape");
   await expect(large).toBeHidden();
-  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: `Picture 1 of ${n}` })).toBeFocused();
 
   await dialog.getByRole("button", { name: "Save…" }).click();
   await expect(dialog.getByRole("status")).toHaveText(`Saved ${n} pictures.`);

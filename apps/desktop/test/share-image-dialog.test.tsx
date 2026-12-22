@@ -123,8 +123,7 @@ describe("ShareImageDialog", () => {
   it("a click on a preview shows that picture large; closing goes back to the preview", async () => {
     setup(page(3));
     const preview = await screen.findByRole("button", { name: "Picture 2 of 2" });
-    preview.focus();
-    fireEvent.click(preview);
+    fireEvent.click(preview); // no focus first: a mouse click on a button does not focus it in WKWebView
     const large = screen.getByRole("dialog", { name: "Picture 2 of 2" });
     const img = within(large).getByRole("img");
     expect(img.getAttribute("src")).toBe(within(preview).getByRole("img").getAttribute("src"));
@@ -135,6 +134,17 @@ describe("ShareImageDialog", () => {
     expect(screen.queryByRole("dialog", { name: "Picture 2 of 2" })).toBeNull();
     expect(screen.getByRole("dialog", { name: "Share as image" })).toBeTruthy();
     expect(document.activeElement).toBe(preview);
+  });
+
+  it("closes the large picture when the pictures are made again, also when there are fewer", async () => {
+    setup(page(3));
+    fireEvent.click(await screen.findByRole("button", { name: "Picture 2 of 2" }));
+    const below = screen.getByRole("dialog", { name: "Share as image", hidden: true });
+    expect(below.closest("[inert]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show “made with Thoth”", hidden: true })); // were it reached all the same
+    expect(await screen.findByRole("button", { name: "Picture 1 of 1" })).toBeTruthy();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByRole("dialog", { name: "Share as image" }).closest("[inert]")).toBeNull();
   });
 
   it("after saving, offers to show the pictures in the file manager, and says when it cannot", async () => {
