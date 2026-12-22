@@ -25,6 +25,38 @@ const FONTS: Record<string, string> = {
 };
 const FONT_CSS = fontsCss.replace(/url\("\.\/([^"]+)"\)/g, (whole, file: string) => (FONTS[file] ? `url("${FONTS[file]}")` : whole));
 
+const PROBES = [
+  ['"Inter Variable"', "Rag1"],
+  ['"Noto Sans Thai"', "กขที่"],
+];
+
+/**
+ * Waits until a drawing really uses the bundled fonts. A drawing is its own small document, and in the app's WKWebView
+ * the first one after start is drawn before its fonts have loaded (its Thai came out in the system's font; seen in the
+ * real app, not in Playwright's WebKit); later ones have them. So a word of each font is drawn with and without the font
+ * until the two differ. Gives up after about 2 s: with the same font installed on the machine they never differ.
+ */
+export async function drawnFontsReady(): Promise<void> {
+  for (const [family, text] of PROBES) {
+    // Off screen by its box: a drawing copies the element's own position, and would come out blank.
+    const box = document.createElement("div");
+    box.className = "export-offscreen";
+    box.setAttribute("aria-hidden", "true");
+    const probe = document.createElement("div");
+    probe.textContent = text!;
+    probe.style.cssText = `width:80px;height:30px;font:18px ${family},monospace`;
+    box.append(probe);
+    document.body.append(box);
+    try {
+      const draw = (fontEmbedCSS: string) => toPng(probe, { pixelRatio: 1, width: 80, height: 30, fontEmbedCSS });
+      const without = await draw("");
+      for (let i = 0; i < 20 && (await draw(FONT_CSS)) === without; i++) await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      box.remove();
+    }
+  }
+}
+
 /** The slice box (540 × 675 CSS px), drawn as a 1080 × 1350 PNG or JPG. */
 export async function drawSlice(box: HTMLElement, format: "png" | "jpg"): Promise<Uint8Array> {
   const options = { pixelRatio: PIXEL_RATIO, width: PICTURE_WIDTH, height: PICTURE_HEIGHT, canvasWidth: PICTURE_WIDTH, canvasHeight: PICTURE_HEIGHT, fontEmbedCSS: FONT_CSS };

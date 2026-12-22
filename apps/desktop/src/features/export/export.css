@@ -48,6 +48,9 @@
 .export-view a { color: var(--export-link); }
 .export-view mark { background: var(--export-mark); color: inherit; }
 .export-view blockquote { padding-left: 1em; border-left: 3px solid var(--export-line); color: var(--export-muted); }
+.export-view .export-callout-title { font-weight: 600; color: var(--export-text); }
+/* No box on screen (html-to-image would fix its height, and margins would stop collapsing); print makes it one. */
+.export-keep { display: contents; }
 .export-view hr { border: 0; border-top: 1px solid var(--export-line); margin: 1.2em 0; }
 .export-view code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: var(--export-code-bg); padding: 0.1em 0.3em; border-radius: 4px; }
 .export-view pre { background: var(--export-code-bg); padding: 12px 14px; border-radius: 8px; }
@@ -91,6 +94,7 @@
   /* The page's width is the paper's, never the on-screen width the view is given inline. */
   .export-view { padding: 0; width: auto !important; }
   .export-view img, .export-view .export-image-placeholder, .export-view pre, .export-view tr, .export-view blockquote { break-inside: avoid; }
-  .export-view h1, .export-view h2, .export-view h3 { break-after: avoid; }
+  .export-view h1, .export-view h2, .export-view h3, .export-view h4, .export-view h5, .export-view h6 { break-after: avoid; }
+  .export-keep { display: block; break-inside: avoid; }
   .export-view .export-code { white-space: pre-wrap; }
 }

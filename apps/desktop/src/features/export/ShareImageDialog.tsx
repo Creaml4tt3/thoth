@@ -14,7 +14,7 @@ import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
 import { WorkingMoon } from "@thoth/app-ui/ui/WorkingMoon.tsx";
 import { ExportView, type ExportPage } from "./ExportView.tsx";
 import type { ExportService, ExportTarget } from "./export-service.ts";
-import { PICTURE_HEIGHT, PICTURE_WIDTH, drawSlice } from "./draw.ts";
+import { PICTURE_HEIGHT, PICTURE_WIDTH, drawSlice, drawnFontsReady } from "./draw.ts";
 import { whenReady } from "./ready.ts";
 import { measureBlocks, slicePage, type Slice } from "./slices.ts";
 
@@ -68,7 +68,7 @@ export function ShareImageDialog({ target, service, saveFiles, onPdf, onClose }:
       await Promise.resolve();
       if (!live) return;
       flushSync(() => setCurrent(null));
-      await whenReady(content.current!);
+      await Promise.all([whenReady(content.current!), drawnFontsReady()]);
       if (!live) return;
       const view = content.current!.querySelector<HTMLElement>(".export-view")!;
       const { slices, tooMany } = slicePage(measureBlocks(view), PICTURE_HEIGHT - 2 * MARGIN - (mark ? MARK : 0));

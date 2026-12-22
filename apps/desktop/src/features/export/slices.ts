@@ -9,6 +9,8 @@ export interface Block {
   height: number;
   kind: "text" | "code" | "list" | "image" | "table";
   lines?: number[];
+  /** A heading goes to the next picture with the block after it, never alone at a picture's end. */
+  heading?: boolean;
 }
 
 /** One picture: the px range [from, to) of the view it shows. `scale`: the range is drawn that much smaller to fit. */
@@ -39,13 +41,18 @@ export function slicePage(blocks: readonly Block[], page: number, max = 10): { s
     from = to;
     continued = false;
   };
-  for (const b of blocks) {
+  for (const [i, b] of blocks.entries()) {
     const bottom = b.top + b.height;
     if (bottom - from <= page) continue;
     const whole = b.kind === "image" || b.kind === "table";
     // A block that fits on a picture, an image or a table starts the next one; a longer text block fills this one first.
     // A gap (a block's margin) never makes a slice longer than a page.
-    if (b.top > from && (whole || b.height <= page)) cut(Math.min(b.top, from + page));
+    if (b.top > from && (whole || b.height <= page)) {
+      let first = i;
+      while (first > 0 && blocks[first - 1]!.heading) first--;
+      const start = blocks[first]!.top;
+      cut(Math.min(start > from && bottom - start <= page ? start : b.top, from + page));
+    }
     if (bottom - from <= page) continue;
     if (whole && (bottom - from) * MIN_SCALE <= page) {
       cut(bottom, page / (bottom - from));
@@ -96,6 +103,6 @@ export function measureBlocks(view: HTMLElement): Block[] {
     const leading = parseFloat(getComputedStyle(el).lineHeight);
     const lineTop = (r: DOMRect) => r.top - origin - (leading > r.height ? (leading - r.height) / 2 : 0);
     const lines = [...new Set(rects.map(lineTop).filter((t) => t > top && t < top + box.height))].sort((a, b) => a - b);
-    return { top, height: box.height, kind: KINDS[el.tagName] ?? "text", lines };
+    return { top, height: box.height, kind: KINDS[el.tagName] ?? "text", lines, ...(/^H[1-6]$/.test(el.tagName) ? { heading: true } : {}) };
   });
 }

@@ -25,8 +25,8 @@ describe("ExportView", () => {
   it("marks every top-level block, and code wraps", async () => {
     const { container } = show(page("Intro\n\n## Part\n\n```\nlong line\n```\n\n- a\n- b\n\n> quote\n"));
     const root = container.querySelector(".export-view")!;
-    expect(root.children.length).toBe(6); // title + 5 blocks
-    for (const child of Array.from(root.children)) expect(child.hasAttribute("data-export-block")).toBe(true);
+    expect(root.querySelectorAll("[data-export-block]").length).toBe(6); // title + 5 blocks
+    for (const child of Array.from(root.children)) expect(child.matches("[data-export-block], .export-keep")).toBe(true);
     expect(container.querySelector("pre")!.className).toContain("export-code");
     expect(await readFile(join(import.meta.dirname, "../src/features/export/export.css"), "utf8")).toMatch(/\.export-code \{ white-space: pre-wrap;/);
   });
@@ -43,6 +43,28 @@ describe("ExportView", () => {
     const lists = Array.from(container.querySelectorAll("ol"));
     expect(lists.map((ol) => ol.getAttribute("start"))).toEqual([null, "2"]);
     expect(container.querySelector("ul")!.hasAttribute("start")).toBe(false);
+  });
+
+  it("puts a task's box on its text's line, in a tight and a loose list", () => {
+    const { container } = show(page("- [x] Done **now**\n- [ ] Open\n  - nested\n\ntext\n\n- [x] Loose\n\n- plain\n"));
+    const items = Array.from(container.querySelectorAll("li")).map((li) => li.firstElementChild!.outerHTML);
+    expect(items).toEqual(["<p>☑ Done <strong>now</strong></p>", "<p>☐ Open</p>", "<p>nested</p>", "<p>☑ Loose</p>", "<p>plain</p>"]);
+    for (const li of container.querySelectorAll("li")) expect(li.firstChild!.nodeName).toBe("P");
+  });
+
+  it("shows a callout's title, never its marker", () => {
+    const { container } = show(page("> [!note] Good to **know**\n> Body with `code`.\n>\n> More.\n\n> [!WARNING]-\n> Careful.\n\n> [!tip] Only a title\n\n> plain [!note] quote\n"));
+    const quotes = Array.from(container.querySelectorAll("blockquote"));
+    const lines = quotes.map((q) => Array.from(q.children).map((p) => p.textContent));
+    expect(lines).toEqual([["Good to know", "Body with code.", "More."], ["Warning", "Careful."], ["Only a title"], ["plain [!note] quote"]]);
+    expect(quotes.map((q) => q.querySelector(".export-callout-title") !== null)).toEqual([true, true, true, false]);
+  });
+
+  it("keeps headings with the block after them, but not with a long list", () => {
+    const long = Array.from({ length: 30 }, (_, i) => `- ${i}`).join("\n");
+    const { container } = show(page(`## A\n\n### B\n\n\`\`\`\ncode\n\`\`\`\n\ntext\n\n## C\n\n${long}\n\n## End\n`));
+    const kept = Array.from(container.querySelectorAll(".export-keep")).map((k) => Array.from(k.children).map((c) => c.tagName));
+    expect(kept).toEqual([["H2", "H3", "PRE"]]);
   });
 
   it("renders Thoth's inline syntax and never raw syntax or ids", async () => {

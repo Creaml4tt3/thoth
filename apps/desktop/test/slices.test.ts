@@ -23,6 +23,22 @@ describe("slicePage", () => {
     expect(tooMany).toBe(false);
   });
 
+  it("never leaves headings alone at a picture's end: they go with the block after them", () => {
+    const blocks: Block[] = [
+      { top: 0, height: 700, kind: "text" },
+      { top: 720, height: 40, kind: "text", heading: true },
+      { top: 780, height: 40, kind: "text", heading: true },
+      { top: 840, height: 400, kind: "code" },
+    ];
+    expect(slicePage(blocks, 1000).slices).toEqual([
+      { from: 0, to: 720 },
+      { from: 720, to: 1240 },
+    ]);
+    // Together too tall for one picture: the cut stays after the headings.
+    const tall: Block[] = [blocks[0]!, blocks[1]!, { top: 780, height: 990, kind: "code" }];
+    expect(slicePage(tall, 1000).slices[0]).toEqual({ from: 0, to: 780 });
+  });
+
   it("cuts a long text block on its line tops only", () => {
     const lines = Array.from({ length: 2500 / 30 + 1 }, (_, i) => i * 30).filter((t) => t < 2500);
     const blocks: Block[] = [{ top: 0, height: 2500, kind: "text", lines }];

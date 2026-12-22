@@ -41,6 +41,7 @@ vi.mock("../src/features/export/draw.ts", async () => {
   return {
     PICTURE_WIDTH: 540,
     PICTURE_HEIGHT: 675,
+    drawnFontsReady: async () => undefined,
     drawSlice: vi.fn(async (box: HTMLElement) => {
       drawn.push({ mark: box.querySelector("[data-export-mark]") !== null, text: box.textContent ?? "" });
       return picture;

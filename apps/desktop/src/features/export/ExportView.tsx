@@ -1,4 +1,5 @@
 import { parseMarkdownTree, splitFrontmatter } from "@thoth/content";
+import { kindLabel } from "@thoth/app-ui/editor/callout-kinds.ts";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import "./export.css";
 
@@ -145,6 +146,28 @@ function inline(n: Phrasing, i: number, media: MediaFn): ReactNode {
   }
 }
 
+const CALLOUT = /^\[!([A-Za-z0-9_-]+)\][+-]?[ \t]*/;
+
+/** A quote that opens with `[!kind]` is a callout: its first line (else the kind's name) is the title, the rest its text. */
+function callout(node: Extract<Node, { type: "blockquote" }>, media: MediaFn): { title: ReactNode; text: ReactNode } | null {
+  const first = node.children[0];
+  const head = first?.type === "paragraph" ? first.children[0] : undefined;
+  const m = head?.type === "text" ? CALLOUT.exec(head.value) : null;
+  if (first?.type !== "paragraph" || head?.type !== "text" || !m) return null;
+  const line = [{ ...head, value: head.value.slice(m[0].length) }, ...first.children.slice(1)];
+  const at = line.findIndex((n) => n.type === "break" || (n.type === "text" && n.value.includes("\n")));
+  const title = at === -1 ? line : line.slice(0, at);
+  const rest = at === -1 ? [] : line.slice(at + 1);
+  const split = line[at];
+  if (split?.type === "text") {
+    const end = split.value.indexOf("\n");
+    title.push({ ...split, value: split.value.slice(0, end) });
+    rest.unshift({ ...split, value: split.value.slice(end + 1) });
+  }
+  const named = title.some((n) => n.type !== "text" || n.value.trim() !== "");
+  return { title: named ? inlines(title, media) : kindLabel(m[1]!), text: rest.length > 0 ? <p>{inlines(rest, media)}</p> : null };
+}
+
 function block(node: Node, media: MediaFn, key: number, mark: Record<string, string>): ReactNode {
   const kids = (children: readonly Node[]) => children.map((c, i) => block(c, media, i, {}));
   switch (node.type) {
@@ -156,8 +179,17 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
     }
     case "thematicBreak":
       return <hr key={key} {...mark} />;
-    case "blockquote":
-      return <blockquote key={key} {...mark}>{kids(node.children)}</blockquote>;
+    case "blockquote": {
+      const c = callout(node, media);
+      if (!c) return <blockquote key={key} {...mark}>{kids(node.children)}</blockquote>;
+      return (
+        <blockquote key={key} {...mark}>
+          <p className="export-callout-title">{c.title}</p>
+          {c.text}
+          {kids(node.children.slice(1))}
+        </blockquote>
+      );
+    }
     case "code":
       return <pre key={key} className="export-code" {...mark}><code>{node.value}</code></pre>;
     case "list": {
@@ -165,12 +197,17 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
       const tasks = node.children.some((i) => typeof i.checked === "boolean");
       return (
         <Tag key={key} className={tasks ? "export-tasks" : undefined} start={node.ordered && node.start != null && node.start !== 1 ? node.start : undefined} {...mark}>
-          {node.children.map((item, i) => (
-            <li key={i}>
-              {typeof item.checked === "boolean" ? (item.checked ? "☑ " : "☐ ") : null}
-              {kids(item.children)}
-            </li>
-          ))}
+          {node.children.map((item, i) => {
+            const box = typeof item.checked === "boolean" ? (item.checked ? "☑ " : "☐ ") : null;
+            const first = item.children[0];
+            // The box goes on its text's line, so inside the paragraph.
+            return (
+              <li key={i}>
+                {box && first?.type === "paragraph" ? <p>{box}{inlines(first.children, media)}</p> : <>{box}{kids(item.children.slice(0, 1))}</>}
+                {kids(item.children.slice(1))}
+              </li>
+            );
+          })}
         </Tag>
       );
     }
@@ -192,6 +229,26 @@ function block(node: Node, media: MediaFn, key: number, mark: Record<string, str
     default:
       return "value" in node && typeof node.value === "string" ? <p key={key} {...mark}>{node.value}</p> : null;
   }
+}
+
+/** Short enough to stay on one printed page with the headings before it (a longer one would leave a big gap). */
+const short = (n: Node) => n.position !== undefined && n.position.end.line - n.position.start.line < 20 && n.position.end.offset! - n.position.start.offset! <= 1500;
+
+/** The blocks, with headings and the short block after them in one `.export-keep` (WebKit ignores `break-after: avoid`). */
+function keepHeadings(nodes: readonly Node[], show: (n: Node, i: number) => ReactNode): ReactNode[] {
+  const out: ReactNode[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    let next = i;
+    while (nodes[next]?.type === "heading") next++;
+    const after = nodes[next];
+    if (next === i || !after || !short(after)) {
+      out.push(show(nodes[i]!, i));
+      continue;
+    }
+    out.push(<div key={`k${i}`} className="export-keep">{nodes.slice(i, next + 1).map((n, j) => show(n, i + j))}</div>);
+    i = next;
+  }
+  return out;
 }
 
 const parse = (markdown: string) => parseMarkdownTree(markdown.slice(splitFrontmatter(markdown).bodyOffset));
@@ -227,7 +284,7 @@ export function ExportView({ page, theme, width }: { page: ExportPage; theme: "l
   return (
     <div className="export-view" data-theme={theme} style={{ width }}>
       {!opensWithTitle && <h1 {...mark}>{page.title}</h1>}
-      {blocks.map((n, i) => block(n, page.media, i, mark))}
+      {keepHeadings(blocks, (n, i) => block(n, page.media, i, mark))}
     </div>
   );
 }
