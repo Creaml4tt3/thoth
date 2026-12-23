@@ -26,6 +26,11 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 ## Owner said later
 
+- What is typed in the instant a file moves is refused (S), `writeThenMove` in `apps/desktop/src/features/shell/page-lock.ts`:
+  also when that move then fails and the page stays where it was. Milliseconds on a disk, longer on a slow network
+  folder. Keep those keys and type them again. Found in the review of 0.19.1.
+- A picture whose copy ends after its editor is gone (S), `packages/app-ui/src/editor/image-insert.ts`: the file is in
+  the Space, but nothing says that it is not in the page. Found in the review of 0.19.1, there before it.
 - A rename whose tree refresh fails (S): the file and its tab have the new name, but the row keeps the old one until the
   next refresh. Found in the review of 0.19.1, there before it; rename and refresh should fail apart.
 - The last save of a page that was left can fail unseen (M), `release` in `packages/app-ui/src/editor/session-pool.ts`:

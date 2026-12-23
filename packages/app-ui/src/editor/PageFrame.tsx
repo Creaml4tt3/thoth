@@ -37,8 +37,8 @@ interface Left {
   caret: Caret;
   scrollTop: number;
   focused: boolean;
-  /** How long the page's Markdown was. */
-  length: number;
+  /** The same caret by lines, for a page whose text a rename changed. */
+  at: { anchor: Place; head: Place };
   /** Its file has another name since, and its title may have too. */
   renamed?: true;
 }
@@ -56,14 +56,29 @@ export function caretsFollow(space: string, from: string, to: string, keep = tru
   }
 }
 
-/**
- * The caret as far from the end of the text as it was: a rename writes the title anew.
- * shortcut: a caret above a changed link to the page itself is off by the change; compare the two texts if people notice.
- */
-function fromEnd({ caret, length }: Left, now: number): Caret {
-  const at = (offset: number) => Math.max(0, offset + now - length);
-  return { anchor: at(caret.anchor), head: at(caret.head), ...(caret.line ? { line: true } : {}) };
+/** A place in a text: its line, and that line's text on both sides of it. */
+interface Place {
+  line: number;
+  before: string;
+  after: string;
 }
+
+function placeOf(text: string, offset: number): Place {
+  const above = text.slice(0, offset).split("\n");
+  return { line: above.length - 1, before: above.at(-1)!, after: text.slice(offset).split("\n", 1)[0]! };
+}
+
+/** Where `place` is in `text`. A rename or a move writes the title and links anew, each inside its line: no line comes or goes. */
+function offsetOf({ line, before, after }: Place, text: string): number {
+  const lines = text.split("\n");
+  const n = Math.min(line, lines.length - 1);
+  const now = lines[n]!;
+  // At a line's end it stays at the end, also when the new title starts with the old one.
+  const column = after.trim() !== "" && now.startsWith(before) ? before.length : Math.max(0, now.length - after.length);
+  return lines.slice(0, n).reduce((sum, l) => sum + l.length + 1, column);
+}
+
+const moved = ({ caret, at }: Left, text: string): Caret => ({ anchor: offsetOf(at.anchor, text), head: offsetOf(at.head, text), ...(caret.line ? { line: true } : {}) });
 
 function ModeSwitch({ mode, disabled, onChange }: { mode: EditorMode; disabled: boolean; onChange(mode: EditorMode): void }) {
   const t = useStrings().editor;
@@ -377,7 +392,7 @@ function PageFrameReady(props: PageFrameProps) {
     if (!was?.renamed || paneActive) left.delete(key);
     if (!was || !handle.current) return;
     const idle = document.activeElement === null || document.activeElement === document.body;
-    handle.current.restore(was.renamed ? fromEnd(was, handle.current.markdown()?.length ?? was.length) : was.caret, was.focused && idle && paneActive);
+    handle.current.restore(was.renamed ? moved(was, handle.current.markdown() ?? "") : was.caret, was.focused && idle && paneActive);
     if (scroll.current) scroll.current.scrollTop = was.scrollTop;
   }, [state.phase, key]);
   const phase = useRef(state.phase);
@@ -394,7 +409,10 @@ function PageFrameReady(props: PageFrameProps) {
       leaving.add(key);
       queueMicrotask(() => leaving.delete(key));
       const surface = scroll.current.querySelector("[data-editor-mode]");
-      left.set(key, { caret: editor.caret(), scrollTop: scroll.current.scrollTop, focused: surface?.contains(document.activeElement) ?? false, length: editor.markdown()?.length ?? 0 });
+      const caret = editor.caret();
+      const text = editor.markdown() ?? "";
+      const at = { anchor: placeOf(text, caret.anchor), head: placeOf(text, caret.head) };
+      left.set(key, { caret, at, scrollTop: scroll.current.scrollTop, focused: surface?.contains(document.activeElement) ?? false });
     },
     [key],
   );

@@ -89,6 +89,18 @@ describe("writeThenMove", () => {
     expect(moves).toBe(4);
   });
 
+  it("nor does typing during every write", async () => {
+    let [writes, refused] = [0, 0];
+    await whileMoving("Alpha.md", (lock) =>
+      writeThenMove(async () => {
+        if (++writes > 9) throw new Error("for ever");
+        if (refusesChange("Alpha.md")) refused++;
+        return true;
+      }, lock, unsaved, async (before) => before()),
+    );
+    expect([writes, refused]).toEqual([4, 1]);
+  });
+
   it("nothing moves, and nothing is locked, when an edit could not be written", async () => {
     await whileMoving("Alpha.md", async (lock) => {
       await expect(writeThenMove(async () => false, lock, unsaved, () => Promise.reject(new Error("moved")))).rejects.toThrow("unsaved");

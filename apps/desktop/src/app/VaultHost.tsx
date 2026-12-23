@@ -87,7 +87,13 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
     const saved = await Promise.all(all.map(([flush]) => flush().catch(() => false)));
     return { saved: saved.every(Boolean), pages: all.flatMap(([, { name }], i) => (saved[i] || name === undefined ? [] : [name])) };
   }, []);
-  const flushAll = useCallback(async (left = false) => (await flushNamed(left)).saved, [flushNamed]);
+  const flushAll = useCallback(async (left = false) => {
+    // A page already left is only waited for: nobody can act on its failure here, and its file moves as it is.
+    const last = left ? [...flushers.current].filter(([, { onlyClosing }]) => onlyClosing).map(([flush]) => flush().catch(() => false)) : [];
+    const { saved } = await flushNamed(false);
+    await Promise.all(last);
+    return saved;
+  }, [flushNamed]);
   /** Screens that ask before they are left (an import that runs): each says whether the window may move on. */
   const leaveGuards = useRef(new Set<() => Promise<boolean>>());
   const registerLeave = useCallback((ask: () => Promise<boolean>) => {

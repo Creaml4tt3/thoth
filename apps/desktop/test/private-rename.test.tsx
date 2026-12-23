@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Rename in place (F2, the row menu) and New folder in the Private Space tree (ADR-0016 rules 3 and 4, Phase 3b follow-up).
-import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorView } from "@codemirror/view";
@@ -217,6 +217,29 @@ describe("rename a page with F2", () => {
     expect(await read("Later.md")).toContain("one two");
   });
 
+  it("a page just left whose last save fails does not stop another page's rename", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    const view = await plain(app, "Delta");
+    const first = holdWrite();
+    end(view, "one ");
+    await app.user.click(await rowEl("Beta"));
+    await new Promise((r) => setTimeout(r, 50));
+    end(view, "two");
+    let fail!: () => void;
+    const last = new Promise<never>((_, reject) => (fail = () => reject(new Error("disk full"))));
+    vi.spyOn(Vault.prototype, "writePage").mockImplementationOnce(() => last);
+    first();
+    await waitFor(() => expect(current()).toBe("Beta"));
+    const field = await rename(app, "Beta");
+    await app.user.clear(field);
+    await app.user.type(field, "Later{Enter}");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await exists("Later.md")).toBe(false);
+    fail();
+    await waitFor(async () => expect(await exists("Later.md")).toBe(true));
+  });
+
   it.each(["plain", "blocks"] as const)("a new page that takes the name of one that is gone does not take its caret (%s)", async (mode) => {
     setDefaultEditorMode(mode);
     const app = await start();
@@ -300,6 +323,28 @@ describe("rename a page with F2", () => {
     await waitFor(() => expect(document.querySelector("[data-editor-mode]")!.contains(document.activeElement)).toBe(true));
     expect(document.contains(surface)).toBe(false);
     expect(offset()).toBe(at);
+  });
+
+  it("a caret on a line the rename leaves alone stays there, whatever changed above or below it", async () => {
+    setDefaultEditorMode("plain");
+    await writeFile(join(root, "Alpha.md"), "Opening words.\n\n# Alpha\n\nMiddle words.\n\nBack to [this](Alpha.md) page.\n");
+    const app = await start();
+    const view = () => waitFor(() => EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!) ?? Promise.reject(new Error("no editor")));
+    for (const [i, words] of ["Opening", "Middle", "Back to ", "page"].entries()) {
+      const before = await view();
+      const at = before.state.doc.toString().indexOf(words) + words.length;
+      before.dispatch({ selection: { anchor: at } });
+      before.focus();
+      const name = i % 2 ? "Alpha" : "A much longer name";
+      const old = i % 2 ? "A much longer name" : "Alpha";
+      const field = await rename(app, old);
+      await app.user.clear(field);
+      await app.user.type(field, `${name}{Enter}`);
+      await waitFor(() => expect(current()).toBe(name));
+      const { state } = await waitFor(async () => ((await view()) === before ? Promise.reject(new Error("still the old editor")) : view()));
+      await waitFor(() => expect(state.doc.toString()).toContain(`# ${name}`));
+      expect(state.sliceDoc(0, state.selection.main.head).endsWith(words), `${words}: ${state.sliceDoc(0, state.selection.main.head)}`).toBe(true);
+    }
   });
 
   it("Enter and Escape that belong to an input method neither save nor close", async () => {
