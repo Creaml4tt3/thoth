@@ -278,12 +278,13 @@ describe("pasting Markdown text", () => {
   it.each([
     ["- onetwo\n  - child", "one", "- one\n- A\n- B\n- two\n  - child"],
     ["- one\n- two", "one", "- one\n- A\n- B\n- two"],
-    ["- one\n\n  more\n- two", "more", null],
+    ["- one\n\n  more\n- two", "more", "- one\n\n  more\n\n- A\n\n- B\n\n- two"],
+    ["- one\n\n  more\n- two", "mo", "- one\n\n  mo\n\n- A\n\n- B\n\n- re\n\n- two"],
   ])("list lines pasted in %j after %j go between items, and undo gives it back", (source, at, out) => {
     open(`${source}\n`, at);
     const before = md();
     paste("- A\n- B");
-    if (out) expect(md()).toBe(out);
+    expect(md()).toBe(out);
     for (const word of ["one", "two", "A", "B"]) expect(editor.state.doc.textContent).toContain(word);
     back();
     back();
@@ -310,6 +311,61 @@ describe("pasting Markdown text", () => {
     expect(md()).toMatch(/^# T/);
     back();
     expect(editor.state.doc.textContent).toBe("# T\t- a");
+  });
+
+  const CHECKLIST = '<ul><li><input type="checkbox" checked> A</li><li><input type="checkbox"> B</li></ul>';
+  it.each([
+    [0, "- [x] A\n- [ ] B\n- [ ] onetwo"],
+    [3, "- [ ] one\n- [x] A\n- [ ] B\n- [ ] two"],
+    [6, "- [ ] onetwo\n- [x] A\n- [ ] B"],
+  ])("a checklist from a web page keeps its ticks in another one, at %i", (offset, out) => {
+    open("- [ ] onetwo\n", "onetwo");
+    editor.commands.setTextSelection(editor.state.selection.from - 6 + offset);
+    paste("A\nB", CHECKLIST);
+    expect(md()).toBe(out);
+    back();
+    expect(md()).toBe("- [ ] onetwo");
+  });
+
+  it("one plain item from a web page goes in the line, as text does", () => {
+    open("- onetwo\n", "one");
+    paste("x", "<ul><li>x</li></ul>");
+    expect(md()).toBe("- onextwo");
+  });
+
+  it("a selection that is only partly code is not code: a cell keeps one line, rich text its styles", () => {
+    open("| a `b` c | d | e |\n| --- | --- | --- |\n| f | g | h |\n");
+    editor.commands.setTextSelection({ from: 3, to: 8 });
+    paste("Alpha\nBeta", "<p><b>Alpha</b></p><p>Beta</p>");
+    expect(md()).toBe("| **Alpha** Beta | d | e |\n| --- | --- | --- |\n| f | g | h |");
+    editor.destroy();
+    open("`code` tail\n", "co");
+    editor.commands.setTextSelection({ from: 3, to: 8 });
+    paste("Alpha\nBeta", "<p><b>Alpha</b></p><p><i>Beta</i></p>");
+    expect(md()).toBe("`co`**Alpha**\n\n*Beta*il");
+  });
+
+  it("a link's real address wins over a selection too", () => {
+    open("see this now\n", "this");
+    select("this");
+    paste("https://example.com", '<a href="https://example.com/real">https://example.com</a>');
+    expect(md()).toBe("see [this](https://example.com/real) now");
+  });
+
+  it.each(["`x\n    • keep` y **z**", "text\n    • keep **z**"])("a bullet that makes no list line stays: %j", (text) => {
+    open();
+    paste(text);
+    expect(editor.state.doc.textContent).toContain("• keep");
+  });
+
+  it("a text the reader can't take goes in as it is", () => {
+    open();
+    paste("```\n" + "` ".repeat(135_000) + "\n```");
+    expect(editor.state.doc.firstChild!.type.name).toBe("code");
+    editor.destroy();
+    open();
+    paste("> ".repeat(20_000) + "deep");
+    expect(editor.state.doc.textContent).toContain("deep");
   });
 
   it("a long text pastes without a freeze", () => {

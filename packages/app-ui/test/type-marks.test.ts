@@ -56,7 +56,7 @@ describe("typed Markdown", () => {
     expect(md()).not.toContain("\\*");
   });
 
-  it.each(["1234567890) invoice", "1234567890. invoice", "2*3*4 is 24", "a_b_c d", "a _b_ __init__ c", "ชื่อ_ไฟล์_ใหม่ a", "x==y==z a", "2**3**4 a", "** a ** b", "a == b == c", "5 * 3 * 2", "[t](javascript:x) a", "[t](notes.md) a", "http:// a", "a.b.c d", "*a", "f(**kw, **x) a"])("%j stays as typed", (typed) => {
+  it.each(["1234567890) invoice", "1234567890. invoice", "2*3*4 is 24", "a_b_c d", "a _b_ __init__ c", "ชื่อ_ไฟล์_ใหม่ a", "x==y==z a", "2**3**4 a", "** a ** b", "a == b == c", "5 * 3 * 2", "[t](javascript:x) a", "[t](notes.md) a", "http:// a", "a.b.c d", "*a", "f(**kw, **x) a", "foo`bar` a", "` a`"])("%j stays as typed", (typed) => {
     open();
     type(typed);
     expect(text()).toBe(typed);
@@ -69,6 +69,26 @@ describe("typed Markdown", () => {
     open();
     type("https://a.example\nnext");
     expect(md()).toBe("<https://a.example>\n\nnext");
+  });
+
+  it("nothing typed before a closing backtick is lost, and Enter makes no link after an open one", () => {
+    for (const typed of ["` **BLUE**`", "it`**BLUE**`"]) {
+      open();
+      type(typed);
+      expect(md()).toContain("**BLUE**");
+      editor.destroy();
+    }
+    open();
+    type("`sample https://a.example\nnext");
+    expect(JSON.stringify(editor.getJSON())).not.toContain('"marks"');
+  });
+
+  it("Enter after a long paragraph does not stall", () => {
+    open();
+    editor.view.dispatch(editor.state.tr.insertText(`https://a.example/${")".repeat(100_000)} end`));
+    const started = performance.now();
+    press("Enter");
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it("nothing changes in a code block or inline code", () => {

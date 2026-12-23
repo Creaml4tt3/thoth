@@ -10,6 +10,7 @@
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, Slice, type Mark, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { canSplit } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { parseMarkdownTree } from "@thoth/content";
 import { markdownToDoc, stripSourceAttrs } from "@thoth/editor";
@@ -21,18 +22,20 @@ const MAX = 1_000_000;
 const FENCE = /^\s*(```|~~~)/;
 const COUNTS = new Set(["heading", "list", "taskList", "blockquote", "callout", "table", "image", "inlineImage", "wikilink", "embed", "math"]);
 
-type MdNode = { type: string; position?: { start: { line: number }; end: { line: number } } | undefined; children?: MdNode[] };
+type MdNode = { type: string; position?: { start: { line: number } } | undefined; children?: MdNode[] };
 
-/** `•` lines as Markdown's. The reader says what is code or HTML, with those lines as list lines: there they stay. */
+/** `•` lines as Markdown's, where the reader then finds a list item: not in code, HTML or a line that goes on. */
 function dashed(text: string): string {
   const lines = text.split("\n");
   const out = lines.map((line) => line.replace(/^([ \t]*)[•◦▪‣][ \t]+/, "$1- "));
-  const keep = (node: MdNode): void => {
-    if (node.type === "code" || node.type === "html") for (let n = node.position!.start.line; n <= node.position!.end.line; n++) out[n - 1] = lines[n - 1]!;
-    node.children?.forEach(keep);
+  if (out.every((line, i) => line === lines[i])) return text;
+  const items = new Set<number>();
+  const read = (node: MdNode): void => {
+    if (node.type === "listItem") items.add(node.position!.start.line);
+    node.children?.forEach(read);
   };
-  if (out.some((line, i) => line !== lines[i])) keep(parseMarkdownTree(out.join("\n")));
-  return out.join("\n");
+  read(parseMarkdownTree(out.join("\n")));
+  return out.map((line, i) => (items.has(i + 1) ? line : lines[i]!)).join("\n");
 }
 
 const isMarkdown = (doc: PMNode, source: PMNode): boolean => {
@@ -58,9 +61,18 @@ function safeLinks(fragment: Fragment): Fragment {
   return Fragment.fromArray(out);
 }
 
-/** The blocks `text` stands for, or null when it is not Markdown. */
+/** The blocks `text` stands for, or null when it is not Markdown, or nested too deep to read. */
 export function markdownSlice(text: string, schema: Schema): Slice | null {
   if (text.length > MAX) return null;
+  try {
+    return readSlice(text, schema);
+  } catch (e) {
+    if (e instanceof RangeError) return null;
+    throw e;
+  }
+}
+
+function readSlice(text: string, schema: Schema): Slice | null {
   const read = markdownToDoc(dashed(text.replace(/\r\n?/g, "\n")));
   if (read.frontmatter !== "") return null;
   const doc = schema.nodeFromJSON(stripSourceAttrs(read.doc));
@@ -117,18 +129,20 @@ export function oneLine(slice: Slice, schema: Schema): Slice | null {
  * Puts pasted list items into the list of their own kind that the caret is in, as items beside the caret's: before it,
  * after it, or between its two halves. Returns where they start, or null when there is no such list.
  */
-function joinList(tr: Transaction, slice: Slice): number | null {
+export function joinList(tr: Transaction, slice: Slice): number | null {
   const { $from } = tr.selection;
   const only = slice.content.childCount === 1 ? slice.content.firstChild! : null;
   const list = $from.depth > 2 ? $from.node(-2) : null;
-  if (!only || !list || list.type !== only.type || list.attrs["ordered"] !== only.attrs["ordered"] || !$from.parent.isTextblock || $from.index(-1) > 0) return null;
+  if (!only || !list || list.type !== only.type || list.attrs["ordered"] !== only.attrs["ordered"] || !$from.parent.isTextblock) return null;
   let at = $from.before(-1);
   if ($from.parent.content.size === 0 && $from.node(-1).childCount === 1) tr.replaceWith(at, $from.after(-1), only.content);
   else {
     if ($from.parentOffset === $from.parent.content.size) at = $from.after(-1);
-    else if ($from.parentOffset > 0) {
-      tr.split($from.pos, 2);
-      at = $from.pos + 2;
+    else if ($from.parentOffset > 0 || $from.index(-1) > 0) {
+      const [cut, depth] = $from.parentOffset > 0 ? [$from.pos, 2] : [$from.before(), 1];
+      if (!canSplit(tr.doc, cut, depth)) return null;
+      tr.split(cut, depth);
+      at = cut + depth;
     }
     tr.insert(at, only.content);
   }

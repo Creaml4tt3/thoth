@@ -5,6 +5,7 @@
  *
  * - `2*3*4` and `x==y==z` stay: after a Latin letter or a digit nothing opens. After a Thai letter it does, since Thai
  *   has no spaces between words.
+ * - An open backtick may be code: nothing after it turns into anything until the one that closes it.
  * - `_` does nothing: `__init__` and `snake_case` are typed far more often than underscored italics.
  * - Addresses follow the paste rules (ADR-0020): `http`, `https` and `mailto` only. Code is left alone.
  */
@@ -17,12 +18,15 @@ import { findUrls, isPasteLinkHref } from "./paste-links.ts";
 /** `MARK`…`MARK` around text that does not start or end with a space. */
 const pair = (mark: string, not: string) => new RegExp(`(?<![A-Za-z0-9\\\\${not}])${mark}([^\\s${not}](?:[^${not}]*[^\\s${not}])?)${mark}$`);
 
+/** A backtick that opens code, and what follows it. */
+const OPEN = "(?<![A-Za-z0-9`\\\\])`((?![\\s`])[^`]";
+
 const MARKS: [name: string, size: number, find: RegExp][] = [
   ["bold", 2, pair("\\*\\*", "*")],
   ["italic", 1, pair("\\*", "*")],
   ["strike", 2, pair("~~", "~")],
   ["highlight", 2, pair("==", "=")],
-  ["inlineCode", 1, /(?<![`\\])`([^`]*[^`\s][^`]*)`$/],
+  ["inlineCode", 1, new RegExp(`${OPEN}+)\`$`)],
 ];
 
 /** May `type` go on the text there: no code in it, and for a link no other link. */
@@ -34,10 +38,12 @@ function free(doc: PMNode, from: number, to: number, type: MarkType): boolean {
   return ok;
 }
 
-/** Is a backtick open before `at`? What is typed after it may be code: it stays until the backtick that closes it. */
+const UNCLOSED = new RegExp(`${OPEN}*)$`);
+
+/** Is a backtick open before `at`? */
 const codeOpen = (doc: PMNode, at: number): boolean => {
   const $at = doc.resolve(at);
-  return /(?<![A-Za-z0-9`\\])`(?![\s`])[^`]*$/.test($at.parent.textBetween(0, $at.parentOffset, undefined, "\ufffc"));
+  return UNCLOSED.test($at.parent.textBetween(0, $at.parentOffset, undefined, "\ufffc"));
 };
 
 /** Marks the text between the `open` and `close` characters around it, and takes those away. */
@@ -60,7 +66,7 @@ function linkBeforeCaret(state: EditorState): Transaction | null {
   const found = addressAtEnd($from.parent.textBetween(0, $from.parentOffset, undefined, "\ufffc"));
   if (!found) return null;
   const [from, to] = [$from.start() + found.from, $from.start() + found.to];
-  return free(state.doc, from, to, link) ? state.tr.addMark(from, to, link.create({ href: found.href })).removeStoredMark(link) : null;
+  return free(state.doc, from, to, link) && !codeOpen(state.doc, from) ? state.tr.addMark(from, to, link.create({ href: found.href })).removeStoredMark(link) : null;
 }
 
 export function typeMarksExtension() {
