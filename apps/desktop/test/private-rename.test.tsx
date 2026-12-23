@@ -239,6 +239,30 @@ describe("rename a page with F2", () => {
     expect(await read("Beta.md")).toContain("one two");
   });
 
+  it("a page just left whose last save never ends is not renamed, and the next rename goes on", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    const view = await plain(app, "Delta");
+    const first = holdWrite();
+    end(view, "one ");
+    await app.user.click(await rowEl("Beta"));
+    await new Promise((r) => setTimeout(r, 50));
+    end(view, "two");
+    const last = holdWrite();
+    first();
+    await waitFor(() => expect(current()).toBe("Beta"));
+    const stuck = await rename(app, "Delta");
+    await app.user.clear(stuck);
+    await app.user.type(stuck, "Never{Enter}");
+    const field = await rename(app, "Beta");
+    await app.user.clear(field);
+    await app.user.type(field, "Later{Enter}");
+    await waitFor(async () => expect(await exists("Later.md")).toBe(true), { timeout: 9000 });
+    expect(await exists("Never.md")).toBe(false);
+    last();
+    await waitFor(async () => expect(await read("Delta.md")).toContain("one two"));
+  });
+
   it("a page just left whose last save never ends does not hold up another page's rename", async () => {
     setDefaultEditorMode("plain");
     const app = await start();

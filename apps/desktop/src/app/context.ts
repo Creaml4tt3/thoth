@@ -117,7 +117,7 @@ export interface Session {
   reveal: { path: string; nonce: number; focus?: boolean } | null;
   /** The open page registers how to write its pending edits, and `name`s itself for "could not be saved"; returns the unregister function. `left`: the key of a page already left, that only closing the window or moving its file waits for. */
   registerFlush(flush: () => Promise<boolean>, name?: string, left?: string): () => void;
-  /** Writes every pending edit (with `moving`, a page or folder, also waits for the last save of pages already left: of one there to its end, of another a second at most). False when something (a conflict, an error) still needs the user. */
+  /** Writes every pending edit (with `moving`, a page or folder, also waits for the last save of pages already left: 5 seconds for one there, a second for another). False when something (a conflict, an error, a save there that doesn't end) still needs the user. */
   flushAll(moving?: string): Promise<boolean>;
   /** Asks the current leave guards, then writes pending edits. False keeps the current screen open. */
   flushToLeave(): Promise<boolean>;

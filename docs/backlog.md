@@ -28,7 +28,7 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 - What is typed while a page's file moves is refused until the page is open under its new name (M), `writeThenMove` in
   `apps/desktop/src/features/shell/page-lock.ts`: about a second when 200 pages link to it, since their links are written
-  first, and also when the move then fails. Before 0.19.1 that text was lost after it was shown. Have the tab follow
+  first, also when the move then fails, and a little before the move when typing went on through three tries to write it. Before 0.19.1 that text was lost after it was shown. Have the tab follow
   before the links are written, or keep those keys and type them again. Found in the review of 0.19.1.
 - A picture whose copy ends after its editor is gone (S), `packages/app-ui/src/editor/image-insert.ts`: the file is in
   the Space, but nothing says that it is not in the page. Found in the review of 0.19.1, there before it.
@@ -37,8 +37,12 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - The last save of a page that was left can fail unseen (M), `release` in `packages/app-ui/src/editor/session-pool.ts`:
   when that write fails or meets a conflict, the session goes with its draft. Only a Quit that was waiting for that write says so.
   Leaving normally saves first and stays on the page when it can't, so this needs an editor that goes without that.
-  Keep the draft and offer it again. For a workspace page, Quit doesn't wait for that last save at all. Found in the
+  Keep the draft and offer it again. For a workspace page, Quit doesn't wait for that last save at all. The same
+  loss: a rename writes a link in that page anew before its save lands (a save that takes over a second). Found in the
   review of 0.19.1, there before it.
+- A page renamed to a name in another Unicode form (S), such as a decomposed `é`: its tab keeps that spelling and the tree
+  has the usual one, so the next rename doesn't lock its editor, and its tab doesn't follow (`isMoving` in `page-lock.ts`,
+  `remapPaths` in `packages/app-ui/src/tabs/model.ts`). Found in the review of 0.19.1, there before it.
 - An order record that can't be read counts as empty, so the next move or reorder writes over it (S), `readOrder` in
   `packages/local-store/src/order.ts`: colors and places are lost after a failed read. Tell a failed read from a missing
   record. Found in the review of 0.19.1, there before it.
