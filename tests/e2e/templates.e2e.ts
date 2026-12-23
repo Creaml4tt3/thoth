@@ -200,13 +200,12 @@ test("a click on a page still being renamed writes in it once it has its name, a
     await page.keyboard.type("Kept");
     await expect.poll(() => read(`${name}.md`)).toMatch(new RegExp(`\\n# ${name}\\n\\nKept\\n$`));
   }
-  // A name that is taken: the page is not locked, and the line still writes.
+  // A name that is taken: the page is not locked, so the click on the line writes at once.
   await page.keyboard.press("ControlOrMeta+n");
   await expect(field).toBeFocused();
   await field.fill("Line");
   await page.getByRole("button", { name: "Start writing…" }).click();
   await expect(page.locator(".tree-rename-problem")).toBeVisible();
-  await page.getByRole("button", { name: "Start writing…" }).click();
   await expect(editor).toBeFocused();
   await field.focus();
   await page.keyboard.press("Escape");
