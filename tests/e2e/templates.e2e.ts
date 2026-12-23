@@ -135,6 +135,47 @@ test("a page just made starts from a starter, Undo puts it back, and the blank p
   expect(await read("Design sync.md")).toBe(before);
 });
 
+test("a page just made is ready to write in: after its name, from the writing line and from blank space, in Blocks and Plain", async ({ page }) => {
+  await open(page);
+  const editor = page.getByRole("textbox", { name: "Page content" });
+  // Enter on the name: the caret is on the line under the title. The templates stay until something is typed.
+  await newPage(page, "First");
+  await expect(editor).toBeFocused();
+  await expect(page.getByRole("group", { name: "Start from a template" })).toBeVisible();
+  await page.keyboard.type("Straight in");
+  await expect(page.getByRole("group", { name: "Start from a template" })).toHaveCount(0);
+  await expect.poll(() => read("First.md")).toMatch(/\n# First\n\nStraight in\n$/);
+  // Escape keeps the name "Untitled" and goes to the page as well.
+  await page.keyboard.press("ControlOrMeta+n");
+  await expect(page.getByRole("textbox", { name: "Rename Untitled" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Start writing…" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(editor).toBeFocused();
+  await page.keyboard.type("After Escape");
+  await expect.poll(() => read("Untitled.md")).toMatch(/\n# Untitled\n\nAfter Escape\n$/);
+  // The writing line, while the name is still being typed: the name is kept and the text goes to the page.
+  await page.keyboard.press("ControlOrMeta+n");
+  await page.getByRole("textbox", { name: "Rename Untitled 2" }).fill("Clicked");
+  await page.getByRole("button", { name: "Start writing…" }).click();
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Clicked");
+  await expect(editor).toBeFocused();
+  await page.keyboard.type("From the line");
+  await expect.poll(() => read("Clicked.md").catch(() => "")).toMatch(/\n# Clicked\n\nFrom the line\n$/);
+  // Blank space far under the templates, after focus went elsewhere.
+  await newPage(page, "Space");
+  await page.getByRole("button", { name: "Search" }).first().focus();
+  await page.mouse.click(700, 700);
+  await expect(editor).toBeFocused();
+  // Plain mode: the same line, and nothing is written until something is typed.
+  const before = await read("Space.md");
+  await page.getByRole("button", { name: "Plain" }).click();
+  await page.mouse.click(700, 700);
+  await expect(editor).toBeFocused();
+  expect(await read("Space.md")).toBe(before);
+  await page.keyboard.type("Plainly");
+  await expect.poll(() => read("Space.md")).toMatch(/\n# Space\n+Plainly\n?$/);
+});
+
 test("New page from template with the keyboard only, and Edit opens the template's page", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+k");

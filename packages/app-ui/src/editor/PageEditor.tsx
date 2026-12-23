@@ -17,6 +17,8 @@ export interface PageEditorHandle extends EditorBridge {
   caret(): Caret;
   /** Puts the selection back where `caret` was in the loaded text, without scrolling; then takes focus, also without scrolling, when `focus`. */
   restore(caret: Caret, focus: boolean): void;
+  /** Focuses an empty last line to write on (one is made when there is none; that is not an edit). */
+  write?(): void;
   /** Focuses the line under the first heading that reads `heading` (an empty one when there is none); false when no heading does. */
   focusUnder?(heading: string): boolean;
   /** Puts the caret at `offset` in `markdown()`'s text, scrolls it into view and takes focus. */
@@ -78,6 +80,19 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
     const text = docToMarkdown(doc.toJSON() as JSONContent, { frontmatter: frontmatter.current });
     lastText.current = { doc, frontmatter: frontmatter.current, text };
     return text;
+  };
+
+  /** Focuses the empty paragraph at `at`. An empty paragraph has no Markdown form, so a page as read has none: without `empty` one is made, and it is not an edit. */
+  const writeAt = (at: number, empty: boolean) => {
+    if (!editor) return;
+    const tr = empty ? editor.state.tr : editor.state.tr.insert(at, editor.schema.nodes["paragraph"]!.create());
+    loading.current = true;
+    try {
+      editor.view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(at + 1))).setMeta("addToHistory", false));
+    } finally {
+      loading.current = false;
+    }
+    editor.commands.focus(undefined, { scrollIntoView: true });
   };
 
   useImperativeHandle(
@@ -153,6 +168,13 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         editor.view.focus();
         return true;
       },
+      write() {
+        if (!editor) return;
+        const { doc } = editor.state;
+        const last = doc.lastChild;
+        const empty = last?.type.name === "paragraph" && last.content.size === 0;
+        writeAt(empty ? doc.content.size - last.nodeSize : doc.content.size, empty);
+      },
       focusUnder(heading) {
         if (!editor) return false;
         let after = -1;
@@ -161,16 +183,7 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         });
         if (after < 0) return false;
         const next = editor.state.doc.nodeAt(after);
-        // An empty paragraph has no Markdown form, so the page as read has none: one is made, and it is not an edit.
-        const empty = next?.type.name === "paragraph" && next.content.size === 0;
-        const tr = empty ? editor.state.tr : editor.state.tr.insert(after, editor.schema.nodes["paragraph"]!.create());
-        loading.current = true;
-        try {
-          editor.view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(after + 1))).setMeta("addToHistory", false));
-        } finally {
-          loading.current = false;
-        }
-        editor.commands.focus(undefined, { scrollIntoView: true });
+        writeAt(after, next?.type.name === "paragraph" && next.content.size === 0);
         return true;
       },
       canFormat: () => (editor ? canFormat(editor) : false),

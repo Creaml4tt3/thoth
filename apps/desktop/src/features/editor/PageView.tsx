@@ -97,7 +97,7 @@ export function PageView({ path }: { path: string }) {
       readOnlyNote={t.readOnly}
       missing={{ title: t.goneTitle, detail: t.goneDetail(path) }}
       footer={<PrivateConnections path={path} title={title} aliases={aliases} />}
-      below={({ session, focus }) => <PageTemplates path={path} session={session} focus={focus} />}
+      below={({ session, focus, write }) => <PageTemplates path={path} session={session} focus={focus} write={write} />}
       onEdited={() => dropFresh(path)}
       {...(history ? { history } : {})}
       exportTarget={{ kind: "private", path }}

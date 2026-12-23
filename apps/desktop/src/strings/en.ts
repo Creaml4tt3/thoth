@@ -1603,6 +1603,7 @@ export const en = {
   },
   /** Page templates (ADR-0060): the row on a page just made and what applying one says. */
   templates: {
+    write: "Start writing…",
     row: "Start from a template",
     more: "More templates…",
     started: (name: string) => `Started from ${name}.`,

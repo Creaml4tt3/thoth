@@ -66,6 +66,9 @@
   .template-todo[data-done] .template-box { background: CanvasText; }
 }
 
+/* "Start writing…" stands where the page's first line will be, and looks like it (a paragraph's margin included, so the row under it stays put). */
+.template-write { margin-bottom: var(--thoth-space-3); }
+.template-write button { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--thoth-ink-tertiary); font: var(--thoth-text-body); text-align: start; cursor: text; border-radius: var(--thoth-radius-sm); }
 /* The row on a page just made, right under its title: quiet chips, the first ones raised paper, More plain. */
 .template-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: var(--thoth-space-2) 0 20px; color: var(--thoth-ink-secondary); font: var(--thoth-text-small); }
 .template-row-label { margin-inline-end: var(--thoth-space-1); color: var(--thoth-ink-tertiary); }

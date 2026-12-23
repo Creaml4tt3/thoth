@@ -66,6 +66,13 @@ most used kinds are daily notes, project pages, people, weekly reviews, reading 
 12. **Workspaces and the web app come after 0.15.0** (owner). The picker and the row live in `packages/app-ui` for that
     work.
 
+**Amendment 2026-12-23** (owner: "I cannot write the notes right away I need to choose template first"): a page just
+made is ready to write in. When its first rename ends with Enter or Escape, the caret goes to an empty line under the
+title, not back to the page's row in the tree. Until the caret has been there, "Start writing…" stands on that line,
+above the template row, and a click on it or on any blank space of the page puts the caret there. The empty line is not
+an edit: nothing is saved until something is typed, and the row stays until then (rule 4). A template already chosen
+(rule 6) is unchanged.
+
 ## Consequences
 
 - Positive: blank is unchanged; a template is one click on a new page or one palette command.

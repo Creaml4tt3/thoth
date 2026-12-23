@@ -216,9 +216,10 @@ export interface PageFrameProps {
   history?: { source(session: PageSession): HistorySource; title: string; canRestore: boolean; onOpenSettings?(): void };
   /**
    * Shown under the editor of a ready page, outside its text (the desktop's templates, ADR-0060): it gets the page's
-   * session, through which anything it writes goes, and a way to put the caret back in the editor.
+   * session, through which anything it writes goes, a way to put the caret back in the editor, and one to put it on an
+   * empty last line.
    */
-  below?(page: { session: PageSession; focus(): void }): ReactNode;
+  below?(page: { session: PageSession; focus(): void; write(): void }): ReactNode;
   /** The person changed the page's text in the editor (not a load). */
   onEdited?(): void;
 }
@@ -545,7 +546,7 @@ function PageFrameReady(props: PageFrameProps) {
           <div hidden={state.phase !== "ready"} data-editor-mode={mode} onFocus={() => member?.focused()}>
             {mode === "plain" && Plain ? <Plain key="plain" {...editorProps} /> : <PageEditor key="blocks" {...editorProps} />}
           </div>
-          {state.phase === "ready" && session && props.below?.({ session, focus: () => handle.current?.focus() })}
+          {state.phase === "ready" && session && props.below?.({ session, focus: () => handle.current?.focus(), write: () => handle.current?.write?.() })}
           {state.phase === "ready" && props.footer}
         </div>
       </div>

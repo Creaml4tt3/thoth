@@ -154,6 +154,12 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
           current.dispatch({ effects: EditorView.scrollIntoView(current.state.selection.main.head, { y: "center" }) });
           return true;
         },
+        write() {
+          const current = view.current;
+          if (!current) return;
+          current.dispatch({ selection: EditorSelection.cursor(current.state.doc.length), scrollIntoView: true });
+          current.focus();
+        },
         focusUnder(heading) {
           const current = view.current;
           if (!current) return false;

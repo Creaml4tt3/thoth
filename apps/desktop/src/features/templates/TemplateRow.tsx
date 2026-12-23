@@ -16,7 +16,7 @@ import { basename, stripExtension } from "@thoth/domain";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { applyTemplate, failureText, templateFile, undoTemplate, undoTemplateOnDisk, type Applied } from "./apply.ts";
-import { dropFresh, takeTemplate, useFresh } from "./fresh.ts";
+import { dropFresh, takeTemplate, useFresh, wrote } from "./fresh.ts";
 import { setStartersHidden, useStartersHidden } from "./hidden.ts";
 import { templateItems, type TemplateItem } from "./list.ts";
 import { registerApplyTemplate } from "./page-action.ts";
@@ -81,7 +81,7 @@ export function DesktopTemplatePicker({ onPick, onClose, title }: { onPick(id: s
 type Said = { text: string; alert: boolean };
 
 /** Under the editor of a Private Space page: the row, the picker, and what using a template said. */
-export function PageTemplates({ path, session, focus }: { path: string; session: PageSession; focus(): void }) {
+export function PageTemplates({ path, session, focus, write }: { path: string; session: PageSession; focus(): void; /** Puts the caret on an empty line under the title. */ write(): void }) {
   const { vault } = useSession();
   const lang = useStrings().lang;
   const t = useDesktopStrings().templates;
@@ -149,9 +149,45 @@ export function PageTemplates({ path, session, focus }: { path: string; session:
   useEffect(() => (paneActive && empty ? registerApplyTemplate(() => setPicking({ seen: session.known() })) : undefined), [paneActive, empty, session]);
 
   // A template picked with "New page from template…" is on its way: no row meanwhile.
-  const row = fresh && fresh.template === undefined && empty && items && items.length > 0;
+  const blank = fresh !== undefined && fresh.template === undefined && empty;
+  const row = blank && items && items.length > 0;
+
+  // The page's own empty line is there once the caret has been in it: then the "Start writing…" line steps aside.
+  const [started, setStarted] = useState(false);
+  const caret = useRef(write);
+  caret.current = write;
+  const begin = useCallback(() => {
+    caret.current();
+    setStarted(true);
+  }, []);
+  // The name is set: the caret goes into the page, so the next key writes.
+  const writing = blank && fresh.write === true;
+  useEffect(() => {
+    if (!writing) return;
+    wrote(path);
+    if (paneActive) begin();
+  }, [writing, path, paneActive, begin]);
+  // Blank space anywhere on the page writes too: with the row under the title, the editor is only a line high.
+  const line = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const page = blank ? line.current?.closest<HTMLElement>(".page-scroll") : null;
+    if (!page) return;
+    const onClick = (event: MouseEvent) => {
+      if (!(event.target as Element).closest("button, a, input, summary, [contenteditable]")) begin();
+    };
+    page.addEventListener("click", onClick);
+    return () => page.removeEventListener("click", onClick);
+  }, [blank, begin]);
+
   return (
     <>
+      {blank && (
+        <div ref={line} className="template-write" hidden={started}>
+          <button type="button" onClick={begin}>
+            {t.write}
+          </button>
+        </div>
+      )}
       {row && (
         <div role="group" aria-labelledby={labelId} className="template-row" data-template-row>
           <span id={labelId} className="template-row-label">

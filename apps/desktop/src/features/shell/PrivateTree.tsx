@@ -244,8 +244,9 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     const active = document.activeElement;
     const field = active instanceof HTMLInputElement && active.classList.contains("tree-rename") ? active : null;
     setRenaming(null);
-    renameEnded(renamedTo.current ?? node.path);
-    restoreFocus(renamedTo.current ?? node.path, field);
+    // A page just made is there to be written in: focus goes to the page, not back to its row.
+    const writing = renameEnded(renamedTo.current ?? node.path, field !== null || active === null || active === document.body);
+    if (!writing) restoreFocus(renamedTo.current ?? node.path, field);
     renamedTo.current = null;
   };
 

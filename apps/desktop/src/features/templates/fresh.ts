@@ -10,6 +10,8 @@ import { retitle } from "../shell/rename.ts";
 export interface Fresh {
   /** Still in the tree's rename field. */
   renaming: boolean;
+  /** The rename ended with focus still in its field (or nowhere): the caret goes into the page, once. */
+  write?: true;
   /** The picker's id of a template to apply once the rename ends. */
   template?: string;
   /**
@@ -42,9 +44,20 @@ export function moveFresh(from: string, to: string): void {
   update(to, mark.blank === undefined ? mark : { ...mark, blank: retitle(to, mark.blank, stem(from), stem(to)) });
 }
 
-export function renameEnded(path: string): void {
+/** The page's rename in the tree ended. True when the caret goes into the page: it is a page just made, and `write`. */
+export function renameEnded(path: string, write: boolean): boolean {
   const mark = fresh.get(path);
-  if (mark?.renaming) update(path, { ...mark, renaming: false });
+  if (!mark?.renaming) return false;
+  update(path, { ...mark, renaming: false, ...(write ? { write: true as const } : {}) });
+  return write;
+}
+
+/** The caret has gone into the page. */
+export function wrote(path: string): void {
+  const mark = fresh.get(path);
+  if (!mark?.write) return;
+  const { write: _, ...rest } = mark;
+  update(path, rest);
 }
 
 export const dropFresh = (path: string): void => void (fresh.has(path) && update(path, undefined));
