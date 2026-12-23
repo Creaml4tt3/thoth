@@ -183,11 +183,16 @@ export function createSessionPool(options: PoolOptions): SessionPool {
         entry.lead = null;
         const leaving = ++entry.left;
         const flushed = entry.session.flush().catch(() => false);
-        void flushed.finally(() => {
-          if (entry.members.length > 0 || entry.left !== leaving) return;
-          // Not before: a Quit meanwhile waits for this text too.
+        const unregister = () => {
           entry.unregister?.();
           entry.unregister = null;
+        };
+        // A file stays in the window's flush until its text is written: a Quit meanwhile waits for it. A workspace page
+        // doesn't: its server may never answer, and every tab switch waits for that flush.
+        if (opts.store.kind !== "file") unregister();
+        void flushed.finally(() => {
+          if (entry.members.length > 0 || entry.left !== leaving) return;
+          unregister();
           entry.session.dispose();
           if (entries.get(key) === entry) entries.delete(key);
         });

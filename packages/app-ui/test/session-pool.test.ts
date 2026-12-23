@@ -317,6 +317,23 @@ describe("the last editor", () => {
     expect(pool.size()).toBe(0);
   });
 
+  it("a workspace page that was left never holds the window up while its server doesn't answer", async () => {
+    const page = memoryStore("# A\n");
+    const store = { ...page.store, kind: "workspace" as const };
+    const a = fakeEditor();
+    const ma = pool.acquire("workspace\ns\nA", { store, editor: { current: a }, onWritten: () => undefined });
+    await settle();
+    a.text = "# A\n\nlast words\n";
+    ma.edited();
+    const go = held(store, "write");
+    ma.release();
+    const flushed = await Promise.race([flushAll(), new Promise((r) => setTimeout(() => r("held up"), 50))]);
+    expect(flushed).toBe(true);
+    go();
+    await vi.waitFor(() => expect(pool.size()).toBe(0));
+    expect(page.disk()).toBe("# A\n\nlast words\n");
+  });
+
   it("leaving flushes what it showed and lets the session go", async () => {
     const page = memoryStore("# A\n");
     const a = fakeEditor();
