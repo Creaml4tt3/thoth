@@ -22,9 +22,6 @@ export function serverLabel(capabilities: Capabilities, server: string): string 
   return name === "" ? new URL(server).hostname : name;
 }
 
-/** As the desktop host's limit: leaving a page waits for its save, which a server that never answers may not hold for ever. */
-const CALL_TIMEOUT_MS = 120_000;
-const ATTACHMENT = /\/attachments(\/|$)/;
 const SAFE_PATH = /^\/api\/v1\/[A-Za-z0-9._~%/-]*$/;
 const RESPONSE_HEADERS = ["content-type", "etag", "location", "retry-after"];
 
@@ -68,15 +65,7 @@ export class WebServers implements Servers {
     const url = new URL(args.path, this.deps.server);
     if (url.origin !== this.deps.server) throw new Error("Refused path");
     if (args.query) url.search = new URLSearchParams(args.query).toString();
-    // A file has no limit: over a slow connection it may move for longer than that.
-    if (args.responseBytes || ATTACHMENT.test(args.path)) return this.answer(args, url, body);
-    // Over all of it, a sign-in that renews first too.
-    const limit = AbortSignal.timeout(CALL_TIMEOUT_MS);
-    const over = new Promise<never>((_resolve, reject) => limit.addEventListener("abort", () => reject(limit.reason), { once: true }));
-    return Promise.race([this.answer(args, url, body, limit), over]);
-  }
 
-  private async answer(args: ApiCallArgs, url: URL, body?: Uint8Array, signal?: AbortSignal): Promise<ApiCallResult> {
     const send = async (token: string | null): Promise<Response> => {
       const headers: Record<string, string> = { ...(args.headers ?? {}) };
       if (token) headers["authorization"] = `Bearer ${token}`;
@@ -86,7 +75,6 @@ export class WebServers implements Servers {
         redirect: "error",
         credentials: "omit",
         cache: "no-store",
-        ...(signal ? { signal } : {}),
         ...(body === undefined ? {} : { body: body as BodyInit }),
       });
     };

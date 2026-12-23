@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Capabilities } from "@thoth/workspace-protocol";
 import type { AuthSession } from "../src/auth.ts";
 import { WebServers, serverLabel } from "../src/servers.ts";
@@ -29,43 +29,6 @@ describe("server label", () => {
     const servers = new WebServers({ server: SERVER, capabilities: caps(), auth, fetch, account: () => undefined });
     expect(servers.info().label).toBe("api.example.org");
   });
-});
-
-describe("a request", () => {
-  const never = new Promise<never>(() => undefined);
-  const call = (path: string, token: Promise<string>, fetchImpl: typeof fetch) => {
-    const auth = { status: "signed-in", token: () => token, renew: async () => null } as unknown as AuthSession;
-    return new WebServers({ server: SERVER, capabilities: caps(), auth, fetch: fetchImpl, account: () => undefined }).call({ server: "trial", method: "GET", path });
-  };
-  const limited = async (run: (giveUp: AbortController, limit: ReturnType<typeof vi.spyOn>) => Promise<void>) => {
-    const giveUp = new AbortController();
-    const limit = vi.spyOn(AbortSignal, "timeout").mockReturnValue(giveUp.signal);
-    try {
-      await run(giveUp, limit);
-    } finally {
-      limit.mockRestore();
-    }
-  };
-
-  it.each([
-    ["the server never answers", Promise.resolve("tok_a")],
-    ["the sign-in never renews", never],
-  ])("ends with an error after two minutes when %s, so nothing waits for it for ever", (_name, token) =>
-    limited(async (giveUp, limit) => {
-      const ended = expect(call("/api/v1/me", token, (() => never) as typeof fetch)).rejects.toThrow();
-      expect(limit).toHaveBeenCalledWith(120_000);
-      giveUp.abort();
-      await ended;
-    }),
-  );
-
-  it("a file may take as long as it needs", () =>
-    limited(async (_giveUp, limit) => {
-      const seen: RequestInit[] = [];
-      await call("/api/v1/workspaces/w/attachments/a", Promise.resolve("tok_a"), (async (_url: URL, init: RequestInit) => (seen.push(init), new Response("x"))) as typeof fetch);
-      expect(limit).not.toHaveBeenCalled();
-      expect(seen[0]!.signal).toBeUndefined();
-    }));
 });
 
 describe("change hints over fetch (ADR-0041)", () => {

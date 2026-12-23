@@ -35,6 +35,9 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
   review of 0.19.1, there before it.
 - `flush()` answers "saved" while a history restore or a template is still being written (S), `page-session.ts`: its
   quick answer doesn't look at `writing`. Found in the review of 0.19.1, there before it.
+- A server that never answers a save holds the web app on that page (M): a tab switch waits for the save. A plain time
+  limit per request was tried for 0.19.1 and taken out: it also cut slow transfers and large pages, and a last save that
+  timed out lost its text. Needs a limit on silence, not on the whole request, and the draft kept first (above).
 - Install on quit from the Dock (S), ADR-0063 follow-up: a Dock Quit saves (0.19.0) but doesn't install; a logout
   that follows a pending Dock Quit isn't re-asked by AppKit, so the quit reason can't be trusted (needs the quit Apple
   event read before AppKit).
