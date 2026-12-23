@@ -36,6 +36,10 @@ symbols in Blocks mode, to be formatted again by hand. `#tags` counted in the in
      between words.
    - After an open backtick nothing else turns into a style or a link: it may be code. A backtick opens nothing before a
      space or after a Latin letter or a digit.
+   - `ไทย**(หนา)**ต่อ` is not bold in Markdown: a `**` between a letter and a symbol neither opens nor closes. It is made
+     bold as it is typed, and the letter beside it is written as a character reference (`&#xE15;`), which every Markdown
+     app shows as the letter. Only then: `ไทย**หนา**ต่อ` is written as it is. The same goes for a style set with the
+     toolbar or a shortcut.
    - `_` typed does nothing: `__init__` and `snake_case` are more common than underscored italics.
 6. **A `#tag` is a decoration.** The pill is drawn by the index's own rule (`INLINE_TAG`); neither the document nor the
    file changes. It is not drawn in code, links or addresses.

@@ -180,20 +180,20 @@ function realAddress(slice: Slice, href: string, link: MarkType): string | null 
 
 const pasteMeta = (tr: Transaction) => tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView();
 
-/** One link pasted: over a selection inside one text block it links that text, otherwise it is inserted as its own text. */
-function pasteOneLink(view: EditorView, href: string, link: MarkType): void {
+/** One link pasted: over a selection inside one text block it links that text, otherwise it is inserted as its own text. The first undo leaves `text`. */
+function pasteOneLink(view: EditorView, href: string, link: MarkType, text = href): void {
   const { state } = view;
   const { from, to, empty, $from, $to } = state.selection;
   const overText = !empty && $from.sameParent($to) && $from.parent.inlineContent;
   const original = overText ? state.doc.slice(from, to) : null;
-  view.dispatch(pasteMeta(closeHistory(state.tr).insertText(href, from, to)));
+  view.dispatch(pasteMeta(closeHistory(state.tr).insertText(text, from, to)));
   const tr = closeHistory(view.state.tr);
   if (original) {
-    tr.replace(from, from + href.length, original);
+    tr.replace(from, from + text.length, original);
     tr.addMark(from, from + original.size, link.create({ href }));
     tr.setSelection(TextSelection.create(tr.doc, from + original.size));
   } else {
-    tr.addMark(from, from + href.length, link.create({ href }));
+    tr.addMark(from, from + text.length, link.create({ href }));
   }
   view.dispatch(tr.scrollIntoView());
   view.dispatch(closeHistory(view.state.tr));
@@ -274,7 +274,7 @@ export function pasteLinksExtension(ctx: EditorContext) {
               // The text of a link that goes somewhere else: the HTML has the real address, and at the caret its styles.
               const real = href && realAddress(slice, href, link);
               if (href && (!real || (!empty && $from.sameParent($to)))) {
-                pasteOneLink(view, real ?? href, link);
+                pasteOneLink(view, real ?? href, link, real ? text.trim() : href);
                 ctx.links?.pasted([real ?? href]);
                 return true;
               }

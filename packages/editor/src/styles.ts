@@ -31,7 +31,7 @@ export interface StyleMask {
 }
 
 type Kind = 1 | 2 | undefined; // whitespace (or a line edge), punctuation, other
-const classify = (c: string | undefined): Kind => (c === undefined || /\s/.test(c) ? 1 : /[\p{P}\p{S}]/u.test(c) ? 2 : undefined);
+export const classify = (c: string | undefined): Kind => (c === undefined || /\s/.test(c) ? 1 : /[\p{P}\p{S}]/u.test(c) ? 2 : undefined);
 
 /** Text node ranges a delimiter may sit in: not autolinks, references, code or HTML (which have no text children). */
 function textRanges(tree: Root, body: string): Span[] {

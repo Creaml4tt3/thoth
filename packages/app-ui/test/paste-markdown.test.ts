@@ -350,6 +350,8 @@ describe("pasting Markdown text", () => {
     select("this");
     paste("https://example.com", '<a href="https://example.com/real">https://example.com</a>');
     expect(md()).toBe("see [this](https://example.com/real) now");
+    back();
+    expect(editor.state.doc.textContent).toBe("see https://example.com now");
   });
 
   it.each(["`x\n    • keep` y **z**", "text\n    • keep **z**"])("a bullet that makes no list line stays: %j", (text) => {
@@ -366,6 +368,26 @@ describe("pasting Markdown text", () => {
     open();
     paste("> ".repeat(20_000) + "deep");
     expect(editor.state.doc.textContent).toContain("deep");
+  });
+
+  it("very long blanks paste without a freeze", () => {
+    for (const [text, html, cell] of [["**A**" + " ".repeat(100_000) + "B", "", false], ["A B", `<b>A${"&nbsp;".repeat(100_000)}B</b>`, true]] as const) {
+      open(cell ? "| ab |\n| --- |\n| c |\n" : "", ...(cell ? ["a"] : []));
+      const started = performance.now();
+      paste(text, html);
+      expect(performance.now() - started).toBeLessThan(1500);
+      expect(editor.state.doc.textContent).toContain("A");
+      editor.destroy();
+    }
+  });
+
+  it("a paste over parts of two header cells keeps the cells below", () => {
+    open("| left | right | keep |\n| --- | --- | --- |\n| next | final | bottom |\n", "le");
+    const from = editor.state.selection.from;
+    editor.state.doc.descendants((n, p) => void (n.text === "right" && editor.commands.setTextSelection({ from, to: p + 2 })));
+    paste("**Alpha**");
+    for (const word of ["Alpha", "keep", "next", "final", "bottom"]) expect(md()).toContain(word);
+    expect(markdownToDoc(md()).doc.content![0]!.type).toBe("table");
   });
 
   it("a long text pastes without a freeze", () => {

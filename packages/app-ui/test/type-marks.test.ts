@@ -28,6 +28,17 @@ const md = () => docToMarkdown(editor.getJSON()).trimEnd();
 const text = () => editor.state.doc.textContent;
 
 describe("typed Markdown", () => {
+  it.each(["ไทย**(หนา)**ต่อ", "ไทย*หนา!*ต่อ", "ไทย==หนา!==ต่อ", "ไทย~~หนา!~~ต่อ"])("%j is still styled when the page is opened again", (typed) => {
+    open();
+    type(typed);
+    const shown = editor.getJSON().content![0]!.content;
+    expect(shown).toHaveLength(3);
+    const again = md();
+    editor.destroy();
+    open(again);
+    expect(editor.getJSON().content![0]!.content).toEqual(shown);
+  });
+
   it.each([
     ["1) a", "1. a"],
     ["3) a", "3. a"],

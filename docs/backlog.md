@@ -24,6 +24,13 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
   run time instead of building it with `VITE_DEFAULT_SERVER` (today's workaround: `docs/deploy/self-host.md`, "A web
   client for your server"). Changes ADR-0015 decision 1, so it needs the owner's decision first.
 
+- **A style whose edge is a symbol, right beside a page link, reopens as `**` (S).** `[[Page]]**(b)**`: the reader takes
+  the page link for a letter, and a page link can't be written as a character reference (ADR-0069). No text is lost.
+- **A `|` that still ends a table's cell (S).** Inline code with `\|` in it, and an HTML tag with a bare `|` moved into a
+  cell: the table reopens as text, nothing is lost. Markdown can't write the first one; the second needs an ADR line.
+- **Lists of two kinds pasted into each other nest (S).** `- A` lines pasted in the middle of a to-do line become a list
+  inside it, not to-dos beside it. And text pasted as Markdown over a selection that is only partly code goes in as code.
+
 ## Owner said later
 
 - Install on quit from the Dock (S), ADR-0063 follow-up: a Dock Quit saves (0.19.0) but doesn't install; a logout

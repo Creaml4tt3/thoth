@@ -81,8 +81,11 @@ function readSlice(text: string, schema: Schema): Slice | null {
   const only = content.childCount === 1 ? content.firstChild! : null;
   if (only?.type.name !== "paragraph") return new Slice(content, 0, 0);
   // One paragraph goes into the line the caret is on, with the spaces around it, which Markdown leaves out.
-  const space = (find: RegExp) => Fragment.from(find.exec(text)![0] === "" ? null : schema.text(find.exec(text)![0]));
-  return new Slice(Fragment.from(only.copy(space(/^[ \t]*/).append(only.content).append(space(/[ \t]*$/)))), 1, 1);
+  let [start, end] = [0, text.length];
+  while (" \t".includes(text[start] ?? "x")) start++;
+  while (end > start && " \t".includes(text[end - 1]!)) end--;
+  const space = (s: string) => Fragment.from(s === "" ? null : schema.text(s));
+  return new Slice(Fragment.from(only.copy(space(text.slice(0, start)).append(only.content).append(space(text.slice(end))))), 1, 1);
 }
 
 /** HTML that says no more than the text beside it: lines and colours, as code editors copy. */
@@ -110,7 +113,7 @@ export function oneLine(slice: Slice, schema: Schema): Slice | null {
   };
   const read = (fragment: Fragment) =>
     fragment.forEach((node) => {
-      if (node.isText) add(schema.text(node.text!.replace(/\s*\n\s*/g, " "), node.marks));
+      if (node.isText) add(schema.text(node.text!.replace(/\s+/g, (run) => (run.includes("\n") ? " " : run)), node.marks));
       else if (node.type.name === "hardBreak") gap = true;
       else if (node.isInline) add(node);
       else {

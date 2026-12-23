@@ -9,6 +9,7 @@ import {
   readAttrs,
 } from "./attrs.ts";
 import { entityFirst, entityLastIfBlank, escapeEntities, escapeText } from "./escape.ts";
+import { classify } from "./styles.ts";
 
 /**
  * Canonical inline serializer. Marks are rendered as a nesting tree so that
@@ -47,11 +48,15 @@ function markKey(m: Mark): string {
   return `link:${JSON.stringify([a.href, a.title])}`;
 }
 
-/** Known marks, deduplicated and in nesting order (outermost first). A colour outside the palette, or a second one, is dropped. */
+/**
+ * Known marks, deduplicated and in nesting order (outermost first). A colour outside the palette, or a second one, is
+ * dropped, and so is code around a picture or a line break, which can't be in it.
+ */
 function marksOf(node: JSONContent): Mark[] {
   const seen = new Map<string, Mark>();
   for (const m of (node.marks ?? []) as Mark[]) {
     if (m.type === "textColor" && (colorOf(m) === null || [...seen.values()].some((s) => s.type === "textColor"))) continue;
+    if (m.type === "inlineCode" && (node.type === "inlineImage" || node.type === "hardBreak")) continue;
     if (MARK_ORDER.includes(m.type) && !seen.has(markKey(m))) seen.set(markKey(m), m);
   }
   return [...seen.values()].sort((a, b) => MARK_ORDER.indexOf(a.type) - MARK_ORDER.indexOf(b.type));
@@ -135,18 +140,21 @@ const balanced = (s: string) => {
 /** Link destination: bare when safe, otherwise `<...>`. */
 export function destination(href: string): string {
   if (href !== "" && !/[\s<>\\\u0000-\u001f]/.test(href) && balanced(href) && !/&#?[A-Za-z0-9]+;/.test(href)) return href;
-  return `<${escapeEntities(href).replace(/[<>\\]/g, "\\$&").replace(/\r?\n|\r/g, "%0A")}>`;
+  return `<${escapeEntities(href.replace(/[<>\\]/g, "\\$&")).replace(/\r?\n|\r/g, "%0A")}>`;
 }
 
 export function titleSuffix(title: string | null): string {
   if (title === null) return "";
-  return ` "${escapeEntities(title).replace(/[\\"]/g, "\\$&").replace(/\r?\n|\r/g, " ")}"`;
+  return ` "${escapeEntities(title.replace(/[\\"]/g, "\\$&")).replace(/\r?\n|\r/g, " ")}"`;
 }
 
-export function imageText(n: JSONContent): string {
+/** In a table cell a `|` anywhere would end the cell. */
+const inCell = (s: string, cell: boolean) => (cell ? s.replace(/\|/g, "\\|") : s);
+
+export function imageText(n: JSONContent, cell = false): string {
   const a = readAttrs(ImageAttrsSchema, n);
   const alt = escapeText(a.alt, { blockEscapes: false, firstLineStart: false, flatten: true, urls: "off" });
-  return `![${alt}](${destination(a.src)}${titleSuffix(a.title)})`;
+  return `![${alt}](${inCell(destination(a.src) + titleSuffix(a.title), cell)})`;
 }
 
 /** The length of the longest run of `ch` in `text`: the fence around it must be longer. */
@@ -157,21 +165,20 @@ export function longestRun(text: string, ch: string): number {
 }
 
 function codeSpan(text: string, cell: boolean): string {
-  let t = text.replace(/\r?\n|\r/g, " ");
-  if (cell) t = t.replace(/\|/g, "\\|");
+  const t = inCell(text.replace(/\r?\n|\r/g, " "), cell);
   const fence = "`".repeat(longestRun(t, "`") + 1);
-  const pad = /^`|`$/.test(t) || (t.length > 1 && t.startsWith(" ") && t.endsWith(" ") && t.trim() !== "");
+  const pad = /^`|`$/.test(t) || (t.length > 1 && t.startsWith(" ") && t.endsWith(" ") && /[^ ]/.test(t));
   return pad ? `${fence} ${t} ${fence}` : `${fence}${t}${fence}`;
 }
 
 const AUTOLINK = /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>\u0000-\u001f]*$/;
 
+/** What a node is inside code. */
 function plainText(n: JSONContent): string {
-  if (n.type === "text") return n.text ?? "";
   if (n.type === "wikilink") return wikilinkText(n, false, false);
   if (n.type === "mention") return `@${readAttrs(MentionAttrsSchema, n).label}`;
   if (n.type === "inlineRaw") return readAttrs(SourceOnlyAttrsSchema, n).source;
-  return "";
+  return n.text ?? "";
 }
 
 /** Which edges of a text leaf touch a highlight's `==` (its `=` there must be escaped, or the run grows). */
@@ -191,12 +198,26 @@ function renderLeaf(node: JSONContent, o: InlineOptions, atStart: boolean, eq: E
       return mentionText(m.id, m.label);
     }
     case "inlineImage":
-      return imageText(node);
+      return imageText(node, o.cell);
     case "inlineRaw":
       return readAttrs(SourceOnlyAttrsSchema, node).source;
     default:
       throw new Error(`Cannot serialize inline node "${String(node.type)}"`);
   }
+}
+
+/** Where `s` starts and ends without the blanks and line breaks at its edges: `**x\` at a line's end would escape the closing `*`. */
+function styledPart(s: string): [from: number, to: number] {
+  const from = /^(?:\\\n|[ \t\n])*/.exec(s)![0].length;
+  let to = s.length;
+  while (to > from && " \t\n".includes(s[to - 1]!)) {
+    if (s[--to] !== "\n") continue;
+    let slashes = 0;
+    while (s[to - 1 - slashes] === "\\") slashes++;
+    // An even number are backslashes of the text.
+    to -= slashes % 2;
+  }
+  return [from, to];
 }
 
 function renderMark(t: Extract<Tree, { kind: "mark" }>, o: InlineOptions): string {
@@ -216,24 +237,50 @@ function renderMark(t: Extract<Tree, { kind: "mark" }>, o: InlineOptions): strin
     const a = readAttrs(LinkMarkAttrsSchema, t.mark);
     const bare = t.children.every((c) => c.kind === "leaf" && c.node.type === "text" && marksOf(c.node).length === 1);
     const raw = t.children.map((c) => (c.kind === "leaf" ? (c.node.text ?? "") : "")).join("");
-    if (bare && a.title === null && raw === a.href && AUTOLINK.test(a.href)) return `<${a.href}>`;
-    return `[${inner}](${destination(a.href)}${titleSuffix(a.title)})`;
+    if (bare && a.title === null && raw === a.href && AUTOLINK.test(a.href) && !(o.cell && raw.includes("|"))) return `<${a.href}>`;
+    return `[${inner}](${inCell(destination(a.href) + titleSuffix(a.title), o.cell)})`;
   }
   const d = DELIMITERS[t.mark.type] ?? "";
-  const m = /^([ \t\n]*)([\s\S]*?)([ \t\n]*)$/.exec(inner)!;
-  return m[2] === "" ? inner : `${m[1]}${d}${m[2]}${d}${m[3]}`;
+  const [from, to] = styledPart(inner);
+  return from === to ? inner : `${inner.slice(0, from)}${d}${inner.slice(from, to)}${d}${inner.slice(to)}`;
 }
 
 const isHighlight = (t: Tree | undefined) => t?.kind === "mark" && t.mark.type === "highlight";
 
-/** `edges`: the children sit directly inside `==` (a highlight), so the first and last leaves touch it. */
+/** A letter as a character reference, which counts as a symbol to the delimiter beside it. */
+const reference = (c: string) => `&#x${c.codePointAt(0)!.toString(16).toUpperCase()};`;
+
+/** Does the delimiter `d` at that edge of `piece` have a symbol inside it? Not another style's `*`, the `~` that CommonMark lets it open before, or a page link, which the reader takes for a letter. */
+function symbolInside(piece: string, d: string, edge: "start" | "end"): boolean {
+  const at = (i: number) => piece.at(edge === "start" ? i : -i - 1);
+  if (d === "" || !(edge === "start" ? piece.startsWith(d) : piece.endsWith(d))) return false;
+  let i = d.length;
+  while (d[0] === "*" && at(i) === "*") i++;
+  const pageLink = edge === "start" ? at(i) === "[" && at(i + 1) === "[" && at(i + 2) !== "[" : at(i) === "]" && at(i + 1) === "]";
+  return classify(at(i)) === 2 && !pageLink && !(d[0] === "*" && at(i) === "~");
+}
+
+/**
+ * `edges`: the children sit directly inside `==` (a highlight), so the first and last leaves touch it.
+ *
+ * A delimiter between a letter and a symbol, as in `ไทย**(หนา)**ต่อ`, neither opens nor closes in CommonMark: that letter
+ * is written as a character reference.
+ */
 function renderNodes(children: Tree[], start: boolean, o: InlineOptions, edges: EqEdges = NO_EDGES): string {
   let out = "";
+  /** The last piece ends with a delimiter that has a symbol before it. */
+  let closed = false;
   for (const [i, ch] of children.entries()) {
     const atStart = out === "" ? start : out.endsWith("\n");
     const eq = { start: i === 0 ? edges.start : isHighlight(children[i - 1]), end: i === children.length - 1 ? edges.end : isHighlight(children[i + 1]) };
     let piece = ch.kind === "leaf" ? renderLeaf(ch.node, o, atStart, eq) : renderMark(ch, o);
     if (atStart && /^[ \t]/.test(piece)) piece = entityFirst(piece);
+    const first = [...piece.slice(0, 2)][0];
+    if (closed && first !== undefined && classify(first) === undefined) piece = reference(first) + piece.slice(first.length);
+    const d = ch.kind === "mark" ? (DELIMITERS[ch.mark.type] ?? "") : "";
+    const last = [...out.slice(-2)].at(-1);
+    if (last !== undefined && classify(last) === undefined && symbolInside(piece, d, "start")) out = out.slice(0, -last.length) + reference(last);
+    if (piece !== "") closed = symbolInside(piece, d, "end");
     out += piece;
   }
   return out;
