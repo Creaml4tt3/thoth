@@ -16,7 +16,7 @@ import { FakeServers, type FakeServerConfig, type FakeWorkspace } from "../../..
 import { seed } from "./support/fixtures.ts";
 import { en, th } from "../src/strings/index.ts";
 import { problemText } from "../src/features/transfer/TransferDialog.tsx";
-import { chooseOption, selectLabels, selectValue } from "../../../packages/app-ui/test/support/select.ts";
+import { chooseOption, pollFor, selectLabels, selectValue } from "../../../packages/app-ui/test/support/select.ts";
 
 const dirs = tempDirs();
 let root: string;
@@ -152,7 +152,7 @@ describe("workspace → Private Space", () => {
     const dialog = await screen.findByRole("dialog", { name: "Move “Roadmap” to your Private Space" });
     // The Private Space's folders load after the dialog opens.
     const where = within(dialog).getByRole("combobox", { name: "Put the pages" });
-    await waitFor(() => expect(selectLabels(where).some((l) => /From team/.test(l))).toBe(true));
+    await pollFor(() => expect(selectLabels(where).some((l) => /From team/.test(l))).toBe(true));
     chooseOption(where, /From team/);
     await waitFor(() => expect(within(dialog).getByRole("region", { name: "Who can see it" }).textContent).toContain("Nothing has been written to your Private Space yet."));
     await waitFor(() => expect((within(dialog).getByRole("button", { name: "Move" }) as HTMLButtonElement).disabled).toBe(false));
