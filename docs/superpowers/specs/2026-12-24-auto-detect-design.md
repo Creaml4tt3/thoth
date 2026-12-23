@@ -10,7 +10,7 @@ escaped symbols, and they have to format it again by hand.
 
 1. **Paste of plain text.** Text that reads as Markdown becomes real blocks. `•` lines count as list lines. One undo
    gives back the plain text; a second takes the paste away.
-2. **Typing.** New: `1) `, `• `, `[x] `, `- [x] `, `**bold**`, `__bold__`, `*italic*`, `_italic_`, `` `code` ``,
+2. **Typing.** New: `1) `, `• `, `[x] `, `- [x] `, `**bold**`, `*italic*`, `` `code` ``,
    `~~strike~~`, `==highlight==`, `[text](https://…)`, and a web address followed by a space or Enter. Backspace or undo
    right after gives back what was typed.
 3. **Paste from a web page.** Bold and italic made with `<b>`, `<i>` or a style are kept, and so are checkboxes.
@@ -33,6 +33,7 @@ escaped symbols, and they have to format it again by hand.
   editors give, is ignored for the plain text beside it.
 - Text with frontmatter is pasted as it is: the reader would take the frontmatter out, and nothing may be lost.
 - Raw HTML in the text does not count as Markdown on its own, and neither does an indented block.
-- `2*3*4` typed stays as it is: a single `*` or `_` after a Latin letter or a digit starts nothing. Thai has no spaces
+- `_` typed does nothing: `__init__` and `snake_case` are more common than underscored italics. (Pasted Markdown keeps it.)
+- `2*3*4` typed stays as it is: nothing opens after a Latin letter or a digit. Thai has no spaces
   between words, so it may start after a Thai letter.
 - A typed or pasted link keeps ADR-0020's rules (`http`, `https`, `mailto` only).
