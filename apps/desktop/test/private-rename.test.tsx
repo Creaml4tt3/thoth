@@ -341,8 +341,10 @@ describe("rename a page with F2", () => {
       await app.user.clear(field);
       await app.user.type(field, `${name}{Enter}`);
       await waitFor(() => expect(current()).toBe(name));
-      const { state } = await waitFor(async () => ((await view()) === before ? Promise.reject(new Error("still the old editor")) : view()));
-      await waitFor(() => expect(state.doc.toString()).toContain(`# ${name}`));
+      // The new editor has the page, and the rename is over: its field is gone, so F2 starts the next one.
+      await waitFor(async () => expect((await view()).state.doc.toString()).toContain(`# ${name}`));
+      await waitFor(() => expect(fieldNow()).toBeNull());
+      const { state } = await view();
       expect(state.sliceDoc(0, state.selection.main.head).endsWith(words), `${words}: ${state.sliceDoc(0, state.selection.main.head)}`).toBe(true);
     }
   });
@@ -557,8 +559,7 @@ describe("rename a folder with F2", () => {
     // The tabs followed the rename (the one in the background was not closed for being "gone").
     await waitFor(() => expect(tabNames()).toEqual(["Notes", "Beta"]));
     expect(current()).toBe("Beta");
-    const notes = await rowEl("Notes");
-    await waitFor(() => expect(notes.getAttribute("title")?.split("\n")[0]).toBe("Papers/Notes.md"));
+    await waitFor(async () => expect((await rowEl("Notes")).getAttribute("title")?.split("\n")[0]).toBe("Papers/Notes.md"));
     await app.user.click(screen.getAllByRole("tab")[0]!);
     await waitFor(() => expect(current()).toBe("Notes"));
     await waitFor(async () => expect((await rowEl("Notes")).getAttribute("aria-current")).toBe("page"));

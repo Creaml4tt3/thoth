@@ -58,8 +58,8 @@ function setup(options: { live?: boolean; sky?: boolean } = {}) {
   const trash = async (p: string, o?: { expectedHash?: string }) => {
     const now = await readFile(join(root, p)).then((b) => sha256Hex(new Uint8Array(b)), () => null);
     if (o?.expectedHash !== undefined && now !== o.expectedHash) throw Object.assign(new Error(`"${p}" changed since`), { code: "CONFLICT" });
-    trashed.push(p);
     await rm(join(root, p));
+    trashed.push(p);
   };
   const tabs = { open: vi.fn(), layout: { panes: [{ tabs: [{ id: "t1", target: { kind: "board" } }] }] } };
   const session = (revision: number, changedPaths?: readonly string[]) =>
