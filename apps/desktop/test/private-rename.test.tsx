@@ -72,6 +72,70 @@ async function rename(app: Harness, row: string, label = row) {
 }
 
 describe("rename a page with F2", () => {
+  it("a rename still being saved leaves the next row's field, its text and its focus alone", async () => {
+    const app = await start();
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    const move = Vault.prototype.move;
+    vi.spyOn(Vault.prototype, "move").mockImplementationOnce(async function (this: Vault, ...args) {
+      await wait;
+      return move.apply(this, args);
+    });
+    const first = await rename(app, "Beta");
+    await app.user.clear(first);
+    await app.user.type(first, "Second{Enter}");
+    const next = await rename(app, "Delta");
+    await app.user.keyboard("Draft");
+    go();
+    await waitFor(async () => expect(await exists("Second.md")).toBe(true));
+    await rowEl("Second");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fieldNow()).toBe(next);
+    expect(next.value).toBe("Draft");
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("Enter and Escape that belong to an input method neither save nor close", async () => {
+    const app = await start();
+    const field = await rename(app, "Beta");
+    fireEvent.change(field, { target: { value: "ชื่อ" } });
+    fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+    expect(fieldNow()).toBe(field);
+    expect(field.disabled).toBe(false);
+    await app.user.keyboard("{Enter}");
+    await waitFor(async () => expect(await exists("ชื่อ.md")).toBe(true));
+  });
+
+  it("a folder renamed while its page is still being renamed: the tab ends on the page", async () => {
+    const app = await start();
+    await app.user.click(await rowEl("Docs"));
+    await app.user.click(await rowEl("Notes"));
+    await waitFor(() => expect(current()).toBe("Notes"));
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    const read = Vault.prototype.readPage;
+    // The file has moved, its title is not written yet.
+    const held = vi.spyOn(Vault.prototype, "readPage").mockImplementation(async function (this: Vault, path) {
+      if (path === "Docs/Words.md") await wait;
+      return read.call(this, path);
+    });
+    const page = await rename(app, "Notes");
+    await app.user.clear(page);
+    await app.user.type(page, "Words{Enter}");
+    await waitFor(async () => expect(await exists("Docs/Words.md")).toBe(true));
+    const folder = await rename(app, "Docs");
+    await app.user.clear(folder);
+    await app.user.type(folder, "Papers{Enter}");
+    await new Promise((r) => setTimeout(r, 100));
+    go();
+    await waitFor(async () => expect(await exists("Papers/Words.md")).toBe(true));
+    held.mockRestore();
+    await waitFor(() => expect(current()).toBe("Words"));
+    await waitFor(() => expect(document.querySelector(".prose")?.textContent).toContain("Back to"));
+  });
+
   it("edits the file name, moves the file, rewrites links, follows the title text, keeps the tab and the order entry", async () => {
     const app = await start();
     const field = await rename(app, "Alpha");

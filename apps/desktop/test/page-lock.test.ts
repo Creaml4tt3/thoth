@@ -16,12 +16,30 @@ describe("whileMoving", () => {
     const first = whileMoving("Docs", () => a.wait);
     const second = whileMoving("Beta.md", () => b.wait);
     expect(["Docs/Inner.md", "Beta.md", "Docs 2/Inner.md", "Alpha.md"].map(isMoving)).toEqual([true, true, false, false]);
-    b.open();
-    await second;
-    expect(["Docs/Inner.md", "Beta.md"].map(isMoving)).toEqual([true, false]);
     a.open();
     await first;
-    expect(isMoving("Docs/Inner.md")).toBe(false);
+    expect(["Docs/Inner.md", "Beta.md"].map(isMoving)).toEqual([false, true]);
+    b.open();
+    await second;
+    expect(isMoving("Beta.md")).toBe(false);
+  });
+
+  it("runs one move at a time, each to its end, and the next also after one that failed", async () => {
+    const a = gate();
+    const order: string[] = [];
+    const page = whileMoving("Docs/A.md", async () => {
+      await a.wait;
+      order.push("page");
+      throw new Error("no");
+    });
+    const folder = whileMoving("Docs", async () => void order.push("folder"));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(order).toEqual([]);
+    expect(isMoving("Docs/B.md")).toBe(true);
+    a.open();
+    await expect(page).rejects.toThrow("no");
+    await folder;
+    expect(order).toEqual(["page", "folder"]);
   });
 
   it("ends when the job fails", async () => {
@@ -32,7 +50,7 @@ describe("whileMoving", () => {
 
 it("a page renamed while its template is filled in is not left waiting for it", () => {
   markFresh("Untitled.md", "starter:weekly", "# Untitled\n");
-  renameEnded("Untitled.md");
+  renameEnded("Untitled.md", true);
   expect(takeTemplate("Untitled.md")?.id).toBe("starter:weekly");
   expect(freshMark("Untitled.md")?.applying).toBe(true);
   moveFresh("Untitled.md", "Week.md");

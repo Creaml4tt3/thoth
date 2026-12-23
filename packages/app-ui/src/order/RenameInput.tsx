@@ -79,6 +79,8 @@ export function RenameInput({ value, label, maxLength, emptyMessage, onCommit, o
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     event.stopPropagation(); // typing a name is not tree navigation
+    // Enter and Escape belong to an input method that is still composing (Safari: keyCode 229).
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (handleWordKey(event, event.currentTarget, currentPlatform())) return;
     if (event.key === "Enter") {
       event.preventDefault();

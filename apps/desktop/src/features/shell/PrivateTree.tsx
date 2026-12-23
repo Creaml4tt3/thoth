@@ -45,7 +45,7 @@ import type { TransferTarget } from "../transfer/TransferDialog.tsx";
 import { currentOs } from "../settings/path.ts";
 import { openBoardFromPage } from "../board/from-page.ts";
 import { requestHistory } from "@thoth/app-ui/history/request.ts";
-import { markFresh, moveFresh, renameEnded } from "../templates/fresh.ts";
+import { focusIsFree, markFresh, moveFresh, renameEnded } from "../templates/fresh.ts";
 import { DesktopTemplatePicker } from "../templates/TemplateRow.tsx";
 
 /** Every page below a folder, at any depth (boards are not pages: they never go to a workspace). */
@@ -104,6 +104,8 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
   /** `path` is null for the menu of the empty area (the top level). */
   const [menu, setMenu] = useState<{ path: string | null; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const field = useRef(renaming);
+  field.current = renaming;
   /** Where the entry being renamed is after a successful rename: focus goes there. */
   const renamedTo = useRef<string | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
@@ -185,7 +187,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     }
   };
   const arrange = (from: string, folder: string, index: number) =>
-    enqueue(() => (dirname(from) === folder ? arrangeNow(from, folder, index) : whileMoving(from, () => arrangeNow(from, folder, index))));
+    dirname(from) === folder ? enqueue(() => arrangeNow(from, folder, index)) : whileMoving(from, () => enqueue(() => arrangeNow(from, folder, index)));
 
   const isBoard = (node: TreeNode) => node.kind === "page" && node.board === true;
   /** A page opens in the editor; a board (`.canvas`) as a Board tab. */
@@ -243,13 +245,15 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     if (renamed.titleSkipped) setError(t.titleNotUpdated(next));
   };
   const endRename = (node: TreeNode) => {
+    const path = renamedTo.current ?? node.path;
+    renamedTo.current = null;
+    // Another row went into rename while this one was saving: the field, and the focus in it, are that row's.
+    if (field.current !== node.path) return void renameEnded(path, false);
     const active = document.activeElement;
-    const field = active instanceof HTMLInputElement && active.classList.contains("tree-rename") ? active : null;
+    const input = active instanceof HTMLInputElement && active.classList.contains("tree-rename") ? active : null;
     setRenaming(null);
     // A page just made is there to be written in: focus goes to the page, not back to its row.
-    const writing = renameEnded(renamedTo.current ?? node.path);
-    if (!writing) restoreFocus(renamedTo.current ?? node.path, field);
-    renamedTo.current = null;
+    if (!renameEnded(path, input !== null || focusIsFree())) restoreFocus(path, input);
   };
 
   /** Creates an empty folder in `parent` ("" is the top level), shows it and puts it into rename. */

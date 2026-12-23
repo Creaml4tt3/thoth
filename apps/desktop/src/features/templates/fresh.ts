@@ -47,19 +47,18 @@ export function moveFresh(from: string, to: string): void {
   update(to, mark.blank === undefined ? mark : { ...mark, blank: retitle(to, mark.blank, stem(from), stem(to)) });
 }
 
-/** Focus is nowhere, still in the rename field, or on the page's "Start writing…": the page may take it. */
+/** Focus is nowhere, in a rename field that is saving, or on the page's "Start writing…": the page may take it. */
 export function focusIsFree(): boolean {
   const active = document.activeElement;
-  return active === null || active === document.body || active.matches(".tree-rename, .template-write button");
+  return active === null || active === document.body || active.matches(".tree-rename:disabled, .template-write button");
 }
 
-/** The page's rename in the tree ended. True when the caret goes into the page: it is a page just made, and focus is free. */
-export function renameEnded(path: string): boolean {
+/** The page's rename in the tree ended. True when the caret goes into the page: it is a page just made, and focus is `free`. */
+export function renameEnded(path: string, free: boolean): boolean {
   const mark = fresh.get(path);
   if (!mark?.renaming) return false;
-  const write = focusIsFree();
-  update(path, { ...mark, renaming: false, ...(write ? { write: true as const } : {}) });
-  return write;
+  update(path, { ...mark, renaming: false, ...(free ? { write: true as const } : {}) });
+  return free;
 }
 
 /** The caret has gone into the page, or focus went elsewhere first. */

@@ -251,7 +251,7 @@ test("a click on a page still being renamed writes in it once it has its name, a
   await expect(search).toBeFocused();
 });
 
-test("a page whose file is being moved takes no change, whichever way it is moved", async ({ page }) => {
+test("a page being renamed from the palette takes no change, typed or by a command", async ({ page }) => {
   await open(page);
   const tree = page.locator(".private-tree");
   const command = async (text: string) => {

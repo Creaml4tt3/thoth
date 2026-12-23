@@ -56,7 +56,7 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: P
   const extensions = useMemo(
     () => [
       ...createEditorExtensions(ctx),
-      Extension.create({ name: "thothLocked", addProseMirrorPlugins: () => [new Plugin({ filterTransaction: (tr) => !tr.docChanged || !refuse.current?.() })] }),
+      Extension.create({ name: "thothLocked", addProseMirrorPlugins: () => [new Plugin({ filterTransaction: (tr) => !tr.docChanged || loading.current || !refuse.current?.() })] }),
     ],
     [ctx],
   );
