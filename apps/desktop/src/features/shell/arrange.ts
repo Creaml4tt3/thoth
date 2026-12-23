@@ -43,10 +43,15 @@ export async function moveIntoFolder(vault: Vault, from: string, folder: string,
   const report = await vault.move(from, to);
   // A starred folder follows; a failure leaves the star on the old path (shown as not found), never the move undone.
   if (isFolder) await renameFolderFavorites(vault, report.moved).catch(() => undefined);
-  const moved = renameInOrder(before, report.moved);
-  const order: OrderRecord = { ...moved, folders: { ...moved.folders, [folder]: placeName(siblings, name, index) } };
-  // If it cannot be written, only the place is lost: the file has moved, and its tabs follow it.
-  return { to, report, order: await writeOrder(vault, order).then(() => order, () => before) };
+  // Read again: another window may have changed it while the file moved. If it cannot be read or written, only the
+  // place is lost: the file has moved, and its tabs follow it.
+  const place = async (): Promise<OrderRecord> => {
+    const moved = renameInOrder(await readOrder(vault), report.moved);
+    const order: OrderRecord = { ...moved, folders: { ...moved.folders, [folder]: placeName(siblings, name, index) } };
+    await writeOrder(vault, order);
+    return order;
+  };
+  return { to, report, order: await place().catch(() => before) };
 }
 
 /**

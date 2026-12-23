@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openNodeVault } from "@thoth/local-store/node";
-import type { Vault } from "@thoth/local-store";
-import { moveIntoFolder } from "../src/features/shell/arrange.ts";
+import { readOrder, type Vault } from "@thoth/local-store";
+import { colorFolder, moveIntoFolder } from "../src/features/shell/arrange.ts";
 import { RenameError, renamePrivate, retitle } from "../src/features/shell/rename.ts";
 
 describe("retitle: the title text that was the old name", () => {
@@ -105,6 +105,19 @@ describe("renamePrivate on a vault", () => {
     expect(await moveIntoFolder(vault, "New.md", "Docs", ["Inner.md"], 0)).toMatchObject({ to: "Docs/New.md" });
     expect(write).toHaveBeenCalledTimes(2);
     expect(await read("Docs/New.md")).toBe("# New\n\nBody\n");
+  });
+
+  it("a move keeps what another window writes in the order record meanwhile", async () => {
+    await vault.writeRecord(".thoth/order.json", { version: 1, folders: { "": ["Docs", "Old.md"] } });
+    const move = vault.move.bind(vault);
+    vi.spyOn(vault, "move").mockImplementation(async (from, to) => {
+      const report = await move(from, to);
+      await colorFolder(vault, "Docs", "blue");
+      return report;
+    });
+    const done = await moveIntoFolder(vault, "Old.md", "Docs", ["Inner.md"], 0);
+    expect(done.order).toMatchObject({ folders: { "": ["Docs"], Docs: ["Old.md", "Inner.md"] }, colors: { Docs: "blue" } });
+    expect(await readOrder(vault)).toEqual(done.order);
   });
 
   it("renames a folder, with its order list, and does not touch its pages", async () => {

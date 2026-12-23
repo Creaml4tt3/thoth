@@ -33,6 +33,9 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
   Leaving normally saves first and stays on the page when it can't, so this needs an editor that goes without that.
   Keep the draft and offer it again. For a workspace page, Quit doesn't wait for that last save at all. Found in the
   review of 0.19.1, there before it.
+- A rename writes back the order record it read before the file moved (S), `renamePrivate` in
+  `apps/desktop/src/features/shell/rename.ts`: a color or order set in another window in that moment is lost. Read it
+  after, as `moveIntoFolder` does. Found in the review of 0.19.1, there before it.
 - `flush()` answers "saved" while a history restore or a template is still being written (S), `page-session.ts`: its
   quick answer doesn't look at `writing`. Found in the review of 0.19.1, there before it.
 - A server that never answers a save holds the web app on that page (M): a tab switch waits for the save. A plain time
