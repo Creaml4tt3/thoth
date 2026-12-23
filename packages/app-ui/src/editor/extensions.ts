@@ -22,6 +22,7 @@ import { listKeysExtension } from "./list-keys.ts";
 import { blockJoinKeysExtension } from "./block-join-keys.ts";
 import { wordKeysExtension } from "./word-keys-blocks.ts";
 import { currentPlatform } from "../keyboard/shortcuts.ts";
+import { pasteHtmlExtension, TODO_RULES } from "./paste-html.ts";
 import { pasteLinksExtension } from "./paste-links.ts";
 import { linkCardsExtension } from "./link-cards.ts";
 import { typeMarksExtension } from "./type-marks.ts";
@@ -91,7 +92,8 @@ export function createEditorExtensions(ctx: EditorContext): AnyExtension[] {
   };
   const base = thothExtensions().map((ext) => {
     const view = views[ext.name];
-    return view ? ext.extend({ addNodeView: () => view }) : ext;
+    const rules = TODO_RULES[ext.name];
+    return view || rules ? ext.extend({ ...(view ? { addNodeView: () => view } : {}), ...(rules ? { parseHTML: () => rules } : {}) }) : ext;
   });
   const links = ctx.links;
   return [
@@ -108,6 +110,7 @@ export function createEditorExtensions(ctx: EditorContext): AnyExtension[] {
     linkSuggestExtension(ctx),
     imageInsertExtension(ctx),
     pasteLinksExtension(ctx),
+    pasteHtmlExtension(),
     typeMarksExtension(),
     webLinksExtension(ctx),
     ...(links ? [linkCardsExtension({ ...ctx, links })] : []),

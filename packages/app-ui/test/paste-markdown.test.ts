@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+// Pasted text that reads as Markdown becomes blocks; one undo gives back the plain text (ADR-0069).
+import { Editor } from "@tiptap/core";
+import { undo } from "@tiptap/pm/history";
+import { afterEach, describe, expect, it } from "vitest";
+import { docToMarkdown, markdownToDoc } from "@thoth/editor";
+import { createEditorContext } from "../src/editor/context.ts";
+import { createEditorExtensions } from "../src/editor/extensions.ts";
+import { isPlainHtml, markdownSlice } from "../src/editor/paste-markdown.ts";
+
+const ctx = createEditorContext({ lookup: () => ({}) as never, suggester: () => ({}) as never, openPage: () => {} } as never);
+let editor: Editor;
+afterEach(() => editor?.destroy());
+
+const open = (md = "", at?: string) => {
+  editor = new Editor({ element: document.createElement("div"), extensions: createEditorExtensions(ctx), content: markdownToDoc(md).doc });
+  let pos = editor.state.doc.content.size - 1;
+  if (at !== undefined) editor.state.doc.descendants((n, p) => void (n.isText && n.text!.includes(at) && (pos = p + n.text!.indexOf(at) + at.length)));
+  editor.commands.setTextSelection(pos);
+};
+const paste = (text: string, html = "", keys: KeyboardEventInit = {}) => {
+  const data = { getData: (type: string) => (type === "text/plain" ? text : type === "text/html" ? html : ""), files: [], items: [], types: html ? ["text/plain", "text/html"] : ["text/plain"] };
+  const event = Object.assign(new Event("paste", { cancelable: true }), { clipboardData: data });
+  if (keys.shiftKey) editor.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key: "V", shiftKey: true }));
+  if (html && !keys.shiftKey) editor.view.pasteHTML(html, event as unknown as ClipboardEvent);
+  else editor.view.pasteText(text, event as unknown as ClipboardEvent);
+};
+const md = () => docToMarkdown(editor.getJSON()).trimEnd();
+const back = () => undo(editor.state, editor.view.dispatch);
+
+const ANSWER = `# Trip plan
+
+Here is **the plan** for *Friday*:
+
+1. Book a room
+2. Pack
+   - passport
+   - ยาแก้แพ้
+
+- [ ] call Mum
+- [x] buy tickets
+
+> Bring cash.
+
+\`\`\`js
+const a = "**not bold**";
+\`\`\`
+
+| Day | Place |
+| --- | --- |
+| Fri | Nan |
+
+See https://a.example/map and [the site](https://b.example).`;
+
+describe("pasting Markdown text", () => {
+  it("an answer copied from a chat becomes blocks", () => {
+    open();
+    paste(ANSWER);
+    expect(md()).toBe(ANSWER.replace("https://a.example/map", "<https://a.example/map>"));
+    expect(editor.state.doc.childCount).toBe(8);
+  });
+
+  it("one undo gives the plain text, a second takes the paste away", () => {
+    open("before\n");
+    paste("# One\n\n- a\n- b");
+    expect(md()).toContain("- a\n- b");
+    back();
+    expect(editor.state.doc.textBetween(0, editor.state.doc.content.size, "\n")).toContain("# One");
+    expect(md()).not.toContain("\n- a");
+    back();
+    expect(md()).toBe("before");
+  });
+
+  it.each([
+    ["• a\n• b", "- a\n- b"],
+    ["•\ta\n•\tb", "- a\n- b"],
+    ["Shopping:\n• milk\n• eggs\n\nThanks", "Shopping:\n\n- milk\n- eggs\n\nThanks"],
+    ["1) a\n2) b", "1. a\n2. b"],
+    ["# a\r\n\r\ntext\r\n", "# a\n\ntext"],
+  ])("%j becomes %j", (text, out) => {
+    open();
+    paste(text);
+    expect(md().replace(/^(\d)\)/gm, "$1.")).toBe(out);
+  });
+
+  it.each([
+    "Just a sentence.",
+    "Two lines\nof text",
+    "C:\\my_files\\a_b_c",
+    "2*3*4 = 24",
+    "a <b>c</b> d",
+    "10. ",
+    "    indented text",
+    "Hello #work and @me",
+    "[10:21] Ann: hi",
+    "---\ntitle: a\n---\n# Page",
+  ])("%j is not Markdown", (text) => {
+    open();
+    expect(markdownSlice(text, editor.schema)).toBeNull();
+  });
+
+  it("in the middle of a sentence, a styled line goes in line and the text around it stays", () => {
+    open("one two\n", "one");
+    paste(" **big**");
+    expect(md()).toBe("one **big** two");
+    editor.destroy();
+    open("one two\n", "one ");
+    paste("**big** ");
+    expect(md()).toBe("one **big** two");
+  });
+
+  it("blocks pasted in the middle of a sentence lose nothing", () => {
+    open("one two\n", "one");
+    paste("- a\n- b");
+    const text = md();
+    for (const word of ["one", "two", "a", "b"]) expect(text).toContain(word);
+    expect(text).toContain("- a");
+  });
+
+  it("list lines pasted in a list join it", () => {
+    open("- one\n- \n");
+    editor.commands.setTextSelection(editor.state.doc.content.size - 3);
+    paste("- a\n- b");
+    expect(md()).toBe("- one\n- a\n- b");
+  });
+
+  it("in code, and with Shift, the text goes in as it is", () => {
+    open("```\ncode\n```\n");
+    editor.commands.setTextSelection(3);
+    paste("# a\n- b");
+    expect(editor.state.doc.childCount).toBe(1);
+    expect(editor.state.doc.textContent).toContain("# a\n- b");
+    editor.destroy();
+    open();
+    paste("# a\n\n- b", "", { shiftKey: true });
+    expect(editor.state.doc.firstChild!.type.name).toBe("paragraph");
+    expect(editor.state.doc.textContent).toContain("# a");
+  });
+
+  it("HTML with structure wins over the text beside it; a code editor's colours do not", () => {
+    open();
+    paste("# not this", "<h2>From the web</h2><p>text</p>");
+    expect(md()).toBe("## From the web\n\ntext");
+    editor.destroy();
+    open();
+    paste("# Title\n\n- a", '<meta charset="utf-8"><div style="color:#ccc;font-family:Menlo"><div><span style="color:#569cd6"># Title</span></div><br><div>- a</div></div>');
+    expect(md()).toBe("# Title\n\n- a");
+    expect(isPlainHtml("<p>a <b>b</b></p>")).toBe(false);
+    expect(isPlainHtml('<p data-pm-slice="1 1 []">**a**</p>')).toBe(false);
+  });
+
+  it("a long text pastes without a freeze", () => {
+    open();
+    const started = performance.now();
+    paste("# Log\n\n" + "- a line with **words** in it\n".repeat(3000));
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(md().split("\n").length).toBe(3002);
+  });
+});

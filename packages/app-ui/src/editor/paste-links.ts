@@ -5,6 +5,7 @@
  *   inserted as a link whose text is the link.
  * - Pasted text with links in it: each bare `http(s)://…` or `www.…` becomes a link, found by GitHub's rules
  *   (trailing punctuation and an unmatched `)` stay outside); the rest stays text.
+ * - Text that reads as Markdown becomes blocks (ADR-0069, `paste-markdown.ts`), links included.
  * - Nothing happens inside code (a code block, inline code) or for Cmd/Ctrl+Shift+V (plain text).
  * - The paste and the linking are two undo steps: one undo turns the link back into the pasted text.
  * - Only `http:`, `https:` and `mailto:` become links. Links in pasted HTML with any other scheme (`javascript:`,
@@ -18,6 +19,7 @@ import { Fragment, Slice, type MarkType, type Node as PMNode } from "@tiptap/pm/
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { EditorContext } from "./context.ts";
+import { isPlainHtml, markdownSlice, pasteBlocks } from "./paste-markdown.ts";
 
 /** Schemes a paste may turn into a link. */
 const PASTE_SCHEMES = new Set(["http:", "https:", "mailto:"]);
@@ -238,6 +240,14 @@ export function pasteLinksExtension(ctx: EditorContext) {
               if (href) {
                 pasteOneLink(view, href, link);
                 ctx.links?.pasted([href]);
+                return true;
+              }
+              const html = event.clipboardData?.getData("text/html") ?? "";
+              const blocks = html === "" || isPlainHtml(html) ? markdownSlice(text, view.state.schema) : null;
+              if (blocks) {
+                const hrefs: string[] = [];
+                pasteBlocks(view, slice, blocks, (tr, from, to) => hrefs.push(...linkify(tr, from, to, link)));
+                if (hrefs.length > 0) ctx.links?.pasted(hrefs);
                 return true;
               }
               if (findUrls(sliceText(slice)).length === 0) return false;
