@@ -1,0 +1,51 @@
+# ADR-0069: Lists, styles and tags are detected while typing and pasting
+
+- **Status:** Accepted. The owner asked for it and approved the design on 2026-12-24
+  (`docs/superpowers/specs/2026-12-24-auto-detect-design.md`); the details are this ADR's.
+- **Date:** 2026-12-24
+- **Deciders:** project owner (the feature, tags as pills, what is left for later); the details are this ADR's.
+- **Refines:** ADR-0020 (pasted text that is Markdown becomes blocks; an address becomes a link as it is typed too),
+  ADR-0002 (what goes in is written in the serializer's usual form).
+
+## Context
+
+People paste notes from ChatGPT, GitHub, Word and chat apps, and type Markdown from habit. Both stayed as escaped
+symbols in Blocks mode, to be formatted again by hand. `#tags` counted in the index, but looked like plain text.
+
+## Decision
+
+1. **Thoth's own reader decides.** Pasted text goes through `markdownToDoc`. It is Markdown when that gives a heading,
+   list, to-do, quote, table, code fence, divider, picture, page link or styled text. So a paste looks as the same text
+   in a file would, and there is no second set of rules. Raw HTML, an indented block, and text with frontmatter do not
+   count: they go in as they are.
+2. **`•` lines are list lines** (also `◦`, `▪`, `‣`), outside code fences. Chat apps and Word copy lists that way.
+3. **Two undo steps, as in ADR-0020.** The first undo gives the pasted text back, the second takes the paste away.
+   Where the blocks would lose text (in a table cell), the plain paste stands.
+4. **Clipboard HTML wins when it has structure.** HTML that holds only lines and colours, as code editors copy, is
+   ignored for the text beside it. `<b>`, `<i>`, their styles and checkboxes are kept.
+5. **Typing.** `1) `, `• `, `[x] `, `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, `==highlight==`,
+   `[text](https://…)`, and a web address at the space or Enter after it. Backspace or undo right after gives back what
+   was typed.
+   - Nothing opens after a Latin letter or a digit, so `2*3*4` stays. It does after a Thai letter: Thai has no spaces
+     between words.
+   - `_` typed does nothing: `__init__` and `snake_case` are more common than underscored italics.
+6. **A `#tag` is a decoration.** The pill is drawn by the index's own rule (`INLINE_TAG`); neither the document nor the
+   file changes. It is not drawn in code, links or addresses.
+7. **Thai tags are read whole.** `INLINE_TAG` counts combining marks: `#งานที่บ้าน` was indexed as `#งานท`. Index
+   version 8 reads again only the pages with a `#` in their text.
+8. **Left alone:** code, Cmd/Ctrl+Shift+V, and Plain mode.
+
+## Not now
+
+Clicking a tag, tag suggestions, tables while typing.
+
+## Consequences
+
+- Text that only looks like Markdown is changed too; one undo puts it back.
+- A pasted text over 1,000,000 characters stays plain: reading it would hold up the window.
+- The first open after the update reads the pages with a `#` once more.
+
+## Alternatives rejected
+
+- A list of patterns ("has `# `, `- `…"): a second set of rules that drifts from the reader.
+- A Markdown paste library: a new dependency with its own dialect.

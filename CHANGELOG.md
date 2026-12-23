@@ -8,6 +8,18 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Added
+
+- Lists, headings and styles turn real as you paste and type (Blocks mode). Paste an answer from ChatGPT, a README or a chat with `•` lines, and you get headings, lists, to-dos and tables instead of symbols; undo once to get the plain text back. Typing works too: `1)`, `•`, `[x]`, `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, `==highlight==`, and web addresses. Paste with Cmd/Ctrl+Shift+V to keep the text as it is.
+- `#tags` show as a soft pill in the text (Blocks mode). Your files do not change.
+
+### Fixed
+
+- Bold, italic and checkboxes copied from a web page are kept when you paste.
+- Thai tags are read whole: `#งานที่บ้าน` was cut off at its first vowel mark, on the Board for example.
+
 ## [0.19.0] - 2026-12-23
 
 ### Added
@@ -631,6 +643,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
+[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.19.0...HEAD
 [0.19.0]: https://github.com/Creaml4tt3/thoth/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/Creaml4tt3/thoth/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/Creaml4tt3/thoth/compare/v0.16.0...v0.17.0
