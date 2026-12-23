@@ -49,13 +49,13 @@ function markKey(m: Mark): string {
 
 /**
  * Known marks, deduplicated and in nesting order (outermost first). A colour outside the palette, or a second one, is
- * dropped, and so is code around anything but text: a picture, a link to a page or a line break can't be in it.
+ * dropped, and so is code around a picture or a line break, which can't be in it.
  */
 function marksOf(node: JSONContent): Mark[] {
   const seen = new Map<string, Mark>();
   for (const m of (node.marks ?? []) as Mark[]) {
     if (m.type === "textColor" && (colorOf(m) === null || [...seen.values()].some((s) => s.type === "textColor"))) continue;
-    if (m.type === "inlineCode" && node.type !== "text") continue;
+    if (m.type === "inlineCode" && (node.type === "inlineImage" || node.type === "hardBreak")) continue;
     if (MARK_ORDER.includes(m.type) && !seen.has(markKey(m))) seen.set(markKey(m), m);
   }
   return [...seen.values()].sort((a, b) => MARK_ORDER.indexOf(a.type) - MARK_ORDER.indexOf(b.type));
@@ -139,12 +139,12 @@ const balanced = (s: string) => {
 /** Link destination: bare when safe, otherwise `<...>`. */
 export function destination(href: string): string {
   if (href !== "" && !/[\s<>\\\u0000-\u001f]/.test(href) && balanced(href) && !/&#?[A-Za-z0-9]+;/.test(href)) return href;
-  return `<${escapeEntities(href).replace(/[<>\\]/g, "\\$&").replace(/\r?\n|\r/g, "%0A")}>`;
+  return `<${escapeEntities(href.replace(/[<>\\]/g, "\\$&")).replace(/\r?\n|\r/g, "%0A")}>`;
 }
 
 export function titleSuffix(title: string | null): string {
   if (title === null) return "";
-  return ` "${escapeEntities(title).replace(/[\\"]/g, "\\$&").replace(/\r?\n|\r/g, " ")}"`;
+  return ` "${escapeEntities(title.replace(/[\\"]/g, "\\$&")).replace(/\r?\n|\r/g, " ")}"`;
 }
 
 /** In a table cell a `|` anywhere would end the cell. */
@@ -172,6 +172,14 @@ function codeSpan(text: string, cell: boolean): string {
 
 const AUTOLINK = /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>\u0000-\u001f]*$/;
 
+/** What a node is inside code. */
+function plainText(n: JSONContent): string {
+  if (n.type === "wikilink") return wikilinkText(n, false, false);
+  if (n.type === "mention") return `@${readAttrs(MentionAttrsSchema, n).label}`;
+  if (n.type === "inlineRaw") return readAttrs(SourceOnlyAttrsSchema, n).source;
+  return n.text ?? "";
+}
+
 /** Which edges of a text leaf touch a highlight's `==` (its `=` there must be escaped, or the run grows). */
 type EqEdges = { start: boolean; end: boolean };
 const NO_EDGES: EqEdges = { start: false, end: false };
@@ -197,9 +205,23 @@ function renderLeaf(node: JSONContent, o: InlineOptions, atStart: boolean, eq: E
   }
 }
 
+/** Where `s` starts and ends without the blanks and line breaks at its edges: `**x\` at a line's end would escape the closing `*`. */
+function styledPart(s: string): [from: number, to: number] {
+  const from = /^(?:\\\n|[ \t\n])*/.exec(s)![0].length;
+  let to = s.length;
+  while (to > from && " \t\n".includes(s[to - 1]!)) {
+    if (s[--to] !== "\n") continue;
+    let slashes = 0;
+    while (s[to - 1 - slashes] === "\\") slashes++;
+    // An even number are backslashes of the text.
+    to -= slashes % 2;
+  }
+  return [from, to];
+}
+
 function renderMark(t: Extract<Tree, { kind: "mark" }>, o: InlineOptions): string {
   if (t.mark.type === "inlineCode") {
-    const text = t.children.map((c) => (c.kind === "leaf" ? (c.node.text ?? "") : "")).join("");
+    const text = t.children.map((c) => (c.kind === "leaf" ? plainText(c.node) : "")).join("");
     return text === "" ? "" : codeSpan(text, o.cell);
   }
   if (t.mark.type === "underline" || t.mark.type === "textColor") {
@@ -218,9 +240,8 @@ function renderMark(t: Extract<Tree, { kind: "mark" }>, o: InlineOptions): strin
     return `[${inner}](${inCell(destination(a.href) + titleSuffix(a.title), o.cell)})`;
   }
   const d = DELIMITERS[t.mark.type] ?? "";
-  // Blanks and line breaks at the edges go outside: `**x\` at a line's end would escape the closing `*`.
-  const m = /^((?:\\\n|[ \t\n])*)([\s\S]*?)((?:(?<=(?<!\\)(?:\\\\)*)\\\n|[ \t\n])*)$/.exec(inner)!;
-  return m[2] === "" ? inner : `${m[1]}${d}${m[2]}${d}${m[3]}`;
+  const [from, to] = styledPart(inner);
+  return from === to ? inner : `${inner.slice(0, from)}${d}${inner.slice(from, to)}${d}${inner.slice(to)}`;
 }
 
 const isHighlight = (t: Tree | undefined) => t?.kind === "mark" && t.mark.type === "highlight";

@@ -110,7 +110,8 @@ function canonTable(node: JSONContent): string {
   const rows = node.content ?? [];
   const head = rows[0];
   if (!head) return "";
-  const cols = Math.max(1, (head.content ?? []).length);
+  // The widest row: a cell past the header's last one would be lost.
+  const cols = rows.reduce((n, r) => Math.max(n, (r.content ?? []).length), 1);
   const align: Align[] = readAttrs(TableAttrsSchema, node).align;
   const row = (r: JSONContent) => {
     const cells = Array.from({ length: cols }, (_, i) => {

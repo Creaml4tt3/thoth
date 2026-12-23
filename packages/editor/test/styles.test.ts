@@ -55,18 +55,42 @@ describe("text styles", () => {
     }
   });
 
-  it("a picture, a page link or a line break in a selection made code stays", () => {
+  it("a picture or a line break in a selection made code stays; what has a text form is code", () => {
     const code = { type: "inlineCode" };
-    for (const node of [
-      { type: "inlineImage", attrs: { src: "a.png", alt: "", title: null } },
-      { type: "wikilink", attrs: { target: "Page", fragment: null, label: "Title" } },
-      { type: "mention", attrs: { id: "u1", label: "Ada" } },
-      { type: "hardBreak" },
-    ])
-      for (const marks of [[code], [{ type: "bold" }, code]]) {
-        const read = inlineOf(write(para(text("a", code), { ...node, marks }, text("b", code))));
-        expect(read).toMatchObject([text("a", code), node, text("b", code)]);
-      }
+    const around = (node: JSONContent) => inlineOf(write(para(text("a", code), node, text("b", code))));
+    for (const node of [{ type: "inlineImage", attrs: { src: "a.png", alt: "", title: null } }, { type: "hardBreak" }])
+      for (const marks of [[code], [{ type: "bold" }, code]]) expect(around({ ...node, marks })).toMatchObject([text("a", code), node, text("b", code)]);
+    expect(around({ type: "wikilink", attrs: { target: "Page", fragment: null, label: "Title" }, marks: [code] })).toEqual([text("a[[Page|Title]]b", code)]);
+    expect(around({ type: "mention", attrs: { id: "u1", label: "Ada" }, marks: [code] })).toEqual([text("a@Adab", code)]);
+  });
+
+  it("HTML and a person's name made code change nothing beside them", () => {
+    const code = { type: "inlineCode" };
+    const raw = (source: string) => ({ type: "inlineRaw", attrs: { source }, marks: [code] });
+    const read = semantic(write(para(text("a"), { type: "hardBreak", marks: [code] }, raw("<div>"), text(" after"))));
+    expect(read).toHaveLength(1);
+    expect(read[0]!.content).toEqual([text("a"), { type: "hardBreak" }, text("<div>", code), text(" after")]);
+    expect(semantic(write(table(raw('<i data-x="a|b">'))))[0]!.type).toBe("table");
+    const link = { type: "link", attrs: { href: "https://a.example", title: null } };
+    expect(textOf({ type: "p", content: inlineOf(write(para({ type: "mention", attrs: { id: "u1", label: "Ada" }, marks: [link, code] }, text("&amp;")))) })).toBe("@Ada&amp;");
+  });
+
+  it("an address or a title that looks like it holds a character reference stays", () => {
+    const attrs = { href: "https://a.example/?a&amp;|b\\&lt;", title: "t&amp;\\&lt;" };
+    for (const doc of [para, table]) expect(JSON.stringify(semantic(write(doc(text("x", { type: "link", attrs })))))).toContain(JSON.stringify(attrs).slice(1, -1));
+  });
+
+  it("very long blanks and backslashes in a style are written at once", () => {
+    const started = performance.now();
+    for (const run of [" ", "\\"]) for (const end of ["", "b"]) write(para(text(`a${run.repeat(100_000)}${end}`, { type: "bold" }), text("c")));
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it("a row with more cells than the header keeps them", () => {
+    const row = (type: string, ...cells: string[]) => ({ type: "tableRow", content: cells.map((c) => ({ type, content: [text(c)] })) });
+    const md = write({ type: "doc", content: [{ type: "table", attrs: { align: ["left"] }, content: [row("tableHeader", "a", "b"), row("tableCell", "1", "2", "3")] }] });
+    expect(md).toBe("| a | b |  |\n| :-- | --- | --- |\n| 1 | 2 | 3 |\n");
+    expect(semantic(md)[0]!.type).toBe("table");
   });
 
   it("a line break at the edge of a style stays a line break, and the style too", () => {

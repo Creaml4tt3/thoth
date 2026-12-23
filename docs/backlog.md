@@ -27,6 +27,8 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - **A style whose edge is a symbol or code, right beside a letter, reopens as `**` (S–M).** `x**(b)**c`, or a bold
   `` `code` `` followed at once by Thai text: CommonMark's flanking rules don't let the `**` close there. No text is lost.
   Needs another way to write that edge (a character reference beside it, or `<strong>`), and an ADR line.
+- **A `|` that still ends a table's cell (S).** Inline code with `\|` in it, and an HTML tag with a bare `|` moved into a
+  cell: the table reopens as text, nothing is lost. Markdown can't write the first one; the second needs an ADR line.
 
 ## Owner said later
 
