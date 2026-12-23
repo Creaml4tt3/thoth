@@ -136,7 +136,7 @@ export interface PageSession {
   open(): Promise<void>;
   /** The editor changed: schedule an autosave. */
   noteEdited(): void;
-  save(snapshot?: string): Promise<SaveOutcome>;
+  save(): Promise<SaveOutcome>;
   /** Compares the file on disk with what this page last saw; reloads or opens a conflict as needed. */
   checkDisk(): Promise<void>;
   resolveConflict(choice: ConflictChoice): Promise<void>;
@@ -254,13 +254,12 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
       }
     });
 
-  /** `snapshot` pins what to save (taken synchronously by `flush`, before the editor can change or go away). */
-  const save = (snapshot?: string): Promise<SaveOutcome> =>
+  const save = (): Promise<SaveOutcome> =>
     enqueue(async (): Promise<SaveOutcome> => {
       clearTimer();
       if (disposed || !base || state.phase !== "ready" || !state.editable) return "skipped";
       if (state.conflict) return "conflict";
-      const mine = snapshot ?? editor.markdown();
+      const mine = editor.markdown();
       if (mine === null) return "skipped";
       if (mine === base.source) {
         // Never write unchanged content (also covers edit-then-undo).
@@ -273,7 +272,8 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
           // Compare before writing so a stale hash is never even offered to `writePage`.
           const disk = await readDisk();
           if (!disk || disk.hash !== base.hash) {
-            await enterConflict(mine, disk);
+            // What was typed while the disk was read is part of this side too.
+            await enterConflict(editor.markdown() ?? mine, disk);
             return state.conflict ? "conflict" : "unchanged";
           }
         }
@@ -283,7 +283,7 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
         set({ dates: { ...state.dates, updated: deps.now().getTime(), updatedBy: null, updatedByMe: true } });
         deps.onWritten();
         const after = editor.markdown();
-        if (after !== null && after !== mine && snapshot === undefined) {
+        if (after !== null && after !== mine) {
           set({ save: "dirty" });
           schedule();
         } else {
@@ -291,12 +291,18 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
         }
         return "saved";
       } catch (error) {
+        let failure = error;
         if (store.isConflict(error)) {
           // Lost a race with another writer (or, on a server, a 412); nothing was written.
-          await enterConflict(mine, await readDisk());
-          return state.conflict ? "conflict" : "unchanged";
+          try {
+            const disk = await readDisk();
+            await enterConflict(editor.markdown() ?? mine, disk);
+            return state.conflict ? "conflict" : "unchanged";
+          } catch (unread) {
+            failure = unread;
+          }
         }
-        set({ save: "error", error: message(error) });
+        set({ save: "error", error: message(failure) });
         return "error";
       }
     });
@@ -447,13 +453,11 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
     });
 
   async function flush(): Promise<boolean> {
-    // A save being written changes what the text is compared with: the page is read once that is over, never before.
-    while (state.save === "saving" && !disposed) await chain;
     if (state.conflict) return false;
     if (state.phase !== "ready" || !state.editable) return true;
-    const snapshot = editor.markdown();
-    if (snapshot === null || (state.save !== "dirty" && !hasLocalEdits())) return true;
-    const outcome = await save(snapshot);
+    if (state.save !== "dirty" && state.save !== "saving" && !hasLocalEdits()) return true;
+    // Reads the text in its turn, after the saves and reloads before it: read now, it could go over something newer.
+    const outcome = await save();
     return outcome === "saved" || outcome === "unchanged" || outcome === "skipped";
   }
 

@@ -226,6 +226,97 @@ describe("the last editor", () => {
     expect(page.disk()).toBe("# A\n");
   });
 
+  /** The next `method` of the page's store waits for `go()`, then does `act` (its own work by default). */
+  const held = (store: PageStore, method: "read" | "write", act?: () => Promise<never>) => {
+    const real = store[method] as (...args: unknown[]) => Promise<unknown>;
+    let go!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    (store as unknown as Record<string, unknown>)[method] = async (...args: unknown[]) => {
+      (store as unknown as Record<string, unknown>)[method] = real;
+      await gate;
+      return act ? act() : real(...args);
+    };
+    return go;
+  };
+
+  it("a flush behind a look at the disk keeps the version that look loaded, also when the last editor leaves", async () => {
+    for (const leave of [false, true]) {
+      const { page, a, ma, mb } = await twoEditors();
+      mb.release();
+      a.text = "# A\n\none\n";
+      ma.edited();
+      a.text = "# A\n";
+      const go = held(page.store, "read");
+      const looked = ma.session.checkDisk();
+      const flushed = flushAll();
+      if (leave) ma.release();
+      page.change("# A\n\ntheirs\n");
+      go();
+      await looked;
+      expect(await flushed).toBe(true);
+      await vi.waitFor(() => expect(pool.size()).toBe(leave ? 0 : 1));
+      expect(page.disk()).toBe("# A\n\ntheirs\n");
+      if (!leave) ma.release();
+      await vi.waitFor(() => expect(pool.size()).toBe(0));
+    }
+  });
+
+  it("a save that lost to another writer, whose version can't be read, is an error and never hangs a flush", async () => {
+    const { page, a, ma } = await twoEditors();
+    a.text = "# A\n\nmine\n";
+    ma.edited();
+    const go = held(page.store, "write");
+    const saved = ma.session.save();
+    await settle();
+    page.change("# A\n\ntheirs\n");
+    held(page.store, "read", () => Promise.reject(new Error("offline")))();
+    const flushed = flushAll();
+    go();
+    expect(await saved).toBe("error");
+    expect(await flushed).toBe(false);
+    expect(ma.session.getState().save).not.toBe("saving");
+    expect(page.disk()).toBe("# A\n\ntheirs\n");
+  });
+
+  it("Keep both keeps what was typed while the save that lost was being written", async () => {
+    const { page, a, ma } = await twoEditors();
+    const copies: string[] = [];
+    page.store.writeCopy = async (text) => (copies.push(text), { ref: "copy", label: "copy" });
+    a.text = "# A\n\nmine\n";
+    ma.edited();
+    const go = held(page.store, "write");
+    const saved = ma.session.save();
+    await settle();
+    a.text = "# A\n\nmine and more\n";
+    ma.edited();
+    page.change("# A\n\ntheirs\n");
+    go();
+    expect(await saved).toBe("conflict");
+    await ma.session.resolveConflict("both");
+    expect(copies).toEqual(["# A\n\nmine and more\n"]);
+  });
+
+  it("the page's flush is known until the last editor's text is written, also when it left twice", async () => {
+    const { page, a, ma, mb } = await twoEditors();
+    mb.release();
+    a.text = "# A\n\none\n";
+    ma.edited();
+    const go = held(page.store, "write");
+    ma.release();
+    expect(flushers.size).toBe(1);
+    const c = fakeEditor();
+    const mc = pool.acquire("file\nroot\nA.md", { store: page.store, editor: { current: c }, onWritten: () => undefined });
+    c.text = "# A\n\none two\n";
+    mc.edited();
+    mc.release();
+    const flushed = flushAll();
+    go();
+    expect(await flushed).toBe(true);
+    expect(page.disk()).toBe("# A\n\none two\n");
+    await vi.waitFor(() => expect(flushers.size).toBe(0));
+    expect(pool.size()).toBe(0);
+  });
+
   it("leaving flushes what it showed and lets the session go", async () => {
     const page = memoryStore("# A\n");
     const a = fakeEditor();

@@ -60,6 +60,8 @@ interface Entry {
   unregister: (() => void) | null;
   /** The text read when the last editor left, while its flush runs. */
   parting: string | null;
+  /** How often the last editor left: only the latest leaving lets the session go. */
+  left: number;
   onWritten: () => void;
 }
 
@@ -107,11 +109,12 @@ export function createSessionPool(options: PoolOptions): SessionPool {
   };
 
   const create = (key: string, first: MemberOptions): Entry => {
-    const entry: Entry = { session: null as unknown as PageSession, members: [], lead: null, timer: undefined, unregister: null, parting: null, onWritten: first.onWritten };
+    const entry: Entry = { session: null as unknown as PageSession, members: [], lead: null, timer: undefined, unregister: null, parting: null, left: 0, onWritten: first.onWritten };
     const bridge: EditorBridge = {
       // What is saved: the lead's text; the text read as the last editor left, while that flush runs.
       markdown: () => (entry.members.length === 0 ? entry.parting : textOf(leadOf(entry))),
       load: (source) => {
+        if (entry.members.length === 0) entry.parting = source;
         for (const m of entry.members) m.editor.current?.load(source);
       },
       setEditable: (editable) => {
@@ -172,17 +175,19 @@ export function createSessionPool(options: PoolOptions): SessionPool {
           notify(entry);
           return;
         }
-        // The last editor: read its text now (the flush snapshots it before anything can change), then let go.
+        // The last editor: read its text now, before it is torn down, then let go once it is written.
         if (entry.timer) clearTimeout(entry.timer);
         entry.timer = undefined;
         entry.parting = textOf(member) ?? entry.session.known();
-        const flushed = entry.session.flush().catch(() => false);
         entry.members.splice(at, 1);
         entry.lead = null;
-        entry.unregister?.();
-        entry.unregister = null;
+        const leaving = ++entry.left;
+        const flushed = entry.session.flush().catch(() => false);
         void flushed.finally(() => {
-          if (entry.members.length > 0) return;
+          if (entry.members.length > 0 || entry.left !== leaving) return;
+          // Not before: a Quit meanwhile waits for this text too.
+          entry.unregister?.();
+          entry.unregister = null;
           entry.session.dispose();
           if (entries.get(key) === entry) entries.delete(key);
         });
