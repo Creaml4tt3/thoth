@@ -1,6 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
 import { TEXT_COLORS, docToMarkdown, markdownToDoc, stripSourceAttrs } from "../src/index.ts";
+import { renderInline } from "../src/inline.ts";
 import { canonical, pick, rng, roundTrip, semantic, textOf } from "./helpers.ts";
 
 /** Text styles of ADR-0016 rule 1: highlight `==x==`, underline `<u>x</u>`, colour `<span data-color="NAME">x</span>`. */
@@ -168,9 +169,11 @@ describe("text styles", () => {
 
   it("very many symbol-edged styles after links in one paragraph are written at once", () => {
     const link = { type: "link", attrs: { href: "https://a.example/x", title: null } };
+    const nodes = Array.from({ length: 2000 }, () => [text("เว็บ", link), text("ไทย"), text("(หนา)", { type: "bold" }), text("ต่อ ")]).flat();
     const started = performance.now();
-    write(para(...Array.from({ length: 500 }, () => [text("เว็บ", link), text("ไทย"), text("(หนา)", { type: "bold" }), text("ต่อ ")]).flat()));
-    expect(performance.now() - started).toBeLessThan(8000);
+    renderInline(nodes, { start: true, blockEscapes: true, flatten: false, cell: false });
+    // About 30 ms; 1,800 when each piece looked through all the text before it.
+    expect(performance.now() - started).toBeLessThan(800);
   });
 
   it("code with very many backticks is written", () => {

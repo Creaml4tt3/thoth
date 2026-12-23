@@ -394,6 +394,23 @@ describe("pasting Markdown text", () => {
     }
   });
 
+  it.each([
+    ["# Before\n\nAfter", "Before", 2, "After", 4, "# Be\n\n- one\n- two\n\nr"],
+    ["After\n\n# Before", "After", 4, "Before", 2, "Afte\n\n- one\n- two\n\n# fore"],
+    ["# Before\n\n- After", "Before", 2, "After", 4, "# Be\n\n- one\n- two\n\n* r"],
+    ["- Before\n- After", "Before", 2, "After", 4, "- Be\n- one\n- two\n- r"],
+  ])("a list pasted over parts of two blocks in %j leaves the rest the kind it is", (source, a, i, b, j, out) => {
+    open(source);
+    const at: number[] = [];
+    editor.state.doc.descendants((n, p) => void (n.text === a ? (at[0] = p + i) : n.text === b && (at[1] = p + j)));
+    editor.commands.setTextSelection({ from: at[0]!, to: at[1]! });
+    paste("- one\n- two");
+    expect(md()).toBe(out);
+    back();
+    back();
+    expect(md()).toBe(source);
+  });
+
   it("a paste over parts of two header cells keeps the cells below", () => {
     open("| left | right | keep |\n| --- | --- | --- |\n| next | final | bottom |\n", "le");
     const from = editor.state.selection.from;

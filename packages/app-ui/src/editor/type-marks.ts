@@ -46,6 +46,12 @@ const codeOpen = (doc: PMNode, at: number): boolean => {
   return UNCLOSED.test($at.parent.textBetween(0, $at.parentOffset, undefined, "\ufffc"));
 };
 
+/** Is `at` inside a web address that is still being typed? A `*` there is part of it. */
+const inAddress = (doc: PMNode, at: number, to: number): boolean => {
+  const $at = doc.resolve(at);
+  return findUrls($at.parent.textBetween(0, to - $at.start(), undefined, "\ufffc")).some((url) => url.from < $at.parentOffset && $at.parentOffset < url.to);
+};
+
 /** Marks the text between the `open` and `close` characters around it, and takes those away. */
 function unwrap(tr: Transaction, range: { from: number; to: number }, open: number, close: number, type: MarkType, attrs?: Record<string, unknown>): void {
   tr.delete(range.to - close, range.to).delete(range.from, range.from + open);
@@ -82,7 +88,7 @@ export function typeMarksExtension() {
           ([name, size, find]) =>
             new InputRule({
               find,
-              handler: ({ state, range }) => (free(state.doc, range.from, range.to, marks[name]!) && (name === "inlineCode" || !codeOpen(state.doc, range.from)) ? unwrap(state.tr, range, size, size, marks[name]!) : null),
+              handler: ({ state, range }) => (free(state.doc, range.from, range.to, marks[name]!) && (name === "inlineCode" || !codeOpen(state.doc, range.from)) && !inAddress(state.doc, range.from, range.to) ? unwrap(state.tr, range, size, size, marks[name]!) : null),
             }),
         ),
         new InputRule({
@@ -90,7 +96,7 @@ export function typeMarksExtension() {
           handler: ({ state, range, match }) => {
             const href = match[2]!;
             // `(` inside the address: its own `)` is typed first.
-            if (href.split("(").length !== href.split(")").length || !isPasteLinkHref(href) || !free(state.doc, range.from, range.to, link) || codeOpen(state.doc, range.from)) return null;
+            if (href.split("(").length !== href.split(")").length || !isPasteLinkHref(href) || !free(state.doc, range.from, range.to, link) || codeOpen(state.doc, range.from) || inAddress(state.doc, range.from, range.to)) return null;
             unwrap(state.tr, range, 1, href.length + 3, link, { href });
           },
         }),

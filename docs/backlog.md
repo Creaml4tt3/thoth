@@ -29,6 +29,13 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - **A tag in a link's text is found but has no pill (S).** `[#tag](https://…)`: decide whether the index or the pill is right.
 - **A style whose edge is a symbol, right beside a page link, reopens as `**` (S).** `[[Page]]**(b)**`: the reader takes
   the page link for a letter, and a page link can't be written as a character reference (ADR-0069). No text is lost.
+- Blank lines in pasted text (S), `packages/app-ui/src/editor/paste-links.ts` and `serialize.ts`: more than one between two
+  lines are gone after the first undo when the clipboard has only plain text, and after a save when its HTML has them as
+  `<br>`. Found in the review of ADR-0069.
+- Inline HTML over two lines in a quote gets one more `>` when the quote is edited (S), `parse.ts` and `blocks.ts` in
+  `packages/editor/src`. Found in the review of 0.19.1, there before it.
+- A bare address right beside styled code that holds a character reference such as `&copy;` (S), `escape.ts`: the
+  reference is read as part of the address. Found in the review of 0.19.1, there before it.
 - **A `|` that still ends a table's cell (S).** Inline code with `\|` in it, and an HTML tag with a bare `|` moved into a
   cell: the table reopens as text, nothing is lost. Markdown can't write the first one; the second needs an ADR line.
 - **Lists of two kinds pasted into each other nest (S).** `- A` lines pasted in the middle of a to-do line become a list

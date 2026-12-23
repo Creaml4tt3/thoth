@@ -164,10 +164,15 @@ export function pasteBlocks(view: EditorView, plain: Slice, blocks: Slice, after
   if (!view.state.doc.eq(first.doc)) return;
   const tr = closeHistory(view.state.tr);
   for (let i = first.steps.length - 1; i >= 0; i--) tr.step(first.steps[i]!.invert(first.docs[i]!));
-  tr.setSelection(before.selection.getBookmark().resolve(tr.doc)).deleteSelection();
-  const [from, kept] = [tr.selection.from, tr.doc.textContent.length];
+  tr.setSelection(before.selection.getBookmark().resolve(tr.doc));
+  const { $from, $to } = tr.selection;
+  const list = $from.depth > 2 ? $from.node(-2) : null;
+  // Deleting first joins what is left of two blocks, so only where they are of one kind: else a paragraph's end becomes a heading's.
+  if ($from.sameParent($to) || ($from.parent.type === $to.parent.type && list?.type.name === "list" && $from.sharedDepth($to.pos) >= $from.depth - 2)) tr.deleteSelection();
+  const { from, to } = tr.selection;
+  const kept = tr.doc.textContent.length - tr.doc.textBetween(from, to).length;
   const steps = tr.steps.length;
-  const joined = joinList(tr, blocks);
+  const joined = tr.selection.empty ? joinList(tr, blocks) : null;
   if (joined === null) tr.replaceSelection(blocks);
   if (tr.doc.textContent.length < kept + blocks.content.textBetween(0, blocks.content.size).length) return;
   after(tr, joined ?? tr.mapping.slice(steps).map(from, -1), tr.selection.to);

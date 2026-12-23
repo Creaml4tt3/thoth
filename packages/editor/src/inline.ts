@@ -28,8 +28,8 @@ export interface InlineOptions {
   cell: boolean;
   /** Inside link text, where autolink literals are not recognized. */
   inLink?: boolean;
-  /** No character reference right after an address: the reader took one for a part of it. */
-  addressesAsIs?: boolean;
+  /** Filled in while writing. */
+  addresses?: Addresses;
   /** The last node of the content: its trailing blank needs a character reference. */
   last?: JSONContent;
 }
@@ -265,10 +265,28 @@ const referable = (c: string | undefined): c is string => c !== undefined && cla
 /** A web or email address is read as it stands: a reference in one would change it. */
 const ADDRESS = /https?:\/\/|www\.|@/i;
 const startsAddress = (piece: string) => /^(?:https?:\/\/|www\.|[\w.+-]+@)/i.test(piece);
-function endsInAddress(out: string): boolean {
-  let from = out.length;
-  while (from > 0 && !/\s/.test(out[from - 1]!)) from--;
-  return ADDRESS.test(out.slice(from));
+
+/** Where the writer is with web and email addresses that stand in the text itself: a link's own ends with the link. */
+export type Addresses = {
+  /** One may go on right here: it began since the last blank. */
+  open: boolean;
+  /** The text's last characters since that blank, for an address that begins in two pieces. */
+  near: string;
+  /** A character reference was written where one may go on. */
+  met: boolean;
+  /** Write none there: the reader took one for a part of the address. */
+  asIs: boolean;
+};
+
+/** `piece` was written: text of the page, or something else that only a blank in it ends an address. */
+function follow(at: Addresses, piece: string, isText: boolean): void {
+  let from = piece.length;
+  while (from > 0 && !/\s/.test(piece[from - 1]!)) from--;
+  if (from > 0) [at.open, at.near] = [false, ""];
+  if (!isText) return;
+  const word = at.near + piece.slice(from);
+  at.open ||= ADDRESS.test(word);
+  at.near = word.slice(-7);
 }
 
 /** Does the delimiter `d` at that edge of `piece` have a symbol inside it? Not another style's `*`, the `~` that CommonMark lets it open before, or a page link, which the reader takes for a letter. */
@@ -288,33 +306,50 @@ function symbolInside(piece: string, d: string, edge: "start" | "end"): boolean 
  * is written as a character reference.
  */
 function renderNodes(children: Tree[], start: boolean, o: InlineOptions, edges: EqEdges = NO_EDGES): string {
+  /** All but the last piece: a long paragraph has thousands, and looking at the end of one growing text takes ever longer. */
+  const done: string[] = [];
   let out = "";
   /** The last piece ends with a delimiter that has a symbol before it. */
   let closed = false;
   for (const [i, ch] of children.entries()) {
     const atStart = out === "" ? start : out.endsWith("\n");
     const eq = { start: i === 0 ? edges.start : isHighlight(children[i - 1]), end: i === children.length - 1 ? edges.end : isHighlight(children[i + 1]) };
+    const at = o.addresses!;
+    const mayRefer = !(at.open && at.asIs);
+    const wasOpen = at.open;
     let piece = ch.kind === "leaf" ? renderLeaf(ch.node, o, atStart, eq) : renderMark(ch, o);
+    if (ch.kind === "leaf" || ch.mark.type === "inlineCode") follow(at, piece, ch.kind === "leaf" && ch.node.type === "text" && !o.inLink);
+    // An address that touches a link may take its `[`: then the link's own address stands in the text.
+    if (wasOpen && ch.kind === "mark" && ch.mark.type === "link") at.open = true;
     if (atStart && /^[ \t]/.test(piece)) piece = entityFirst(piece);
     // Four spaces keep it in the paragraph, and are not part of its text.
     if (out.endsWith("\n") && ch.kind === "leaf" && ch.node.type === "inlineRaw" && endsParagraph(piece)) piece = `    ${piece}`;
     const first = [...piece.slice(0, 2)][0];
-    if (closed && referable(first) && !startsAddress(piece) && !(o.addressesAsIs && endsInAddress(out))) piece = reference(first) + piece.slice(first.length);
+    if (closed && referable(first) && !startsAddress(piece) && mayRefer) {
+      piece = reference(first) + piece.slice(first.length);
+      at.met ||= wasOpen;
+    }
     const d = ch.kind === "mark" ? (DELIMITERS[ch.mark.type] ?? "") : "";
     const last = [...out.slice(-2)].at(-1);
-    if (referable(last) && symbolInside(piece, d, "start") && !(o.addressesAsIs && endsInAddress(out))) out = out.slice(0, -last.length) + reference(last);
-    if (piece !== "") closed = symbolInside(piece, d, "end");
-    out += piece;
+    if (referable(last) && symbolInside(piece, d, "start") && mayRefer) {
+      out = out.slice(0, -last.length) + reference(last);
+      at.met ||= wasOpen;
+    }
+    if (piece === "") continue;
+    closed = symbolInside(piece, d, "end");
+    done.push(out);
+    out = piece;
   }
-  return out;
+  return done.join("") + out;
 }
 
 export function renderInline(content: JSONContent[] | undefined, o: InlineOptions): string {
   // Leading and trailing line breaks have no Markdown form.
   const nodes = normalize(content ?? [], o);
-  const render = (addressesAsIs: boolean) =>
-    entityLastIfBlank(renderNodes(buildTree(nodes), o.start, { ...o, addressesAsIs, ...(nodes.length ? { last: nodes[nodes.length - 1]! } : {}) }).replace(/^\n+|\n+$/g, ""));
-  const out = render(false);
-  // Usually an address there is a link's, which ends before the reference: the reader knows.
-  return /&#x\w+;/.test(out) && ADDRESS.test(out) && JSON.stringify(parseMarkdownTree(out)).includes("&#x") ? render(true) : out;
+  const render = (addresses: Addresses) =>
+    entityLastIfBlank(renderNodes(buildTree(nodes), o.start, { ...o, addresses, ...(nodes.length ? { last: nodes[nodes.length - 1]! } : {}) }).replace(/^\n+|\n+$/g, ""));
+  const fresh = { open: false, near: "", met: false };
+  const first = { ...fresh, asIs: false };
+  const out = render(first);
+  return first.met && JSON.stringify(parseMarkdownTree(out)).includes("&#x") ? render({ ...fresh, asIs: true }) : out;
 }
