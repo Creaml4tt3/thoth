@@ -13,7 +13,7 @@ const open = (md: string) => (editor = new Editor({ element: document.createElem
 const pills = () => [...editor.view.dom.querySelectorAll(".tag-pill")].map((el) => el.textContent);
 
 it("marks tags in text, headings, lists and tables, whole Thai words too, and nothing else", () => {
-  const md = "# Plan #work\n\nDo #a/b-c, (#next) and #งานที่บ้าน. **#bo**ld\n\n- #item\n\n| #cell |\n| --- |\n| x |\n\nNot #1, a#b, https://a.example/#top, [t#x](https://b.example), `#code` or [[Page#part]].\n\n```\n#fence\n```\n";
+  const md = "# Plan #work\n\nDo #a/b-c, (#next) and #งานที่บ้าน. **#bo**ld\n\n- #item\n\n| #cell |\n| --- |\n| x |\n\nNot #1, a#b, https://a.example/#top, http://localhost/?a=#one, [t#x](https://b.example), `#code` or [[Page#part]].\n\n```\n#fence\n```\n";
   open(md);
   expect(pills()).toEqual(["#work", "#a/b-c", "#next", "#งานที่บ้าน", "#bo", "#item", "#cell"]);
   expect(docToMarkdown(editor.getJSON())).toBe(md);

@@ -18,18 +18,21 @@ symbols in Blocks mode, to be formatted again by hand. `#tags` counted in the in
    list, to-do, quote, table, code fence, divider, picture, page link or styled text. So a paste looks as the same text
    in a file would, and there is no second set of rules. Raw HTML, an indented block, and text with frontmatter do not
    count: they go in as they are.
-2. **`•` lines are list lines** (also `◦`, `▪`, `‣`), outside code fences. Chat apps and Word copy lists that way.
+2. **`•` lines are list lines** (also `◦`, `▪`, `‣`). Chat apps and Word copy lists that way. The reader also says what
+   is code or raw HTML: there they stay.
 3. **Two undo steps, as in ADR-0020.** The first undo gives the pasted text back, the second takes the paste away.
-   Where the blocks would lose text, the plain paste stands. A table cell and a callout's title hold one line, so
-   several lines go in as one there. Lines join the list the caret is in only when both are numbered or both are not.
-4. **Clipboard HTML wins when it has structure.** HTML that holds only lines and colours, as code editors copy, is
-   ignored for the text beside it. Bold and italic count as structure, except in a code editor's copy
-   (`white-space: pre`), where they are the theme's. `<b>`, `<i>`, their styles and checkboxes are kept.
+   Where the blocks would lose text, the plain paste stands. A table cell, a callout's title and inline code hold one
+   line, so whatever is pasted goes in as one there, a grid of cells too. List lines pasted in a list of their own kind
+   (both numbered, or both not) become items beside the caret's.
+4. **Clipboard HTML wins when it has structure.** HTML that holds only lines and colours is ignored for the text beside
+   it. Bold and italic count as structure, except in what a code editor copied (`white-space: pre`), where they are the
+   theme's: of that, the plain text goes in, tabs and all. `<b>`, `<i>`, their styles and checkboxes are kept.
 5. **Typing.** `1) `, `• `, `[x] `, `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, `==highlight==`,
    `[text](https://…)`, and a web address at the space or Enter after it. Backspace or undo right after gives back what
    was typed; after Enter, the first undo takes the new line away and the second the link.
    - Nothing opens after a Latin letter or a digit, so `2*3*4` stays. It does after a Thai letter: Thai has no spaces
      between words.
+   - After an open backtick nothing else turns into a style or a link: it may be code.
    - `_` typed does nothing: `__init__` and `snake_case` are more common than underscored italics.
 6. **A `#tag` is a decoration.** The pill is drawn by the index's own rule (`INLINE_TAG`); neither the document nor the
    file changes. It is not drawn in code, links or addresses.

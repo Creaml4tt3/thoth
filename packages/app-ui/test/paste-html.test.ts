@@ -26,6 +26,8 @@ describe("pasting from a web page", () => {
     ['<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="font-weight:400">a </span><span style="font-weight:700">b</span></p></b>', "a **b**"],
     ['<h2><span style="font-weight:700">Title</span></h2>', "## Title"],
     ['<p>Hi <b>there </b>you</p>', "Hi **there** you"],
+    // A code editor's bold is its theme's; the text beside it has its own.
+    ['<div style="white-space:pre">x <b>y</b> <span style="font-weight:700">z</span></div><p><span style="font-weight:700">text</span></p>', "x y z\n\n**text**"],
   ])("%s", (html, out) => {
     expect(pasted(html)).toBe(out);
   });

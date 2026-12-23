@@ -25,18 +25,27 @@ function rewrap(el: Element, tags: string[]): void {
   el.replaceWith(...nodes);
 }
 
+/** Is `el` in what a code editor copied? That keeps every space (`white-space: pre`). */
+const codeAround = (el: HTMLElement): boolean => {
+  for (let at: HTMLElement | null = el; at; at = at.parentElement) if (at.style.whiteSpace === "pre") return true;
+  return false;
+};
+
+/** Does `html` have a part that a code editor copied? */
+export const isCodeCopy = (html: string): boolean =>
+  /white-space/i.test(html) && [...new DOMParser().parseFromString(html, "text/html").body.querySelectorAll<HTMLElement>("div, span")].some((el) => el.style.whiteSpace === "pre");
+
 export function normalizeHtml(html: string): string {
   // A template keeps cells that stand alone (`<td>…`), which a document would drop, and runs nothing.
   const template = document.createElement("template");
   template.innerHTML = html;
   const { content } = template;
-  // A code editor's colours: its bold and italic are the theme's, not the text's.
-  const code = [...content.querySelectorAll<HTMLElement>("div, span")].some((el) => el.style.whiteSpace === "pre");
-  for (const el of content.querySelectorAll<HTMLElement>(code ? "b, i, del, strike" : "b, i, del, strike, span[style]")) {
+  for (const el of content.querySelectorAll<HTMLElement>("b, i, del, strike, span[style]")) {
     const { fontWeight: weight, fontStyle: style, textDecorationLine: line, textDecoration: decoration } = el.style;
     // A title and a header cell are bold already.
     const heavy = weight === "" ? el.tagName === "B" : /^bold/.test(weight) || Number(weight) >= 600;
-    const tags = [
+    // In a code editor's copy, bold and italic are the theme's, not the text's.
+    const tags = codeAround(el) ? [] : [
       ...(heavy && !el.closest("h1, h2, h3, h4, h5, h6, th") ? ["strong"] : []),
       ...((style === "" ? el.tagName === "I" : style !== "normal") ? ["em"] : []),
       ...(/^(DEL|STRIKE)$/.test(el.tagName) || `${line} ${decoration}`.includes("line-through") ? ["s"] : []),

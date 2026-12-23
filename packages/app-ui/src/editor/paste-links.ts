@@ -15,11 +15,12 @@
  */
 import { Extension } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { Fragment, Slice, type MarkType, type Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, Slice, type MarkType, type Node as PMNode, type ResolvedPos } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { EditorContext } from "./context.ts";
-import { isPlainHtml, markdownSlice, pasteBlocks } from "./paste-markdown.ts";
+import { isCodeCopy } from "./paste-html.ts";
+import { isPlainHtml, joinLines, markdownSlice, oneLine, pasteBlocks } from "./paste-markdown.ts";
 
 /** Schemes a paste may turn into a link. */
 const PASTE_SCHEMES = new Set(["http:", "https:", "mailto:"]);
@@ -165,6 +166,23 @@ function sliceText(slice: Slice): string {
   return slice.content.textBetween(0, slice.content.size, "\n", " ");
 }
 
+/** Text as the editor itself reads it from the clipboard: a paragraph for each line. */
+function textSlice(text: string, $at: ResolvedPos): Slice {
+  const { schema } = $at.doc.type;
+  const lines = text.split(/(?:\r\n?|\n)+/).map((line) => schema.nodes["paragraph"]!.create(null, line === "" ? null : schema.text(line, $at.marks())));
+  return new Slice(Fragment.fromArray(lines), 1, 1);
+}
+
+/** Does `slice` have a link to another address than `href`? */
+function leadsElsewhere(slice: Slice, href: string, link: MarkType): boolean {
+  let other = false;
+  slice.content.descendants((node) => {
+    const mark = link.isInSet(node.marks);
+    if (mark && new URL(String(mark.attrs["href"])).href !== new URL(href).href) other = true;
+  });
+  return other;
+}
+
 const pasteMeta = (tr: Transaction) => tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView();
 
 /** One link pasted: over a selection inside one text block it links that text, otherwise it is inserted as its own text. */
@@ -235,36 +253,40 @@ export function pasteLinksExtension(ctx: EditorContext) {
             handlePaste: (view, event, slice) => {
               const link = view.state.schema.marks["link"];
               const text = event.clipboardData?.getData("text/plain") ?? "";
-              const { $from, $to } = view.state.selection;
               if (!link || shift || !view.editable) return false;
+              const { $from, $to, empty } = view.state.selection;
               if (inCode(view.state)) {
-                // In inline code, HTML's styles would end the code: its text goes in, as code.
-                if ($from.parent.type.spec.code || !event.clipboardData?.getData("text/html") || text.includes("\n")) return false;
-                view.dispatch(view.state.tr.insertText(text).setMeta("paste", true).scrollIntoView());
+                const marks = empty ? (view.state.storedMarks ?? $from.marks()) : ($from.marksAcross($to) ?? []);
+                if (!$from.sameParent($to) || !marks.some((m) => m.type.name === "inlineCode")) return false;
+                // Inline code is one line without styles: anything else would end it.
+                const line = joinLines(text || sliceText(slice));
+                if (line === "") return false;
+                view.dispatch(pasteMeta(view.state.tr.insertText(line)));
                 return true;
               }
               const href = pastedLink(text);
-              if (href) {
+              // The text of a link that goes somewhere else: the HTML has the real address.
+              if (href && !(empty && leadsElsewhere(slice, href, link))) {
                 pasteOneLink(view, href, link);
                 ctx.links?.pasted([href]);
                 return true;
               }
               const html = event.clipboardData?.getData("text/html") ?? "";
               const plain = html === "" || isPlainHtml(html);
-              // One line is all a table cell or a callout's title holds: more would split the table or the callout.
-              if (plain && /\S\s*\n\s*\S/.test(text) && $from.sameParent($to) && ["tableCell", "tableHeader", "calloutTitle"].includes($from.parent.type.name)) {
-                view.dispatch(view.state.tr.insertText(text.trim().replace(/\s*\n\s*/g, " ")).setMeta("paste", true).scrollIntoView());
-                return true;
+              // A code editor's HTML has its colours, and spaces for its tabs.
+              let content = plain && text !== "" && isCodeCopy(html) ? textSlice(text, $from) : slice;
+              let blocks = plain ? markdownSlice(text, view.state.schema) : null;
+              // One line is all a table cell or a callout's title holds: more would split it, or go over the next cell.
+              if ($from.sameParent($to) && ["tableCell", "tableHeader", "calloutTitle"].includes($from.parent.type.name)) {
+                const line = oneLine(content, view.state.schema);
+                if (!line) return false;
+                content = line;
+                blocks = blocks && blocks.openStart > 0 ? oneLine(blocks, view.state.schema) : null;
               }
-              const blocks = plain ? markdownSlice(text, view.state.schema) : null;
-              if (blocks) {
-                const hrefs: string[] = [];
-                pasteBlocks(view, slice, blocks, (tr, from, to) => hrefs.push(...linkify(tr, from, to, link)));
-                if (hrefs.length > 0) ctx.links?.pasted(hrefs);
-                return true;
-              }
-              if (findUrls(sliceText(slice)).length === 0) return false;
-              const hrefs = pasteAndLinkify(view, slice, link);
+              if (!blocks && content === slice && findUrls(sliceText(slice)).length === 0) return false;
+              const hrefs: string[] = [];
+              if (blocks) pasteBlocks(view, content, blocks, (tr, from, to) => hrefs.push(...linkify(tr, from, to, link)));
+              else hrefs.push(...pasteAndLinkify(view, content, link));
               if (hrefs.length > 0) ctx.links?.pasted(hrefs);
               return true;
             },

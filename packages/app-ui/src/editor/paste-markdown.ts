@@ -9,8 +9,9 @@
  */
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, Slice, type Mark, type Node as PMNode, type Schema } from "@tiptap/pm/model";
-import type { Transaction } from "@tiptap/pm/state";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { parseMarkdownTree } from "@thoth/content";
 import { markdownToDoc, stripSourceAttrs } from "@thoth/editor";
 import { normalizeHtml } from "./paste-html.ts";
 import { isPasteLinkHref } from "./paste-links.ts";
@@ -20,22 +21,18 @@ const MAX = 1_000_000;
 const FENCE = /^\s*(```|~~~)/;
 const COUNTS = new Set(["heading", "list", "taskList", "blockquote", "callout", "table", "image", "inlineImage", "wikilink", "embed", "math"]);
 
-/** `•` lines as Markdown's, outside code fences: one ends at a line of its own character, as many or more, and no other text. */
+type MdNode = { type: string; position?: { start: { line: number }; end: { line: number } } | undefined; children?: MdNode[] };
+
+/** `•` lines as Markdown's. The reader says what is code or HTML, with those lines as list lines: there they stay. */
 function dashed(text: string): string {
-  let fence: string | null = null;
-  return text
-    .split("\n")
-    .map((line) => {
-      const dash = line.replace(/^([ \t]*)[•◦▪‣][ \t]+/, "$1- ");
-      const run = /^(?:[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t])*(`{3,}|~{3,})(.*)$/.exec(dash);
-      if (fence === null) {
-        fence = run?.[1] ?? null;
-        return dash;
-      }
-      if (run && run[1]!.startsWith(fence) && run[2]!.trim() === "") fence = null;
-      return line;
-    })
-    .join("\n");
+  const lines = text.split("\n");
+  const out = lines.map((line) => line.replace(/^([ \t]*)[•◦▪‣][ \t]+/, "$1- "));
+  const keep = (node: MdNode): void => {
+    if (node.type === "code" || node.type === "html") for (let n = node.position!.start.line; n <= node.position!.end.line; n++) out[n - 1] = lines[n - 1]!;
+    node.children?.forEach(keep);
+  };
+  if (out.some((line, i) => line !== lines[i])) keep(parseMarkdownTree(out.join("\n")));
+  return out.join("\n");
 }
 
 const isMarkdown = (doc: PMNode, source: PMNode): boolean => {
@@ -83,13 +80,60 @@ export function isPlainHtml(html: string): boolean {
   return [...body.querySelectorAll("*")].every((el) => ["P", "DIV", "SPAN", "BR", "META", "FONT"].includes(el.tagName) && !el.hasAttribute("data-pm-slice"));
 }
 
-/** `slice` as it goes in where the caret is: its lines join a list of their own kind that the caret is in. */
-function fitted(slice: Slice, view: EditorView): Slice {
-  const { $from } = view.state.selection;
+/** The lines of `text` as one, a space between them; the spaces around it all stay. */
+export function joinLines(text: string): string {
+  const lines = text.split(/[\r\n]+/);
+  const last = lines.length - 1;
+  return lines.map((line, i) => (last === 0 ? line : i === 0 ? line.trimEnd() : i === last ? line.trimStart() : line.trim())).filter(Boolean).join(" ");
+}
+
+/** `slice` as one line, its blocks a space apart: what a table cell or a callout's title holds. Null when it is empty or something in it can't be in a line. */
+export function oneLine(slice: Slice, schema: Schema): Slice | null {
+  const out: PMNode[] = [];
+  let [gap, fits] = [false, true];
+  const add = (node: PMNode) => {
+    if (gap && out.length > 0) out.push(schema.text(" "));
+    gap = false;
+    out.push(node);
+  };
+  const read = (fragment: Fragment) =>
+    fragment.forEach((node) => {
+      if (node.isText) add(schema.text(node.text!.replace(/\s*\n\s*/g, " "), node.marks));
+      else if (node.type.name === "hardBreak") gap = true;
+      else if (node.isInline) add(node);
+      else {
+        gap = true;
+        if (node.type.name === "image") add(schema.nodes["inlineImage"]!.create(node.attrs));
+        else if (node.isAtom && node.type.name !== "thematicBreak") fits = false;
+        else read(node.content);
+        gap = true;
+      }
+    });
+  read(slice.content);
+  return fits && out.length > 0 ? new Slice(Fragment.from(schema.nodes["paragraph"]!.create(null, out)), 1, 1) : null;
+}
+
+/**
+ * Puts pasted list items into the list of their own kind that the caret is in, as items beside the caret's: before it,
+ * after it, or between its two halves. Returns where they start, or null when there is no such list.
+ */
+function joinList(tr: Transaction, slice: Slice): number | null {
+  const { $from } = tr.selection;
   const only = slice.content.childCount === 1 ? slice.content.firstChild! : null;
-  const list = $from.depth > 1 ? $from.node(-2) : null;
-  if (!only || !list || list.type !== only.type || list.attrs["ordered"] !== only.attrs["ordered"] || !$from.parent.isTextblock) return slice;
-  return Slice.maxOpen(slice.content);
+  const list = $from.depth > 2 ? $from.node(-2) : null;
+  if (!only || !list || list.type !== only.type || list.attrs["ordered"] !== only.attrs["ordered"] || !$from.parent.isTextblock || $from.index(-1) > 0) return null;
+  let at = $from.before(-1);
+  if ($from.parent.content.size === 0 && $from.node(-1).childCount === 1) tr.replaceWith(at, $from.after(-1), only.content);
+  else {
+    if ($from.parentOffset === $from.parent.content.size) at = $from.after(-1);
+    else if ($from.parentOffset > 0) {
+      tr.split($from.pos, 2);
+      at = $from.pos + 2;
+    }
+    tr.insert(at, only.content);
+  }
+  tr.setSelection(TextSelection.near(tr.doc.resolve(at + only.content.size), -1));
+  return at;
 }
 
 /**
@@ -98,7 +142,6 @@ function fitted(slice: Slice, view: EditorView): Slice {
  */
 export function pasteBlocks(view: EditorView, plain: Slice, blocks: Slice, after: (tr: Transaction, from: number, to: number) => void): void {
   const before = view.state;
-  const slice = fitted(blocks, view);
   const first = closeHistory(before.tr).replaceSelection(plain).setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView();
   view.dispatch(first);
   if (!view.state.doc.eq(first.doc)) return;
@@ -107,9 +150,10 @@ export function pasteBlocks(view: EditorView, plain: Slice, blocks: Slice, after
   tr.setSelection(before.selection.getBookmark().resolve(tr.doc)).deleteSelection();
   const [from, kept] = [tr.selection.from, tr.doc.textContent.length];
   const steps = tr.steps.length;
-  tr.replaceSelection(slice);
-  if (tr.doc.textContent.length < kept + slice.content.textBetween(0, slice.content.size).length) return;
-  after(tr, tr.mapping.slice(steps).map(from, -1), tr.selection.to);
+  const joined = joinList(tr, blocks);
+  if (joined === null) tr.replaceSelection(blocks);
+  if (tr.doc.textContent.length < kept + blocks.content.textBetween(0, blocks.content.size).length) return;
+  after(tr, joined ?? tr.mapping.slice(steps).map(from, -1), tr.selection.to);
   view.dispatch(tr.scrollIntoView());
   view.dispatch(closeHistory(view.state.tr));
 }

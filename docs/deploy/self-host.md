@@ -471,7 +471,7 @@ From 0.19.0, `node src/cli.ts backfill-title-keys` lets search find the exact ti
 index; without it search still finds them, more slowly in big workspaces (same rules; with several instances, run it
 again after the last older one stops). Its migration builds an index: page saves wait while it builds (seconds).
 A PGlite database never needs `backfill-kind`. It does need `backfill-title-keys` once if it had pages before 0.19.0, and
-`backfill-tags` once if it had pages with Thai tags before 0.20.0. Only one process can open the folder: `docker compose
+`backfill-tags` once if it had pages with `#tags` before 0.20.0. Only one process can open the folder: `docker compose
 -f compose.pglite.yaml stop server`, `docker compose -f compose.pglite.yaml run --rm server node src/cli.ts <command>`,
 then `up -d`.
 

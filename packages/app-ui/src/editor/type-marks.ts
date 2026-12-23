@@ -34,6 +34,12 @@ function free(doc: PMNode, from: number, to: number, type: MarkType): boolean {
   return ok;
 }
 
+/** Is a backtick open before `at`? What is typed after it may be code: it stays until the backtick that closes it. */
+const codeOpen = (doc: PMNode, at: number): boolean => {
+  const $at = doc.resolve(at);
+  return /(?<![A-Za-z0-9`\\])`(?![\s`])[^`]*$/.test($at.parent.textBetween(0, $at.parentOffset, undefined, "\ufffc"));
+};
+
 /** Marks the text between the `open` and `close` characters around it, and takes those away. */
 function unwrap(tr: Transaction, range: { from: number; to: number }, open: number, close: number, type: MarkType, attrs?: Record<string, unknown>): void {
   tr.delete(range.to - close, range.to).delete(range.from, range.from + open);
@@ -70,7 +76,7 @@ export function typeMarksExtension() {
           ([name, size, find]) =>
             new InputRule({
               find,
-              handler: ({ state, range }) => (free(state.doc, range.from, range.to, marks[name]!) ? unwrap(state.tr, range, size, size, marks[name]!) : null),
+              handler: ({ state, range }) => (free(state.doc, range.from, range.to, marks[name]!) && (name === "inlineCode" || !codeOpen(state.doc, range.from)) ? unwrap(state.tr, range, size, size, marks[name]!) : null),
             }),
         ),
         new InputRule({
@@ -78,7 +84,7 @@ export function typeMarksExtension() {
           handler: ({ state, range, match }) => {
             const href = match[2]!;
             // `(` inside the address: its own `)` is typed first.
-            if (href.split("(").length !== href.split(")").length || !isPasteLinkHref(href) || !free(state.doc, range.from, range.to, link)) return null;
+            if (href.split("(").length !== href.split(")").length || !isPasteLinkHref(href) || !free(state.doc, range.from, range.to, link) || codeOpen(state.doc, range.from)) return null;
             unwrap(state.tr, range, 1, href.length + 3, link, { href });
           },
         }),
@@ -90,7 +96,7 @@ export function typeMarksExtension() {
           },
           handler: ({ state, range, match }) => {
             const { length, href } = match.data as { length: number; href: string };
-            if (!free(state.doc, range.from, range.from + length, link)) return null;
+            if (!free(state.doc, range.from, range.from + length, link) || codeOpen(state.doc, range.from)) return null;
             state.tr.addMark(range.from, range.from + length, link.create({ href }));
           },
         }),

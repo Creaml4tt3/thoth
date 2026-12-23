@@ -7,7 +7,9 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { INLINE_TAG } from "@thoth/content";
-import { findUrls } from "./paste-links.ts";
+
+/** An address as the index reads one, `http://localhost` too: a `#` in it is not a tag. */
+const ADDRESS = /(?:(?<![a-z])https?:\/\/|(?<![^\s*_~([\]])www\.)[^\s<]+/gi;
 
 const key = new PluginKey<DecorationSet>("thothTagPills");
 
@@ -21,7 +23,7 @@ function tagsIn(doc: PMNode, from: number, to: number): Decoration[] {
     block.forEach((node, offset) => {
       if (!node.text?.includes("#") || node.marks.some((m) => m.type.name === "inlineCode" || m.type.name === "link")) return;
       const at = pos + 1 + offset;
-      const urls = findUrls(node.text);
+      const urls = [...node.text.matchAll(ADDRESS)].map((m) => ({ from: m.index, to: m.index + m[0].length }));
       let next = 0;
       for (const m of node.text.matchAll(INLINE_TAG)) {
         while (next < urls.length && urls[next]!.to <= m.index) next++;

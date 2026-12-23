@@ -199,6 +199,119 @@ describe("pasting Markdown text", () => {
     expect(isPlainHtml('<p data-pm-slice="1 1 []">**a**</p>')).toBe(false);
   });
 
+  /** Selects `word` itself. */
+  const select = (word: string) => {
+    const end = editor.state.selection.from;
+    editor.commands.setTextSelection({ from: end - word.length, to: end });
+  };
+  const VSCODE = (inner: string) => `<meta charset="utf-8"><div style="font-family:Menlo;white-space: pre;"><div>${inner}</div></div>`;
+
+  it.each([
+    ["NEW", "<td><b>NEW</b></td>", "a **NEW**"],
+    ["NEW", "<table><tr><td>NEW</td></tr></table>", "a NEW"],
+    ["Alpha\nBeta", "<p><strong>Alpha</strong></p><p><em>Beta</em></p>", "a **Alpha** *Beta*"],
+    ["- a\n- b", "<ul><li>a</li><li>b</li></ul>", "a a b"],
+    ["x\ny", "<p>x<br>y</p>", "a x y"],
+    ["Alpha\n", "", "a Alpha"],
+    ["Alpha\r\n\r\nBeta\r\n", "", "a Alpha Beta"],
+    ["**A**\nb", "", "a **A** b"],
+    ["---", "", "a ---"],
+    ["# T", "", "a # T"],
+  ])("a table cell and a callout's title take %j (%s) as one line", (text, html, out) => {
+    open("| a tail | b |\n| --- | --- |\n| c | d |\n", "tail");
+    select("tail");
+    paste(text, html);
+    expect(md()).toBe(`| ${out} | b |\n| --- | --- |\n| c | d |`);
+    editor.destroy();
+    open("> [!note] a tail\n> Body\n", "tail");
+    select("tail");
+    paste(text, html);
+    expect(md()).toBe(`> [!note] ${out}\n> Body`);
+  });
+
+  it("spaces around lines that go in as one stay", () => {
+    open("| ab |\n| --- |\n| c |\n", "a");
+    paste("  Alpha\nBeta  ");
+    expect(editor.state.doc.firstChild!.firstChild!.textContent).toBe("a  Alpha Beta  b");
+  });
+
+  it.each([
+    ["", "<b>Alpha</b>", "`before Alpha`"],
+    ["Alpha\nBeta", "<p><b>Alpha</b></p><p><i>Beta</i></p>", "`before Alpha Beta`"],
+    ["Alpha\nBeta", "", "`before Alpha Beta`"],
+    ["**x**", "", "`before **x**`"],
+  ])("inline code takes %j (%s) as code", (text, html, out) => {
+    open("a `before tail` z\n", "tail");
+    select("tail");
+    paste(text, html);
+    expect(md()).toBe(`a ${out} z`);
+  });
+
+  it("over a selection that is only partly code, rich text keeps its styles", () => {
+    open("a `code` z\n", " z");
+    editor.commands.setTextSelection({ from: 1, to: editor.state.selection.from });
+    paste("Bold", "<b>Bold</b>");
+    expect(md()).toBe("**Bold**");
+  });
+
+  it.each([
+    ["```\n- ```\n• keep\n```\n\n• out", "````\n- ```\n• keep\n````\n\n- out"],
+    ["```\n1. ```\n• keep\n```\n\n• out", "````\n1. ```\n• keep\n````\n\n- out"],
+    ["```\n> ```\n• keep\n```\n\n• out", "````\n> ```\n• keep\n````\n\n- out"],
+    ["> ```\n> x\n\n• out", "> ```\n> x\n> ```\n\n- out"],
+    ["# T\n\n    • code\n\n• out", "# T\n\n```\n• code\n```\n\n- out"],
+  ])("what the reader says is code is left alone, and nothing else: %j", (text, out) => {
+    open();
+    paste(text);
+    expect(md().replace("    • code", "```\n• code\n```")).toBe(out);
+  });
+
+  it("lines pasted before text in a nested list join that list", () => {
+    open("- outer\n  - before tail\n  - sister\n- last\n", "outer");
+    let at = 0;
+    editor.state.doc.descendants((n, p) => void (n.text === "before tail" && (at = p)));
+    editor.commands.setTextSelection(at);
+    paste("- A\n- B");
+    expect(md()).toBe("- outer\n  - A\n  - B\n  - before tail\n  - sister\n- last");
+  });
+
+  it.each([
+    ["- onetwo\n  - child", "one", "- one\n- A\n- B\n- two\n  - child"],
+    ["- one\n- two", "one", "- one\n- A\n- B\n- two"],
+    ["- one\n\n  more\n- two", "more", null],
+  ])("list lines pasted in %j after %j go between items, and undo gives it back", (source, at, out) => {
+    open(`${source}\n`, at);
+    const before = md();
+    paste("- A\n- B");
+    if (out) expect(md()).toBe(out);
+    for (const word of ["one", "two", "A", "B"]) expect(editor.state.doc.textContent).toContain(word);
+    back();
+    back();
+    expect(md()).toBe(before);
+  });
+
+  it("the text of a link that goes somewhere else keeps its address and style", () => {
+    open();
+    paste("https://example.com", '<a href="https://example.com/real"><b>https://example.com</b></a>');
+    expect(md()).toBe("[**https://example.com**](https://example.com/real)");
+    editor.destroy();
+    open();
+    paste("https://example.com", '<a href="https://example.com/">Example</a>');
+    expect(md()).toBe("<https://example.com>");
+  });
+
+  it("a code editor's copy goes in as its plain text, tabs and all, and so does the first undo", () => {
+    open();
+    paste("\tlet x = 0;", VSCODE('<span style="font-weight:bold">&nbsp;&nbsp;&nbsp;&nbsp;let</span> x = 0;'));
+    expect(editor.state.doc.textContent).toBe("\tlet x = 0;");
+    editor.destroy();
+    open();
+    paste("# T\n\n\t- a", VSCODE('<span style="font-weight:bold"># T</span></div><br><div>&nbsp;&nbsp;- a'));
+    expect(md()).toMatch(/^# T/);
+    back();
+    expect(editor.state.doc.textContent).toBe("# T\t- a");
+  });
+
   it("a long text pastes without a freeze", () => {
     open();
     const started = performance.now();
