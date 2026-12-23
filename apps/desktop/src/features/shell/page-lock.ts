@@ -1,22 +1,18 @@
 /**
- * The page or folder whose file the tree's rename is moving right now. An editor open on it saves to the old name, so
- * what is typed there after its last save would be lost: the page takes no typing until it is open under the new name.
+ * Pages whose file is being renamed or moved right now. An editor open on one saves to the old path, so an edit made
+ * after its last save would be lost: its editors take no changes until the page is open at the new path.
  */
-import { useSyncExternalStore } from "react";
+const moving = new Set<{ path: string }>();
 
-let locked: string | null = null;
-const listeners = new Set<() => void>();
-
-export function lockPages(path: string | null): void {
-  locked = path;
-  for (const listener of [...listeners]) listener();
+/** Runs `job`, which writes the open edits, moves the page or folder at `path` and has the tabs follow it. */
+export async function whileMoving<T>(path: string, job: () => Promise<T>): Promise<T> {
+  const entry = { path };
+  moving.add(entry);
+  try {
+    return await job();
+  } finally {
+    moving.delete(entry);
+  }
 }
 
-export const isLocked = (path: string): boolean => locked !== null && (path === locked || path.startsWith(`${locked}/`));
-
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-};
-
-export const useLocked = (path: string): boolean => useSyncExternalStore(subscribe, () => isLocked(path));
+export const isMoving = (path: string): boolean => [...moving].some((m) => path === m.path || path.startsWith(`${m.path}/`));

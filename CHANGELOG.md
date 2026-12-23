@@ -13,7 +13,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 ### Fixed
 
 - A new page is ready to write in at once: after you name it, the cursor goes to the line under the title, and clicking “Start writing…” or any blank space on the page does the same. Before, the template buttons took that place and typing went nowhere.
-- Text typed while a page was being renamed in the sidebar is no longer lost: the page takes no typing until it has its new name.
+- Renaming or moving a page you have open no longer loses text: the page stops taking changes for the moment its file moves. Before, what you typed in that moment could disappear.
 
 ## [0.19.0] - 2026-12-23
 

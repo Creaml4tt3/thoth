@@ -72,8 +72,8 @@ title, not back to the page's row in the tree. Until the caret has been there, "
 above the template row, and a click on it or on any blank space of the page puts the caret there. The empty line is not
 an edit: nothing is saved until something is typed, and the row stays until then (rule 4). It is kept across a mode
 switch and a tab left and come back to. The caret goes there only while focus is free: a palette or another page opened
-meanwhile keeps it. While a rename in the tree is moving a page's file, that page takes no typing: its editor would
-save to the old name. A template already chosen (rule 6) is unchanged.
+meanwhile keeps it. A template already chosen (rule 6) is unchanged. While a page's file is being renamed or moved,
+however that was asked for, its editors refuse every change: they still save to the old path.
 
 ## Consequences
 

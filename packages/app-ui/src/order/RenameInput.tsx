@@ -43,7 +43,8 @@ export function RenameInput({ value, label, maxLength, emptyMessage, onCommit, o
   useEffect(() => {
     if (!busy && refocus.current) {
       refocus.current = false;
-      ref.current?.focus();
+      const active = document.activeElement;
+      if (active === null || active === document.body || active === ref.current) ref.current?.focus();
     }
   }, [busy]);
 

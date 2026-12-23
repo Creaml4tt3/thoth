@@ -89,8 +89,8 @@ export async function renamePrivate(vault: Vault, from: string, name: string, op
   // shown as not found, and the rename itself still stands.
   if (folder) await renameFolderFavorites(vault, report.moved).catch(() => undefined);
   const moved = renameInOrder(order, report.moved);
-  const changed = JSON.stringify(moved) !== JSON.stringify(order);
-  if (changed) await writeOrder(vault, moved); // no order file appears just for a rename
+  // No order file appears just for a rename. If it cannot be written, only the entry's place is lost: the file has moved.
+  const changed = JSON.stringify(moved) !== JSON.stringify(order) && (await writeOrder(vault, moved).then(() => true, () => false));
 
   let titleUpdated = false;
   let titleSkipped = false;

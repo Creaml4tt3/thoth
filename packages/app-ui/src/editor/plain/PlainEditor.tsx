@@ -17,6 +17,8 @@ interface Props {
   onEdit(): void;
   onSaveShortcut(): void;
   handleRef: Ref<PageEditorHandle>;
+  /** Asked at every change by the person: true refuses it. Loading a text is not one. */
+  locked?: (() => boolean) | undefined;
 }
 
 /**
@@ -26,7 +28,7 @@ interface Props {
  * applied and nothing else. `PageSession` decides when it is saved, exactly as
  * for the block editor.
  */
-export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
+export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const bom = useRef("");
@@ -37,6 +39,8 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
   edit.current = onEdit;
   save.current = onSaveShortcut;
   const access = useRef(new Compartment());
+  const refuse = useRef(locked);
+  refuse.current = locked;
 
   const accessExtensions = (on: boolean): Extension => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
 
@@ -49,6 +53,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
       extensions: [
         EditorState.lineSeparator.of(lineBreak),
         access.current.of(accessExtensions(editable.current)),
+        EditorState.changeFilter.of(() => !refuse.current?.()),
         history(),
         drawSelection(),
         EditorView.lineWrapping,

@@ -220,8 +220,8 @@ export interface PageFrameProps {
    * empty last line.
    */
   below?(page: { session: PageSession; focus(): void; write(): void }): ReactNode;
-  /** The page's text takes no focus, click or key for now. */
-  locked?: boolean;
+  /** Asked at every change: true while the page's text may not change (its file is being moved). */
+  locked?(): boolean;
   /** The person changed the page's text in the editor (not a load). */
   onEdited?(): void;
 }
@@ -462,6 +462,7 @@ function PageFrameReady(props: PageFrameProps) {
       edited.current?.();
     },
     onSaveShortcut: saveNow,
+    locked: props.locked,
   };
   const Plain = plainEditorNow();
 
@@ -545,7 +546,7 @@ function PageFrameReady(props: PageFrameProps) {
               )}
             </>
           )}
-          <div hidden={state.phase !== "ready"} inert={props.locked} data-editor-mode={mode} onFocus={() => member?.focused()}>
+          <div hidden={state.phase !== "ready"} data-editor-mode={mode} onFocus={() => member?.focused()}>
             {mode === "plain" && Plain ? <Plain key="plain" {...editorProps} /> : <PageEditor key="blocks" {...editorProps} />}
           </div>
           {state.phase === "ready" && session && props.below?.({ session, focus: () => handle.current?.focus(), write: () => handle.current?.write?.() })}

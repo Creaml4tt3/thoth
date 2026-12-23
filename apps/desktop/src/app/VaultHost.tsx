@@ -1,5 +1,6 @@
 import { startBackupTimer } from "../features/backup/service.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Vault } from "@thoth/local-store";
 import type { Platform, VaultConnection } from "@thoth/platform";
 import { Intro } from "../features/onboarding/Intro.tsx";
@@ -191,7 +192,8 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
         void switchSpace(to, (l) => openOrFocusIn(l, target));
       },
       remapPaths: (from, to) => {
-        pageTabs.remapPaths(from, to);
+        // At once: until its editor is gone, a page is still open at the old path (`whileMoving`).
+        flushSync(() => pageTabs.remapPaths(from, to));
         recent.remap(from, to);
         // Away in a workspace, the Private Space's saved tabs follow the page too.
         if (space !== null) saveTabs(root, remapIn(loadTabs(root, windowId), from, to), windowId);

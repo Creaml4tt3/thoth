@@ -17,6 +17,7 @@ import { startBridge, type Bridge } from "./bridge.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
 import { pickSpace } from "./pick-space.ts";
+import { clickInEditor } from "./editor-click.ts";
 
 let built: { dist: string; bridgeDir: string; binary: string };
 let scratch: string;
@@ -190,9 +191,11 @@ test("a click on a page still being renamed writes in it once it has its name, a
     const box = (await target.boundingBox())!;
     await page.mouse.click(box.x + 20, box.y + box.height / 2);
     await held.reached;
-    await expect(editor).not.toBeFocused();
+    await page.keyboard.type("Lost");
     held.release();
+    await expect(page.getByRole("tab", { selected: true })).toHaveText(name);
     await expect(editor).toBeFocused();
+    await expect(page.locator(".prose > p")).toHaveCount(1);
     await expect(page.getByRole("tab", { selected: true })).toHaveText(name);
     await page.keyboard.type("Kept");
     await expect.poll(() => read(`${name}.md`)).toMatch(new RegExp(`\\n# ${name}\\n\\nKept\\n$`));
@@ -219,7 +222,15 @@ test("a click on a page still being renamed writes in it once it has its name, a
   const title = (await page.locator(".page-view h1").boundingBox())!;
   await page.mouse.click(title.x + 20, title.y + title.height / 2);
   await moving.reached;
-  await expect(editor).not.toBeFocused();
+  await page.keyboard.type("Lost");
+  // Nor by another rename that starts and ends meanwhile.
+  await page.locator(".private-tree").getByRole("treeitem", { name: "Line" }).focus();
+  await page.keyboard.press("F2");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.locator(".page-view h1").click();
+  await page.keyboard.type("Lost");
+  await expect(page.locator(".page-view h1")).toHaveText("Alpha");
   moving.release();
   await expect(page.getByRole("tab", { selected: true })).toHaveText("Beta");
   await page.locator(".page-view h1").click();
@@ -238,6 +249,43 @@ test("a click on a page still being renamed writes in it once it has its name, a
   await expect(page.getByRole("tab", { selected: true })).toHaveText("Palette");
   await page.waitForTimeout(500);
   await expect(search).toBeFocused();
+});
+
+test("a page whose file is being moved takes no change, whichever way it is moved", async ({ page }) => {
+  await open(page);
+  const tree = page.locator(".private-tree");
+  const command = async (text: string) => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type(`>${text}`);
+    await page.keyboard.press("Enter");
+  };
+  await writeFile(join(vault, "Words.md"), "# Words\n\nwords\n");
+  await tree.getByRole("treeitem", { name: "Words" }).click();
+  await expect(page.locator(".prose > p")).toHaveText("words");
+  // The palette's Rename, closed with Cancel while it runs; then a style, and typing.
+  await command("rename page");
+  await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Beta");
+  const held = bridge.holdNext("fs.rename", (args) => args["to"] === "Beta.md");
+  await page.keyboard.press("Enter");
+  await held.reached;
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.locator(".prose > p").dblclick({ position: { x: 12, y: 12 } });
+  await expect.poll(() => page.evaluate(() => getSelection()!.toString().trim())).toBe("words");
+  await page.keyboard.press("ControlOrMeta+b");
+  await page.locator(".prose > p").click();
+  await page.keyboard.type("Lost");
+  await expect(page.locator(".prose > p")).toHaveText("words");
+  await expect(page.locator(".prose strong")).toHaveCount(0);
+  held.release();
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Beta");
+  await clickInEditor(page.locator(".prose"), "words");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" more");
+  await expect.poll(() => read("Beta.md")).toBe("# Beta\n\nwords more\n");
+  expect(await exists("Words.md")).toBe(false);
 });
 
 test("the empty line under a new page's title is kept across modes and tabs", async ({ page }) => {

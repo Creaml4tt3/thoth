@@ -37,7 +37,7 @@ import { useFavorites } from "@thoth/app-ui/favorites/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { colorFolder, moveIntoFolder, reorderInFolder } from "./arrange.ts";
 import { duplicatePrivate } from "./duplicate.ts";
-import { lockPages } from "./page-lock.ts";
+import { whileMoving } from "./page-lock.ts";
 import { RenameError, renamePrivate, renameProblemText } from "./rename.ts";
 import { childrenAt, listFolders, nodeName, type TreeNode } from "./tree.ts";
 import { PRIVATE_SPACE, privateAcross } from "./space-drop.ts";
@@ -184,7 +184,8 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
       return message;
     }
   };
-  const arrange = (from: string, folder: string, index: number) => enqueue(() => arrangeNow(from, folder, index));
+  const arrange = (from: string, folder: string, index: number) =>
+    enqueue(() => (dirname(from) === folder ? arrangeNow(from, folder, index) : whileMoving(from, () => arrangeNow(from, folder, index))));
 
   const isBoard = (node: TreeNode) => node.kind === "page" && node.board === true;
   /** A page opens in the editor; a board (`.canvas`) as a Board tab. */
@@ -224,14 +225,6 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
    */
   const commitRename = async (node: TreeNode, next: string): Promise<void> => {
     setError(null);
-    lockPages(node.path);
-    try {
-      await renameNode(node, next);
-    } finally {
-      lockPages(null);
-    }
-  };
-  const renameNode = async (node: TreeNode, next: string): Promise<void> => {
     if (!(await flushAll())) throw new RenameRejected(t.unsavedChanges);
     let renamed;
     try {
@@ -604,7 +597,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
 
     if (renaming === node.path && !selection.active) {
       const field = (
-        <RenameInput value={stemOf(node)} label={tt.renameLabel(stemOf(node))} maxLength={NAME_MAX} emptyMessage={tt.renameDialog.empty} onCommit={(next) => commitRename(node, next)} onDone={() => endRename(node)} />
+        <RenameInput value={stemOf(node)} label={tt.renameLabel(stemOf(node))} maxLength={NAME_MAX} emptyMessage={tt.renameDialog.empty} onCommit={(next) => whileMoving(node.path, () => commitRename(node, next))} onDone={() => endRename(node)} />
       );
       if (node.kind === "page") {
         return (

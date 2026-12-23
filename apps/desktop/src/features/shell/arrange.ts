@@ -39,13 +39,14 @@ export async function moveIntoFolder(vault: Vault, from: string, folder: string,
   const name = basename(from);
   const to = join(folder, name);
   const isFolder = (await vault.fs.stat(from))?.kind === "directory";
+  const before = await readOrder(vault);
   const report = await vault.move(from, to);
   // A starred folder follows; a failure leaves the star on the old path (shown as not found), never the move undone.
   if (isFolder) await renameFolderFavorites(vault, report.moved).catch(() => undefined);
-  const moved = renameInOrder(await readOrder(vault), report.moved);
+  const moved = renameInOrder(before, report.moved);
   const order: OrderRecord = { ...moved, folders: { ...moved.folders, [folder]: placeName(siblings, name, index) } };
-  await writeOrder(vault, order);
-  return { to, report, order };
+  // If it cannot be written, only the place is lost: the file has moved, and its tabs follow it.
+  return { to, report, order: await writeOrder(vault, order).then(() => order, () => before) };
 }
 
 /**

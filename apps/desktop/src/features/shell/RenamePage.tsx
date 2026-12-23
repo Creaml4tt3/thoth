@@ -3,6 +3,7 @@ import { PAGE_TITLE_MAX } from "@thoth/workspace-protocol";
 import { RenameDialog } from "@thoth/app-ui/order/RenameDialog.tsx";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { useSession } from "../../app/context.ts";
+import { whileMoving } from "./page-lock.ts";
 import { RenameError, renamePrivate, renameProblemText } from "./rename.ts";
 
 export type RenameTarget = { kind: "private"; path: string } | { kind: "workspace"; server: string; workspace: string; page: string; title: string };
@@ -41,12 +42,14 @@ export function RenamePage({ target, onClose }: { target: RenameTarget; onClose(
       onRename={async (next) => {
         try {
           // Unsaved edits are written first: the file moves with everything the user typed.
-          if (!(await flushAll())) return "";
-          // Same rule as the tree's F2 rename: a title that was the old name follows the new one; any other text is left alone.
-          const renamed = await renamePrivate(vault, target.path, next, { retitle: true });
-          tabs.remapPaths(renamed.from, renamed.to);
-          await refresh();
-          return null;
+          return await whileMoving(target.path, async () => {
+            if (!(await flushAll())) return "";
+            // Same rule as the tree's F2 rename: a title that was the old name follows the new one; any other text is left alone.
+            const renamed = await renamePrivate(vault, target.path, next, { retitle: true });
+            tabs.remapPaths(renamed.from, renamed.to);
+            await refresh();
+            return null;
+          });
         } catch (error) {
           return error instanceof RenameError ? renameProblemText(error.problem, t) : t.renameFailed(error instanceof Error ? error.message : String(error));
         }

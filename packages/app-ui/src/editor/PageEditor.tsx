@@ -1,9 +1,9 @@
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import { docToMarkdown, markdownToDoc } from "@thoth/editor";
-import type { JSONContent } from "@tiptap/core";
+import { Extension, type JSONContent } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
-import { EditorState, Selection, TextSelection } from "@tiptap/pm/state";
+import { EditorState, Plugin, Selection, TextSelection } from "@tiptap/pm/state";
 import type { FormatCommand } from "../keyboard/editor-actions.ts";
 import type { EditorBridge } from "./page-session.ts";
 import { canFormat, formatSelection } from "./format.ts";
@@ -37,10 +37,12 @@ interface Props {
   onEdit(): void;
   onSaveShortcut(): void;
   handleRef: Ref<PageEditorHandle>;
+  /** Asked at every change by the person or a command: true refuses it. Loading a text is not one. */
+  locked?: (() => boolean) | undefined;
 }
 
 /** Tiptap editor over the Thoth schema. It holds the document; `PageSession` decides when it is saved. */
-export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
+export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: Props) {
   const frontmatter = useRef("");
   const loading = useRef(false);
   /** The last `markdown()` result and what it was made from: a ProseMirror doc never changes in place, so the same doc is the same text. */
@@ -49,7 +51,15 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
   const save = useRef(onSaveShortcut);
   edit.current = onEdit;
   save.current = onSaveShortcut;
-  const extensions = useMemo(() => createEditorExtensions(ctx), [ctx]);
+  const refuse = useRef(locked);
+  refuse.current = locked;
+  const extensions = useMemo(
+    () => [
+      ...createEditorExtensions(ctx),
+      Extension.create({ name: "thothLocked", addProseMirrorPlugins: () => [new Plugin({ filterTransaction: (tr) => !tr.docChanged || !refuse.current?.() })] }),
+    ],
+    [ctx],
+  );
 
   const editor = useEditor({
     extensions,
@@ -133,20 +143,22 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         editor?.setEditable(editable, false);
       },
       focus() {
-        editor?.commands.focus();
+        // Now, not a frame later as Tiptap's: a key pressed meanwhile would be missed.
+        editor?.view.dispatch(editor.state.tr.scrollIntoView());
+        editor?.view.focus();
       },
       caret() {
         if (!editor) return { anchor: 0, head: 0 };
         const { doc, selection } = editor.state;
         const text = markdown();
+        if (selection.empty && emptyLast(doc) && selection.head === doc.content.size - 1) return { anchor: text.length, head: text.length, pm: selection.toJSON(), line: true };
         const head = markdownOffset(doc, selection.head, text, frontmatter.current);
         const anchor = selection.empty ? head : markdownOffset(doc, selection.anchor, text, frontmatter.current);
-        const line = selection.empty && emptyLast(doc) && selection.head === doc.content.size - 1;
-        return { anchor, head, pm: selection.toJSON(), ...(line ? { line } : {}) };
+        return { anchor, head, pm: selection.toJSON() };
       },
       restore(caret, focus) {
         if (!editor) return;
-        if (caret.line) return writeAtEnd(focus);
+        if (caret.line && caret.head === markdown().length) return writeAtEnd(focus);
         const { doc } = editor.state;
         let selection: Selection | null = null;
         // Its own selection when it made the caret (a tab come back to: the same text); else the Markdown's offsets (Plain's).

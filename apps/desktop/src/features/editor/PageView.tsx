@@ -8,7 +8,7 @@ import type { PageSession } from "@thoth/app-ui/editor/page-session.ts";
 import { privateHistorySource } from "../history/private-source.ts";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
-import { useLocked } from "../shell/page-lock.ts";
+import { isMoving } from "../shell/page-lock.ts";
 import { PRIVATE_SECTION } from "../shell/sections.ts";
 import { requestShowSidebar } from "@thoth/app-ui/ui/sidebar-hidden.ts";
 import { PrivateConnections } from "./PrivateConnections.tsx";
@@ -44,7 +44,7 @@ export function PageView({ path }: { path: string }) {
     );
     return () => void (live = false);
   }, [vault, path, revision]);
-  const locked = useLocked(path);
+  const locked = useCallback(() => isMoving(path), [path]);
   const strings = useDesktopStrings();
   const t = strings.page;
   const ui = useStrings();

@@ -37,10 +37,11 @@ const update = (path: string, next: Fresh | undefined) => {
 export const markFresh = (path: string, template?: string, blank?: string): void =>
   update(path, { renaming: true, ...(template ? { template } : {}), ...(blank !== undefined ? { blank } : {}) });
 
-/** The page was renamed: its mark goes with it. */
+/** The page was renamed: its mark goes with it, but not a template still being filled in: that is for the old path. */
 export function moveFresh(from: string, to: string): void {
-  const mark = fresh.get(from);
-  if (!mark || from === to) return;
+  const old = fresh.get(from);
+  if (!old || from === to) return;
+  const { applying: _, ...mark } = old;
   fresh.delete(from);
   const stem = (p: string) => stripExtension(basename(p));
   update(to, mark.blank === undefined ? mark : { ...mark, blank: retitle(to, mark.blank, stem(from), stem(to)) });

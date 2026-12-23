@@ -16,7 +16,7 @@ import { basename, stripExtension } from "@thoth/domain";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { applyTemplate, failureText, templateFile, undoTemplate, undoTemplateOnDisk, type Applied } from "./apply.ts";
-import { isLocked } from "../shell/page-lock.ts";
+import { isMoving } from "../shell/page-lock.ts";
 import { dropFresh, focusIsFree, takeTemplate, templateDone, useFresh, wrote } from "./fresh.ts";
 import { setStartersHidden, useStartersHidden } from "./hidden.ts";
 import { templateItems, type TemplateItem } from "./list.ts";
@@ -159,7 +159,7 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
   const caret = useRef(write);
   caret.current = write;
   // A click that ends the page's rename leaves it to the rename to put the caret here, once the page has its new name.
-  const begin = useCallback(() => void (isLocked(path) || caret.current()), [path]);
+  const begin = useCallback(() => void (isMoving(path) || caret.current()), [path]);
   // The name is set: the caret goes into the page, so the next key writes. Not when focus went elsewhere meanwhile.
   const writing = blank && fresh.write === true && paneActive;
   useEffect(() => {
@@ -173,8 +173,8 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
     const page = blank ? line.current?.closest<HTMLElement>(".page-scroll") : null;
     if (!page) return;
     const onClick = (event: MouseEvent) => {
-      // The page's own blank space, not what is on it (a dialog, a notice), nor the end of a selection dragged there.
-      if (!(event.target as Element).matches(".page-scroll, .page-col") || getSelection()?.isCollapsed === false) return;
+      // The page's own blank space (the editor's padding too), not what is on it (a dialog, a notice), nor the end of a selection dragged there.
+      if (!(event.target as Element).matches(".page-scroll, .page-col, .prose") || getSelection()?.isCollapsed === false) return;
       if (!(event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)) begin();
     };
     page.addEventListener("click", onClick);
