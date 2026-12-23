@@ -30,6 +30,21 @@ describe("text styles", () => {
     }
   });
 
+  it("code that is only partly bold, a link or coloured keeps all its text", () => {
+    for (const mark of [{ type: "bold" }, { type: "link", attrs: { href: "https://a.example", title: null } }, { type: "textColor", attrs: { color: "red" } }]) {
+      const doc = para(text("a ", { type: "inlineCode" }), text("b", mark, { type: "inlineCode" }), text(" c", { type: "inlineCode" }));
+      const md = write(doc);
+      expect(inlineOf(md).map((n) => n.text).join("")).toBe("a b c");
+      expect(inlineOf(md)[1]!.marks!.map((m) => m.type)).toEqual([mark.type, "inlineCode"]);
+    }
+  });
+
+  it("code with very many backticks is written", () => {
+    const ticks = "` ".repeat(200_000);
+    const node = { type: "code", attrs: { lang: null, meta: null }, content: [{ type: "text", text: ticks }] };
+    expect(write({ type: "doc", content: [node] })).toBe(`\`\`\`\n${ticks}\n\`\`\`\n`);
+  });
+
   it("drops a colour outside the palette instead of writing it", () => {
     expect(write(para(text("x", { type: "textColor", attrs: { color: "#ff0000" } })))).toBe("x\n");
   });
