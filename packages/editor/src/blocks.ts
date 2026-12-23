@@ -10,7 +10,7 @@ import {
   readAttrs,
   type Align,
 } from "./attrs.ts";
-import { imageText, renderInline, wikilinkText } from "./inline.ts";
+import { imageText, longestRun, renderInline, wikilinkText } from "./inline.ts";
 
 /**
  * Canonical block serializer (docs/architecture/editor-serialization.md).
@@ -100,8 +100,7 @@ function canonCode(node: JSONContent): string {
   const text = textOf(node);
   const info = [a.lang, a.meta].filter((s): s is string => !!s).join(" ").replace(/\r?\n|\r/g, " ");
   const ch = info.includes("`") ? "~" : "`";
-  const longest = Math.max(0, ...(text.match(new RegExp(`${ch}+`, "g")) ?? []).map((r) => r.length));
-  const fence = ch.repeat(Math.max(3, longest + 1));
+  const fence = ch.repeat(Math.max(3, longestRun(text, ch) + 1));
   return `${fence}${info}\n${text === "" ? "" : `${text}\n`}${fence}`;
 }
 

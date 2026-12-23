@@ -88,7 +88,8 @@ function buildTree(nodes: JSONContent[]): Tree[] {
     const marks = marksOf(node);
     const keys = marks.map(markKey);
     let keep = 0;
-    while (keep < stack.length && keys.includes(stack[keep]!.key)) keep++;
+    // Code goes innermost: with a style not open yet, it closes and opens again inside that one.
+    while (keep < stack.length && keys.includes(stack[keep]!.key) && (stack[keep]!.key !== "inlineCode" || keys.length === keep + 1)) keep++;
     stack.length = keep;
     for (const m of marks) {
       if (stack.some((s) => s.key === markKey(m))) continue;
@@ -148,11 +149,17 @@ export function imageText(n: JSONContent): string {
   return `![${alt}](${destination(a.src)}${titleSuffix(a.title)})`;
 }
 
+/** The length of the longest run of `ch` in `text`: the fence around it must be longer. */
+export function longestRun(text: string, ch: string): number {
+  let [longest, run] = [0, 0];
+  for (const c of text) longest = Math.max(longest, (run = c === ch ? run + 1 : 0));
+  return longest;
+}
+
 function codeSpan(text: string, cell: boolean): string {
   let t = text.replace(/\r?\n|\r/g, " ");
   if (cell) t = t.replace(/\|/g, "\\|");
-  const longest = Math.max(0, ...(t.match(/`+/g) ?? []).map((r) => r.length));
-  const fence = "`".repeat(longest + 1);
+  const fence = "`".repeat(longestRun(t, "`") + 1);
   const pad = /^`|`$/.test(t) || (t.length > 1 && t.startsWith(" ") && t.endsWith(" ") && t.trim() !== "");
   return pad ? `${fence} ${t} ${fence}` : `${fence}${t}${fence}`;
 }
