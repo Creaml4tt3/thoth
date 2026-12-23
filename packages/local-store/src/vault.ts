@@ -378,9 +378,12 @@ export class Vault {
     try {
       await this.sql.exec("CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
       const row = await this.sql.get<{ value: string }>("SELECT value FROM schema_meta WHERE key = 'version'");
+      const version = row ? Number(row.value) : INDEX_SCHEMA_VERSION;
       // 6 → 7 adds a column, filled after the reconcile (`fillTitleKeys`): no file is read again.
-      if (row && Number(row.value) === 6) await this.sql.exec("ALTER TABLE pages ADD COLUMN title_key TEXT NOT NULL DEFAULT ''");
-      else if (row && Number(row.value) !== INDEX_SCHEMA_VERSION) {
+      if (version === 6) await this.sql.exec("ALTER TABLE pages ADD COLUMN title_key TEXT NOT NULL DEFAULT ''");
+      // 7 → 8 reads tags anew: the reconcile sees the pages with a # in their text as changed, and reads only those.
+      if (version === 6 || version === 7) await this.sql.exec("UPDATE pages SET content_hash = '', mtime_ms = -1 WHERE id IN (SELECT page_id FROM search_content WHERE body LIKE '%#%')");
+      else if (version !== INDEX_SCHEMA_VERSION) {
         // The index is a cache: drop everything and rebuild from files.
         // Drop every user table; dropping an FTS5 virtual table drops its shadow tables too.
         const tables = await this.sql.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");

@@ -25,6 +25,7 @@ import { currentPlatform } from "../keyboard/shortcuts.ts";
 import { pasteHtmlExtension, TODO_RULES } from "./paste-html.ts";
 import { pasteLinksExtension } from "./paste-links.ts";
 import { linkCardsExtension } from "./link-cards.ts";
+import { tagPillsExtension } from "./tag-pills.ts";
 import { typeMarksExtension } from "./type-marks.ts";
 import { webLinksExtension } from "./web-links.ts";
 import { slashTarget, turnInto } from "./block-ops.ts";
@@ -112,6 +113,7 @@ export function createEditorExtensions(ctx: EditorContext): AnyExtension[] {
     pasteLinksExtension(ctx),
     pasteHtmlExtension(),
     typeMarksExtension(),
+    tagPillsExtension(),
     webLinksExtension(ctx),
     ...(links ? [linkCardsExtension({ ...ctx, links })] : []),
   ];
