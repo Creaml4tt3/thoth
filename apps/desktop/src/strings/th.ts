@@ -1509,6 +1509,7 @@ export const th: DesktopStrings = {
     unsaved: "มีหน้าที่แก้ไขแล้วแต่ยังไม่ได้บันทึก Thoth จึงไม่ได้เลิกทำ รอสักครู่แล้วลองใหม่",
   },
   templates: {
+    write: "เริ่มเขียน…",
     row: "เริ่มจากแม่แบบ",
     more: "แม่แบบอื่น…",
     started: (name) => `เริ่มจาก ${name} แล้ว`,

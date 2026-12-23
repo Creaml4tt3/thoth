@@ -18,7 +18,7 @@ import { AGENT_SETTINGS_KEY, DEFAULT_AGENT_SETTINGS } from "../src/features/agen
 import { excerptAllowed, type Excerpt } from "../src/features/agents/service.ts";
 import type { ServerDirectory } from "@thoth/app-ui/workspace/directory.ts";
 import { setLangPreference } from "../src/strings/index.ts";
-import { chooseOption, selectLabels, selectedLabel } from "../../../packages/app-ui/test/support/select.ts";
+import { chooseOption, pollFor, selectLabels, selectedLabel } from "../../../packages/app-ui/test/support/select.ts";
 
 const dirs = tempDirs();
 let root: string;
@@ -61,7 +61,7 @@ async function open(searchDirs = [FAKE_CLAUDE_DIR], servers?: FakeServers): Prom
 }
 
 async function ready(id = "claude") {
-  await waitFor(() => expect(optionOf(id)).toMatch(/ · Ready, /));
+  await pollFor(() => expect(optionOf(id)).toMatch(/ · Ready, /));
 }
 
 /** The context picker inside the bubble ("+"). */
@@ -121,7 +121,7 @@ async function workDir(): Promise<string> {
 describe("the assistant's runs", () => {
   it("says the CLI is missing, where it looked and how to fix it", async () => {
     const app = await open([join(data, "empty")]);
-    await waitFor(() => expect(optionOf("claude")).toBe("Claude Code · Not found"));
+    await pollFor(() => expect(optionOf("claude")).toBe("Claude Code · Not found"));
     expect(within(bubble()).getByRole("button", { name: "Start" })).toHaveProperty("disabled", true);
     expect(within(bubble()).getByTestId("bubble-agent-status").textContent).toContain("Not found");
     await openAssistantSettings(app);
@@ -786,7 +786,7 @@ describe("the assistant's runs: Codex", () => {
 
   it("offers Claude Code and Codex with each one's state, and runs Codex in its sandbox without a spending limit", async () => {
     const app = await open([FAKE_CODEX_DIR, FAKE_CLAUDE_DIR]);
-    await waitFor(() => expect(optionOf("codex")).toBe("Codex · Ready, 0.164.0"));
+    await pollFor(() => expect(optionOf("codex")).toBe("Codex · Ready, 0.164.0"));
     expect(optionOf("claude")).toBe("Claude Code · Ready, 2.1.310");
     expect(selectedLabel(agentSelect())).toMatch(/^Claude Code/);
     chooseOption(agentSelect(), /^Codex/);
@@ -832,7 +832,7 @@ describe("the assistant's runs: Codex", () => {
     try {
       localStorage.setItem(AGENT_SETTINGS_KEY, JSON.stringify({ provider: "codex" }));
       const app = await open([FAKE_CODEX_DIR, FAKE_CLAUDE_DIR]);
-      await waitFor(() => expect(optionOf("codex")).toBe("Codex · No sandbox here"));
+      await pollFor(() => expect(optionOf("codex")).toBe("Codex · No sandbox here"));
       expect(within(bubble()).getByRole("button", { name: "Start" })).toHaveProperty("disabled", true);
       // Claude Code is still there to pick.
       expect(optionOf("claude")).toBe("Claude Code · Ready, 2.1.310");
@@ -854,7 +854,7 @@ describe("the assistant's runs: Codex", () => {
     await app.user.click(screen.getByRole("button", { name: /^ผู้ช่วย, / }));
     const dialog = await screen.findByRole("dialog", { name: "ถาม Thoth" });
     const pick = within(dialog).getByRole("combobox", { name: "เอเจนต์" });
-    await waitFor(() => expect(selectLabels(pick)).toContain("Codex · พร้อม 0.164.0"));
+    await pollFor(() => expect(selectLabels(pick)).toContain("Codex · พร้อม 0.164.0"));
     await app.user.click(within(dialog).getByText("ตัวเลือก"));
     expect(within(dialog).getByTestId("agent-budget-unsupported").textContent).toBe("Codex ไม่รองรับ");
     await openAssistantSettings(app, "การตั้งค่า");

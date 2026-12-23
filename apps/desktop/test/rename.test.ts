@@ -3,9 +3,10 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openNodeVault } from "@thoth/local-store/node";
-import type { Vault } from "@thoth/local-store";
+import { readOrder, type Vault } from "@thoth/local-store";
+import { colorFolder, moveIntoFolder } from "../src/features/shell/arrange.ts";
 import { RenameError, renamePrivate, retitle } from "../src/features/shell/rename.ts";
 
 describe("retitle: the title text that was the old name", () => {
@@ -95,6 +96,30 @@ describe("renamePrivate on a vault", () => {
     await renamePrivate(vault, "Old.md", "New", { retitle: false });
     expect(await read("New.md")).toBe("# Old\n\nBody\n");
     expect(await vault.readRecord(".thoth/order.json")).toBeUndefined();
+  });
+
+  it("a rename and a move stand when the order record cannot be written: only the place is lost", async () => {
+    await vault.writeRecord(".thoth/order.json", { version: 1, folders: { "": ["Linker.md", "Old.md", "Docs"] } });
+    const write = vi.spyOn(vault, "writeRecord").mockRejectedValue(new Error("disk full"));
+    expect(await renamePrivate(vault, "Old.md", "New", { retitle: true })).toMatchObject({ to: "New.md", order: { folders: { "": ["Linker.md", "Old.md", "Docs"] } } });
+    expect(await moveIntoFolder(vault, "New.md", "Docs", ["Inner.md"], 0)).toMatchObject({ to: "Docs/New.md" });
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(await read("Docs/New.md")).toBe("# New\n\nBody\n");
+  });
+
+  it("a rename and a move keep what another window writes in the order record meanwhile", async () => {
+    await vault.writeRecord(".thoth/order.json", { version: 1, folders: { "": ["Docs", "Old.md"] } });
+    const move = vault.move.bind(vault);
+    vi.spyOn(vault, "move").mockImplementation(async (from, to) => {
+      const report = await move(from, to);
+      await colorFolder(vault, "Docs", "blue");
+      return report;
+    });
+    const renamed = await renamePrivate(vault, "Old.md", "New", { retitle: true });
+    expect(renamed.order).toMatchObject({ folders: { "": ["Docs", "New.md"] }, colors: { Docs: "blue" } });
+    const done = await moveIntoFolder(vault, "New.md", "Docs", ["Inner.md"], 0);
+    expect(done.order).toMatchObject({ folders: { "": ["Docs"], Docs: ["New.md", "Inner.md"] }, colors: { Docs: "blue" } });
+    expect(await readOrder(vault)).toEqual(done.order);
   });
 
   it("renames a folder, with its order list, and does not touch its pages", async () => {

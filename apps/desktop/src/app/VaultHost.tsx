@@ -1,5 +1,6 @@
 import { startBackupTimer } from "../features/backup/service.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Vault } from "@thoth/local-store";
 import type { Platform, VaultConnection } from "@thoth/platform";
 import { Intro } from "../features/onboarding/Intro.tsx";
@@ -13,7 +14,10 @@ import { SessionContext, type AppOptions, type CloseFlush, type Session } from "
 import { createReconciler } from "./reconciler.ts";
 import { ServerDirectory } from "@thoth/app-ui/workspace/directory.ts";
 import { requestExport } from "../features/export/request.ts";
+import { freshMark } from "../features/templates/fresh.ts";
 import { PageHostContext, type PageHost } from "@thoth/app-ui/editor/host.ts";
+import { caretsFollow } from "@thoth/app-ui/editor/PageFrame.tsx";
+import { pageKey } from "@thoth/app-ui/editor/session-pool.ts";
 import { createLinkPreviewService } from "@thoth/app-ui/editor/link-previews.ts";
 import { useTabs } from "@thoth/app-ui/tabs/useTabs.ts";
 import { pageOcr } from "../features/modules/page-ocr.ts";
@@ -72,19 +76,35 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   /** The Memories view (ADR-0052), from the bell or Settings → Connected apps. */
   const [memoriesOpen, setMemoriesOpen] = useState(false);
 
+  const root = connection.root;
   /** Each open page's flush, with what to call the page if it fails. */
-  const flushers = useRef(new Map<() => Promise<boolean>, string | undefined>());
-  const registerFlush = useCallback((flush: () => Promise<boolean>, name?: string) => {
-    flushers.current.set(flush, name);
+  const flushers = useRef(new Map<() => Promise<boolean>, { name: string | undefined; left: string | undefined }>());
+  const registerFlush = useCallback((flush: () => Promise<boolean>, name?: string, left?: string) => {
+    flushers.current.set(flush, { name, left });
     return () => void flushers.current.delete(flush);
   }, []);
   /** A failed flush (for example the vault closed underneath it) counts as "not saved": stay where you are. */
-  const flushNamed = useCallback(async (): Promise<CloseFlush> => {
-    const all = [...flushers.current];
+  const flushNamed = useCallback(async (closing: boolean): Promise<CloseFlush> => {
+    const all = [...flushers.current].filter(([, { left }]) => closing || left === undefined);
     const saved = await Promise.all(all.map(([flush]) => flush().catch(() => false)));
-    return { saved: saved.every(Boolean), pages: all.flatMap(([, name], i) => (saved[i] || name === undefined ? [] : [name])) };
+    return { saved: saved.every(Boolean), pages: all.flatMap(([, { name }], i) => (saved[i] || name === undefined ? [] : [name])) };
   }, []);
-  const flushAll = useCallback(async () => (await flushNamed()).saved, [flushNamed]);
+  const waited = useRef(new WeakSet<() => Promise<boolean>>());
+  const flushAll = useCallback(async (moving?: string) => {
+    const last = moving === undefined ? [] : [...flushers.current].filter(([, { left }]) => left !== undefined);
+    const { saved } = await flushNamed(false);
+    const key = pageKey({ kind: "file" }, root, moving ?? "");
+    const own = ([, { left }]: (typeof last)[number]) => left === key || left!.startsWith(`${key}/`);
+    /** How they ended is not asked: nobody can act on it here. */
+    const ended = (some: typeof last) => Promise.allSettled(some.map(([flush]) => flush()));
+    // The last save of a page already left goes to its old path: nothing moves before it.
+    await ended(last.filter(own));
+    // Another page's text may hold a link that the move writes anew: its save goes first, but gets its second only once.
+    const others = last.filter((l) => !own(l) && !waited.current.has(l[0]));
+    if (others.length > 0) await Promise.race([ended(others), new Promise((r) => setTimeout(r, 1000))]);
+    for (const [flush] of others) waited.current.add(flush);
+    return saved;
+  }, [flushNamed, root]);
   /** Screens that ask before they are left (an import that runs): each says whether the window may move on. */
   const leaveGuards = useRef(new Set<() => Promise<boolean>>());
   const registerLeave = useCallback((ask: () => Promise<boolean>) => {
@@ -97,7 +117,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   }, []);
   /** Before what is on screen changes (a tab, the Private Space, the window closing): ask, then write the edits. */
   const flushToLeave = useCallback(async () => (await mayLeave()) && (await flushAll()), [mayLeave, flushAll]);
-  const flushToClose = useCallback(async (): Promise<CloseFlush> => ((await mayLeave()) ? flushNamed() : { saved: false, pages: [] }), [mayLeave, flushNamed]);
+  const flushToClose = useCallback(async (): Promise<CloseFlush> => ((await mayLeave()) ? flushNamed(true) : { saved: false, pages: [] }), [mayLeave, flushNamed]);
 
   /** The revision views last rendered: bumps after it and before the next render are one batch. */
   const rendered = useRef(0);
@@ -120,7 +140,6 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
 
   // The space this window starts on (O5): the Private Space for a page the system handed over (ADR-0057), else the
   // space of the current tab it was opened with, else the space it showed last (a window the app opened, ADR-0019).
-  const root = connection.root;
   const [start] = useState(() => {
     if (startPage) {
       const layout = parseDesktopLayout(serializeTabs(initialTabs([{ kind: "page", path: startPage }]))) ?? emptyLayout();
@@ -191,7 +210,10 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
         void switchSpace(to, (l) => openOrFocusIn(l, target));
       },
       remapPaths: (from, to) => {
-        pageTabs.remapPaths(from, to);
+        // At once: until its editor is gone, a page is still open at the old path (`whileMoving`).
+        flushSync(() => pageTabs.remapPaths(from, to));
+        // A page getting its first name: its caret goes to the line under the title (`renameEnded`), wherever it was.
+        caretsFollow(root, from, to, !freshMark(to)?.renaming);
         recent.remap(from, to);
         // Away in a workspace, the Private Space's saved tabs follow the page too.
         if (space !== null) saveTabs(root, remapIn(loadTabs(root, windowId), from, to), windowId);

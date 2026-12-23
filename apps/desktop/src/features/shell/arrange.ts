@@ -5,6 +5,7 @@
  */
 import { basename } from "@thoth/domain";
 import { colorInOrder, readOrder, renameFolderFavorites, renameInOrder, writeOrder, type MoveReport, type OrderRecord, type Vault } from "@thoth/local-store";
+import type { Moving } from "./rename.ts";
 
 /** `siblings` (a folder's display order without `name`) with `name` inserted at `index`, which is clamped. */
 export function placeName(siblings: readonly string[], name: string, index: number): string[] {
@@ -35,17 +36,23 @@ export interface MovedInto {
  * without the moved item). Throws what `Vault.move` throws, for example a `ConflictError` when the folder already
  * has something of that name; then nothing has changed.
  */
-export async function moveIntoFolder(vault: Vault, from: string, folder: string, siblings: readonly string[], index: number): Promise<MovedInto> {
+export async function moveIntoFolder(vault: Vault, from: string, folder: string, siblings: readonly string[], index: number, moving: Moving = (move) => move(() => {})): Promise<MovedInto> {
   const name = basename(from);
   const to = join(folder, name);
   const isFolder = (await vault.fs.stat(from))?.kind === "directory";
-  const report = await vault.move(from, to);
+  const before = await readOrder(vault);
+  const report = await moving((before) => vault.move(from, to, { before }));
   // A starred folder follows; a failure leaves the star on the old path (shown as not found), never the move undone.
   if (isFolder) await renameFolderFavorites(vault, report.moved).catch(() => undefined);
-  const moved = renameInOrder(await readOrder(vault), report.moved);
-  const order: OrderRecord = { ...moved, folders: { ...moved.folders, [folder]: placeName(siblings, name, index) } };
-  await writeOrder(vault, order);
-  return { to, report, order };
+  // Read again: another window may have changed it while the file moved. If it cannot be read or written, only the
+  // place is lost: the file has moved, and its tabs follow it.
+  const place = async (): Promise<OrderRecord> => {
+    const moved = renameInOrder(await readOrder(vault), report.moved);
+    const order: OrderRecord = { ...moved, folders: { ...moved.folders, [folder]: placeName(siblings, name, index) } };
+    await writeOrder(vault, order);
+    return order;
+  };
+  return { to, report, order: await place().catch(() => before) };
 }
 
 /**

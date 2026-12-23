@@ -1,8 +1,9 @@
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import { docToMarkdown, markdownToDoc } from "@thoth/editor";
-import type { JSONContent } from "@tiptap/core";
-import { EditorState, Selection, TextSelection } from "@tiptap/pm/state";
+import { Extension, type JSONContent } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
+import { EditorState, Plugin, Selection, TextSelection } from "@tiptap/pm/state";
 import type { FormatCommand } from "../keyboard/editor-actions.ts";
 import type { EditorBridge } from "./page-session.ts";
 import { canFormat, formatSelection } from "./format.ts";
@@ -17,6 +18,8 @@ export interface PageEditorHandle extends EditorBridge {
   caret(): Caret;
   /** Puts the selection back where `caret` was in the loaded text, without scrolling; then takes focus, also without scrolling, when `focus`. */
   restore(caret: Caret, focus: boolean): void;
+  /** Focuses an empty last line to write on (one is made when there is none; that is not an edit). */
+  write?(): void;
   /** Focuses the line under the first heading that reads `heading` (an empty one when there is none); false when no heading does. */
   focusUnder?(heading: string): boolean;
   /** Puts the caret at `offset` in `markdown()`'s text, scrolls it into view and takes focus. */
@@ -34,10 +37,12 @@ interface Props {
   onEdit(): void;
   onSaveShortcut(): void;
   handleRef: Ref<PageEditorHandle>;
+  /** Asked at every change by the person or a command: true refuses it. Loading a text is not one. */
+  locked?: (() => boolean) | undefined;
 }
 
 /** Tiptap editor over the Thoth schema. It holds the document; `PageSession` decides when it is saved. */
-export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
+export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: Props) {
   const frontmatter = useRef("");
   const loading = useRef(false);
   /** The last `markdown()` result and what it was made from: a ProseMirror doc never changes in place, so the same doc is the same text. */
@@ -46,7 +51,15 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
   const save = useRef(onSaveShortcut);
   edit.current = onEdit;
   save.current = onSaveShortcut;
-  const extensions = useMemo(() => createEditorExtensions(ctx), [ctx]);
+  const refuse = useRef(locked);
+  refuse.current = locked;
+  const extensions = useMemo(
+    () => [
+      ...createEditorExtensions(ctx),
+      Extension.create({ name: "thothLocked", addProseMirrorPlugins: () => [new Plugin({ filterTransaction: (tr) => !tr.docChanged || loading.current || !refuse.current?.() })] }),
+    ],
+    [ctx],
+  );
 
   const editor = useEditor({
     extensions,
@@ -80,6 +93,29 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
     return text;
   };
 
+  /** Puts the caret in the empty paragraph at `at`. An empty paragraph has no Markdown form, so a page as read has none: without `empty` one is made, and it is not an edit. */
+  const writeAt = (at: number, empty: boolean, focus = true) => {
+    if (!editor) return;
+    const tr = empty ? editor.state.tr : editor.state.tr.insert(at, editor.schema.nodes["paragraph"]!.create());
+    loading.current = true;
+    try {
+      tr.setSelection(Selection.near(tr.doc.resolve(at + 1))).setMeta("addToHistory", false);
+      editor.view.dispatch(focus ? tr.scrollIntoView() : tr);
+    } finally {
+      loading.current = false;
+    }
+    // Now, not a frame later as Tiptap's: focus could have gone elsewhere since.
+    if (focus) editor.view.focus();
+  };
+
+  const emptyLast = (doc: Node) => doc.lastChild?.type.name === "paragraph" && doc.lastChild.content.size === 0;
+  /** The empty line at the end of the page, made when it has none. */
+  const writeAtEnd = (focus: boolean) => {
+    if (!editor) return;
+    const { doc } = editor.state;
+    writeAt(emptyLast(doc) ? doc.content.size - doc.lastChild!.nodeSize : doc.content.size, emptyLast(doc), focus);
+  };
+
   useImperativeHandle(
     handleRef,
     (): PageEditorHandle => ({
@@ -107,18 +143,22 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         editor?.setEditable(editable, false);
       },
       focus() {
-        editor?.commands.focus();
+        // Now, not a frame later as Tiptap's: a key pressed meanwhile would be missed.
+        editor?.view.dispatch(editor.state.tr.scrollIntoView());
+        editor?.view.focus();
       },
       caret() {
         if (!editor) return { anchor: 0, head: 0 };
         const { doc, selection } = editor.state;
         const text = markdown();
+        if (selection.empty && emptyLast(doc) && selection.head === doc.content.size - 1) return { anchor: text.length, head: text.length, pm: selection.toJSON(), line: true };
         const head = markdownOffset(doc, selection.head, text, frontmatter.current);
         const anchor = selection.empty ? head : markdownOffset(doc, selection.anchor, text, frontmatter.current);
         return { anchor, head, pm: selection.toJSON() };
       },
       restore(caret, focus) {
         if (!editor) return;
+        if (caret.line && caret.head === markdown().length) return writeAtEnd(focus);
         const { doc } = editor.state;
         let selection: Selection | null = null;
         // Its own selection when it made the caret (a tab come back to: the same text); else the Markdown's offsets (Plain's).
@@ -153,6 +193,9 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         editor.view.focus();
         return true;
       },
+      write() {
+        writeAtEnd(true);
+      },
       focusUnder(heading) {
         if (!editor) return false;
         let after = -1;
@@ -161,16 +204,7 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         });
         if (after < 0) return false;
         const next = editor.state.doc.nodeAt(after);
-        // An empty paragraph has no Markdown form, so the page as read has none: one is made, and it is not an edit.
-        const empty = next?.type.name === "paragraph" && next.content.size === 0;
-        const tr = empty ? editor.state.tr : editor.state.tr.insert(after, editor.schema.nodes["paragraph"]!.create());
-        loading.current = true;
-        try {
-          editor.view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(after + 1))).setMeta("addToHistory", false));
-        } finally {
-          loading.current = false;
-        }
-        editor.commands.focus(undefined, { scrollIntoView: true });
+        writeAt(after, next?.type.name === "paragraph" && next.content.size === 0);
         return true;
       },
       canFormat: () => (editor ? canFormat(editor) : false),

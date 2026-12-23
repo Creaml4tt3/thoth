@@ -13,6 +13,8 @@ export interface Caret {
   anchor: number;
   head: number;
   pm?: unknown;
+  /** On the empty line after the page's text, which has no Markdown in Blocks: `restore` makes it again. */
+  line?: boolean;
 }
 
 function agreed(a: string, b: string): number {

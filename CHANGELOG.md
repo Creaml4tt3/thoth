@@ -8,6 +8,14 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [0.19.1] - 2026-12-24
+
+### Fixed
+
+- A new page is ready to write in as soon as it has its name: the cursor goes to the line under the title, unless you have gone on to something else, and clicking “Start writing…” or the blank space below the templates does the same. Before, the template buttons took that place and typing went nowhere.
+- Renaming or moving a page you have open is safer: the page may stop taking changes while that happens, for longer when many pages link to it. Before, what you typed then could show up and disappear.
+- Saving is safer when several things happen at once, such as an undo during a save, a page changed in another window or app just then, or quitting right after leaving a page in a Private Space.
+
 ## [0.19.0] - 2026-12-23
 
 ### Added
@@ -631,6 +639,8 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
+[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/Creaml4tt3/thoth/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/Creaml4tt3/thoth/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/Creaml4tt3/thoth/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/Creaml4tt3/thoth/compare/v0.16.0...v0.17.0

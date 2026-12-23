@@ -11,6 +11,8 @@ import { tempDirs } from "./support/node-platform.ts";
 import { ALPHA, BETA, seed } from "./support/fixtures.ts";
 import { guardWrites } from "./support/write-guard.ts";
 import { setDefaultEditorMode } from "@thoth/app-ui/editor/mode.ts";
+import { redo, undo } from "@codemirror/commands";
+import { whileMoving } from "../src/features/shell/page-lock.ts";
 
 const dirs = tempDirs();
 let root: string;
@@ -69,6 +71,27 @@ describe("Plain mode", () => {
     expect(guard.stale()).toEqual([]);
   });
 
+  it("coming back to a page puts the caret on its empty last line without scrolling to it", async () => {
+    setDefaultEditorMode("plain");
+    const app = await openPage("Alpha");
+    const view = await plainView();
+    await waitFor(() => expect(view.state.doc.toString()).toMatch(/\n$/));
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    const row = async (name: string) => within(await screen.findByRole("tree")).getByRole("treeitem", { name });
+    await app.user.click(await row("Beta"));
+    await waitFor(async () => expect((await plainView()).state.doc.toString()).toContain("# Beta"));
+    const update = vi.spyOn(EditorView.prototype, "update");
+    await app.user.click(await row("Alpha"));
+    const again = await waitFor(async () => {
+      const next = await plainView();
+      expect(next.state.selection.main.head).toBe(next.state.doc.length);
+      expect(next.state.doc.toString()).toContain("# Alpha");
+      return next;
+    });
+    expect(again.state.doc.line(again.state.doc.lines).length).toBe(0);
+    expect(update.mock.calls.some(([trs]) => trs.some((tr) => tr.scrollIntoView))).toBe(false);
+  });
+
   it("a no-op save in Plain mode writes nothing", async () => {
     setDefaultEditorMode("plain");
     const guard = guardWrites();
@@ -103,6 +126,88 @@ describe("Plain mode", () => {
     await app.user.keyboard("{Meta>}s{/Meta}");
     await waitFor(async () => expect(await app.read("Alpha.md")).toBe(ALPHA.replace("First paragraph stays exactly.", "First paragraph stays exactly. Typed in Plain.")));
     expect(guard.stale()).toEqual([]);
+  });
+
+  it("an empty line started at the end in Blocks is there in Plain too, also when the file has no line break at its end, and is not an edit", async () => {
+    const guard = guardWrites();
+    await seed(root, { "Last.md": "---\r\ntitle: Last\r\n---\r\n# Last\r\n\r\nBody" });
+    const app = await openPage("Last");
+    const prose = await waitFor(() => document.querySelector<HTMLElement & { editor?: { commands: { focus(at: string): void; splitBlock(): void } } }>(".prose")?.editor ?? Promise.reject(new Error("no editor yet")));
+    await waitFor(() => expect(document.querySelector(".prose")!.textContent).toContain("Body"));
+    prose.commands.focus("end");
+    prose.commands.splitBlock();
+    await app.user.click(modeButton("Plain"));
+    let view = await plainView();
+    await waitFor(() => expect(view.state.doc.toString()).toMatch(/Body\n$/));
+    // Back and forth: still one empty line.
+    await app.user.click(modeButton("Blocks"));
+    await waitFor(() => expect(document.querySelectorAll(".prose > p")).toHaveLength(2));
+    await app.user.click(modeButton("Plain"));
+    view = await plainView();
+    await waitFor(() => expect(view.state.doc.toString()).toMatch(/Body\n$/));
+    await app.user.keyboard("{Meta>}s{/Meta}");
+    await new Promise((r) => setTimeout(r, 60));
+    expect(guard.calls).toHaveLength(0);
+    const { head } = view.state.selection.main;
+    expect(head).toBe(view.state.doc.length);
+    view.dispatch({ changes: { from: head, insert: "Next" }, userEvent: "input.type" });
+    // Undone, the page is as it was.
+    undo(view);
+    await app.user.keyboard("{Meta>}s{/Meta}");
+    await new Promise((r) => setTimeout(r, 60));
+    expect(await app.read("Last.md")).toMatch(/\r\nBody$/);
+    redo(view);
+    await app.user.keyboard("{Meta>}s{/Meta}");
+    await waitFor(async () => expect(await app.read("Last.md")).toBe("---\r\ntitle: Last\r\n---\r\n# Last\r\n\r\nBody\r\nNext"));
+  });
+
+  it("a line break typed at the end is the page's, also in place of the one Blocks' empty line brought", async () => {
+    await seed(root, { "Last.md": "# Last\n\nBody" });
+    const app = await openPage("Last");
+    const prose = await waitFor(() => document.querySelector<HTMLElement & { editor?: { commands: { focus(at: string): void; splitBlock(): void } } }>(".prose")?.editor ?? Promise.reject(new Error("no editor yet")));
+    await waitFor(() => expect(document.querySelector(".prose")!.textContent).toContain("Body"));
+    prose.commands.focus("end");
+    prose.commands.splitBlock();
+    await app.user.click(modeButton("Plain"));
+    const view = await plainView();
+    await waitFor(() => expect(view.state.doc.toString()).toMatch(/Body\n$/));
+    const saves = async (end: RegExp) => {
+      await app.user.keyboard("{Meta>}s{/Meta}");
+      await waitFor(async () => expect(await app.read("Last.md")).toMatch(end));
+    };
+    const end = view.state.doc.length;
+    view.dispatch({ changes: { from: end - 1, to: end }, userEvent: "delete.backward" });
+    await saves(/Body$/);
+    view.dispatch({ changes: { from: end - 1, insert: "\n" }, userEvent: "input" });
+    await saves(/Body\n$/);
+    // Undone twice, the break is Blocks' again, not the page's; redone twice, the page's.
+    undo(view);
+    undo(view);
+    expect(view.state.doc.toString()).toMatch(/Body\n$/);
+    await saves(/Body$/);
+    redo(view);
+    redo(view);
+    await saves(/Body\n$/);
+  });
+
+  it("takes no change while its file is being moved, Undo included", async () => {
+    setDefaultEditorMode("plain");
+    await openPage("Alpha");
+    const view = await plainView();
+    await waitFor(() => expect(view.state.doc.toString()).toContain("First paragraph"));
+    typeAt(view, "First paragraph stays exactly.", "!!");
+    const text = view.state.doc.toString();
+    let done!: () => void;
+    const moving = whileMoving("Alpha.md", (lock) => (lock(), new Promise<void>((resolve) => (done = resolve))));
+    await Promise.resolve();
+    undo(view);
+    typeAt(view, "First paragraph", "Lost");
+    expect(view.state.doc.toString()).toBe(text);
+    await Promise.resolve();
+    done();
+    await moving;
+    undo(view);
+    expect(view.state.doc.toString()).toBe(text.replace("!!", ""));
   });
 
   it("the dates stay on the crumb's line in Plain, outside its text", async () => {

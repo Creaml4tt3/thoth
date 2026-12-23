@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // Split view (ADR-0030) in the desktop app: two panes side by side, and one page open in both.
 import { readdir, readFile } from "node:fs/promises";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Vault } from "@thoth/local-store";
 import { fireEvent } from "@testing-library/react";
 import { caretAtEnd, cleanup, editorBox, openApp, paragraph, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { createFakeWindows, createNodePlatform, tempDirs, type FakeWindows } from "./support/node-platform.ts";
@@ -20,6 +21,7 @@ beforeEach(async () => {
   windows = createFakeWindows();
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   cleanup();
   localStorage.clear();
   await dirs.cleanup();
@@ -142,6 +144,63 @@ describe("one page in both panes", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(await conflictFiles()).toEqual([]);
+  });
+
+  it.each([0, 1])("renamed while written in, the caret stays in its own pane (pane %i)", async (pane) => {
+    const app = await start();
+    const boxes = await twice(app);
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    const move = Vault.prototype.move;
+    vi.spyOn(Vault.prototype, "move").mockImplementationOnce(async function (this: Vault, ...args) {
+      await wait;
+      return move.apply(this, args);
+    });
+    (await row("Beta")).focus();
+    await app.user.keyboard("{F2}");
+    const field = await screen.findByRole("textbox", { name: "Rename Beta" });
+    await app.user.clear(field);
+    await app.user.type(field, "Longer name{Enter}");
+    const box = boxes[pane]!;
+    box.focus();
+    caretAtEnd(paragraph(box, "Second page."));
+    await new Promise((r) => setTimeout(r, 50));
+    const before = (box as unknown as { editor: { state: { doc: { content: { size: number } }; selection: { head: number } } } }).editor.state;
+    const at = before.doc.content.size - before.selection.head;
+    go();
+    await waitFor(() => expect([...left(), ...right()]).toEqual(["Longer name", "Longer name"]));
+    const now = () => screen.getAllByRole("textbox", { name: /page content/i })[pane];
+    await waitFor(() => expect(document.activeElement).toBe(now()));
+    expect(document.contains(box)).toBe(false);
+    // At the end of the text, where it was: the next key goes there.
+    const { state } = (now() as unknown as { editor: { state: { doc: { content: { size: number } }; selection: { head: number } } } }).editor;
+    expect(state.doc.content.size - state.selection.head).toBe(at);
+  });
+
+  it("a page in both panes, left in one and then in the other, comes back where it was in the last one", async () => {
+    const app = await start();
+    const boxes = await twice(app);
+    boxes[0].focus();
+    caretAtEnd(await screen.findAllByRole("heading", { level: 1, name: "Beta" }).then((all) => all.find((h) => boxes[0].contains(h))!));
+    boxes[1].focus();
+    caretAtEnd(paragraph(boxes[1], "Second page."));
+    boxes[0].focus();
+    await app.user.click(await row("Alpha"));
+    await waitFor(() => expect(left()).toEqual(["Alpha"]));
+    expect(document.contains(boxes[1])).toBe(true);
+    // The left pane stays the active one while the right copy goes.
+    fireEvent.contextMenu(within(bar("Open pages, left")).getByRole("tab", { name: "Alpha" }), { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to other pane" }));
+    await waitFor(() => expect(document.contains(boxes[1])).toBe(false));
+    await app.user.click(await screen.findByRole("tab", { name: "Beta" }));
+    const box = await waitFor(() => {
+      const all = screen.getAllByRole("textbox", { name: /page content/i });
+      const last = all[all.length - 1]!;
+      expect(last.textContent).toContain("Second page.");
+      return last;
+    });
+    const { state } = (box as unknown as { editor: { state: { selection: { $head: { parent: { textContent: string } } } } } }).editor;
+    await waitFor(() => expect(state.selection.$head.parent.textContent).toBe("Second page."));
   });
 
   it("a switch away writes the edit once (flushAll), and the other pane keeps it", async () => {

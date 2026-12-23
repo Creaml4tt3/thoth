@@ -145,6 +145,7 @@ export const en = {
       adding: "Adding image…",
       added: (name: string) => `Image added: ${name}`,
       addFailed: (detail: string) => `Could not add the image: ${detail}`,
+      pageMoving: "the page is being renamed or moved. Add it again.",
       notAnImageFile: "This file is not an image a page can show.",
       fileTooLarge: "The image is larger than 20 MB.",
       // Reading an image's text (ADR-0055).

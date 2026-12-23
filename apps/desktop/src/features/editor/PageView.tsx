@@ -8,6 +8,7 @@ import type { PageSession } from "@thoth/app-ui/editor/page-session.ts";
 import { privateHistorySource } from "../history/private-source.ts";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
+import { refusesChange } from "../shell/page-lock.ts";
 import { PRIVATE_SECTION } from "../shell/sections.ts";
 import { requestShowSidebar } from "@thoth/app-ui/ui/sidebar-hidden.ts";
 import { PrivateConnections } from "./PrivateConnections.tsx";
@@ -43,6 +44,7 @@ export function PageView({ path }: { path: string }) {
     );
     return () => void (live = false);
   }, [vault, path, revision]);
+  const locked = useCallback(() => refusesChange(path), [path]);
   const strings = useDesktopStrings();
   const t = strings.page;
   const ui = useStrings();
@@ -97,8 +99,9 @@ export function PageView({ path }: { path: string }) {
       readOnlyNote={t.readOnly}
       missing={{ title: t.goneTitle, detail: t.goneDetail(path) }}
       footer={<PrivateConnections path={path} title={title} aliases={aliases} />}
-      below={({ session, focus }) => <PageTemplates path={path} session={session} focus={focus} />}
+      below={({ session, focus, write }) => <PageTemplates path={path} session={session} focus={focus} write={write} />}
       onEdited={() => dropFresh(path)}
+      locked={locked}
       {...(history ? { history } : {})}
       exportTarget={{ kind: "private", path }}
       actions={
