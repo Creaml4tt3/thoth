@@ -8,18 +8,21 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
-## [Unreleased]
+## [0.19.0] - 2026-12-23
 
 ### Added
 
 - Opening a big Private Space for the first time shows your pages within about a second while Thoth gets them ready: a read-only "Getting ready" view lists the tree (Spaces with 1,000 pages or more). Later opens are unchanged.
 - Username and password sign-in on self-hosted servers. An admin creates accounts on the admin page, which shows a temporary password once (it works for 72 hours), and each person chooses their own password at first sign-in, in the desktop app or on the server's pages. It works on the server's own machine with no setup, and from other devices at `PUBLIC_URL` behind HTTPS with `TRUST_PROXY=true`. Admins reset forgotten passwords on the admin page; an admin's own is reset on the host with `node src/cli.ts reset-password`, and `list-admins` shows admins' usernames. `PASSWORD_SIGNIN=off` turns it off; the trial does not offer it.
-- Export a page as a PDF from the print dialog, or as pictures sized for LINE, Facebook and Instagram (desktop app). Pick it from the page's “…” menu, the sidebar or the command palette.
+- Export a page as a PDF from the print dialog, or as pictures sized for LINE, Facebook and Instagram (desktop app). Pick it from the page's “…” menu, the sidebar or the command palette. Click a preview to see the picture large, and show the saved pictures in Finder or your file manager.
 
 ### Changed
 
 - Big Private Spaces get ready much faster. Thoth reads pages in background workers and no longer rescans its search index for every page it matches: a first open of 10,000 pages went from 8.2 minutes to about 15 seconds, and 50,000 pages are ready in about 70 seconds (the tree is visible after 1.5 seconds). Opening a big Space again is faster too: about 1 second at 10,000 pages and 4 seconds at 50,000, where it sometimes took 34. Opening a Space again after thousands of files changed (for example after a git pull) went from 62 seconds to 9 seconds for 5,000 changed pages of 10,000, and the tree stays smooth while it works.
 - Attachments are read in batches of at most 32 MB, and closed folders in the sidebar no longer build their rows, so big Spaces open and scroll with less work.
+- In both editors and in the rename and search fields, you can now move the cursor and delete Thai text one word at a time. Hold Option on a Mac or Ctrl on Windows and Linux. Use the left or right arrow to move, or Backspace or Delete to delete. A word jump could previously skip a whole Thai sentence. Lao, Khmer, Burmese, Chinese and Japanese work the same way. English is unchanged.
+- Search shows pages whose full title matches your query first, allowing for differences in capitalization and extra whitespace. This applies in the desktop app, in the web app and for agents. If your self-hosted server has pages from before 0.19.0, run `node src/cli.ts backfill-title-keys` after upgrading so search can use the index for those pages. If you run multiple instances, run it again after the last older instance stops. See the self-hosting guide for the steps.
+- The Home button goes to the New tab you already have open instead of opening another. If a template card's description is cut off, point at the card or focus it with the keyboard to see the full text.
 - Quitting Thoth from the Dock, logging out or shutting down now saves every open page first (macOS).
 - The first admin of a self-hosted server: instead of a setup link, the log gives a one-time setup code (`docker compose logs server | grep "admin setup code"`). Enter it at `/admin/setup`, then create a username and password, sign in with a provider or paste a token. Or set `THOTH_ADMIN_PASSWORD` in `.env` to have the admin from the first start, and remove it afterwards. Setup links no longer work. A desktop app that added your server earlier shows **Sign in** once you remove the server and add it again. The guide's nginx sample now redirects HTTP to HTTPS and keeps the port in `Host`; if you copied the old one, update it.
 
@@ -628,7 +631,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
-[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.18.0...HEAD
+[0.19.0]: https://github.com/Creaml4tt3/thoth/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/Creaml4tt3/thoth/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/Creaml4tt3/thoth/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Creaml4tt3/thoth/compare/v0.15.1...v0.16.0
