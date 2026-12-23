@@ -30,7 +30,36 @@ import type { OpenOptions } from "../tabs/model.ts";
 import type { Caret } from "./caret.ts";
 
 /** Where each page was left (a tab switched away from, the page closed): its caret, its scroll, and whether it had focus. */
-const left = new Map<string, { caret: Caret; scrollTop: number; focused: boolean }>();
+const left = new Map<string, Left>();
+interface Left {
+  caret: Caret;
+  scrollTop: number;
+  focused: boolean;
+  /** How long the page's Markdown was. */
+  length: number;
+  /** Its file has another name since, and its title may have too. */
+  renamed?: true;
+}
+
+/** Page files of `space` moved (`from` is a page or a folder): where each was left goes with it. */
+export function caretsFollow(space: string, from: string, to: string): void {
+  const start = pageKey({ kind: "file" }, space, "");
+  for (const [key, was] of [...left]) {
+    const page = key.startsWith(start) ? key.slice(start.length) : "";
+    if (page !== from && !page.startsWith(`${from}/`)) continue;
+    left.delete(key);
+    left.set(start + to + page.slice(from.length), { ...was, renamed: true });
+  }
+}
+
+/**
+ * The caret as far from the end of the text as it was: a rename writes the title anew.
+ * shortcut: a caret above a changed link to the page itself is off by the change; compare the two texts if people notice.
+ */
+function fromEnd({ caret, length }: Left, now: number): Caret {
+  const at = (offset: number) => Math.max(0, offset + now - length);
+  return { anchor: at(caret.anchor), head: at(caret.head), ...(caret.line ? { line: true } : {}) };
+}
 
 function ModeSwitch({ mode, disabled, onChange }: { mode: EditorMode; disabled: boolean; onChange(mode: EditorMode): void }) {
   const t = useStrings().editor;
@@ -343,7 +372,7 @@ function PageFrameReady(props: PageFrameProps) {
     left.delete(key);
     if (!was || !handle.current) return;
     const idle = document.activeElement === null || document.activeElement === document.body;
-    handle.current.restore(was.caret, was.focused && idle);
+    handle.current.restore(was.renamed ? fromEnd(was, handle.current.markdown()?.length ?? was.length) : was.caret, was.focused && idle);
     if (scroll.current) scroll.current.scrollTop = was.scrollTop;
   }, [state.phase, key]);
   const phase = useRef(state.phase);
@@ -354,7 +383,7 @@ function PageFrameReady(props: PageFrameProps) {
       // A page left before its text was in keeps what it had.
       if (!editor || !scroll.current || phase.current !== "ready") return;
       const surface = scroll.current.querySelector("[data-editor-mode]");
-      left.set(key, { caret: editor.caret(), scrollTop: scroll.current.scrollTop, focused: surface?.contains(document.activeElement) ?? false });
+      left.set(key, { caret: editor.caret(), scrollTop: scroll.current.scrollTop, focused: surface?.contains(document.activeElement) ?? false, length: editor.markdown()?.length ?? 0 });
     },
     [key],
   );

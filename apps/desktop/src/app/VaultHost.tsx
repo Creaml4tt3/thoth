@@ -15,6 +15,7 @@ import { createReconciler } from "./reconciler.ts";
 import { ServerDirectory } from "@thoth/app-ui/workspace/directory.ts";
 import { requestExport } from "../features/export/request.ts";
 import { PageHostContext, type PageHost } from "@thoth/app-ui/editor/host.ts";
+import { caretsFollow } from "@thoth/app-ui/editor/PageFrame.tsx";
 import { createLinkPreviewService } from "@thoth/app-ui/editor/link-previews.ts";
 import { useTabs } from "@thoth/app-ui/tabs/useTabs.ts";
 import { pageOcr } from "../features/modules/page-ocr.ts";
@@ -194,6 +195,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
       remapPaths: (from, to) => {
         // At once: until its editor is gone, a page is still open at the old path (`whileMoving`).
         flushSync(() => pageTabs.remapPaths(from, to));
+        caretsFollow(root, from, to);
         recent.remap(from, to);
         // Away in a workspace, the Private Space's saved tabs follow the page too.
         if (space !== null) saveTabs(root, remapIn(loadTabs(root, windowId), from, to), windowId);

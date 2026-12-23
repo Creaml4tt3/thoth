@@ -107,7 +107,7 @@ describe("renamePrivate on a vault", () => {
     expect(await read("Docs/New.md")).toBe("# New\n\nBody\n");
   });
 
-  it("a move keeps what another window writes in the order record meanwhile", async () => {
+  it("a rename and a move keep what another window writes in the order record meanwhile", async () => {
     await vault.writeRecord(".thoth/order.json", { version: 1, folders: { "": ["Docs", "Old.md"] } });
     const move = vault.move.bind(vault);
     vi.spyOn(vault, "move").mockImplementation(async (from, to) => {
@@ -115,8 +115,10 @@ describe("renamePrivate on a vault", () => {
       await colorFolder(vault, "Docs", "blue");
       return report;
     });
-    const done = await moveIntoFolder(vault, "Old.md", "Docs", ["Inner.md"], 0);
-    expect(done.order).toMatchObject({ folders: { "": ["Docs"], Docs: ["Old.md", "Inner.md"] }, colors: { Docs: "blue" } });
+    const renamed = await renamePrivate(vault, "Old.md", "New", { retitle: true });
+    expect(renamed.order).toMatchObject({ folders: { "": ["Docs", "New.md"] }, colors: { Docs: "blue" } });
+    const done = await moveIntoFolder(vault, "New.md", "Docs", ["Inner.md"], 0);
+    expect(done.order).toMatchObject({ folders: { "": ["Docs"], Docs: ["New.md", "Inner.md"] }, colors: { Docs: "blue" } });
     expect(await readOrder(vault)).toEqual(done.order);
   });
 
