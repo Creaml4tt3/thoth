@@ -17,6 +17,7 @@ import { requestExport } from "../features/export/request.ts";
 import { freshMark } from "../features/templates/fresh.ts";
 import { PageHostContext, type PageHost } from "@thoth/app-ui/editor/host.ts";
 import { caretsFollow } from "@thoth/app-ui/editor/PageFrame.tsx";
+import { pageKey } from "@thoth/app-ui/editor/session-pool.ts";
 import { createLinkPreviewService } from "@thoth/app-ui/editor/link-previews.ts";
 import { useTabs } from "@thoth/app-ui/tabs/useTabs.ts";
 import { pageOcr } from "../features/modules/page-ocr.ts";
@@ -75,25 +76,32 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   /** The Memories view (ADR-0052), from the bell or Settings → Connected apps. */
   const [memoriesOpen, setMemoriesOpen] = useState(false);
 
+  const root = connection.root;
   /** Each open page's flush, with what to call the page if it fails. */
-  const flushers = useRef(new Map<() => Promise<boolean>, { name: string | undefined; onlyClosing: boolean }>());
-  const registerFlush = useCallback((flush: () => Promise<boolean>, name?: string, onlyClosing = false) => {
-    flushers.current.set(flush, { name, onlyClosing });
+  const flushers = useRef(new Map<() => Promise<boolean>, { name: string | undefined; left: string | undefined }>());
+  const registerFlush = useCallback((flush: () => Promise<boolean>, name?: string, left?: string) => {
+    flushers.current.set(flush, { name, left });
     return () => void flushers.current.delete(flush);
   }, []);
   /** A failed flush (for example the vault closed underneath it) counts as "not saved": stay where you are. */
   const flushNamed = useCallback(async (closing: boolean): Promise<CloseFlush> => {
-    const all = [...flushers.current].filter(([, { onlyClosing }]) => closing || !onlyClosing);
+    const all = [...flushers.current].filter(([, { left }]) => closing || left === undefined);
     const saved = await Promise.all(all.map(([flush]) => flush().catch(() => false)));
     return { saved: saved.every(Boolean), pages: all.flatMap(([, { name }], i) => (saved[i] || name === undefined ? [] : [name])) };
   }, []);
-  const flushAll = useCallback(async (left = false) => {
-    // A page already left is only waited for: nobody can act on its failure here, and its file moves as it is.
-    const last = left ? [...flushers.current].filter(([, { onlyClosing }]) => onlyClosing).map(([flush]) => flush().catch(() => false)) : [];
+  const flushAll = useCallback(async (moving?: string) => {
+    const last = moving === undefined ? [] : [...flushers.current].filter(([, { left }]) => left !== undefined);
     const { saved } = await flushNamed(false);
-    await Promise.all(last);
+    // The last save of a page already left goes to its old path. It is only waited for: nobody can act on its failure here.
+    const key = pageKey({ kind: "file" }, root, moving ?? "");
+    const own = ([, { left }]: (typeof last)[number]) => left === key || left!.startsWith(`${key}/`);
+    const ended = (some: typeof last) => Promise.all(some.map(([flush]) => flush().catch(() => false)));
+    await ended(last.filter(own));
+    // Another page's text may hold a link that the move writes anew: its save goes first, but a disk may never answer.
+    const others = last.filter((l) => !own(l));
+    if (others.length > 0) await Promise.race([ended(others), new Promise((r) => setTimeout(r, 1000))]);
     return saved;
-  }, [flushNamed]);
+  }, [flushNamed, root]);
   /** Screens that ask before they are left (an import that runs): each says whether the window may move on. */
   const leaveGuards = useRef(new Set<() => Promise<boolean>>());
   const registerLeave = useCallback((ask: () => Promise<boolean>) => {
@@ -129,7 +137,6 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
 
   // The space this window starts on (O5): the Private Space for a page the system handed over (ADR-0057), else the
   // space of the current tab it was opened with, else the space it showed last (a window the app opened, ADR-0019).
-  const root = connection.root;
   const [start] = useState(() => {
     if (startPage) {
       const layout = parseDesktopLayout(serializeTabs(initialTabs([{ kind: "page", path: startPage }]))) ?? emptyLayout();

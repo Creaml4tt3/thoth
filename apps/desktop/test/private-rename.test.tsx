@@ -217,7 +217,29 @@ describe("rename a page with F2", () => {
     expect(await read("Later.md")).toContain("one two");
   });
 
-  it("a page just left whose last save fails does not stop another page's rename", async () => {
+  it("a page just left that links to the renamed one keeps its last words, and its link follows", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    const view = await plain(app, "Beta");
+    const first = holdWrite();
+    end(view, "one ");
+    await app.user.click(await rowEl("Alpha"));
+    await new Promise((r) => setTimeout(r, 50));
+    end(view, "two");
+    const last = holdWrite();
+    first();
+    await waitFor(() => expect(current()).toBe("Alpha"));
+    const field = await rename(app, "Alpha");
+    await app.user.clear(field);
+    await app.user.type(field, "Later{Enter}");
+    await new Promise((r) => setTimeout(r, 200));
+    last();
+    await waitFor(async () => expect(await exists("Later.md")).toBe(true));
+    await waitFor(async () => expect(await read("Beta.md")).toContain("[[Later]]"));
+    expect(await read("Beta.md")).toContain("one two");
+  });
+
+  it("a page just left whose last save never ends does not hold up another page's rename", async () => {
     setDefaultEditorMode("plain");
     const app = await start();
     const view = await plain(app, "Delta");
@@ -226,18 +248,15 @@ describe("rename a page with F2", () => {
     await app.user.click(await rowEl("Beta"));
     await new Promise((r) => setTimeout(r, 50));
     end(view, "two");
-    let fail!: () => void;
-    const last = new Promise<never>((_, reject) => (fail = () => reject(new Error("disk full"))));
-    vi.spyOn(Vault.prototype, "writePage").mockImplementationOnce(() => last);
+    const last = holdWrite();
     first();
     await waitFor(() => expect(current()).toBe("Beta"));
     const field = await rename(app, "Beta");
     await app.user.clear(field);
     await app.user.type(field, "Later{Enter}");
-    await new Promise((r) => setTimeout(r, 100));
-    expect(await exists("Later.md")).toBe(false);
-    fail();
     await waitFor(async () => expect(await exists("Later.md")).toBe(true));
+    last();
+    await waitFor(async () => expect(await read("Delta.md")).toContain("one two"));
   });
 
   it.each(["plain", "blocks"] as const)("a new page that takes the name of one that is gone does not take its caret (%s)", async (mode) => {

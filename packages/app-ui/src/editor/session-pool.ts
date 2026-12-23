@@ -22,7 +22,7 @@ export interface PoolOptions {
   autosaveMs: number;
   now(): Date;
   /** The window's `registerFlush`: one per page, not one per editor. */
-  registerFlush(flush: () => Promise<boolean>, name?: string, onlyClosing?: boolean): () => void;
+  registerFlush(flush: () => Promise<boolean>, name?: string, left?: string): () => void;
   /** How long after an edit the other editors catch up. */
   syncMs?: number;
 }
@@ -188,7 +188,7 @@ export function createSessionPool(options: PoolOptions): SessionPool {
         const flushed = entry.session.flush().catch(() => false);
         entry.unregister?.();
         // Only closing the window waits for it, and hears how it ended. Tab switches don't: a disk or a server may never answer.
-        entry.unregister = opts.store.kind === "file" ? options.registerFlush(() => flushed, opts.name, true) : null;
+        entry.unregister = opts.store.kind === "file" ? options.registerFlush(() => flushed, opts.name, key) : null;
         void flushed.finally(() => {
           if (entry.members.length > 0 || entry.left !== leaving) return;
           entry.unregister?.();

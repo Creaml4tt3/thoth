@@ -170,7 +170,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
         focusTreeItemSoon(from);
         return null;
       }
-      const { to, order } = await moveIntoFolder(vault, from, folder, siblings, index, (move) => writeThenMove(flushAll, lock, () => new Error(t.unsavedChanges), move));
+      const { to, order } = await moveIntoFolder(vault, from, folder, siblings, index, (move) => writeThenMove(() => flushAll(from), lock, () => new Error(t.unsavedChanges), move));
       onOrder(order);
       if (find(from)?.kind === "folder") remapFolders(from, to);
       // Every tab on the page (or on a page in the folder) follows it, the way a rename does; a background tab would otherwise close as "gone".
@@ -234,7 +234,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
   const renameNow = async (node: TreeNode, next: string, lock: () => void): Promise<void> => {
     let renamed;
     try {
-      const moving: Moving = (move) => writeThenMove(flushAll, lock, () => new RenameRejected(t.unsavedChanges), move);
+      const moving: Moving = (move) => writeThenMove(() => flushAll(node.path), lock, () => new RenameRejected(t.unsavedChanges), move);
       renamed = await enqueue(() => renamePrivate(vault, node.path, next, { retitle: true, moving }));
     } catch (failure) {
       if (failure instanceof RenameRejected) throw failure;

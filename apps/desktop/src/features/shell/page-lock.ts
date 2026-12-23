@@ -33,15 +33,15 @@ class CameIn extends Error {}
  * locks, or, when something came in since the write, ends the move to write that too and start again. So nothing is left
  * to write under the lock, and nothing is refused before the move itself. Throws `unsaved()` when something could not be
  * written: then nothing has moved.
+ * What is typed in any page counts: the move may write a link in it.
  * shortcut: typing that goes on through three tries is refused from the fourth's start, and typing during a move that
  * then fails is refused too; keep what was refused and type it again if people notice.
  */
-export async function writeThenMove<T>(flushAll: (left: boolean) => Promise<boolean>, lock: () => void, unsaved: () => Error, move: (before: () => void) => Promise<T>): Promise<T> {
+export async function writeThenMove<T>(flushAll: () => Promise<boolean>, lock: () => void, unsaved: () => Error, move: (before: () => void) => Promise<T>): Promise<T> {
   for (let tries = 1; ; tries++) {
     if (tries > 3) lock();
     const written = asked;
-    // Also the last save of a page just left: it goes to the old path.
-    if (!(await flushAll(true))) throw unsaved();
+    if (!(await flushAll())) throw unsaved();
     if (written !== asked && tries <= 3) continue;
     try {
       return await move(() => {

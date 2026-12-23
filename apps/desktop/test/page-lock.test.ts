@@ -59,8 +59,8 @@ describe("writeThenMove", () => {
     const log: string[] = [];
     const typed = (when: string) => log.push(refusesChange("Alpha.md") ? `refused ${when}` : when);
     await whileMoving("Alpha.md", async (lock) => {
-      const write = async (left: boolean) => {
-        log.push(`write ${left}`);
+      const write = async () => {
+        log.push("write");
         if (log.length === 1) typed("during the write");
         return true;
       };
@@ -74,7 +74,7 @@ describe("writeThenMove", () => {
       });
       expect(moved).toBe(2);
     });
-    expect(log).toEqual(["write true", "during the write", "write true", "move", "before the file moved", "write true", "move", "refused after"]);
+    expect(log).toEqual(["write", "during the write", "write", "move", "before the file moved", "write", "move", "refused after"]);
   });
 
   it("typing that never stops does not hold the move for ever", async () => {

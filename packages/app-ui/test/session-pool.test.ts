@@ -67,8 +67,8 @@ beforeEach(() => {
     autosaveMs: 0,
     now: () => new Date(0),
     syncMs: 20,
-    registerFlush: (f, _name, onlyClosing) => {
-      const set = onlyClosing ? closers : flushers;
+    registerFlush: (f, _name, left) => {
+      const set = left ? closers : flushers;
       set.add(f);
       return () => void set.delete(f);
     },

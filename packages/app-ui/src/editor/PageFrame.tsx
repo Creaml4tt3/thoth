@@ -68,7 +68,7 @@ function placeOf(text: string, offset: number): Place {
   return { line: above.length - 1, before: above.at(-1)!, after: text.slice(offset).split("\n", 1)[0]! };
 }
 
-/** Where `place` is in `text`. A rename or a move writes the title and links anew, each inside its line: no line comes or goes. */
+/** Where `place` is in `text`. A rename or a move writes the title and links anew, each inside its line: no line comes or goes, but for a title that its frontmatter folds over two. */
 function offsetOf({ line, before, after }: Place, text: string): number {
   const lines = text.split("\n");
   const n = Math.min(line, lines.length - 1);
