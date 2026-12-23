@@ -24,6 +24,9 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
   run time instead of building it with `VITE_DEFAULT_SERVER` (today's workaround: `docs/deploy/self-host.md`, "A web
   client for your server"). Changes ADR-0015 decision 1, so it needs the owner's decision first.
 
+- **A style whose edge is a symbol, right beside an emoji or a web address, reopens as `**` (S).** `😀**(b)**😀` and
+  `https://a.example/a**(b)**`: no text is lost. Found in the review of auto-detect, there before it.
+- **A tag in a link's text is found but has no pill (S).** `[#tag](https://…)`: decide whether the index or the pill is right.
 - **A style whose edge is a symbol, right beside a page link, reopens as `**` (S).** `[[Page]]**(b)**`: the reader takes
   the page link for a letter, and a page link can't be written as a character reference (ADR-0069). No text is lost.
 - **A `|` that still ends a table's cell (S).** Inline code with `\|` in it, and an HTML tag with a bare `|` moved into a

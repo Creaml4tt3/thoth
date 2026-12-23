@@ -1,3 +1,4 @@
+import { parseMarkdownTree } from "@thoth/content";
 import type { JSONContent } from "@tiptap/core";
 import {
   ImageAttrsSchema,
@@ -27,6 +28,8 @@ export interface InlineOptions {
   cell: boolean;
   /** Inside link text, where autolink literals are not recognized. */
   inLink?: boolean;
+  /** No character reference right after an address: the reader took one for a part of it. */
+  addressesAsIs?: boolean;
   /** The last node of the content: its trailing blank needs a character reference. */
   last?: JSONContent;
 }
@@ -159,8 +162,11 @@ export function imageText(n: JSONContent, cell = false): string {
 
 /** The length of the longest run of `ch` in `text`: the fence around it must be longer. */
 export function longestRun(text: string, ch: string): number {
-  let [longest, run] = [0, 0];
-  for (const c of text) longest = Math.max(longest, (run = c === ch ? run + 1 : 0));
+  let longest = 0;
+  for (let at = text.indexOf(ch), end = at; at >= 0; at = text.indexOf(ch, end)) {
+    for (end = at; text[end] === ch; ) end++;
+    longest = Math.max(longest, end - at);
+  }
   return longest;
 }
 
@@ -247,8 +253,23 @@ function renderMark(t: Extract<Tree, { kind: "mark" }>, o: InlineOptions): strin
 
 const isHighlight = (t: Tree | undefined) => t?.kind === "mark" && t.mark.type === "highlight";
 
+/** HTML that ends the paragraph when it begins a line (`<pre>`), and takes the blocks below with it. */
+const endsParagraph = (source: string) => parseMarkdownTree(`x\n${source}`).children.length > 1;
+
 /** A letter as a character reference, which counts as a symbol to the delimiter beside it. */
 const reference = (c: string) => `&#x${c.codePointAt(0)!.toString(16).toUpperCase()};`;
+
+/** May `c` be written as one? Not a control character or an unassigned one: the reader has `�` for those. */
+const referable = (c: string | undefined): c is string => c !== undefined && classify(c) === undefined && !/[\p{Cc}\p{Cn}\p{Cs}]/u.test(c);
+
+/** A web or email address is read as it stands: a reference in one would change it. */
+const ADDRESS = /https?:\/\/|www\.|@/i;
+const startsAddress = (piece: string) => /^(?:https?:\/\/|www\.|[\w.+-]+@)/i.test(piece);
+function endsInAddress(out: string): boolean {
+  let from = out.length;
+  while (from > 0 && !/\s/.test(out[from - 1]!)) from--;
+  return ADDRESS.test(out.slice(from));
+}
 
 /** Does the delimiter `d` at that edge of `piece` have a symbol inside it? Not another style's `*`, the `~` that CommonMark lets it open before, or a page link, which the reader takes for a letter. */
 function symbolInside(piece: string, d: string, edge: "start" | "end"): boolean {
@@ -275,11 +296,13 @@ function renderNodes(children: Tree[], start: boolean, o: InlineOptions, edges: 
     const eq = { start: i === 0 ? edges.start : isHighlight(children[i - 1]), end: i === children.length - 1 ? edges.end : isHighlight(children[i + 1]) };
     let piece = ch.kind === "leaf" ? renderLeaf(ch.node, o, atStart, eq) : renderMark(ch, o);
     if (atStart && /^[ \t]/.test(piece)) piece = entityFirst(piece);
+    // Four spaces keep it in the paragraph, and are not part of its text.
+    if (out.endsWith("\n") && ch.kind === "leaf" && ch.node.type === "inlineRaw" && endsParagraph(piece)) piece = `    ${piece}`;
     const first = [...piece.slice(0, 2)][0];
-    if (closed && first !== undefined && classify(first) === undefined) piece = reference(first) + piece.slice(first.length);
+    if (closed && referable(first) && !startsAddress(piece)) piece = reference(first) + piece.slice(first.length);
     const d = ch.kind === "mark" ? (DELIMITERS[ch.mark.type] ?? "") : "";
     const last = [...out.slice(-2)].at(-1);
-    if (last !== undefined && classify(last) === undefined && symbolInside(piece, d, "start")) out = out.slice(0, -last.length) + reference(last);
+    if (referable(last) && symbolInside(piece, d, "start") && !(o.addressesAsIs && endsInAddress(out))) out = out.slice(0, -last.length) + reference(last);
     if (piece !== "") closed = symbolInside(piece, d, "end");
     out += piece;
   }
@@ -289,6 +312,9 @@ function renderNodes(children: Tree[], start: boolean, o: InlineOptions, edges: 
 export function renderInline(content: JSONContent[] | undefined, o: InlineOptions): string {
   // Leading and trailing line breaks have no Markdown form.
   const nodes = normalize(content ?? [], o);
-  const out = renderNodes(buildTree(nodes), o.start, { ...o, ...(nodes.length ? { last: nodes[nodes.length - 1]! } : {}) }).replace(/^\n+|\n+$/g, "");
-  return entityLastIfBlank(out);
+  const render = (addressesAsIs: boolean) =>
+    entityLastIfBlank(renderNodes(buildTree(nodes), o.start, { ...o, addressesAsIs, ...(nodes.length ? { last: nodes[nodes.length - 1]! } : {}) }).replace(/^\n+|\n+$/g, ""));
+  const out = render(false);
+  // Usually an address there is a link's, which ends before the reference: the reader knows.
+  return /&#x\w+;/.test(out) && ADDRESS.test(out) && JSON.stringify(parseMarkdownTree(out)).includes("&#x") ? render(true) : out;
 }

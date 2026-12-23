@@ -295,10 +295,23 @@ describe("pasting Markdown text", () => {
     open();
     paste("https://example.com", '<a href="https://example.com/real"><b>https://example.com</b></a>');
     expect(md()).toBe("[**https://example.com**](https://example.com/real)");
+    back();
+    expect(editor.getJSON().content).toMatchObject([{ type: "paragraph", content: [{ type: "text", text: "https://example.com" }] }]);
+    expect(md()).not.toMatch(/real|\*/);
+    back();
+    expect(md()).toBe("");
     editor.destroy();
     open();
     paste("https://example.com", '<a href="https://example.com/">Example</a>');
     expect(md()).toBe("<https://example.com>");
+  });
+
+  it("the first undo gives the clipboard's text, not its HTML's", () => {
+    open();
+    paste("# Heading\n\n    indented line", "<div># Heading</div><div>indented line</div>");
+    expect(md()).toContain("# Heading\n\n");
+    back();
+    expect(editor.state.doc.textBetween(0, editor.state.doc.content.size, "\n")).toBe("# Heading\n    indented line");
   });
 
   it("a code editor's copy goes in as its plain text, tabs and all, and so does the first undo", () => {

@@ -101,6 +101,19 @@ describe("text styles", () => {
     expect(inlineOf(write(para(text("x\\", bold), { ...br, marks: [bold] }, text("y"))))).toEqual([text("x\\", bold), br, text("y")]);
   });
 
+  it("HTML after a line break stays in its paragraph, and the blocks below stay blocks", () => {
+    const raw = (source: string) => ({ type: "inlineRaw", attrs: { source } });
+    const heading = { type: "heading", attrs: { level: 1 }, content: [text("Still a heading")] };
+    for (const source of ["<pre>", "<div>", "<!-- c -->", "<kbd>"]) for (const marks of [[], [{ type: "inlineCode" }], [{ type: "bold" }]]) {
+      const inside = [text("x"), { type: "hardBreak", marks }, raw(source), text("hello")];
+      const md = write({ type: "doc", content: [{ type: "paragraph", content: inside }, heading, { type: "paragraph", content: [text("note")] }] });
+      const read = semantic(md);
+      expect(read.map((n) => n.type), md).toEqual(["paragraph", "heading", "paragraph"]);
+      expect(read[0]!.content, md).toMatchObject([text("x"), { type: "hardBreak" }, raw(source), text("hello")]);
+    }
+    expect(write(para(text("x"), { type: "hardBreak" }, raw("<kbd>")))).toBe("x\\\n<kbd>\n");
+  });
+
   it("code of spaces around a hard space keeps them all", () => {
     expect(inlineOf(write(para(text("a"), text(" \u00a0 ", { type: "inlineCode" }), text("b"))))[1]!.text).toBe(" \u00a0 ");
   });
@@ -135,6 +148,29 @@ describe("text styles", () => {
     expect(write(para(text("ไทย"), text("หนา", bold!), text("ต่อ ("), text("b", bold!), text(") "), text("(c)", bold!), text(", d")))).toBe("ไทย**หนา**ต่อ (**b**) **(c)**, d\n");
     expect(write(para(text("x"), text("b", bold!, italic!), text("y"), text("c", bold!, strike!), text("z")))).toBe("x***b***y**~~c~~**z\n");
     expect(inlineOf("x***b***y**~~c~~**z\n").map((n) => n.text)).toEqual(["x", "b", "y", "c", "z"]);
+  });
+
+  it("a symbol-edged style changes no address beside it, and no character that has no reference", () => {
+    const [bold, highlight] = [{ type: "bold" }, { type: "highlight" }];
+    const plain = (nodes: JSONContent[]) => nodes.map((n) => n.text).join("").replace(/[*=]/g, "");
+    for (const mark of [bold, highlight])
+      for (const [a, b] of [["https://example.com/a", ""], ["see www.example.com/a", " b"], ["ada@example.com", ""], ["", "www.example.com/a"], ["x", "https://example.com/a"], ["", "ada@example.com"], ["x", "\u0085y"], ["x\u0085", "y"], ["x\uFDD0", "\uFFFFy"]]) {
+        const parts = [text(a!), text("(b)", mark), text(b!)].filter((n) => n.text !== "");
+        for (const doc of [para, table]) expect(plain((doc === para ? inlineOf : (md: string) => semantic(md)[0]!.content![0]!.content![0]!.content!)(write(doc(...parts)))), JSON.stringify(parts)).toBe(`${a}(b)${b}`);
+      }
+  });
+
+  it("right after a link or a person's name, a symbol-edged style stays one", () => {
+    const bold = { type: "bold" };
+    for (const before of [text("เว็บ นี้", { type: "link", attrs: { href: "https://a.example/x", title: null } }), { type: "mention", attrs: { id: "u1", label: "Ada" } }])
+      expect(inlineOf(write(para(before, text("ไทย"), text("(หนา)", bold), text("ต่อ")))).slice(1)).toEqual([text("ไทย"), text("(หนา)", bold), text("ต่อ")]);
+  });
+
+  it("very many symbol-edged styles after links in one paragraph are written at once", () => {
+    const link = { type: "link", attrs: { href: "https://a.example/x", title: null } };
+    const started = performance.now();
+    write(para(...Array.from({ length: 2000 }, () => [text("เว็บ", link), text("ไทย"), text("(หนา)", { type: "bold" }), text("ต่อ ")]).flat()));
+    expect(performance.now() - started).toBeLessThan(8000);
   });
 
   it("code with very many backticks is written", () => {

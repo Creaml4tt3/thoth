@@ -280,14 +280,14 @@ export function pasteLinksExtension(ctx: EditorContext) {
               }
               const html = event.clipboardData?.getData("text/html") ?? "";
               const plain = html === "" || isPlainHtml(html);
-              // A code editor's HTML has its colours, and spaces for its tabs.
-              let content = plain && text !== "" && isCodeCopy(html) ? textSlice(text, $from) : slice;
-              let blocks = plain && !code ? markdownSlice(text, view.state.schema) : null;
+              let blocks = real ? slice : plain && !code ? markdownSlice(text, view.state.schema) : null;
+              // What the first undo leaves is the text itself. A code editor's HTML has its colours, and spaces for its tabs.
+              let content = text !== "" && html !== "" && (blocks || (plain && isCodeCopy(html))) ? textSlice(text, $from) : slice;
               if (single) {
                 const line = oneLine(content, view.state.schema);
                 if (!line) return false;
                 content = line;
-                blocks = blocks && blocks.openStart > 0 ? oneLine(blocks, view.state.schema) : null;
+                blocks = blocks && (real || blocks.openStart > 0) ? oneLine(blocks, view.state.schema) : null;
               }
               const joined = blocks || single || code ? null : joinItems(view.state, content, html);
               if (!blocks && !joined && content === slice && findUrls(sliceText(slice)).length === 0) return false;
