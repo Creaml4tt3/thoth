@@ -54,11 +54,13 @@ const DOMAIN = /^[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+/u;
 const TRAILING = "?!.,:*_~";
 
 /** Cuts what GitHub leaves out at the end of an autolink: punctuation, an unmatched `)`, an entity-like `&x;`. */
-function trimEnd(s: string): string {
+function trimEnd(s: string, before: string): string {
   let end = s.length;
   let unmatched = s.split(")").length - s.split("(").length;
   while (end > 0) {
     const last = s[end - 1]!;
+    // `?q=*word*`: the last `*` belongs to the one inside, unless one stands before the address too.
+    if (last === "*" && before !== "*" && /^[^*]+\*[^*]+\*$/.test(s.slice(0, end))) break;
     if (TRAILING.includes(last)) end--;
     else if (last === ")" && unmatched > 0) {
       end--;
@@ -87,7 +89,7 @@ export function findUrls(text: string): FoundUrl[] {
       START.lastIndex = from + m[2]!.length;
       continue;
     }
-    const kept = trimEnd(raw);
+    const kept = trimEnd(raw, m[1]!);
     const prefix = www ? 0 : m[2]!.length;
     if (kept.length < prefix + domain[0].length) {
       START.lastIndex = from + m[2]!.length;

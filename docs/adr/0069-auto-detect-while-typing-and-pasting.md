@@ -32,8 +32,9 @@ symbols in Blocks mode, to be formatted again by hand. `#tags` counted in the in
 5. **Typing.** `1) `, `• `, `[x] `, `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, `==highlight==`,
    `[text](https://…)`, and a web address at the space or Enter after it. Backspace or undo right after gives back what
    was typed; after Enter, the first undo takes the new line away and the second the link.
-   - Nothing opens after a Latin letter or a digit, so `2*3*4` stays. It does after a Thai letter: Thai has no spaces
-     between words.
+   - Nothing opens after a Latin letter, a digit or a `)`, so `2*3*4` and `(a+b)*c*d` stay, typed or pasted. The price:
+     `un**believ**able` pasted stays as written too. It does open after a Thai letter: Thai has no spaces between words.
+   - A `*` in a web address is part of the address, the last one of `?q=*word*` too.
    - After an open backtick nothing else turns into a style or a link: it may be code. A backtick opens nothing before a
      space or after a Latin letter or a digit.
    - `ไทย**(หนา)**ต่อ` is not bold in Markdown: a `**` between a letter and a symbol neither opens nor closes. It is made

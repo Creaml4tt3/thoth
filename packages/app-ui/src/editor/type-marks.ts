@@ -3,7 +3,7 @@
  * `*italic*`, `` `code` ``, `~~strike~~`, `==highlight==`, `[text](https://…)` at the closing character, and a web
  * address at the space or Enter after it. Backspace or undo right after gives back what was typed.
  *
- * - `2*3*4` and `x==y==z` stay: after a Latin letter or a digit nothing opens. After a Thai letter it does, since Thai
+ * - `2*3*4`, `(a+b)*c*d` and `x==y==z` stay: after a Latin letter, a digit or a `)` nothing opens. After a Thai letter it does, since Thai
  *   has no spaces between words.
  * - An open backtick may be code: nothing after it turns into anything until the one that closes it.
  * - `_` does nothing: `__init__` and `snake_case` are typed far more often than underscored italics.
@@ -16,7 +16,7 @@ import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { findUrls, isPasteLinkHref } from "./paste-links.ts";
 
 /** `MARK`…`MARK` around text that does not start or end with a space. */
-const pair = (mark: string, not: string) => new RegExp(`(?<![A-Za-z0-9\\\\${not}])${mark}([^\\s${not}](?:[^${not}]*[^\\s${not}])?)${mark}$`);
+const pair = (mark: string, not: string) => new RegExp(`(?<![A-Za-z0-9)\\\\${not}])${mark}([^\\s${not}](?:[^${not}]*[^\\s${not}])?)${mark}$`);
 
 /** A backtick that opens code, and what follows it. */
 const OPEN = "(?<![A-Za-z0-9`\\\\])`((?![\\s`])[^`]";
@@ -46,16 +46,18 @@ const codeOpen = (doc: PMNode, at: number): boolean => {
   return UNCLOSED.test($at.parent.textBetween(0, $at.parentOffset, undefined, "\ufffc"));
 };
 
-/** Is `at` inside a web address that is still being typed? A `*` there is part of it. */
-const inAddress = (doc: PMNode, at: number, to: number): boolean => {
+/** Is `at` in a word that has a web address before it? A `*` there is part of the address. */
+const inAddress = (doc: PMNode, at: number): boolean => {
   const $at = doc.resolve(at);
-  return findUrls($at.parent.textBetween(0, to - $at.start(), undefined, "\ufffc")).some((url) => url.from < $at.parentOffset && $at.parentOffset < url.to);
+  return /https?:\/\/|www\./i.test($at.parent.textBetween(0, $at.parentOffset, undefined, "\ufffc").split(/\s/).at(-1)!);
 };
 
 /** Marks the text between the `open` and `close` characters around it, and takes those away. */
 function unwrap(tr: Transaction, range: { from: number; to: number }, open: number, close: number, type: MarkType, attrs?: Record<string, unknown>): void {
+  // What is typed next is like the closing character, not like the end of the text inside, which may have a style of its own.
+  const next = (tr.storedMarks ?? tr.selection.$from.marks()).filter((m) => m.type !== type);
   tr.delete(range.to - close, range.to).delete(range.from, range.from + open);
-  tr.addMark(range.from, range.to - open - close, type.create(attrs)).removeStoredMark(type);
+  tr.addMark(range.from, range.to - open - close, type.create(attrs)).setStoredMarks(next);
 }
 
 /** The web address that ends `text`; only the punctuation left out of a link may follow it. */
@@ -88,7 +90,7 @@ export function typeMarksExtension() {
           ([name, size, find]) =>
             new InputRule({
               find,
-              handler: ({ state, range }) => (free(state.doc, range.from, range.to, marks[name]!) && (name === "inlineCode" || !codeOpen(state.doc, range.from)) && !inAddress(state.doc, range.from, range.to) ? unwrap(state.tr, range, size, size, marks[name]!) : null),
+              handler: ({ state, range }) => (free(state.doc, range.from, range.to, marks[name]!) && (name === "inlineCode" || !codeOpen(state.doc, range.from)) && !inAddress(state.doc, range.from) ? unwrap(state.tr, range, size, size, marks[name]!) : null),
             }),
         ),
         new InputRule({
@@ -96,7 +98,7 @@ export function typeMarksExtension() {
           handler: ({ state, range, match }) => {
             const href = match[2]!;
             // `(` inside the address: its own `)` is typed first.
-            if (href.split("(").length !== href.split(")").length || !isPasteLinkHref(href) || !free(state.doc, range.from, range.to, link) || codeOpen(state.doc, range.from) || inAddress(state.doc, range.from, range.to)) return null;
+            if (href.split("(").length !== href.split(")").length || !isPasteLinkHref(href) || !free(state.doc, range.from, range.to, link) || codeOpen(state.doc, range.from) || inAddress(state.doc, range.from)) return null;
             unwrap(state.tr, range, 1, href.length + 3, link, { href });
           },
         }),

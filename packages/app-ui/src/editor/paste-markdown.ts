@@ -22,7 +22,27 @@ const MAX = 1_000_000;
 const FENCE = /^\s*(```|~~~)/;
 const COUNTS = new Set(["heading", "list", "taskList", "blockquote", "callout", "table", "image", "inlineImage", "wikilink", "embed", "math"]);
 
-type MdNode = { type: string; position?: { start: { line: number } } | undefined; children?: MdNode[] };
+type MdNode = { type: string; position?: { start: { line: number; offset?: number | undefined }; end: { offset?: number | undefined } } | undefined; children?: MdNode[] };
+
+/**
+ * `2*3*4`, `(a+b)*c*d` and `x==y==z` read as styles, but are more likely sums and comparisons: what would open one right
+ * after a Latin letter, a digit or a `)` is text, as when it is typed.
+ */
+function sums(text: string): string {
+  const literal = new Set<number>();
+  const read = (node: MdNode, inside: boolean): void => {
+    const [from, to] = [node.position?.start.offset ?? 0, node.position?.end.offset ?? 0];
+    // An address that stands by itself, not `[text](address)`, is all address.
+    if (node.type === "link" && text[from] !== "[") return;
+    const size = { emphasis: 1, strong: 2, delete: text.startsWith("~~", from) ? 2 : 1 }[node.type] ?? 0;
+    const sum = size > 0 && (inside || /[A-Za-z0-9)]/.test(text[from - 1] ?? ""));
+    if (sum) for (let i = 0; i < size; i++) literal.add(from + i).add(to - 1 - i);
+    if (node.type === "text") for (const m of text.slice(from, to).matchAll(/(?<=[A-Za-z0-9)])==[^\s=](?:[^=]*[^\s=])?(?===)/g)) literal.add(from + m.index).add(from + m.index + m[0].length);
+    node.children?.forEach((child) => read(child, sum && child.position?.start.offset === from + size));
+  };
+  read(parseMarkdownTree(text), false);
+  return literal.size === 0 ? text : Array.from(text.split(""), (c, i) => (literal.has(i) ? `\\${c}` : c)).join("");
+}
 
 /** `•` lines as Markdown's, where the reader then finds a list item: not in code, HTML or a line that goes on. */
 function dashed(text: string): string {
@@ -40,11 +60,8 @@ function dashed(text: string): string {
 
 const isMarkdown = (doc: PMNode, source: PMNode): boolean => {
   let found = false;
-  doc.descendants((node, _pos, parent, index) => {
-    const before = index > 0 ? parent!.child(index - 1) : null;
-    // `2*3*4` reads as italic, but is more likely a sum: a style right after a Latin letter or a digit does not count.
-    const styled = node.marks.some((m) => m.type.name === "link" || m.type.name === "inlineCode") || (node.marks.length > 0 && !/[A-Za-z0-9]$/.test(before?.text ?? ""));
-    if (styled || node.type.name === "thematicBreak" || (COUNTS.has(node.type.name) && (node.isLeaf || node.isAtom || node.textContent.trim() !== ""))) found = true;
+  doc.descendants((node) => {
+    if (node.marks.length > 0 || node.type.name === "thematicBreak" || (COUNTS.has(node.type.name) && (node.isLeaf || node.isAtom || node.textContent.trim() !== ""))) found = true;
     return !found;
   });
   source.forEach((node) => {
@@ -73,7 +90,7 @@ export function markdownSlice(text: string, schema: Schema): Slice | null {
 }
 
 function readSlice(text: string, schema: Schema): Slice | null {
-  const read = markdownToDoc(dashed(text.replace(/\r\n?/g, "\n")));
+  const read = markdownToDoc(sums(dashed(text.replace(/\r\n?/g, "\n"))));
   if (read.frontmatter !== "") return null;
   const doc = schema.nodeFromJSON(stripSourceAttrs(read.doc));
   if (!isMarkdown(doc, schema.nodeFromJSON(read.doc))) return null;
@@ -130,13 +147,26 @@ export function oneLine(slice: Slice, schema: Schema): Slice | null {
 
 /**
  * Puts pasted list items into the list of their own kind that the caret is in, as items beside the caret's: before it,
- * after it, or between its two halves. Returns where they start, or null when there is no such list.
+ * after it, or between its two halves; or in place of a selection from one item to another. Returns where they start, or null when there is no such list.
  */
 export function joinList(tr: Transaction, slice: Slice): number | null {
-  const { $from } = tr.selection;
+  const { $from, $to, empty } = tr.selection;
   const only = slice.content.childCount === 1 ? slice.content.firstChild! : null;
   const list = $from.depth > 2 ? $from.node(-2) : null;
   if (!only || !list || list.type !== only.type || list.attrs["ordered"] !== only.attrs["ordered"] || !$from.parent.isTextblock) return null;
+  if (!empty) {
+    if ($to.depth !== $from.depth || $to.node(-2) !== list || $to.node(-1) === $from.node(-1) || !$to.parent.isTextblock) return null;
+    // What is left of each item stays that item, its tick too; nothing left, and it goes.
+    const left = $from.parentOffset > 0 || $from.index(-1) > 0;
+    const right = $to.parentOffset < $to.parent.content.size || $to.index(-1) < $to.node(-1).childCount - 1;
+    const half = ($at: typeof $from) => $at.node(-1).copy(Fragment.from($at.parent.type.create($at.parent.attrs)));
+    const items = Fragment.from(left ? half($from) : null).append(only.content).append(Fragment.from(right ? half($to) : null));
+    const start = left ? $from.pos : $from.before(-1);
+    tr.replace(start, right ? $to.pos : $to.after(-1), new Slice(items, left ? 2 : 0, right ? 2 : 0));
+    const at = left ? start + 2 : start;
+    tr.setSelection(TextSelection.near(tr.doc.resolve(at + only.content.size), -1));
+    return at;
+  }
   let at = $from.before(-1);
   if ($from.parent.content.size === 0 && $from.node(-1).childCount === 1) tr.replaceWith(at, $from.after(-1), only.content);
   else {
@@ -165,14 +195,16 @@ export function pasteBlocks(view: EditorView, plain: Slice, blocks: Slice, after
   const tr = closeHistory(view.state.tr);
   for (let i = first.steps.length - 1; i >= 0; i--) tr.step(first.steps[i]!.invert(first.docs[i]!));
   tr.setSelection(before.selection.getBookmark().resolve(tr.doc));
-  const { $from, $to } = tr.selection;
-  const list = $from.depth > 2 ? $from.node(-2) : null;
-  // Deleting first joins what is left of two blocks, so only where they are of one kind: else a paragraph's end becomes a heading's.
-  if ($from.sameParent($to) || ($from.parent.type === $to.parent.type && list?.type.name === "list" && $from.sharedDepth($to.pos) >= $from.depth - 2)) tr.deleteSelection();
-  const { from, to } = tr.selection;
+  const { $from, $to, from, to } = tr.selection;
   const kept = tr.doc.textContent.length - tr.doc.textBetween(from, to).length;
   const steps = tr.steps.length;
-  const joined = tr.selection.empty ? joinList(tr, blocks) : null;
+  let joined = joinList(tr, blocks);
+  const list = $from.depth > 2 ? $from.node(-2) : null;
+  // Deleting first joins what is left of two blocks, so only where they are of one kind: else a paragraph's end becomes a heading's.
+  if (joined === null && !tr.selection.empty && ($from.sameParent($to) || ($from.parent.type === $to.parent.type && (list?.type.name === "list" || list?.type.name === "taskList") && $from.sharedDepth($to.pos) >= $from.depth - 2))) {
+    tr.deleteSelection();
+    joined = joinList(tr, blocks);
+  }
   if (joined === null) tr.replaceSelection(blocks);
   if (tr.doc.textContent.length < kept + blocks.content.textBetween(0, blocks.content.size).length) return;
   after(tr, joined ?? tr.mapping.slice(steps).map(from, -1), tr.selection.to);

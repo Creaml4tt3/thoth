@@ -67,7 +67,7 @@ describe("typed Markdown", () => {
     expect(md()).not.toContain("\\*");
   });
 
-  it.each(["1234567890) invoice", "1234567890. invoice", "2*3*4 is 24", "a_b_c d", "a _b_ __init__ c", "ชื่อ_ไฟล์_ใหม่ a", "x==y==z a", "2**3**4 a", "** a ** b", "a == b == c", "5 * 3 * 2", "[t](javascript:x) a", "[t](notes.md) a", "http:// a", "a.b.c d", "*a", "f(**kw, **x) a", "foo`bar` a", "` a`", "https://a.example/s?q=*urgent*&p=2", "https://a.example/==a==/~~b~~/**c**", "https://a.example/*a*"])("%j stays as typed", (typed) => {
+  it.each(["1234567890) invoice", "1234567890. invoice", "2*3*4 is 24", "a_b_c d", "a _b_ __init__ c", "ชื่อ_ไฟล์_ใหม่ a", "x==y==z a", "2**3**4 a", "** a ** b", "a == b == c", "5 * 3 * 2", "[t](javascript:x) a", "[t](notes.md) a", "http:// a", "a.b.c d", "*a", "f(**kw, **x) a", "foo`bar` a", "` a`", "https://a.example/s?q=*urgent*&p=2", "https://a.example/==a==/~~b~~/**c**", "https://a.example/*a*", "ดูhttps://a.example/s?q=*urgent*&p=2", "See <https://a.example/s?q=*urgent*&p=2", "(a+b)*c*d"])("%j stays as typed", (typed) => {
     open();
     type(typed);
     expect(text()).toBe(typed);
@@ -128,6 +128,21 @@ describe("typed Markdown", () => {
       expect(JSON.stringify(editor.getJSON())).not.toContain('"marks"');
       editor.destroy();
     }
+  });
+
+  it("an address that ends in a style of its own is linked whole", () => {
+    open();
+    type("https://a.example/?q=*urgent*, now *https://a.example/x* z");
+    expect(editor.state.doc.firstChild!.firstChild!.text).toBe("https://a.example/?q=*urgent*");
+    expect(editor.state.doc.firstChild!.firstChild!.marks[0]!.attrs["href"]).toBe("https://a.example/?q=*urgent*");
+  });
+
+  it.each([["A **x *y*** then", "A **x *y*** then"], ["A *x **y*** then", "A *x **y*** then"], ["A ~~x **y**~~ then", "A ~~x **y**~~ then"]])("after a style that ends in another, %j goes on plain", (typed, out) => {
+    open();
+    type(typed);
+    expect(editor.state.doc.firstChild!.lastChild!.text).toBe(" then");
+    expect(editor.state.doc.firstChild!.lastChild!.marks).toEqual([]);
+    expect(md()).toBe(out);
   });
 
   it("typing goes on outside the mark, and other marks stay", () => {

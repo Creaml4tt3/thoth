@@ -399,6 +399,9 @@ describe("pasting Markdown text", () => {
     ["After\n\n# Before", "After", 4, "Before", 2, "Afte\n\n- one\n- two\n\n# fore"],
     ["# Before\n\n- After", "Before", 2, "After", 4, "# Be\n\n- one\n- two\n\n* r"],
     ["- Before\n- After", "Before", 2, "After", 4, "- Be\n- one\n- two\n- r"],
+    ["- Before\n- After", "Before", 0, "After", 5, "- one\n- two"],
+    ["- Before\n- mid\n- After\n  - in", "Before", 0, "After", 4, "- one\n- two\n- r\n  - in"],
+    ["- Before\n  - After", "Before", 2, "After", 4, "- Be\n- one\n- two\n- r"],
   ])("a list pasted over parts of two blocks in %j leaves the rest the kind it is", (source, a, i, b, j, out) => {
     open(source);
     const at: number[] = [];
@@ -409,6 +412,38 @@ describe("pasting Markdown text", () => {
     back();
     back();
     expect(md()).toBe(source);
+  });
+
+  it("a checklist pasted over parts of two to-dos: each keeps its own tick", () => {
+    open("- [ ] Prepare plan\n- [x] Send invoice");
+    const at: number[] = [];
+    editor.state.doc.descendants((n, p) => void (n.isText && at.push(p)));
+    editor.commands.setTextSelection({ from: at[0]! + 4, to: at[1]! + 5 });
+    paste("- [x] one\n- [ ] two");
+    expect(md()).toBe("- [ ] Prep\n- [x] one\n- [ ] two\n- [x] invoice");
+  });
+
+  it("sums and comparisons in pasted Markdown stay what they are", () => {
+    for (const sum of ["2*3*4 = 24", "2**3**4", "(a+b)*c*d", "x==y==z", "a***b***c", "2*3*4*5*6"]) {
+      open();
+      paste(`**Calculation**\n\n${sum}\n\nand *this* \`2*3*4\` ==too==, ไทย**หนา**ต่อ`);
+      expect(editor.state.doc.child(1).textContent).toBe(sum);
+      expect(md()).toContain("and *this* `2*3*4` ==too==, ไทย**หนา**ต่อ");
+      editor.destroy();
+    }
+  });
+
+  it("an address in pasted Markdown keeps its `*` and `==`", () => {
+    for (const url of ["https://a.example/?q=x==y==z", "https://a.example/a*b*c", "https://a.example/?q=*urgent*&p=2"]) {
+      for (const [before, after] of [["", ""], ["<", ">"], ["[t](", ")"]]) {
+        open();
+        paste(`**T**\n\n${before}${url}${after}`);
+        const hrefs: string[] = [];
+        editor.state.doc.descendants((n) => void n.marks.forEach((m) => m.type.name === "link" && hrefs.push(String(m.attrs["href"]))));
+        expect(hrefs).toEqual([url]);
+        editor.destroy();
+      }
+    }
   });
 
   it("a paste over parts of two header cells keeps the cells below", () => {
