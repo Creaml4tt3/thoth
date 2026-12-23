@@ -1,3 +1,4 @@
+import { parseMarkdownTree } from "@thoth/content";
 import type { JSONContent } from "@tiptap/core";
 import {
   ImageAttrsSchema,
@@ -158,8 +159,11 @@ export function imageText(n: JSONContent, cell = false): string {
 
 /** The length of the longest run of `ch` in `text`: the fence around it must be longer. */
 export function longestRun(text: string, ch: string): number {
-  let [longest, run] = [0, 0];
-  for (const c of text) longest = Math.max(longest, (run = c === ch ? run + 1 : 0));
+  let longest = 0;
+  for (let at = text.indexOf(ch), end = at; at >= 0; at = text.indexOf(ch, end)) {
+    for (end = at; text[end] === ch; ) end++;
+    longest = Math.max(longest, end - at);
+  }
   return longest;
 }
 
@@ -246,6 +250,9 @@ function renderMark(t: Extract<Tree, { kind: "mark" }>, o: InlineOptions): strin
 
 const isHighlight = (t: Tree | undefined) => t?.kind === "mark" && t.mark.type === "highlight";
 
+/** HTML that ends the paragraph when it begins a line (`<pre>`), and takes the blocks below with it. */
+const endsParagraph = (source: string) => parseMarkdownTree(`x\n${source}`).children.length > 1;
+
 /** `edges`: the children sit directly inside `==` (a highlight), so the first and last leaves touch it. */
 function renderNodes(children: Tree[], start: boolean, o: InlineOptions, edges: EqEdges = NO_EDGES): string {
   let out = "";
@@ -254,6 +261,8 @@ function renderNodes(children: Tree[], start: boolean, o: InlineOptions, edges: 
     const eq = { start: i === 0 ? edges.start : isHighlight(children[i - 1]), end: i === children.length - 1 ? edges.end : isHighlight(children[i + 1]) };
     let piece = ch.kind === "leaf" ? renderLeaf(ch.node, o, atStart, eq) : renderMark(ch, o);
     if (atStart && /^[ \t]/.test(piece)) piece = entityFirst(piece);
+    // Four spaces keep it in the paragraph, and are not part of its text.
+    if (out.endsWith("\n") && ch.kind === "leaf" && ch.node.type === "inlineRaw" && endsParagraph(piece)) piece = `    ${piece}`;
     out += piece;
   }
   return out;
