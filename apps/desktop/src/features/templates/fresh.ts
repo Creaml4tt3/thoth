@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from "react";
 import { basename, stripExtension } from "@thoth/domain";
 import { retitle } from "../shell/rename.ts";
+import { moveTypeAhead } from "./type-ahead.ts";
 
 export interface Fresh {
   /** Still in the tree's rename field. */
@@ -41,6 +42,7 @@ export const markFresh = (path: string, template?: string, blank?: string): void
 export function moveFresh(from: string, to: string): void {
   const old = fresh.get(from);
   if (!old || from === to) return;
+  moveTypeAhead(from, to);
   const { applying: _, ...mark } = old;
   fresh.delete(from);
   const stem = (p: string) => stripExtension(basename(p));
@@ -50,7 +52,7 @@ export function moveFresh(from: string, to: string): void {
 /** Focus is nowhere, in a rename field that is saving, or on the page's "Start writing…": the page may take it. */
 export function focusIsFree(): boolean {
   const active = document.activeElement;
-  return active === null || active === document.body || active.matches(".tree-rename:disabled, .template-write button");
+  return active === null || active === document.body || active.matches(".tree-rename:disabled, .type-ahead, .template-write button");
 }
 
 /** The page's rename in the tree ended. True when the caret goes into the page: it is a page just made, and focus is `free`. */

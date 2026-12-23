@@ -18,8 +18,8 @@ export interface PageEditorHandle extends EditorBridge {
   caret(): Caret;
   /** Puts the selection back where `caret` was in the loaded text, without scrolling; then takes focus, also without scrolling, when `focus`. */
   restore(caret: Caret, focus: boolean): void;
-  /** Focuses an empty last line to write on (one is made when there is none; that is not an edit). */
-  write?(): void;
+  /** Focuses an empty last line to write on (one is made when there is none; that is not an edit) and types `text` there. */
+  write?(text?: string, focus?: boolean): void;
   /** Focuses the line under the first heading that reads `heading` (an empty one when there is none); false when no heading does. */
   focusUnder?(heading: string): boolean;
   /** Puts the caret at `offset` in `markdown()`'s text, scrolls it into view and takes focus. */
@@ -193,8 +193,16 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: P
         editor.view.focus();
         return true;
       },
-      write() {
-        writeAtEnd(true);
+      write(text = "", focus = true) {
+        writeAtEnd(focus);
+        if (!editor) return;
+        const { view } = editor;
+        // Key by key, so `- ` makes a list and Enter a new item, as when it is typed here.
+        for (const key of text) {
+          const { from, to } = view.state.selection;
+          if (key === "\n") view.someProp("handleKeyDown", (f) => f(view, new KeyboardEvent("keydown", { key: "Enter" })));
+          else if (!view.someProp("handleTextInput", (f) => f(view, from, to, key, () => view.state.tr.insertText(key, from, to)))) view.dispatch(view.state.tr.insertText(key, from, to));
+        }
       },
       focusUnder(heading) {
         if (!editor) return false;

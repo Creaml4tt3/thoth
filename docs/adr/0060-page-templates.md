@@ -73,7 +73,8 @@ above the template row, and a click on it or on any blank space of the page puts
 an edit: nothing is saved until something is typed, and the row stays until then (rule 4). It is kept across a mode
 switch and a tab left and come back to. The caret goes there only while focus is free: a palette or another page opened
 meanwhile keeps it. A template already chosen (rule 6) is unchanged. While a page's file is being renamed or moved,
-however that was asked for, its editors refuse every change: they still save to the old path.
+however that was asked for, its editors refuse every change: they still save to the old path. Moves run one at a
+time. What is typed between Enter on a new page's name and the page under that name is kept and typed into the page.
 
 ## Consequences
 

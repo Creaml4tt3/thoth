@@ -194,11 +194,12 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
           current.dispatch({ effects: EditorView.scrollIntoView(current.state.selection.main.head, { y: "center" }) });
           return true;
         },
-        write() {
+        write(text = "", focus = true) {
           const current = view.current;
           if (!current) return;
           lastLine(current);
-          current.focus();
+          if (text !== "") current.dispatch(current.state.replaceSelection(text), { userEvent: "input.type" });
+          if (focus) current.focus();
         },
         focusUnder(heading) {
           const current = view.current;

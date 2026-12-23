@@ -44,7 +44,7 @@ export function RenameInput({ value, label, maxLength, emptyMessage, onCommit, o
     if (!busy && refocus.current) {
       refocus.current = false;
       const active = document.activeElement;
-      if (active === null || active === document.body || active === ref.current) ref.current?.focus();
+      if (active === null || active === document.body || active === ref.current || active.matches(".type-ahead")) ref.current?.focus();
     }
   }, [busy]);
 

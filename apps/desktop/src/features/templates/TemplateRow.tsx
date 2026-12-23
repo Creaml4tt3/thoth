@@ -18,6 +18,7 @@ import { useDesktopStrings } from "../../strings/index.ts";
 import { applyTemplate, failureText, templateFile, undoTemplate, undoTemplateOnDisk, type Applied } from "./apply.ts";
 import { isMoving } from "../shell/page-lock.ts";
 import { dropFresh, focusIsFree, takeTemplate, templateDone, useFresh, wrote } from "./fresh.ts";
+import { hasTypeAhead, takeTypeAhead, typeAhead } from "./type-ahead.ts";
 import { setStartersHidden, useStartersHidden } from "./hidden.ts";
 import { templateItems, type TemplateItem } from "./list.ts";
 import { registerApplyTemplate } from "./page-action.ts";
@@ -82,7 +83,7 @@ export function DesktopTemplatePicker({ onPick, onClose, title }: { onPick(id: s
 type Said = { text: string; alert: boolean };
 
 /** Under the editor of a Private Space page: the row, the picker, and what using a template said. */
-export function PageTemplates({ path, session, focus, write }: { path: string; session: PageSession; focus(): void; /** Puts the caret on an empty line under the title. */ write(): void }) {
+export function PageTemplates({ path, session, focus, write }: { path: string; session: PageSession; focus(): void; /** Types `text` on an empty line under the title, with the caret after it when `focus`. */ write(text?: string, focus?: boolean): void }) {
   const { vault } = useSession();
   const lang = useStrings().lang;
   const t = useDesktopStrings().templates;
@@ -159,13 +160,16 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
   const caret = useRef(write);
   caret.current = write;
   // A click that ends the page's rename leaves it to the rename to put the caret here, once the page has its new name.
-  const begin = useCallback(() => void (isMoving(path) || caret.current()), [path]);
+  const begin = useCallback(() => (isMoving(path) ? typeAhead(path, t.write) : caret.current()), [path, t.write]);
   // The name is set: the caret goes into the page, so the next key writes. Not when focus went elsewhere meanwhile.
-  const writing = blank && fresh.write === true && paneActive;
+  const writing = (blank && fresh.write === true && paneActive) || (usable && fresh !== undefined && !fresh.renaming && hasTypeAhead(path));
   useEffect(() => {
     if (!writing) return;
     wrote(path);
-    if (focusIsFree()) caret.current();
+    takeTypeAhead(path, (text) => {
+      if (focusIsFree()) caret.current(text);
+      else if (text !== "") caret.current(text, false);
+    });
   }, [writing, path]);
   // Blank space anywhere on the page writes too: with the row under the title, the editor is only a line high.
   const line = useRef<HTMLDivElement>(null);

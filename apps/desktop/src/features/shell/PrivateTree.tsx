@@ -45,7 +45,8 @@ import type { TransferTarget } from "../transfer/TransferDialog.tsx";
 import { currentOs } from "../settings/path.ts";
 import { openBoardFromPage } from "../board/from-page.ts";
 import { requestHistory } from "@thoth/app-ui/history/request.ts";
-import { focusIsFree, markFresh, moveFresh, renameEnded } from "../templates/fresh.ts";
+import { focusIsFree, freshMark, markFresh, moveFresh, renameEnded } from "../templates/fresh.ts";
+import { typeAhead } from "../templates/type-ahead.ts";
 import { DesktopTemplatePicker } from "../templates/TemplateRow.tsx";
 
 /** Every page below a folder, at any depth (boards are not pages: they never go to a workspace). */
@@ -94,6 +95,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
   const strings = useStrings();
   const tt = strings.tree;
   const ts = useDesktopStrings().transfer;
+  const { write } = useDesktopStrings().templates;
   const importFrom = useDesktopStrings().settings.importFrom;
   const revealName = useDesktopStrings().settings.reveal[currentOs()];
   const trashName = t.trashName[currentOs()];
@@ -243,6 +245,12 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     await refresh();
     setSaid(tt.renamed(next));
     if (renamed.titleSkipped) setError(t.titleNotUpdated(next));
+  };
+  const saveName = (node: TreeNode, next: string) => {
+    const mark = freshMark(node.path);
+    // Enter on a new page's name: what is typed from now on is for the page.
+    if (mark?.renaming && mark.template === undefined && document.activeElement?.matches(".tree-rename")) typeAhead(node.path, write);
+    return whileMoving(node.path, () => commitRename(node, next));
   };
   const endRename = (node: TreeNode) => {
     const path = renamedTo.current ?? node.path;
@@ -601,7 +609,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
 
     if (renaming === node.path && !selection.active) {
       const field = (
-        <RenameInput value={stemOf(node)} label={tt.renameLabel(stemOf(node))} maxLength={NAME_MAX} emptyMessage={tt.renameDialog.empty} onCommit={(next) => whileMoving(node.path, () => commitRename(node, next))} onDone={() => endRename(node)} />
+        <RenameInput value={stemOf(node)} label={tt.renameLabel(stemOf(node))} maxLength={NAME_MAX} emptyMessage={tt.renameDialog.empty} onCommit={(next) => saveName(node, next)} onDone={() => endRename(node)} />
       );
       if (node.kind === "page") {
         return (
