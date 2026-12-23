@@ -37,8 +37,8 @@ import { useFavorites } from "@thoth/app-ui/favorites/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { colorFolder, moveIntoFolder, reorderInFolder } from "./arrange.ts";
 import { duplicatePrivate } from "./duplicate.ts";
-import { whileMoving, writeThenLock } from "./page-lock.ts";
-import { RenameError, renamePrivate, renameProblemText } from "./rename.ts";
+import { whileMoving, writeThenMove } from "./page-lock.ts";
+import { RenameError, renamePrivate, renameProblemText, type Moving } from "./rename.ts";
 import { childrenAt, listFolders, nodeName, type TreeNode } from "./tree.ts";
 import { PRIVATE_SPACE, privateAcross } from "./space-drop.ts";
 import type { TransferTarget } from "../transfer/TransferDialog.tsx";
@@ -159,7 +159,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     setError(null);
     try {
       if (!find(from)) return "";
-      if (!(await writeThenLock(flushAll, lock))) return "";
+      if (!(await flushAll())) return "";
       const name = basename(from);
       const siblings = childrenAt(latest.current, folder).map(nodeName).filter((n) => n !== name);
       const title = label(from);
@@ -170,7 +170,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
         focusTreeItemSoon(from);
         return null;
       }
-      const { to, order } = await moveIntoFolder(vault, from, folder, siblings, index);
+      const { to, order } = await moveIntoFolder(vault, from, folder, siblings, index, (move) => writeThenMove(flushAll, lock, () => new Error(t.unsavedChanges), move));
       onOrder(order);
       if (find(from)?.kind === "folder") remapFolders(from, to);
       // Every tab on the page (or on a page in the folder) follows it, the way a rename does; a background tab would otherwise close as "gone".
@@ -234,10 +234,8 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
   const renameNow = async (node: TreeNode, next: string, lock: () => void): Promise<void> => {
     let renamed;
     try {
-      const ready = async () => {
-        if (!(await writeThenLock(flushAll, lock))) throw new RenameRejected(t.unsavedChanges);
-      };
-      renamed = await enqueue(() => renamePrivate(vault, node.path, next, { retitle: true, ready }));
+      const moving: Moving = (move) => writeThenMove(flushAll, lock, () => new RenameRejected(t.unsavedChanges), move);
+      renamed = await enqueue(() => renamePrivate(vault, node.path, next, { retitle: true, moving }));
     } catch (failure) {
       if (failure instanceof RenameRejected) throw failure;
       if (failure instanceof RenameError) throw new RenameRejected(renameProblemText(failure.problem, tt));

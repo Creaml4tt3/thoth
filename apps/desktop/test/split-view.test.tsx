@@ -177,6 +177,32 @@ describe("one page in both panes", () => {
     expect(state.doc.content.size - state.selection.head).toBe(at);
   });
 
+  it("a page in both panes, left in one and then in the other, comes back where it was in the last one", async () => {
+    const app = await start();
+    const boxes = await twice(app);
+    boxes[0].focus();
+    caretAtEnd(await screen.findAllByRole("heading", { level: 1, name: "Beta" }).then((all) => all.find((h) => boxes[0].contains(h))!));
+    boxes[1].focus();
+    caretAtEnd(paragraph(boxes[1], "Second page."));
+    boxes[0].focus();
+    await app.user.click(await row("Alpha"));
+    await waitFor(() => expect(left()).toEqual(["Alpha"]));
+    expect(document.contains(boxes[1])).toBe(true);
+    // The left pane stays the active one while the right copy goes.
+    fireEvent.contextMenu(within(bar("Open pages, left")).getByRole("tab", { name: "Alpha" }), { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to other pane" }));
+    await waitFor(() => expect(document.contains(boxes[1])).toBe(false));
+    await app.user.click(await screen.findByRole("tab", { name: "Beta" }));
+    const box = await waitFor(() => {
+      const all = screen.getAllByRole("textbox", { name: /page content/i });
+      const last = all[all.length - 1]!;
+      expect(last.textContent).toContain("Second page.");
+      return last;
+    });
+    const { state } = (box as unknown as { editor: { state: { selection: { $head: { parent: { textContent: string } } } } } }).editor;
+    await waitFor(() => expect(state.selection.$head.parent.textContent).toBe("Second page."));
+  });
+
   it("a switch away writes the edit once (flushAll), and the other pane keeps it", async () => {
     const app = await start();
     const [one, two] = await twice(app);

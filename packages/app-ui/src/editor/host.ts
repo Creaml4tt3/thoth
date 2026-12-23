@@ -16,7 +16,7 @@ export interface PageHost {
   /** Idle time before an edited page is saved. 0 disables autosave. */
   autosaveMs: number;
   now: () => Date;
-  /** The open page registers how to write its pending edits, and `name`s itself for "could not be saved"; returns the unregister function. `onlyClosing`: a page already left, that only closing the window waits for. */
+  /** The open page registers how to write its pending edits, and `name`s itself for "could not be saved"; returns the unregister function. `onlyClosing`: a page already left, that only closing the window or moving its file waits for. */
   registerFlush(flush: () => Promise<boolean>, name?: string, onlyClosing?: boolean): () => void;
   /** Link previews (ADR-0020): only the desktop app has them. Absent: links show as links, nothing is fetched. */
   links?: LinkPreviewService;

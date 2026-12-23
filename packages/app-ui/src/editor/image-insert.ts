@@ -124,7 +124,9 @@ export async function insertImageFiles(view: EditorView, ctx: EditorContext, pos
       const placed = placeImage(tr, at, added);
       if (placed === null) continue;
       tr.setSelection(NodeSelection.create(tr.doc, placed));
+      const { doc } = view.state;
       view.dispatch(tr.scrollIntoView());
+      if (view.state.doc === doc) return status?.say(t.addFailed(t.pageMoving), true);
       view.dispatch(closeHistory(view.state.tr));
       // The next one goes after this one.
       point.move(placed + (view.state.doc.nodeAt(placed)?.nodeSize ?? 0));

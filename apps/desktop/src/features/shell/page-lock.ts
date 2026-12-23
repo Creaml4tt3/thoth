@@ -6,10 +6,10 @@ const moving = new Set<{ path: string }>();
 let last: Promise<unknown> = Promise.resolve();
 
 /**
- * Runs `job`, which calls `lock`, writes the open edits, moves the page or folder at `path` and has the tabs follow it.
+ * Runs `job`, which writes the open edits, moves the page or folder at `path` and has the tabs follow it.
  * One at a time, each to its end: a folder renamed before a page's tab has followed that page would leave the tab
- * behind. The tree's own queue is taken inside this one, never the other way round. `lock` comes last, with
- * `writeThenLock`: until then the page takes changes, and the job writes them.
+ * behind. The tree's own queue is taken inside this one, never the other way round. `lock` is for `writeThenMove`:
+ * until the file moves, the page takes changes.
  */
 export async function whileMoving<T>(path: string, job: (lock: () => void) => Promise<T>): Promise<T> {
   const entry = { path };
@@ -25,18 +25,34 @@ export async function whileMoving<T>(path: string, job: (lock: () => void) => Pr
 /** How often an editor asked if it may change: something may have been typed. */
 let asked = 0;
 
+/** Something came in after the last write, right before the file would have moved. */
+class CameIn extends Error {}
+
 /**
- * Right before the file moves: writes the open edits until nothing came in during a write, then locks. So nothing is
- * left to write under the lock, and a slow write leaves the page open for typing. False when something could not be
- * written: then the page was never locked.
+ * Writes the open edits, then runs `move`, which calls `before` when all that is left to do is move the file. That
+ * locks, or, when something came in since the write, ends the move to write that too and start again. So nothing is left
+ * to write under the lock, and nothing is refused while the file is still there. Throws `unsaved()` when something could
+ * not be written: then nothing has moved.
+ * shortcut: typing that goes on through three moves is refused from the fourth's start; move it all in one step if people notice.
  */
-export async function writeThenLock(flushAll: () => Promise<boolean>, lock: () => void): Promise<boolean> {
-  for (let before = -1; before !== asked; ) {
-    before = asked;
-    if (!(await flushAll())) return false;
+export async function writeThenMove<T>(flushAll: (left: boolean) => Promise<boolean>, lock: () => void, unsaved: () => Error, move: (before: () => void) => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    let written: number;
+    do {
+      written = asked;
+      // Also the last save of a page just left: it goes to the old path.
+      if (!(await flushAll(true))) throw unsaved();
+    } while (written !== asked);
+    if (tries > 3) lock();
+    try {
+      return await move(() => {
+        if (written !== asked && tries <= 3) throw new CameIn();
+        lock();
+      });
+    } catch (error) {
+      if (!(error instanceof CameIn)) throw error;
+    }
   }
-  lock();
-  return true;
 }
 
 export const isMoving = (path: string): boolean => [...moving].some((m) => path === m.path || path.startsWith(`${m.path}/`));

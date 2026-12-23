@@ -31,6 +31,8 @@ import type { Caret } from "./caret.ts";
 
 /** Where each page was left (a tab switched away from, the page closed): its caret, its scroll, and whether it had focus. */
 const left = new Map<string, Left>();
+/** The pages left in this very moment: a page in both panes goes from both in one render. */
+const leaving = new Set<string>();
 interface Left {
   caret: Caret;
   scrollTop: number;
@@ -387,9 +389,10 @@ function PageFrameReady(props: PageFrameProps) {
       const editor = handle.current;
       // A page left before its text was in keeps what it had.
       if (!editor || !scroll.current || phase.current !== "ready") return;
-      // Left in both panes at once: the active one's caret counts. (A `renamed` one is from before this editor.)
-      const other = left.get(key);
-      if (other && !other.renamed && !active.current) return;
+      // Left in both panes at once: the active one's caret counts.
+      if (leaving.has(key) && !active.current) return;
+      leaving.add(key);
+      queueMicrotask(() => leaving.delete(key));
       const surface = scroll.current.querySelector("[data-editor-mode]");
       left.set(key, { caret: editor.caret(), scrollTop: scroll.current.scrollTop, focused: surface?.contains(document.activeElement) ?? false, length: editor.markdown()?.length ?? 0 });
     },

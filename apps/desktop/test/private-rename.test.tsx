@@ -170,6 +170,53 @@ describe("rename a page with F2", () => {
     expect(await readFile(join(root, "Beta.md"), "utf8")).toBe(BETA);
   });
 
+  it("typed while a rename or a move gets ready, right before the file moves: it goes with the page", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    const view = await plain(app, "Delta");
+    const move = Vault.prototype.move;
+    const typed: string[] = [];
+    vi.spyOn(Vault.prototype, "move").mockImplementationOnce(function (this: Vault, from, to, options) {
+      const before = () => {
+        end(view, "typed late");
+        typed.push(view.state.doc.toString());
+        options!.before!();
+      };
+      return move.call(this, from, to, { ...options, before });
+    });
+    const field = await rename(app, "Delta");
+    await app.user.clear(field);
+    await app.user.type(field, "Later{Enter}");
+    await waitFor(async () => expect(await exists("Later.md")).toBe(true));
+    expect(typed).toEqual([expect.stringContaining("typed late")]);
+    expect(await read("Later.md")).toContain("typed late");
+    await waitFor(() => expect(EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!)!.state.doc.toString()).toContain("typed late"));
+  });
+
+  it("a page just left, whose last save still runs, is saved before it gets another name", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    const view = await plain(app, "Delta");
+    let go = holdWrite();
+    end(view, "one ");
+    await app.user.click(await rowEl("Beta"));
+    await new Promise((r) => setTimeout(r, 50));
+    // Typed while the switch saves the page: the page writes it as it goes.
+    end(view, "two");
+    const first = go;
+    go = holdWrite();
+    first();
+    await waitFor(() => expect(current()).toBe("Beta"));
+    const field = await rename(app, "Delta");
+    await app.user.clear(field);
+    await app.user.type(field, "Later{Enter}");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await exists("Later.md")).toBe(false);
+    go();
+    await waitFor(async () => expect(await exists("Later.md")).toBe(true));
+    expect(await read("Later.md")).toContain("one two");
+  });
+
   it.each(["plain", "blocks"] as const)("a new page that takes the name of one that is gone does not take its caret (%s)", async (mode) => {
     setDefaultEditorMode(mode);
     const app = await start();

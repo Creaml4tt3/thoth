@@ -50,6 +50,9 @@ export interface Renamed {
   titleSkipped: boolean;
 }
 
+/** Runs a move whose `before` is called right before the file moves (`writeThenMove`). */
+export type Moving = <T>(move: (before: () => void) => Promise<T>) => Promise<T>;
+
 const join = (folder: string, name: string) => (folder === "" ? name : `${folder}/${name}`);
 
 /**
@@ -57,7 +60,7 @@ const join = (folder: string, name: string) => (folder === "" ? name : `${folder
  *
  * @throws RenameError the name is not acceptable (nothing changed)
  */
-export async function renamePrivate(vault: Vault, from: string, name: string, options: { retitle: boolean; ready?: () => Promise<void> }): Promise<Renamed> {
+export async function renamePrivate(vault: Vault, from: string, name: string, options: { retitle: boolean; moving?: Moving }): Promise<Renamed> {
   const stat = await vault.fs.stat(from);
   const folder = stat?.kind === "directory";
   const file = basename(from);
@@ -78,10 +81,10 @@ export async function renamePrivate(vault: Vault, from: string, name: string, op
   const key = collisionKey(entry);
   if ((await vault.fs.list(dirname(from))).some((e) => e.name !== file && collisionKey(e.name) === key)) throw new RenameError("exists");
 
-  await options.ready?.();
+  const move = (before?: () => void) => vault.move(from, to, before ? { before } : {});
   let report;
   try {
-    report = await vault.move(from, to);
+    report = await (options.moving ? options.moving(move) : move());
   } catch (error) {
     if (error instanceof ConflictError) throw new RenameError("exists");
     throw error;

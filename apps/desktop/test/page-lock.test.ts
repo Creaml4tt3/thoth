@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // A page takes no changes while its file moves; a template's mark follows a rename without its half-done fill (ADR-0060).
 import { describe, expect, it } from "vitest";
-import { isMoving, refusesChange, whileMoving, writeThenLock } from "../src/features/shell/page-lock.ts";
+import { isMoving, refusesChange, whileMoving, writeThenMove } from "../src/features/shell/page-lock.ts";
 import { freshMark, markFresh, moveFresh, renameEnded, takeTemplate, templateDone } from "../src/features/templates/fresh.ts";
 
 const gate = () => {
@@ -52,30 +52,48 @@ describe("whileMoving", () => {
   });
 });
 
-describe("writeThenLock", () => {
-  it("locks only once nothing came in during a write, so nothing is refused while the file is still there", async () => {
-    let writes = 0;
-    const refused: boolean[] = [];
+describe("writeThenMove", () => {
+  const unsaved = () => new Error("unsaved");
+
+  it("locks only when the file moves: what came in before that is written, and the move starts again", async () => {
+    const log: string[] = [];
+    const typed = (when: string) => log.push(refusesChange("Alpha.md") ? `refused ${when}` : when);
     await whileMoving("Alpha.md", async (lock) => {
-      const flush = async () => {
-        // Typed while the first two writes run.
-        if (++writes < 3) refused.push(refusesChange("Alpha.md"));
+      const write = async (left: boolean) => {
+        log.push(`write ${left}`);
+        if (log.length === 1) typed("during the write");
         return true;
       };
-      expect(await writeThenLock(flush, lock)).toBe(true);
-      expect(isMoving("Alpha.md")).toBe(true);
+      let moves = 0;
+      const moved = await writeThenMove(write, lock, unsaved, async (before) => {
+        log.push("move");
+        if (++moves === 1) typed("before the file moved");
+        before();
+        typed("after");
+        return moves;
+      });
+      expect(moved).toBe(2);
     });
-    expect([writes, refused]).toEqual([3, [false, false]]);
+    expect(log).toEqual(["write true", "during the write", "write true", "move", "before the file moved", "write true", "move", "refused after"]);
   });
 
-  it("never locks when an edit could not be written", async () => {
-    let writes = 0;
+  it("typing that never stops does not hold the move for ever", async () => {
+    let moves = 0;
+    await whileMoving("Alpha.md", (lock) =>
+      writeThenMove(async () => true, lock, unsaved, async (before) => {
+        moves++;
+        refusesChange("Alpha.md");
+        before();
+      }),
+    );
+    expect(moves).toBe(4);
+  });
+
+  it("nothing moves, and nothing is locked, when an edit could not be written", async () => {
     await whileMoving("Alpha.md", async (lock) => {
-      const flush = async () => ++writes === 1 && !refusesChange("Alpha.md");
-      expect(await writeThenLock(flush, lock)).toBe(false);
+      await expect(writeThenMove(async () => false, lock, unsaved, () => Promise.reject(new Error("moved")))).rejects.toThrow("unsaved");
       expect(isMoving("Alpha.md")).toBe(false);
     });
-    expect(writes).toBe(2);
   });
 });
 

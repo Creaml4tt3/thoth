@@ -3,8 +3,8 @@ import { PAGE_TITLE_MAX } from "@thoth/workspace-protocol";
 import { RenameDialog } from "@thoth/app-ui/order/RenameDialog.tsx";
 import { useStrings } from "@thoth/app-ui/strings/index.ts";
 import { useSession } from "../../app/context.ts";
-import { whileMoving, writeThenLock } from "./page-lock.ts";
-import { RenameError, renamePrivate, renameProblemText } from "./rename.ts";
+import { whileMoving, writeThenMove } from "./page-lock.ts";
+import { RenameError, renamePrivate, renameProblemText, type Moving } from "./rename.ts";
 
 /** An edit could not be written: its page says why. */
 class Unsaved extends Error {}
@@ -47,11 +47,9 @@ export function RenamePage({ target, onClose }: { target: RenameTarget; onClose(
           // Unsaved edits are written first: the file moves with everything the user typed. A slow write holds up no other move.
           if (!(await flushAll())) return "";
           return await whileMoving(target.path, async (lock) => {
-            const ready = async () => {
-              if (!(await writeThenLock(flushAll, lock))) throw new Unsaved();
-            };
+            const moving: Moving = (move) => writeThenMove(flushAll, lock, () => new Unsaved(), move);
             // Same rule as the tree's F2 rename: a title that was the old name follows the new one; any other text is left alone.
-            const renamed = await renamePrivate(vault, target.path, next, { retitle: true, ready });
+            const renamed = await renamePrivate(vault, target.path, next, { retitle: true, moving });
             tabs.remapPaths(renamed.from, renamed.to);
             await refresh();
             return null;

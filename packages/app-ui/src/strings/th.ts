@@ -118,6 +118,7 @@ export const th: Strings = {
       adding: "กำลังเพิ่มรูป…",
       added: (name) => `เพิ่มรูปแล้ว: ${name}`,
       addFailed: (detail) => `เพิ่มรูปไม่สำเร็จ: ${detail}`,
+      pageMoving: "กำลังเปลี่ยนชื่อหรือย้ายหน้านี้อยู่ ลองเพิ่มอีกครั้ง",
       notAnImageFile: "ไฟล์นี้ไม่ใช่รูปที่หน้าแสดงได้",
       fileTooLarge: "รูปใหญ่เกิน 20 MB",
       copyText: "คัดลอกข้อความ",

@@ -115,10 +115,10 @@ export interface Session {
    */
   openFolder(path: string, options?: { openFirstPage?: boolean; keepCurrent?: boolean; focus?: boolean }): void;
   reveal: { path: string; nonce: number; focus?: boolean } | null;
-  /** The open page registers how to write its pending edits, and `name`s itself for "could not be saved"; returns the unregister function. `onlyClosing`: a page already left, that only closing the window waits for. */
+  /** The open page registers how to write its pending edits, and `name`s itself for "could not be saved"; returns the unregister function. `onlyClosing`: a page already left, that only closing the window or moving its file waits for. */
   registerFlush(flush: () => Promise<boolean>, name?: string, onlyClosing?: boolean): () => void;
-  /** Writes every pending edit. False when something (a conflict, an error) still needs the user. */
-  flushAll(): Promise<boolean>;
+  /** Writes every pending edit (with `left`, also waits for the last save of pages already left). False when something (a conflict, an error) still needs the user. */
+  flushAll(left?: boolean): Promise<boolean>;
   /** Asks the current leave guards, then writes pending edits. False keeps the current screen open. */
   flushToLeave(): Promise<boolean>;
   /**

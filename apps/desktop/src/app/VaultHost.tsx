@@ -87,7 +87,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
     const saved = await Promise.all(all.map(([flush]) => flush().catch(() => false)));
     return { saved: saved.every(Boolean), pages: all.flatMap(([, { name }], i) => (saved[i] || name === undefined ? [] : [name])) };
   }, []);
-  const flushAll = useCallback(async () => (await flushNamed(false)).saved, [flushNamed]);
+  const flushAll = useCallback(async (left = false) => (await flushNamed(left)).saved, [flushNamed]);
   /** Screens that ask before they are left (an import that runs): each says whether the window may move on. */
   const leaveGuards = useRef(new Set<() => Promise<boolean>>());
   const registerLeave = useCallback((ask: () => Promise<boolean>) => {
