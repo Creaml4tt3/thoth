@@ -102,9 +102,7 @@ describe("rename a page with F2", () => {
     setDefaultEditorMode("plain");
     const app = await start();
     // No links in it: the other rename leaves its text alone.
-    await app.user.click(await rowEl("Delta"));
-    await waitFor(() => expect(current()).toBe("Delta"));
-    const view = await waitFor(() => EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!) ?? Promise.reject(new Error("no editor")));
+    const view = await plain(app, "Delta");
     let go!: () => void;
     const wait = new Promise<void>((resolve) => (go = resolve));
     const move = Vault.prototype.move;
@@ -348,7 +346,12 @@ describe("rename a page with F2", () => {
     setDefaultEditorMode("plain");
     await writeFile(join(root, "Alpha.md"), "Opening words.\n\n# Alpha\n\nMiddle words.\n\nBack to [this](Alpha.md) page.\n");
     const app = await start();
-    const view = () => waitFor(() => EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!) ?? Promise.reject(new Error("no editor")));
+    const view = () =>
+      waitFor(() => {
+        const found = EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!);
+        if (!found || found.state.doc.length === 0) throw new Error("no text yet");
+        return found;
+      });
     for (const [i, words] of ["Opening", "Middle", "Back to ", "page"].entries()) {
       const before = await view();
       const at = before.state.doc.toString().indexOf(words) + words.length;
