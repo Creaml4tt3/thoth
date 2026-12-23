@@ -198,7 +198,8 @@ describe("Plain mode", () => {
     typeAt(view, "First paragraph stays exactly.", "!!");
     const text = view.state.doc.toString();
     let done!: () => void;
-    const moving = whileMoving("Alpha.md", () => new Promise<void>((resolve) => (done = resolve)));
+    const moving = whileMoving("Alpha.md", (lock) => (lock(), new Promise<void>((resolve) => (done = resolve))));
+    await Promise.resolve();
     undo(view);
     typeAt(view, "First paragraph", "Lost");
     expect(view.state.doc.toString()).toBe(text);

@@ -42,7 +42,8 @@ export function RenamePage({ target, onClose }: { target: RenameTarget; onClose(
       onRename={async (next) => {
         try {
           // Unsaved edits are written first: the file moves with everything the user typed.
-          return await whileMoving(target.path, async () => {
+          return await whileMoving(target.path, async (lock) => {
+            lock();
             if (!(await flushAll())) return "";
             // Same rule as the tree's F2 rename: a title that was the old name follows the new one; any other text is left alone.
             const renamed = await renamePrivate(vault, target.path, next, { retitle: true });

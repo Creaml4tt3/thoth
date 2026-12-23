@@ -36,6 +36,9 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - A rename writes back the order record it read before the file moved (S), `renamePrivate` in
   `apps/desktop/src/features/shell/rename.ts`: a color or order set in another window in that moment is lost. Read it
   after, as `moveIntoFolder` does. Found in the review of 0.19.1, there before it.
+- An order record that can't be read counts as empty, so the next move or reorder writes over it (S), `readOrder` in
+  `packages/local-store/src/order.ts`: colors and places are lost after a failed read. Tell a failed read from a missing
+  record. Found in the review of 0.19.1, there before it.
 - `flush()` answers "saved" while a history restore or a template is still being written (S), `page-session.ts`: its
   quick answer doesn't look at `writing`. Found in the review of 0.19.1, there before it.
 - A server that never answers a save holds the web app on that page (M): a tab switch waits for the save. A plain time

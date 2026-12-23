@@ -11,13 +11,18 @@ const gate = () => {
 };
 
 describe("whileMoving", () => {
-  it("covers the page, or the folder's pages, until its own job ends, whatever else moves", async () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  it("covers the page, or the folder's pages, from its own turn until its job ends", async () => {
     const [a, b] = [gate(), gate()];
-    const first = whileMoving("Docs", () => a.wait);
-    const second = whileMoving("Beta.md", () => b.wait);
-    expect(["Docs/Inner.md", "Beta.md", "Docs 2/Inner.md", "Alpha.md"].map(isMoving)).toEqual([true, true, false, false]);
+    const first = whileMoving("Docs", (lock) => (lock(), a.wait));
+    const second = whileMoving("Beta.md", (lock) => (lock(), b.wait));
+    await tick();
+    // Beta waits for its turn: what is typed there is written before it moves.
+    expect(["Docs/Inner.md", "Beta.md", "Docs 2/Inner.md", "Alpha.md"].map(isMoving)).toEqual([true, false, false, false]);
     a.open();
     await first;
+    await tick();
     expect(["Docs/Inner.md", "Beta.md"].map(isMoving)).toEqual([false, true]);
     b.open();
     await second;
@@ -33,9 +38,8 @@ describe("whileMoving", () => {
       throw new Error("no");
     });
     const folder = whileMoving("Docs", async () => void order.push("folder"));
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await tick();
     expect(order).toEqual([]);
-    expect(isMoving("Docs/B.md")).toBe(true);
     a.open();
     await expect(page).rejects.toThrow("no");
     await folder;
@@ -43,7 +47,7 @@ describe("whileMoving", () => {
   });
 
   it("ends when the job fails", async () => {
-    await expect(whileMoving("Alpha.md", () => Promise.reject(new Error("taken")))).rejects.toThrow("taken");
+    await expect(whileMoving("Alpha.md", (lock) => (lock(), Promise.reject(new Error("taken"))))).rejects.toThrow("taken");
     expect(isMoving("Alpha.md")).toBe(false);
   });
 });

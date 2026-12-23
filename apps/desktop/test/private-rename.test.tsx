@@ -3,7 +3,9 @@
 import { mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EditorView } from "@codemirror/view";
 import { ConflictError, Vault } from "@thoth/local-store";
+import { setDefaultEditorMode } from "@thoth/app-ui/editor/mode.ts";
 import { fireEvent } from "@testing-library/react";
 import { cleanup, openApp, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { tempDirs } from "./support/node-platform.ts";
@@ -41,6 +43,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  setDefaultEditorMode("blocks");
   localStorage.removeItem("thoth.desktop.lang");
   cleanup();
   await dirs.cleanup();
@@ -93,6 +96,34 @@ describe("rename a page with F2", () => {
     expect(fieldNow()).toBe(next);
     expect(next.value).toBe("Draft");
     expect(document.activeElement).toBe(next);
+  });
+
+  it("a page whose rename waits for another one still takes changes, and they move with it", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    // No links in it: the other rename leaves its text alone.
+    await app.user.click(await rowEl("Delta"));
+    await waitFor(() => expect(current()).toBe("Delta"));
+    const view = await waitFor(() => EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!) ?? Promise.reject(new Error("no editor")));
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    const move = Vault.prototype.move;
+    vi.spyOn(Vault.prototype, "move").mockImplementationOnce(async function (this: Vault, ...args) {
+      await wait;
+      return move.apply(this, args);
+    });
+    const first = await rename(app, "Beta");
+    await app.user.clear(first);
+    await app.user.type(first, "Second{Enter}");
+    const second = await rename(app, "Delta");
+    await app.user.clear(second);
+    await app.user.type(second, "Later{Enter}");
+    await new Promise((r) => setTimeout(r, 50));
+    view.dispatch({ changes: { from: view.state.doc.length, insert: "typed while waiting" }, userEvent: "input.type" });
+    expect(view.state.doc.toString()).toContain("typed while waiting");
+    go();
+    await waitFor(async () => expect(await exists("Later.md")).toBe(true));
+    expect(await readFile(join(root, "Later.md"), "utf8")).toContain("typed while waiting");
   });
 
   it("Enter and Escape that belong to an input method neither save nor close", async () => {

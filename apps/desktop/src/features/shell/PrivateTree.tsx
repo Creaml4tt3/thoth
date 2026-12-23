@@ -187,7 +187,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     }
   };
   const arrange = (from: string, folder: string, index: number) =>
-    dirname(from) === folder ? enqueue(() => arrangeNow(from, folder, index)) : whileMoving(from, () => enqueue(() => arrangeNow(from, folder, index)));
+    dirname(from) === folder ? enqueue(() => arrangeNow(from, folder, index)) : whileMoving(from, (lock) => enqueue(() => (lock(), arrangeNow(from, folder, index))));
 
   const isBoard = (node: TreeNode) => node.kind === "page" && node.board === true;
   /** A page opens in the editor; a board (`.canvas`) as a Board tab. */
@@ -225,13 +225,17 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
    * Renames a page (its file name) or a folder, from the inline field. The field stays open with the reason when the
    * name is refused. Unsaved edits are written first, the open tabs follow, and the order entry keeps its place.
    */
-  const commitRename = async (node: TreeNode, next: string): Promise<void> => {
+  const commitRename = async (node: TreeNode, next: string, lock: () => void): Promise<void> => {
     setError(null);
-    if (!(await flushAll())) throw new RenameRejected(t.unsavedChanges);
     let renamed;
     try {
-      renamed = await enqueue(() => renamePrivate(vault, node.path, next, { retitle: true }));
+      renamed = await enqueue(async () => {
+        lock();
+        if (!(await flushAll())) throw new RenameRejected(t.unsavedChanges);
+        return renamePrivate(vault, node.path, next, { retitle: true });
+      });
     } catch (failure) {
+      if (failure instanceof RenameRejected) throw failure;
       if (failure instanceof RenameError) throw new RenameRejected(renameProblemText(failure.problem, tt));
       throw new RenameRejected(tt.renameFailed(failure instanceof Error ? failure.message : String(failure)));
     }
@@ -603,7 +607,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
 
     if (renaming === node.path && !selection.active) {
       const field = (
-        <RenameInput value={stemOf(node)} label={tt.renameLabel(stemOf(node))} maxLength={NAME_MAX} emptyMessage={tt.renameDialog.empty} onCommit={(next) => whileMoving(node.path, () => commitRename(node, next))} onDone={() => endRename(node)} />
+        <RenameInput value={stemOf(node)} label={tt.renameLabel(stemOf(node))} maxLength={NAME_MAX} emptyMessage={tt.renameDialog.empty} onCommit={(next) => whileMoving(node.path, (lock) => commitRename(node, next, lock))} onDone={() => endRename(node)} />
       );
       if (node.kind === "page") {
         return (
