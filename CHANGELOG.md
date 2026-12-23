@@ -8,6 +8,12 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Fixed
+
+- Text no longer goes missing from the file when only a part of inline code is bold, a link or another style. Before, that part stayed on screen but was left out when the page was saved.
+
 ## [0.19.0] - 2026-12-23
 
 ### Added
