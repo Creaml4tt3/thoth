@@ -29,9 +29,9 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - A rename whose tree refresh fails (S): the file and its tab have the new name, but the row keeps the old one until the
   next refresh. Found in the review of 0.19.1, there before it; rename and refresh should fail apart.
 - The last save of a page that was left can fail unseen (M), `release` in `packages/app-ui/src/editor/session-pool.ts`:
-  when that write fails or meets a conflict, the session goes with its draft, and a Quit right then says it was saved.
+  when that write fails or meets a conflict, the session goes with its draft. Only a Quit that was waiting for that write says so.
   Leaving normally saves first and stays on the page when it can't, so this needs an editor that goes without that.
-  Keep the draft and offer it again. For a workspace page, Quit doesn't wait for that last save either. Found in the
+  Keep the draft and offer it again. For a workspace page, Quit doesn't wait for that last save at all. Found in the
   review of 0.19.1, there before it.
 - `flush()` answers "saved" while a history restore or a template is still being written (S), `page-session.ts`: its
   quick answer doesn't look at `writing`. Found in the review of 0.19.1, there before it.

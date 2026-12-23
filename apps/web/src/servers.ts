@@ -22,6 +22,8 @@ export function serverLabel(capabilities: Capabilities, server: string): string 
   return name === "" ? new URL(server).hostname : name;
 }
 
+/** As the desktop host's limit: leaving a page waits for its save, so a server that never answers may not hold it for ever. */
+const CALL_TIMEOUT_MS = 120_000;
 const SAFE_PATH = /^\/api\/v1\/[A-Za-z0-9._~%/-]*$/;
 const RESPONSE_HEADERS = ["content-type", "etag", "location", "retry-after"];
 
@@ -75,6 +77,7 @@ export class WebServers implements Servers {
         redirect: "error",
         credentials: "omit",
         cache: "no-store",
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         ...(body === undefined ? {} : { body: body as BodyInit }),
       });
     };

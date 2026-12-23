@@ -53,19 +53,24 @@ function fakeEditor(): EditorBridge & { text: string; loads: number; editable: b
 }
 
 let flushers: Set<() => Promise<boolean>>;
+/** A page already left: only closing the window waits for it. */
+let closers: Set<() => Promise<boolean>>;
 let pool: SessionPool;
+const flushToClose = async () => (await Promise.all([...flushers, ...closers].map((f) => f()))).every(Boolean);
 const flushAll = async () => (await Promise.all([...flushers].map((f) => f()))).every(Boolean);
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
   flushers = new Set();
+  closers = new Set();
   pool = createSessionPool({
     autosaveMs: 0,
     now: () => new Date(0),
     syncMs: 20,
-    registerFlush: (f) => {
-      flushers.add(f);
-      return () => void flushers.delete(f);
+    registerFlush: (f, _name, onlyClosing) => {
+      const set = onlyClosing ? closers : flushers;
+      set.add(f);
+      return () => void set.delete(f);
     },
   });
 });
@@ -303,17 +308,18 @@ describe("the last editor", () => {
     ma.edited();
     const go = held(page.store, "write");
     ma.release();
-    expect(flushers.size).toBe(1);
+    expect([flushers.size, closers.size]).toEqual([0, 1]);
     const c = fakeEditor();
     const mc = pool.acquire("file\nroot\nA.md", { store: page.store, editor: { current: c }, onWritten: () => undefined });
     c.text = "# A\n\none two\n";
+    expect([flushers.size, closers.size]).toEqual([1, 0]);
     mc.edited();
     mc.release();
-    const flushed = flushAll();
+    const flushed = flushToClose();
     go();
     expect(await flushed).toBe(true);
     expect(page.disk()).toBe("# A\n\none two\n");
-    await vi.waitFor(() => expect(flushers.size).toBe(0));
+    await vi.waitFor(() => expect(flushers.size + closers.size).toBe(0));
     expect(pool.size()).toBe(0);
   });
 
@@ -332,6 +338,35 @@ describe("the last editor", () => {
     go();
     await vi.waitFor(() => expect(pool.size()).toBe(0));
     expect(page.disk()).toBe("# A\n\nlast words\n");
+  });
+
+  it("a file that was left holds up closing the window until its text is written, and nothing else", async () => {
+    const { page, a, ma, mb } = await twoEditors();
+    mb.release();
+    a.text = "# A\n\nlast words\n";
+    ma.edited();
+    const go = held(page.store, "write");
+    ma.release();
+    expect(await flushAll()).toBe(true);
+    const closed = flushToClose();
+    expect(await Promise.race([closed, settle().then(() => "waits")])).toBe("waits");
+    go();
+    expect(await closed).toBe(true);
+    expect(page.disk()).toBe("# A\n\nlast words\n");
+    await vi.waitFor(() => expect(closers.size).toBe(0));
+  });
+
+  it("a file whose last write fails is told as not saved to a Quit that waited for it", async () => {
+    const { page, a, ma, mb } = await twoEditors();
+    mb.release();
+    a.text = "# A\n\nlast words\n";
+    ma.edited();
+    const go = held(page.store, "write", () => Promise.reject(new Error("disk full")));
+    ma.release();
+    const flushed = flushToClose();
+    go();
+    expect(await flushed).toBe(false);
+    await vi.waitFor(() => expect(pool.size()).toBe(0));
   });
 
   it("leaving flushes what it showed and lets the session go", async () => {

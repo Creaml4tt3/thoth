@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Capabilities } from "@thoth/workspace-protocol";
 import type { AuthSession } from "../src/auth.ts";
 import { WebServers, serverLabel } from "../src/servers.ts";
@@ -28,6 +28,24 @@ describe("server label", () => {
     const auth = { status: "signed-out" } as unknown as AuthSession;
     const servers = new WebServers({ server: SERVER, capabilities: caps(), auth, fetch, account: () => undefined });
     expect(servers.info().label).toBe("api.example.org");
+  });
+});
+
+describe("a request", () => {
+  it("ends with an error after two minutes without an answer, so nothing waits for it for ever", async () => {
+    const giveUp = new AbortController();
+    const limit = vi.spyOn(AbortSignal, "timeout").mockReturnValue(giveUp.signal);
+    try {
+      const auth = { status: "signed-in", token: async () => "tok_a", renew: async () => null } as unknown as AuthSession;
+      const silent = ((_url: URL, init: RequestInit) => new Promise((_r, reject) => init.signal?.addEventListener("abort", () => reject(new Error("timed out"))))) as typeof fetch;
+      const call = new WebServers({ server: SERVER, capabilities: caps(), auth, fetch: silent, account: () => undefined }).call({ server: "trial", method: "GET", path: "/api/v1/me" });
+      const ended = expect(call).rejects.toThrow("timed out");
+      await vi.waitFor(() => expect(limit).toHaveBeenCalledWith(120_000));
+      giveUp.abort();
+      await ended;
+    } finally {
+      limit.mockRestore();
+    }
   });
 });
 

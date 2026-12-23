@@ -22,7 +22,7 @@ export interface PoolOptions {
   autosaveMs: number;
   now(): Date;
   /** The window's `registerFlush`: one per page, not one per editor. */
-  registerFlush(flush: () => Promise<boolean>, name?: string): () => void;
+  registerFlush(flush: () => Promise<boolean>, name?: string, onlyClosing?: boolean): () => void;
   /** How long after an edit the other editors catch up. */
   syncMs?: number;
 }
@@ -139,7 +139,10 @@ export function createSessionPool(options: PoolOptions): SessionPool {
     const existing = entries.get(key);
     const entry = existing ?? create(key, opts);
     const joining = existing !== undefined;
-    if (joining && entry.unregister === null) entry.unregister = options.registerFlush(() => entry.session.flush(), opts.name);
+    if (joining && entry.members.length === 0) {
+      entry.unregister?.();
+      entry.unregister = options.registerFlush(() => entry.session.flush(), opts.name);
+    }
     const member: MemberImpl = {
       session: entry.session,
       editor: opts.editor,
@@ -183,16 +186,13 @@ export function createSessionPool(options: PoolOptions): SessionPool {
         entry.lead = null;
         const leaving = ++entry.left;
         const flushed = entry.session.flush().catch(() => false);
-        const unregister = () => {
-          entry.unregister?.();
-          entry.unregister = null;
-        };
-        // A file stays in the window's flush until its text is written: a Quit meanwhile waits for it. A workspace page
-        // doesn't: its server may never answer, and every tab switch waits for that flush.
-        if (opts.store.kind !== "file") unregister();
+        entry.unregister?.();
+        // Only closing the window waits for it, and hears how it ended. Tab switches don't: a disk or a server may never answer.
+        entry.unregister = opts.store.kind === "file" ? options.registerFlush(() => flushed, opts.name, true) : null;
         void flushed.finally(() => {
           if (entry.members.length > 0 || entry.left !== leaving) return;
-          unregister();
+          entry.unregister?.();
+          entry.unregister = null;
           entry.session.dispose();
           if (entries.get(key) === entry) entries.delete(key);
         });

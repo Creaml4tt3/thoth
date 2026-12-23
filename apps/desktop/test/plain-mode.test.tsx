@@ -71,6 +71,27 @@ describe("Plain mode", () => {
     expect(guard.stale()).toEqual([]);
   });
 
+  it("coming back to a page puts the caret on its empty last line without scrolling to it", async () => {
+    setDefaultEditorMode("plain");
+    const app = await openPage("Alpha");
+    const view = await plainView();
+    await waitFor(() => expect(view.state.doc.toString()).toMatch(/\n$/));
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    const row = async (name: string) => within(await screen.findByRole("tree")).getByRole("treeitem", { name });
+    await app.user.click(await row("Beta"));
+    await waitFor(async () => expect((await plainView()).state.doc.toString()).toContain("# Beta"));
+    const update = vi.spyOn(EditorView.prototype, "update");
+    await app.user.click(await row("Alpha"));
+    const again = await waitFor(async () => {
+      const next = await plainView();
+      expect(next.state.selection.main.head).toBe(next.state.doc.length);
+      expect(next.state.doc.toString()).toContain("# Alpha");
+      return next;
+    });
+    expect(again.state.doc.line(again.state.doc.lines).length).toBe(0);
+    expect(update.mock.calls.some(([trs]) => trs.some((tr) => tr.scrollIntoView))).toBe(false);
+  });
+
   it("a no-op save in Plain mode writes nothing", async () => {
     setDefaultEditorMode("plain");
     const guard = guardWrites();

@@ -74,18 +74,18 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   const [memoriesOpen, setMemoriesOpen] = useState(false);
 
   /** Each open page's flush, with what to call the page if it fails. */
-  const flushers = useRef(new Map<() => Promise<boolean>, string | undefined>());
-  const registerFlush = useCallback((flush: () => Promise<boolean>, name?: string) => {
-    flushers.current.set(flush, name);
+  const flushers = useRef(new Map<() => Promise<boolean>, { name: string | undefined; onlyClosing: boolean }>());
+  const registerFlush = useCallback((flush: () => Promise<boolean>, name?: string, onlyClosing = false) => {
+    flushers.current.set(flush, { name, onlyClosing });
     return () => void flushers.current.delete(flush);
   }, []);
   /** A failed flush (for example the vault closed underneath it) counts as "not saved": stay where you are. */
-  const flushNamed = useCallback(async (): Promise<CloseFlush> => {
-    const all = [...flushers.current];
+  const flushNamed = useCallback(async (closing: boolean): Promise<CloseFlush> => {
+    const all = [...flushers.current].filter(([, { onlyClosing }]) => closing || !onlyClosing);
     const saved = await Promise.all(all.map(([flush]) => flush().catch(() => false)));
-    return { saved: saved.every(Boolean), pages: all.flatMap(([, name], i) => (saved[i] || name === undefined ? [] : [name])) };
+    return { saved: saved.every(Boolean), pages: all.flatMap(([, { name }], i) => (saved[i] || name === undefined ? [] : [name])) };
   }, []);
-  const flushAll = useCallback(async () => (await flushNamed()).saved, [flushNamed]);
+  const flushAll = useCallback(async () => (await flushNamed(false)).saved, [flushNamed]);
   /** Screens that ask before they are left (an import that runs): each says whether the window may move on. */
   const leaveGuards = useRef(new Set<() => Promise<boolean>>());
   const registerLeave = useCallback((ask: () => Promise<boolean>) => {
@@ -98,7 +98,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
   }, []);
   /** Before what is on screen changes (a tab, the Private Space, the window closing): ask, then write the edits. */
   const flushToLeave = useCallback(async () => (await mayLeave()) && (await flushAll()), [mayLeave, flushAll]);
-  const flushToClose = useCallback(async (): Promise<CloseFlush> => ((await mayLeave()) ? flushNamed() : { saved: false, pages: [] }), [mayLeave, flushNamed]);
+  const flushToClose = useCallback(async (): Promise<CloseFlush> => ((await mayLeave()) ? flushNamed(true) : { saved: false, pages: [] }), [mayLeave, flushNamed]);
 
   /** The revision views last rendered: bumps after it and before the next render are one batch. */
   const rendered = useRef(0);

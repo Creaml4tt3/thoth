@@ -127,7 +127,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
   const textOf = ({ state }: EditorView) => bom.current + (state.field(spareBreak) ? state.sliceDoc().slice(0, -state.lineBreak.length) : state.sliceDoc());
 
   /** The caret on the empty last line, made when the text has no line break at its end; that is not an edit. */
-  const lastLine = (current: EditorView) => {
+  const lastLine = (current: EditorView, scrollIntoView: boolean) => {
     const { doc, lineBreak } = current.state;
     const made = doc.line(doc.lines).length > 0;
     loading.current = true;
@@ -136,7 +136,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
         ...(made ? { changes: { from: doc.length, insert: lineBreak }, effects: setSpare.of(true) } : {}),
         selection: EditorSelection.cursor(doc.length + (made ? 1 : 0)),
         annotations: Transaction.addToHistory.of(false),
-        scrollIntoView: true,
+        scrollIntoView,
       });
     } finally {
       loading.current = false;
@@ -197,7 +197,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
             const breaks = lineBreak.length > 1 ? text.slice(0, at).split(lineBreak).length - 1 : 0;
             return Math.min(at - breaks, doc.length);
           };
-          if (caret.line && caret.head === textOf(current).length) lastLine(current);
+          if (caret.line && caret.head === textOf(current).length) lastLine(current, false);
           else current.dispatch({ selection: EditorSelection.single(pos(caret.anchor), pos(caret.head)) });
           if (focus) current.focus();
         },
@@ -211,7 +211,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
         write() {
           const current = view.current;
           if (!current) return;
-          lastLine(current);
+          lastLine(current, true);
           current.focus();
         },
         focusUnder(heading) {
