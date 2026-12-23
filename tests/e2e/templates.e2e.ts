@@ -176,6 +176,142 @@ test("a page just made is ready to write in: after its name, from the writing li
   await expect.poll(() => read("Space.md")).toMatch(/\n# Space\n+Plainly\n?$/);
 });
 
+test("a click on a page still being renamed writes in it once it has its name, and focus that went elsewhere stays there", async ({ page }) => {
+  await open(page);
+  const editor = page.getByRole("textbox", { name: "Page content" });
+  const field = page.getByRole("textbox", { name: /^Rename/ });
+  // The old editor saves to a file that is about to move: nothing may be typed there, from the line or from the title.
+  for (const [name, target] of [["Line", page.getByRole("button", { name: "Start writing…" })], ["Title", page.locator(".page-view h1")]] as const) {
+    await page.keyboard.press("ControlOrMeta+n");
+    await expect(field).toBeFocused();
+    await field.fill(name);
+    const held = bridge.holdNext("fs.rename", (args) => args["to"] === `${name}.md`);
+    // By place: the locked title lets the click through to the page.
+    const box = (await target.boundingBox())!;
+    await page.mouse.click(box.x + 20, box.y + box.height / 2);
+    await held.reached;
+    await expect(editor).not.toBeFocused();
+    held.release();
+    await expect(editor).toBeFocused();
+    await expect(page.getByRole("tab", { selected: true })).toHaveText(name);
+    await page.keyboard.type("Kept");
+    await expect.poll(() => read(`${name}.md`)).toMatch(new RegExp(`\\n# ${name}\\n\\nKept\\n$`));
+  }
+  // A name that is taken: the page is not locked, and the line still writes.
+  await page.keyboard.press("ControlOrMeta+n");
+  await expect(field).toBeFocused();
+  await field.fill("Line");
+  await page.getByRole("button", { name: "Start writing…" }).click();
+  await expect(page.locator(".tree-rename-problem")).toBeVisible();
+  await page.getByRole("button", { name: "Start writing…" }).click();
+  await expect(editor).toBeFocused();
+  await field.focus();
+  await page.keyboard.press("Escape");
+  await expect(field).toBeHidden();
+  // An older page renamed with F2, its text clicked before the file has moved: nothing is typed into the old file.
+  await page.locator(".private-tree").getByRole("treeitem", { name: "Alpha" }).click();
+  await expect(page.locator(".page-view h1")).toHaveText("Alpha");
+  await page.locator(".private-tree").getByRole("treeitem", { name: "Alpha" }).focus();
+  await page.keyboard.press("F2");
+  await expect(field).toBeFocused();
+  await field.fill("Beta");
+  const moving = bridge.holdNext("fs.rename", (args) => args["to"] === "Beta.md");
+  const title = (await page.locator(".page-view h1").boundingBox())!;
+  await page.mouse.click(title.x + 20, title.y + title.height / 2);
+  await moving.reached;
+  await expect(editor).not.toBeFocused();
+  moving.release();
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Beta");
+  await page.locator(".page-view h1").click();
+  await expect(editor).toBeFocused();
+  // The palette opened meanwhile keeps the focus.
+  await page.keyboard.press("ControlOrMeta+n");
+  await expect(field).toBeFocused();
+  await field.fill("Palette");
+  const held = bridge.holdNext("fs.rename", (args) => args["to"] === "Palette.md");
+  await page.keyboard.press("Enter");
+  await held.reached;
+  await page.keyboard.press("ControlOrMeta+k");
+  const search = page.getByRole("combobox").first();
+  await expect(search).toBeFocused();
+  held.release();
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Palette");
+  await page.waitForTimeout(500);
+  await expect(search).toBeFocused();
+});
+
+test("the empty line under a new page's title is kept across modes and tabs", async ({ page }) => {
+  await open(page);
+  const editor = page.getByRole("textbox", { name: "Page content" });
+  await newPage(page, "Modes");
+  await expect(editor).toBeFocused();
+  await page.getByRole("button", { name: "Plain" }).click();
+  await expect(page.locator(".cm-content")).toBeFocused();
+  await page.getByRole("button", { name: "Blocks" }).click();
+  await expect(page.locator(".prose")).toBeFocused();
+  await page.keyboard.type("Under");
+  await expect.poll(() => read("Modes.md")).toMatch(/\n# Modes\n\nUnder\n$/);
+  await newPage(page, "Tabs");
+  await expect(editor).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+t");
+  await expect(page.locator(".page-view h1")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Tabs" }).click();
+  await expect(page.locator(".page-view h1")).toHaveText("Tabs");
+  await expect(page.locator(".prose > p")).toHaveCount(1);
+  // One empty line, not the page's own and "Start writing…" under it.
+  await expect(page.getByRole("button", { name: "Start writing…" })).toHaveCount(0);
+  await page.locator(".prose > p").click();
+  await page.keyboard.type("Back");
+  await expect.poll(() => read("Tabs.md")).toMatch(/\n# Tabs\n\nBack\n$/);
+});
+
+test("only blank space writes: not the picker's own text, not a selection's end; and no line while a template is filled in", async ({ page }) => {
+  await open(page);
+  const editor = page.getByRole("textbox", { name: "Page content" });
+  await newPage(page, "Blank");
+  await expect(editor).toBeFocused();
+  await page.getByRole("button", { name: "More templates…" }).click();
+  const picker = page.getByRole("dialog", { name: "Choose a template" });
+  await expect(picker).toBeVisible();
+  await picker.locator(".template-sheet").click();
+  await expect(editor).not.toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  // A selection of the title that ends in the margin stays.
+  const title = (await page.locator(".page-view h1").boundingBox())!;
+  await page.mouse.move(title.x + 2, title.y + title.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(title.x + 60, title.y + title.height / 2, { steps: 4 });
+  await page.mouse.move(700, 700, { steps: 4 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => getSelection()!.toString())).toContain("Blank");
+
+  await page.keyboard.press("ControlOrMeta+Alt+n");
+  await expect(picker).toBeVisible();
+  await page.keyboard.type("weekly");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Rename Untitled" })).toBeFocused();
+  const held = bridge.holdNext("fs.rename", (args) => String(args["to"]).startsWith("Templates/"));
+  await page.keyboard.press("Enter");
+  await held.reached;
+  await expect(page.locator(".template-write")).toHaveCount(0);
+  held.release();
+  await expect.poll(() => read("Untitled.md")).toContain("## Top three for next week");
+});
+
+test("with the starters hidden, the writing line is right under the title", async ({ page }) => {
+  await open(page);
+  await page.evaluate((root) => localStorage.setItem(`thoth.desktop.startersHidden.${root}`, "1"), vault);
+  await page.reload();
+  await expect(page.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+n");
+  const line = page.getByRole("button", { name: "Start writing…" });
+  await expect(line).toBeVisible();
+  await expect(page.getByRole("group", { name: "Start from a template" })).toHaveCount(0);
+  const title = (await page.locator(".page-view h1").boundingBox())!;
+  expect((await line.boundingBox())!.y - (title.y + title.height)).toBeLessThan(60);
+});
+
 test("New page from template with the keyboard only, and Edit opens the template's page", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+k");

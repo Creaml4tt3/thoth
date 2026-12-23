@@ -5,7 +5,7 @@
  * template…" or one of Home's cards, filled in once the tree's rename ends.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { PageSession } from "@thoth/app-ui/editor/page-session.ts";
+import { canType, type PageSession } from "@thoth/app-ui/editor/page-session.ts";
 import { isEmptyPage } from "@thoth/app-ui/templates/empty-page.ts";
 import { TemplatePicker, type PickerItem } from "@thoth/app-ui/templates/TemplatePicker.tsx";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
@@ -16,7 +16,8 @@ import { basename, stripExtension } from "@thoth/domain";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { applyTemplate, failureText, templateFile, undoTemplate, undoTemplateOnDisk, type Applied } from "./apply.ts";
-import { dropFresh, takeTemplate, useFresh, wrote } from "./fresh.ts";
+import { isLocked } from "../shell/page-lock.ts";
+import { dropFresh, focusIsFree, takeTemplate, templateDone, useFresh, wrote } from "./fresh.ts";
 import { setStartersHidden, useStartersHidden } from "./hidden.ts";
 import { templateItems, type TemplateItem } from "./list.ts";
 import { registerApplyTemplate } from "./page-action.ts";
@@ -101,7 +102,7 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
   const labelId = useId();
   const state = session.getState();
   const known = session.known();
-  const usable = state.phase === "ready" && state.editable && !state.conflict;
+  const usable = state.phase === "ready" && canType(state);
   const empty = usable && known !== null && isEmptyPage(known);
 
   const show = (done: Applied) => {
@@ -125,11 +126,14 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
   const use = useCallback(
     (id: string, seen: string | null = session.known()) => {
       setPicking(null);
-      if (busy.current || seen === null) return;
+      if (busy.current || seen === null) return templateDone(path);
       busy.current = true;
       void applyTemplate({ vault, session, path, id, seen, lang, now: new Date(), t })
         .then(show)
-        .finally(() => void (busy.current = false));
+        .finally(() => {
+          busy.current = false;
+          templateDone(path);
+        });
     },
     // `show` reads the strings of this render; the session and path name the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -149,31 +153,29 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
   useEffect(() => (paneActive && empty ? registerApplyTemplate(() => setPicking({ seen: session.known() })) : undefined), [paneActive, empty, session]);
 
   // A template picked with "New page from template…" is on its way: no row meanwhile.
-  const blank = fresh !== undefined && fresh.template === undefined && empty;
+  const blank = fresh !== undefined && fresh.template === undefined && !fresh.applying && empty;
   const row = blank && items && items.length > 0;
 
-  // The page's own empty line is there once the caret has been in it: then the "Start writing…" line steps aside.
-  const [started, setStarted] = useState(false);
   const caret = useRef(write);
   caret.current = write;
-  const begin = useCallback(() => {
-    caret.current();
-    setStarted(true);
-  }, []);
-  // The name is set: the caret goes into the page, so the next key writes.
-  const writing = blank && fresh.write === true;
+  // A click that ends the page's rename leaves it to the rename to put the caret here, once the page has its new name.
+  const begin = useCallback(() => void (isLocked(path) || caret.current()), [path]);
+  // The name is set: the caret goes into the page, so the next key writes. Not when focus went elsewhere meanwhile.
+  const writing = blank && fresh.write === true && paneActive;
   useEffect(() => {
     if (!writing) return;
     wrote(path);
-    if (paneActive) begin();
-  }, [writing, path, paneActive, begin]);
+    if (focusIsFree()) caret.current();
+  }, [writing, path]);
   // Blank space anywhere on the page writes too: with the row under the title, the editor is only a line high.
   const line = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const page = blank ? line.current?.closest<HTMLElement>(".page-scroll") : null;
     if (!page) return;
     const onClick = (event: MouseEvent) => {
-      if (!(event.target as Element).closest("button, a, input, summary, [contenteditable]")) begin();
+      // The page's own blank space, not what is on it (a dialog, a notice), nor the end of a selection dragged there.
+      if (!(event.target as Element).matches(".page-scroll, .page-col") || getSelection()?.isCollapsed === false) return;
+      if (!(event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)) begin();
     };
     page.addEventListener("click", onClick);
     return () => page.removeEventListener("click", onClick);
@@ -182,7 +184,7 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
   return (
     <>
       {blank && (
-        <div ref={line} className="template-write" hidden={started}>
+        <div ref={line} className="template-write">
           <button type="button" onClick={begin}>
             {t.write}
           </button>

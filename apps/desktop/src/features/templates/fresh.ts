@@ -10,8 +10,10 @@ import { retitle } from "../shell/rename.ts";
 export interface Fresh {
   /** Still in the tree's rename field. */
   renaming: boolean;
-  /** The rename ended with focus still in its field (or nowhere): the caret goes into the page, once. */
+  /** The rename ended with focus free: the caret goes into the page, once. */
   write?: true;
+  /** Its waiting template is being filled in. */
+  applying?: true;
   /** The picker's id of a template to apply once the rename ends. */
   template?: string;
   /**
@@ -44,15 +46,22 @@ export function moveFresh(from: string, to: string): void {
   update(to, mark.blank === undefined ? mark : { ...mark, blank: retitle(to, mark.blank, stem(from), stem(to)) });
 }
 
-/** The page's rename in the tree ended. True when the caret goes into the page: it is a page just made, and `write`. */
-export function renameEnded(path: string, write: boolean): boolean {
+/** Focus is nowhere, still in the rename field, or on the page's "Start writing…": the page may take it. */
+export function focusIsFree(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || active.matches(".tree-rename, .template-write button");
+}
+
+/** The page's rename in the tree ended. True when the caret goes into the page: it is a page just made, and focus is free. */
+export function renameEnded(path: string): boolean {
   const mark = fresh.get(path);
   if (!mark?.renaming) return false;
+  const write = focusIsFree();
   update(path, { ...mark, renaming: false, ...(write ? { write: true as const } : {}) });
   return write;
 }
 
-/** The caret has gone into the page. */
+/** The caret has gone into the page, or focus went elsewhere first. */
 export function wrote(path: string): void {
   const mark = fresh.get(path);
   if (!mark?.write) return;
@@ -62,13 +71,15 @@ export function wrote(path: string): void {
 
 export const dropFresh = (path: string): void => void (fresh.has(path) && update(path, undefined));
 
-/** The waiting template, once, and the only text it may replace: the caller applies it. */
+/** The waiting template, once, and the only text it may replace: the caller applies it, then calls `templateDone`. */
 export function takeTemplate(path: string): { id: string; blank: string | undefined } | undefined {
   const mark = fresh.get(path);
   if (!mark?.template || mark.renaming) return undefined;
-  update(path, { renaming: false });
+  update(path, { renaming: false, applying: true });
   return { id: mark.template, blank: mark.blank };
 }
+
+export const templateDone = (path: string): void => void (fresh.get(path)?.applying && update(path, { renaming: false }));
 
 export const freshMark = (path: string): Fresh | undefined => fresh.get(path);
 

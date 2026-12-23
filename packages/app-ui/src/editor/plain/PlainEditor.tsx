@@ -131,8 +131,10 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
           // The page's Markdown has the BOM, and each line break is the file's (two characters for CRLF, one in CodeMirror).
           const extra = current.state.lineBreak.length - 1;
           const offset = (pos: number) => bom.current.length + pos + extra * (current.state.doc.lineAt(pos).number - 1);
-          const { anchor, head } = current.state.selection.main;
-          return { anchor: offset(anchor), head: offset(head) };
+          const { doc, selection } = current.state;
+          const { anchor, head, empty } = selection.main;
+          const line = empty && doc.lines > 1 && head === doc.length && doc.line(doc.lines).length === 0;
+          return { anchor: offset(anchor), head: offset(head), ...(line ? { line } : {}) };
         },
         restore(caret, focus) {
           const current = view.current;

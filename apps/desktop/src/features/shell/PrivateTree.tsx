@@ -37,6 +37,7 @@ import { useFavorites } from "@thoth/app-ui/favorites/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { colorFolder, moveIntoFolder, reorderInFolder } from "./arrange.ts";
 import { duplicatePrivate } from "./duplicate.ts";
+import { lockPages } from "./page-lock.ts";
 import { RenameError, renamePrivate, renameProblemText } from "./rename.ts";
 import { childrenAt, listFolders, nodeName, type TreeNode } from "./tree.ts";
 import { PRIVATE_SPACE, privateAcross } from "./space-drop.ts";
@@ -223,6 +224,14 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
    */
   const commitRename = async (node: TreeNode, next: string): Promise<void> => {
     setError(null);
+    lockPages(node.path);
+    try {
+      await renameNode(node, next);
+    } finally {
+      lockPages(null);
+    }
+  };
+  const renameNode = async (node: TreeNode, next: string): Promise<void> => {
     if (!(await flushAll())) throw new RenameRejected(t.unsavedChanges);
     let renamed;
     try {
@@ -245,7 +254,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     const field = active instanceof HTMLInputElement && active.classList.contains("tree-rename") ? active : null;
     setRenaming(null);
     // A page just made is there to be written in: focus goes to the page, not back to its row.
-    const writing = renameEnded(renamedTo.current ?? node.path, field !== null || active === null || active === document.body);
+    const writing = renameEnded(renamedTo.current ?? node.path);
     if (!writing) restoreFocus(renamedTo.current ?? node.path, field);
     renamedTo.current = null;
   };

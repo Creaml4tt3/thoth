@@ -2,6 +2,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import { docToMarkdown, markdownToDoc } from "@thoth/editor";
 import type { JSONContent } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
 import { EditorState, Selection, TextSelection } from "@tiptap/pm/state";
 import type { FormatCommand } from "../keyboard/editor-actions.ts";
 import type { EditorBridge } from "./page-session.ts";
@@ -82,17 +83,27 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
     return text;
   };
 
-  /** Focuses the empty paragraph at `at`. An empty paragraph has no Markdown form, so a page as read has none: without `empty` one is made, and it is not an edit. */
-  const writeAt = (at: number, empty: boolean) => {
+  /** Puts the caret in the empty paragraph at `at`. An empty paragraph has no Markdown form, so a page as read has none: without `empty` one is made, and it is not an edit. */
+  const writeAt = (at: number, empty: boolean, focus = true) => {
     if (!editor) return;
     const tr = empty ? editor.state.tr : editor.state.tr.insert(at, editor.schema.nodes["paragraph"]!.create());
     loading.current = true;
     try {
-      editor.view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(at + 1))).setMeta("addToHistory", false));
+      tr.setSelection(Selection.near(tr.doc.resolve(at + 1))).setMeta("addToHistory", false);
+      editor.view.dispatch(focus ? tr.scrollIntoView() : tr);
     } finally {
       loading.current = false;
     }
-    editor.commands.focus(undefined, { scrollIntoView: true });
+    // Now, not a frame later as Tiptap's: focus could have gone elsewhere since.
+    if (focus) editor.view.focus();
+  };
+
+  const emptyLast = (doc: Node) => doc.lastChild?.type.name === "paragraph" && doc.lastChild.content.size === 0;
+  /** The empty line at the end of the page, made when it has none. */
+  const writeAtEnd = (focus: boolean) => {
+    if (!editor) return;
+    const { doc } = editor.state;
+    writeAt(emptyLast(doc) ? doc.content.size - doc.lastChild!.nodeSize : doc.content.size, emptyLast(doc), focus);
   };
 
   useImperativeHandle(
@@ -130,10 +141,12 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         const text = markdown();
         const head = markdownOffset(doc, selection.head, text, frontmatter.current);
         const anchor = selection.empty ? head : markdownOffset(doc, selection.anchor, text, frontmatter.current);
-        return { anchor, head, pm: selection.toJSON() };
+        const line = selection.empty && emptyLast(doc) && selection.head === doc.content.size - 1;
+        return { anchor, head, pm: selection.toJSON(), ...(line ? { line } : {}) };
       },
       restore(caret, focus) {
         if (!editor) return;
+        if (caret.line) return writeAtEnd(focus);
         const { doc } = editor.state;
         let selection: Selection | null = null;
         // Its own selection when it made the caret (a tab come back to: the same text); else the Markdown's offsets (Plain's).
@@ -169,11 +182,7 @@ export function PageEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         return true;
       },
       write() {
-        if (!editor) return;
-        const { doc } = editor.state;
-        const last = doc.lastChild;
-        const empty = last?.type.name === "paragraph" && last.content.size === 0;
-        writeAt(empty ? doc.content.size - last.nodeSize : doc.content.size, empty);
+        writeAtEnd(true);
       },
       focusUnder(heading) {
         if (!editor) return false;
