@@ -39,8 +39,12 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
   when that write fails or meets a conflict, the session goes with its draft. Only a Quit that was waiting for that write says so.
   Leaving normally saves first and stays on the page when it can't, so this needs an editor that goes without that.
   Keep the draft and offer it again. For a workspace page, Quit doesn't wait for that last save at all. The same
-  loss: a rename writes a link in that page anew before its save lands (a save that takes over a second). Found in the
+  loss: a rename writes a link in that page anew before its save lands (a save that takes over a second), or renames that
+  page from another window. Found in the
   review of 0.19.1, there before it.
+- A rename from the palette that gives up after 20 seconds of waiting for a save says nothing (S), `RenamePage.tsx`: the
+  dialog only takes input again. Say that the page has changes that could not be saved, as the tree does. And the save
+  that F2 and the palette wait for first has no limit, as before 0.19.1. Found in the review of 0.19.1.
 - A page renamed to a name in another Unicode form (S), such as a decomposed `é`: its tab keeps that spelling and the tree
   has the usual one, so the next rename doesn't lock its editor, and its tab doesn't follow (`isMoving` in `page-lock.ts`,
   `remapPaths` in `packages/app-ui/src/tabs/model.ts`). Found in the review of 0.19.1, there before it.

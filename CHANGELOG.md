@@ -12,8 +12,8 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 ### Fixed
 
-- A new page is ready to write in at once: after you name it, the cursor goes to the line under the title, and clicking “Start writing…” or any blank space on the page does the same. Before, the template buttons took that place and typing went nowhere.
-- Renaming or moving a page you have open no longer loses text: the page may stop taking changes while that happens, for longer when many pages link to it, so nothing you type shows up and then disappears. Before, it could.
+- A new page is ready to write in at once: after you name it, the cursor goes to the line under the title, unless you have gone on to something else, and clicking “Start writing…” or any blank space on the page does the same. Before, the template buttons took that place and typing went nowhere.
+- Renaming or moving a page you have open is safer: the page may stop taking changes while that happens, for longer when many pages link to it. Before, what you typed then could show up and disappear.
 - Saving is safer when several things happen at once, such as an undo during a save, a page changed in another window or app just then, or quitting right after leaving a page in a Private Space.
 
 ## [0.19.0] - 2026-12-23

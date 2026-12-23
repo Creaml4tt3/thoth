@@ -37,7 +37,7 @@ import { useFavorites } from "@thoth/app-ui/favorites/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { colorFolder, moveIntoFolder, reorderInFolder } from "./arrange.ts";
 import { duplicatePrivate } from "./duplicate.ts";
-import { whileMoving, writeThenMove } from "./page-lock.ts";
+import { inTime, whileMoving, writeThenMove } from "./page-lock.ts";
 import { RenameError, renamePrivate, renameProblemText, type Moving } from "./rename.ts";
 import { childrenAt, listFolders, nodeName, type TreeNode } from "./tree.ts";
 import { PRIVATE_SPACE, privateAcross } from "./space-drop.ts";
@@ -159,7 +159,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     setError(null);
     try {
       if (!find(from)) return "";
-      if (!(await flushAll())) return "";
+      if (!(await inTime(flushAll()))) return "";
       const name = basename(from);
       const siblings = childrenAt(latest.current, folder).map(nodeName).filter((n) => n !== name);
       const title = label(from);
