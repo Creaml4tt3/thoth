@@ -88,6 +88,8 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
   const t = useDesktopStrings().templates;
   const fresh = useFresh(path);
   const paneActive = usePaneActive();
+  const activePane = useRef(paneActive);
+  activePane.current = paneActive;
   const { items } = useTemplateList();
   /** The picker is open; what the page was when it opened: what using a template may replace. */
   const [picking, setPicking] = useState<{ seen: string | null } | null>(null);
@@ -105,7 +107,8 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
   const usable = state.phase === "ready" && canType(state);
   const empty = usable && known !== null && isEmptyPage(known);
 
-  const show = (done: Applied) => {
+  /** `from`: what had focus when the template was asked for: the page's own rename field, still saving, is no reason to stay away. */
+  const show = (done: Applied, from: Element | null) => {
     const notes = done.notes.join(" ");
     if (done.kind === "applied") {
       dropFresh(path);
@@ -120,7 +123,9 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
         id,
         actions: [{ label: t.undo, undo: true, onClick: () => void undo().then((text) => toast(text, { kind: text === t.undoChanged ? "error" : "info", id })) }],
       });
-      focus();
+      // Not when the person is typing elsewhere by now: the palette, a name, another pane.
+      const typing = document.activeElement?.closest('[role="dialog"], input, textarea, [contenteditable="true"]');
+      if (!typing || typing === from || (activePane.current && typing.closest(".page-scroll"))) focus();
     } else setSaid({ text: [done.message, notes].filter(Boolean).join(" "), alert: true });
   };
   const use = useCallback(
@@ -128,8 +133,10 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
       setPicking(null);
       if (busy.current || seen === null) return templateDone(path);
       busy.current = true;
+      const active = document.activeElement;
+      const from = active?.matches(".tree-rename") ? active : null;
       void applyTemplate({ vault, session, path, id, seen, lang, now: new Date(), t })
-        .then(show)
+        .then((done) => show(done, from))
         .finally(() => {
           busy.current = false;
           templateDone(path);

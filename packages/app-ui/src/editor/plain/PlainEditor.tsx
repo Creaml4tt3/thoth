@@ -1,6 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { Compartment, EditorSelection, EditorState, Transaction, type Extension, type Text } from "@codemirror/state";
+import { defaultKeymap, history, historyKeymap, indentWithTab, invertedEffects } from "@codemirror/commands";
+import { Compartment, EditorSelection, EditorState, StateEffect, StateField, Transaction, type Extension } from "@codemirror/state";
 import { EditorView, drawSelection, keymap } from "@codemirror/view";
 import type { EditorContext } from "../context.ts";
 import type { PageEditorHandle } from "../PageEditor.tsx";
@@ -22,6 +22,24 @@ interface Props {
 }
 
 /**
+ * True while the last line break is only a place to write on (Blocks' empty last line), not the page's: until a change
+ * at the end, Undo of which brings that back.
+ */
+const setSpare = StateEffect.define<boolean>();
+const spareBreak = StateField.define<boolean>({
+  create: () => false,
+  update(spare, tr) {
+    let next = spare && !(tr.docChanged && tr.changes.touchesRange(tr.startState.doc.length));
+    for (const effect of tr.effects) if (effect.is(setSpare)) next = effect.value;
+    return next;
+  },
+});
+const spareInHistory = invertedEffects.of((tr) => {
+  const was = tr.startState.field(spareBreak);
+  return was === tr.state.field(spareBreak) ? [] : [setSpare.of(was)];
+});
+
+/**
  * Plain mode: the page's Markdown as text, in CodeMirror 6, with live preview
  * (ADR-0012). What is on screen is what is written: there is no model and no
  * serializer, so `markdown()` is the loaded source with the user's keystrokes
@@ -32,8 +50,6 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const bom = useRef("");
-  /** The text with a last line break that is only a place to write on (Blocks' empty last line): while the text is this one (Undo comes back to it too), the break is not the page's. */
-  const spare = useRef<Text | null>(null);
   const editable = useRef(true);
   const loading = useRef(false);
   const edit = useRef(onEdit);
@@ -56,6 +72,8 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
         EditorState.lineSeparator.of(lineBreak),
         access.current.of(accessExtensions(editable.current)),
         history(),
+        spareBreak,
+        spareInHistory,
         drawSelection(),
         EditorView.lineWrapping,
         markdownSupport(),
@@ -106,7 +124,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
     // The view is created once per mount; `ctx` is stable for a page.
   }, [ctx]);
 
-  const textOf = ({ state }: EditorView) => bom.current + (spare.current?.eq(state.doc) ? state.sliceDoc().slice(0, -state.lineBreak.length) : state.sliceDoc());
+  const textOf = ({ state }: EditorView) => bom.current + (state.field(spareBreak) ? state.sliceDoc().slice(0, -state.lineBreak.length) : state.sliceDoc());
 
   /** The caret on the empty last line, made when the text has no line break at its end; that is not an edit. */
   const lastLine = (current: EditorView) => {
@@ -115,7 +133,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
     loading.current = true;
     try {
       current.dispatch({
-        ...(made ? { changes: { from: doc.length, insert: lineBreak } } : {}),
+        ...(made ? { changes: { from: doc.length, insert: lineBreak }, effects: setSpare.of(true) } : {}),
         selection: EditorSelection.cursor(doc.length + (made ? 1 : 0)),
         annotations: Transaction.addToHistory.of(false),
         scrollIntoView: true,
@@ -123,7 +141,6 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
     } finally {
       loading.current = false;
     }
-    if (made) spare.current = current.state.doc;
   };
 
   useImperativeHandle(
@@ -139,7 +156,6 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
           if (!current) return;
           const hadFocus = current.hasFocus;
           loading.current = true;
-          spare.current = null;
           try {
             // A fresh state (not a transaction) so undo history starts clean: Undo must never resurrect replaced text.
             current.setState(createState(source, current.state.selection.main.head));

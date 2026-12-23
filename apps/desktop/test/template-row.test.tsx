@@ -4,7 +4,8 @@
 // written over text that changed meanwhile.
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Vault } from "@thoth/local-store";
 import { parseFrontmatter } from "@thoth/content";
 import { axeViolations } from "../../../tests/helpers/axe.ts";
 import { caretAtEnd, cleanup, editorBox, openApp, screen, waitFor, within, type Harness } from "./support/render.tsx";
@@ -21,6 +22,7 @@ beforeEach(async () => {
   await seed(root, { "Alpha.md": ALPHA, "Empty.md": "---\nthoth_id: 01J0000000000000000000000A\n---\n# Empty\n" });
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   cleanup();
   localStorage.clear();
   await dirs.cleanup();
@@ -45,6 +47,72 @@ async function newPage(app: Harness, name?: string) {
   await waitFor(() => expect(screen.getByRole("tab", { selected: true }).textContent).toBe(title));
   await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: title })).toBeTruthy());
 }
+
+/** Holds the next `method` of the vault that `when` matches until `go()`. */
+function hold(method: "reconcile" | "move" | "readPage", when: (path: unknown) => boolean = () => true) {
+  let go!: () => void;
+  let reach!: () => void;
+  const gate = new Promise<void>((r) => (go = r));
+  const reached = new Promise<void>((r) => (reach = r));
+  const real = Vault.prototype[method] as (...args: unknown[]) => Promise<unknown>;
+  let used = false;
+  vi.spyOn(Vault.prototype, method).mockImplementation(async function (this: Vault, ...args: unknown[]) {
+    if (!used && when(args[0])) {
+      used = true;
+      reach();
+      await gate;
+    }
+    return real.apply(this, args);
+  } as never);
+  return { go, reached };
+}
+const inPage = () => document.activeElement?.matches(".prose") ?? false;
+/** New page, its name typed, not yet entered. */
+async function naming(app: Harness, name: string) {
+  await app.user.click(screen.getByRole("button", { name: "New page" }));
+  await screen.findByRole("textbox", { name: "Rename Untitled" });
+  await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Untitled" })).toBeTruthy());
+  await app.user.keyboard(`{Control>}a{/Control}${name}`);
+}
+
+describe("the caret on a page just named", () => {
+  it("goes in before the tree is read again", async () => {
+    const app = await openApp(root);
+    await screen.findByRole("tree");
+    await naming(app, "Soon");
+    const tree = hold("reconcile");
+    await app.user.keyboard("{Enter}");
+    await tree.reached;
+    await waitFor(() => expect(inPage()).toBe(true));
+    tree.go();
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: /^Rename/ })).toBeNull());
+    expect(inPage()).toBe(true);
+  });
+
+  it("does not go in once another row's rename has started, even while that one is saving", async () => {
+    const app = await openApp(root);
+    const tree = await screen.findByRole("tree");
+    await naming(app, "First");
+    // The read of the page's editor, not the rename's own, which comes before the tab has the name.
+    const page = hold("readPage", (path) => path === "First.md" && screen.getByRole("tab", { selected: true }).textContent === "First");
+    const alpha = within(tree).getByRole("treeitem", { name: "Alpha" });
+    await app.user.keyboard("{Enter}");
+    await page.reached;
+    alpha.focus();
+    await app.user.keyboard("{F2}");
+    const field = await screen.findByRole("textbox", { name: "Rename Alpha" });
+    const move = hold("move");
+    await app.user.keyboard("{Control>}a{/Control}Second{Enter}");
+    await move.reached;
+    expect(document.activeElement === field || document.activeElement === document.body).toBe(true);
+    page.go();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "First" })).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(inPage()).toBe(false);
+    move.go();
+    await within(tree).findByRole("treeitem", { name: "Second" });
+  });
+});
 
 describe("the template row", () => {
   it("shows on a page just made, through the rename, with three templates and More", async () => {

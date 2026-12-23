@@ -58,6 +58,8 @@ export function renameEnded(path: string, free: boolean): boolean {
   const mark = fresh.get(path);
   if (!mark?.renaming) return mark?.write === true;
   update(path, { ...mark, renaming: false, ...(free ? { write: true as const } : {}) });
+  // The page's editor may still be loading: focus that goes anywhere meanwhile (another row's name) keeps the caret.
+  if (free) document.addEventListener("focusin", () => wrote(path), { once: true });
   return free;
 }
 

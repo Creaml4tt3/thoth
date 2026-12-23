@@ -140,6 +140,36 @@ describe("Plain mode", () => {
     await waitFor(async () => expect(await app.read("Last.md")).toBe("---\r\ntitle: Last\r\n---\r\n# Last\r\n\r\nBody\r\nNext"));
   });
 
+  it("a line break typed at the end is the page's, also in place of the one Blocks' empty line brought", async () => {
+    await seed(root, { "Last.md": "# Last\n\nBody" });
+    const app = await openPage("Last");
+    const prose = await waitFor(() => document.querySelector<HTMLElement & { editor?: { commands: { focus(at: string): void; splitBlock(): void } } }>(".prose")?.editor ?? Promise.reject(new Error("no editor yet")));
+    await waitFor(() => expect(document.querySelector(".prose")!.textContent).toContain("Body"));
+    prose.commands.focus("end");
+    prose.commands.splitBlock();
+    await app.user.click(modeButton("Plain"));
+    const view = await plainView();
+    await waitFor(() => expect(view.state.doc.toString()).toMatch(/Body\n$/));
+    const save = async () => {
+      await app.user.keyboard("{Meta>}s{/Meta}");
+      await new Promise((r) => setTimeout(r, 60));
+      return app.read("Last.md");
+    };
+    const end = view.state.doc.length;
+    view.dispatch({ changes: { from: end - 1, to: end }, userEvent: "delete.backward" });
+    expect(await save()).toMatch(/Body$/);
+    view.dispatch({ changes: { from: end - 1, insert: "\n" }, userEvent: "input" });
+    expect(await save()).toMatch(/Body\n$/);
+    // Undone twice, the break is Blocks' again, not the page's; redone twice, the page's.
+    undo(view);
+    undo(view);
+    expect(view.state.doc.toString()).toMatch(/Body\n$/);
+    expect(await save()).toMatch(/Body$/);
+    redo(view);
+    redo(view);
+    expect(await save()).toMatch(/Body\n$/);
+  });
+
   it("takes no change while its file is being moved, Undo included", async () => {
     setDefaultEditorMode("plain");
     await openPage("Alpha");

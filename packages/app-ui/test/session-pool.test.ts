@@ -151,6 +151,30 @@ describe("two editors on one page", () => {
 });
 
 describe("the last editor", () => {
+  it("a flush while a save is being written waits for it, and writes what was undone meanwhile", async () => {
+    const { page, a, ma } = await twoEditors();
+    const write = page.store.write;
+    let go!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    page.store.write = async (...args) => {
+      page.store.write = write;
+      await gate;
+      return write(...args);
+    };
+    a.text = "# A\n\ntyped\n";
+    ma.edited();
+    const first = ma.session.save();
+    await settle();
+    // Undone: the editor is as the last text known on disk, which the write under way is about to change.
+    a.text = "# A\n";
+    ma.edited();
+    const flushed = flushAll();
+    go();
+    await first;
+    expect(await flushed).toBe(true);
+    expect(page.disk()).toBe("# A\n");
+  });
+
   it("leaving flushes what it showed and lets the session go", async () => {
     const page = memoryStore("# A\n");
     const a = fakeEditor();

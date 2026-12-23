@@ -2,8 +2,9 @@
 // "New page from template…" (spec 2026-12-03 §4.4, ADR-0060 rule 6): the picker first, then the page made exactly as
 // New page makes it, and the template filled in once the rename ends, under the final name.
 import { fireEvent } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LinkResolver, parseFrontmatter, parsePage } from "@thoth/content";
+import { Vault } from "@thoth/local-store";
 import { cleanup, openApp, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { tempDirs } from "./support/node-platform.ts";
 import { ALPHA, seed } from "./support/fixtures.ts";
@@ -18,6 +19,7 @@ beforeEach(async () => {
   await seed(root, { "Alpha.md": ALPHA, "Docs/Plan.md": "# Plan\n", "Templates/Retro.md": RETRO });
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   cleanup();
   localStorage.clear();
   await dirs.cleanup();
@@ -66,6 +68,57 @@ describe("New page from template…", () => {
     const reached = parsePage("Bob's plan.md", text).references.map((r) => resolver.resolve("Bob's plan.md", r));
     expect(reached.map((r) => (r.state === "resolved" ? r.path : r.state))).toEqual(["Alpha.md", "Docs/Plan.md"]);
     expect(await app.read("Templates/Retro.md")).toBe(RETRO);
+  });
+
+  it("puts the caret in the page when the template is in before the tree is read again", async () => {
+    const app = await openApp(root);
+    await palette(app);
+    await app.user.keyboard("{Enter}");
+    const field = await screen.findByRole("textbox", { name: "Rename Untitled" });
+    await app.user.clear(field);
+    let go!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    const reconcile = Vault.prototype.reconcile;
+    let held = false;
+    vi.spyOn(Vault.prototype, "reconcile").mockImplementation(async function (this: Vault, ...args) {
+      if (!held) {
+        held = true;
+        await gate;
+      }
+      return reconcile.apply(this, args);
+    });
+    await app.user.keyboard("Plan C{Enter}");
+    const inPage = () => expect(document.activeElement?.matches(".prose")).toBe(true);
+    await waitFor(() => expect(document.querySelector(".prose")?.textContent).toContain("For Plan C."));
+    await waitFor(inPage);
+    go();
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: /^Rename/ })).toBeNull());
+    inPage();
+  });
+
+  it("leaves the focus in a palette opened while the template is filled in", async () => {
+    const app = await openApp(root);
+    await palette(app);
+    await app.user.keyboard("{Enter}");
+    const field = await screen.findByRole("textbox", { name: "Rename Untitled" });
+    await app.user.clear(field);
+    let go!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    const move = Vault.prototype.move;
+    vi.spyOn(Vault.prototype, "move").mockImplementationOnce(async function (this: Vault, ...args) {
+      await gate;
+      return move.apply(this, args);
+    });
+    await app.user.keyboard("Plan B{Enter}");
+    await app.user.keyboard("{Control>}k{/Control}");
+    const search = await screen.findByRole("combobox");
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    go();
+    await waitFor(async () => expect(await app.read("Plan B.md")).toContain("For Plan B."));
+    await waitFor(() => expect(document.querySelector(".prose")?.textContent).toContain("For Plan B."));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: /^Rename/ })).toBeNull());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(document.activeElement).toBe(search);
   });
 
   it("never replaces what another window wrote to the new page before its rename ended", async () => {

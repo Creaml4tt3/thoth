@@ -26,6 +26,8 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 ## Owner said later
 
+- A rename whose tree refresh fails (S): the file and its tab have the new name, but the row keeps the old one until the
+  next refresh. Found in the review of 0.19.1, there before it; rename and refresh should fail apart.
 - Install on quit from the Dock (S), ADR-0063 follow-up: a Dock Quit saves (0.19.0) but doesn't install; a logout
   that follows a pending Dock Quit isn't re-asked by AppKit, so the quit reason can't be trusted (needs the quit Apple
   event read before AppKit).
