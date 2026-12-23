@@ -1,7 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
 import { TEXT_COLORS, docToMarkdown, markdownToDoc, stripSourceAttrs } from "../src/index.ts";
-import { canonical, roundTrip, semantic } from "./helpers.ts";
+import { canonical, pick, rng, roundTrip, semantic, textOf } from "./helpers.ts";
 
 /** Text styles of ADR-0016 rule 1: highlight `==x==`, underline `<u>x</u>`, colour `<span data-color="NAME">x</span>`. */
 
@@ -36,6 +36,62 @@ describe("text styles", () => {
       const md = write(doc);
       expect(inlineOf(md).map((n) => n.text).join("")).toBe("a b c");
       expect(inlineOf(md)[1]!.marks!.map((m) => m.type)).toEqual([mark.type, "inlineCode"]);
+    }
+  });
+
+  const table = (...content: JSONContent[]): JSONContent => {
+    const cell = (type: string, inside: JSONContent[]) => ({ type, content: inside });
+    return { type: "doc", content: [{ type: "table", attrs: { align: [] }, content: [{ type: "tableRow", content: [cell("tableHeader", content), cell("tableHeader", [text("other")])] }] }] };
+  };
+
+  it("a | in an address or a title does not end a table's cell", () => {
+    const href = "https://a.example/x|y";
+    const link = (label: string, title: string | null, ...more: { type: string }[]) => text(label, { type: "link", attrs: { href, title } }, ...more);
+    const image = { type: "inlineImage", attrs: { src: "a|b.png", alt: "p|q", title: "t|u" } };
+    for (const node of [link("b", null), link("b", "t|u"), link(href, null), link("b", null, { type: "inlineCode" }), image]) {
+      const [read] = semantic(write(table(text("a "), node)));
+      expect(read!.type).toBe("table");
+      expect(read!.content![0]!.content![0]!.content![1]).toMatchObject(node);
+    }
+  });
+
+  it("a picture, a page link or a line break in a selection made code stays", () => {
+    const code = { type: "inlineCode" };
+    for (const node of [
+      { type: "inlineImage", attrs: { src: "a.png", alt: "", title: null } },
+      { type: "wikilink", attrs: { target: "Page", fragment: null, label: "Title" } },
+      { type: "mention", attrs: { id: "u1", label: "Ada" } },
+      { type: "hardBreak" },
+    ])
+      for (const marks of [[code], [{ type: "bold" }, code]]) {
+        const read = inlineOf(write(para(text("a", code), { ...node, marks }, text("b", code))));
+        expect(read).toMatchObject([text("a", code), node, text("b", code)]);
+      }
+  });
+
+  it("a line break at the edge of a style stays a line break, and the style too", () => {
+    const bold = { type: "bold" };
+    const br = { type: "hardBreak" };
+    expect(write(para(text("x", bold), { ...br, marks: [bold] }, text("y")))).toBe("**x**\\\ny\n");
+    expect(write(para(text("x"), { ...br, marks: [bold] }, text("y", bold)))).toBe("x\\\n**y**\n");
+    expect(inlineOf(write(para(text("x\\", bold), { ...br, marks: [bold] }, text("y"))))).toEqual([text("x\\", bold), br, text("y")]);
+  });
+
+  it("code of spaces around a hard space keeps them all", () => {
+    expect(inlineOf(write(para(text("a"), text(" \u00a0 ", { type: "inlineCode" }), text("b"))))[1]!.text).toBe(" \u00a0 ");
+  });
+
+  it("no text is lost, whatever is code or styled", () => {
+    const r = rng(7);
+    const marks = [{ type: "inlineCode" }, { type: "bold" }, { type: "italic" }, { type: "strike" }, { type: "highlight" }, { type: "underline" }, { type: "textColor", attrs: { color: "red" } }, { type: "link", attrs: { href: "https://a.example/x|y", title: null } }];
+    const plain = (n: JSONContent) => textOf(n).replace(/[*~=]/g, "");
+    for (let i = 0; i < 3000; i++) {
+      const parts = Array.from({ length: 1 + Math.floor(r() * 5) }, () => text(pick(r, ["a", "b c", "ไทย", "1", "x|y", " d ", "(e)", "`"]), ...marks.filter((m) => r() < (m.type === "inlineCode" ? 0.6 : 0.2))));
+      const want = plain({ type: "p", content: parts });
+      expect(plain({ type: "p", content: inlineOf(write(para(...parts))) }).trim(), JSON.stringify(parts)).toBe(want.trim());
+      const [read] = semantic(write(table(...parts)));
+      expect(read!.type, JSON.stringify(parts)).toBe("table");
+      expect(plain(read!.content![0]!.content![0]!).trim(), JSON.stringify(parts)).toBe(want.trim());
     }
   });
 

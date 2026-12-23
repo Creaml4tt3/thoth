@@ -47,11 +47,15 @@ function markKey(m: Mark): string {
   return `link:${JSON.stringify([a.href, a.title])}`;
 }
 
-/** Known marks, deduplicated and in nesting order (outermost first). A colour outside the palette, or a second one, is dropped. */
+/**
+ * Known marks, deduplicated and in nesting order (outermost first). A colour outside the palette, or a second one, is
+ * dropped, and so is code around anything but text: a picture, a link to a page or a line break can't be in it.
+ */
 function marksOf(node: JSONContent): Mark[] {
   const seen = new Map<string, Mark>();
   for (const m of (node.marks ?? []) as Mark[]) {
     if (m.type === "textColor" && (colorOf(m) === null || [...seen.values()].some((s) => s.type === "textColor"))) continue;
+    if (m.type === "inlineCode" && node.type !== "text") continue;
     if (MARK_ORDER.includes(m.type) && !seen.has(markKey(m))) seen.set(markKey(m), m);
   }
   return [...seen.values()].sort((a, b) => MARK_ORDER.indexOf(a.type) - MARK_ORDER.indexOf(b.type));
@@ -143,10 +147,13 @@ export function titleSuffix(title: string | null): string {
   return ` "${escapeEntities(title).replace(/[\\"]/g, "\\$&").replace(/\r?\n|\r/g, " ")}"`;
 }
 
-export function imageText(n: JSONContent): string {
+/** In a table cell a `|` anywhere would end the cell. */
+const inCell = (s: string, cell: boolean) => (cell ? s.replace(/\|/g, "\\|") : s);
+
+export function imageText(n: JSONContent, cell = false): string {
   const a = readAttrs(ImageAttrsSchema, n);
   const alt = escapeText(a.alt, { blockEscapes: false, firstLineStart: false, flatten: true, urls: "off" });
-  return `![${alt}](${destination(a.src)}${titleSuffix(a.title)})`;
+  return `![${alt}](${inCell(destination(a.src) + titleSuffix(a.title), cell)})`;
 }
 
 /** The length of the longest run of `ch` in `text`: the fence around it must be longer. */
@@ -157,22 +164,13 @@ export function longestRun(text: string, ch: string): number {
 }
 
 function codeSpan(text: string, cell: boolean): string {
-  let t = text.replace(/\r?\n|\r/g, " ");
-  if (cell) t = t.replace(/\|/g, "\\|");
+  const t = inCell(text.replace(/\r?\n|\r/g, " "), cell);
   const fence = "`".repeat(longestRun(t, "`") + 1);
-  const pad = /^`|`$/.test(t) || (t.length > 1 && t.startsWith(" ") && t.endsWith(" ") && t.trim() !== "");
+  const pad = /^`|`$/.test(t) || (t.length > 1 && t.startsWith(" ") && t.endsWith(" ") && /[^ ]/.test(t));
   return pad ? `${fence} ${t} ${fence}` : `${fence}${t}${fence}`;
 }
 
 const AUTOLINK = /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>\u0000-\u001f]*$/;
-
-function plainText(n: JSONContent): string {
-  if (n.type === "text") return n.text ?? "";
-  if (n.type === "wikilink") return wikilinkText(n, false, false);
-  if (n.type === "mention") return `@${readAttrs(MentionAttrsSchema, n).label}`;
-  if (n.type === "inlineRaw") return readAttrs(SourceOnlyAttrsSchema, n).source;
-  return "";
-}
 
 /** Which edges of a text leaf touch a highlight's `==` (its `=` there must be escaped, or the run grows). */
 type EqEdges = { start: boolean; end: boolean };
@@ -191,7 +189,7 @@ function renderLeaf(node: JSONContent, o: InlineOptions, atStart: boolean, eq: E
       return mentionText(m.id, m.label);
     }
     case "inlineImage":
-      return imageText(node);
+      return imageText(node, o.cell);
     case "inlineRaw":
       return readAttrs(SourceOnlyAttrsSchema, node).source;
     default:
@@ -201,7 +199,7 @@ function renderLeaf(node: JSONContent, o: InlineOptions, atStart: boolean, eq: E
 
 function renderMark(t: Extract<Tree, { kind: "mark" }>, o: InlineOptions): string {
   if (t.mark.type === "inlineCode") {
-    const text = t.children.map((c) => (c.kind === "leaf" ? plainText(c.node) : "")).join("");
+    const text = t.children.map((c) => (c.kind === "leaf" ? (c.node.text ?? "") : "")).join("");
     return text === "" ? "" : codeSpan(text, o.cell);
   }
   if (t.mark.type === "underline" || t.mark.type === "textColor") {
@@ -216,11 +214,12 @@ function renderMark(t: Extract<Tree, { kind: "mark" }>, o: InlineOptions): strin
     const a = readAttrs(LinkMarkAttrsSchema, t.mark);
     const bare = t.children.every((c) => c.kind === "leaf" && c.node.type === "text" && marksOf(c.node).length === 1);
     const raw = t.children.map((c) => (c.kind === "leaf" ? (c.node.text ?? "") : "")).join("");
-    if (bare && a.title === null && raw === a.href && AUTOLINK.test(a.href)) return `<${a.href}>`;
-    return `[${inner}](${destination(a.href)}${titleSuffix(a.title)})`;
+    if (bare && a.title === null && raw === a.href && AUTOLINK.test(a.href) && !(o.cell && raw.includes("|"))) return `<${a.href}>`;
+    return `[${inner}](${inCell(destination(a.href) + titleSuffix(a.title), o.cell)})`;
   }
   const d = DELIMITERS[t.mark.type] ?? "";
-  const m = /^([ \t\n]*)([\s\S]*?)([ \t\n]*)$/.exec(inner)!;
+  // Blanks and line breaks at the edges go outside: `**x\` at a line's end would escape the closing `*`.
+  const m = /^((?:\\\n|[ \t\n])*)([\s\S]*?)((?:(?<=(?<!\\)(?:\\\\)*)\\\n|[ \t\n])*)$/.exec(inner)!;
   return m[2] === "" ? inner : `${m[1]}${d}${m[2]}${d}${m[3]}`;
 }
 

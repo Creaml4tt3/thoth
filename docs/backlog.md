@@ -24,6 +24,10 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
   run time instead of building it with `VITE_DEFAULT_SERVER` (today's workaround: `docs/deploy/self-host.md`, "A web
   client for your server"). Changes ADR-0015 decision 1, so it needs the owner's decision first.
 
+- **A style whose edge is a symbol or code, right beside a letter, reopens as `**` (S–M).** `x**(b)**c`, or a bold
+  `` `code` `` followed at once by Thai text: CommonMark's flanking rules don't let the `**` close there. No text is lost.
+  Needs another way to write that edge (a character reference beside it, or `<strong>`), and an ADR line.
+
 ## Owner said later
 
 - Install on quit from the Dock (S), ADR-0063 follow-up: a Dock Quit saves (0.19.0) but doesn't install; a logout

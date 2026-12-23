@@ -12,7 +12,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 ### Fixed
 
-- Text no longer goes missing from the file when only a part of inline code is bold, a link or another style. Before, that part stayed on screen but was left out when the page was saved.
+- Text no longer goes missing from the file when only a part of inline code is bold, a link or another style. Before, that part stayed on screen but was left out when the page was saved. A picture in a selection made code stays too, and a link with a `|` in its address no longer breaks the table it is in.
 
 ## [0.19.0] - 2026-12-23
 
