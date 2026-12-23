@@ -161,10 +161,10 @@ function sliceText(slice: Slice): string {
   return slice.content.textBetween(0, slice.content.size, "\n", " ");
 }
 
-/** Text as the editor itself reads it from the clipboard: a paragraph for each line. */
+/** Text as the editor itself reads it from the clipboard, a paragraph for each line, but with its blank lines. */
 function textSlice(text: string, $at: ResolvedPos): Slice {
   const { schema } = $at.doc.type;
-  const lines = text.split(/(?:\r\n?|\n)+/).map((line) => schema.nodes["paragraph"]!.create(null, line === "" ? null : schema.text(line, $at.marks())));
+  const lines = text.split(/\r\n?|\n/).map((line) => schema.nodes["paragraph"]!.create(null, line === "" ? null : schema.text(line, $at.marks())));
   return new Slice(Fragment.fromArray(lines), 1, 1);
 }
 

@@ -22,6 +22,7 @@ describe("pasting from a web page", () => {
     ['<p>a <span style="font-weight:700">b</span> <span style="font-style:italic">c</span></p>', "a **b** *c*"],
     ['<p>a <span style="font-weight: 600; font-style: italic">b</span></p>', "a ***b***"],
     ['<p><span style="font-weight:400;font-style:normal">a</span></p>', "a"],
+    ['<p><span data-color="red" style="font-weight:700">Name</span></p>', '<span data-color="red">**Name**</span>'],
     // Google Docs puts everything in a `<b>` that is not bold.
     ['<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="font-weight:400">a </span><span style="font-weight:700">b</span></p></b>', "a **b**"],
     ['<h2><span style="font-weight:700">Title</span></h2>', "## Title"],

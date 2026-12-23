@@ -311,7 +311,7 @@ describe("pasting Markdown text", () => {
     paste("# Heading\n\n    indented line", "<div># Heading</div><div>indented line</div>");
     expect(md()).toContain("# Heading\n\n");
     back();
-    expect(editor.state.doc.textBetween(0, editor.state.doc.content.size, "\n")).toBe("# Heading\n    indented line");
+    expect(editor.state.doc.textBetween(0, editor.state.doc.content.size, "\n")).toBe("# Heading\n\n    indented line");
   });
 
   it("a code editor's copy goes in as its plain text, tabs and all, and so does the first undo", () => {

@@ -22,7 +22,9 @@ function rewrap(el: Element, tags: string[]): void {
     outer.append(...nodes);
     nodes = [outer];
   }
-  el.replaceWith(...nodes);
+  // Thoth's own colour stays around them.
+  if (el.hasAttribute("data-color")) el.replaceChildren(...nodes);
+  else el.replaceWith(...nodes);
 }
 
 /** Is `el` in what a code editor copied? That keeps every space (`white-space: pre`). */

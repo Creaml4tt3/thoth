@@ -299,7 +299,7 @@ function renderNodes(children: Tree[], start: boolean, o: InlineOptions, edges: 
     // Four spaces keep it in the paragraph, and are not part of its text.
     if (out.endsWith("\n") && ch.kind === "leaf" && ch.node.type === "inlineRaw" && endsParagraph(piece)) piece = `    ${piece}`;
     const first = [...piece.slice(0, 2)][0];
-    if (closed && referable(first) && !startsAddress(piece)) piece = reference(first) + piece.slice(first.length);
+    if (closed && referable(first) && !startsAddress(piece) && !(o.addressesAsIs && endsInAddress(out))) piece = reference(first) + piece.slice(first.length);
     const d = ch.kind === "mark" ? (DELIMITERS[ch.mark.type] ?? "") : "";
     const last = [...out.slice(-2)].at(-1);
     if (referable(last) && symbolInside(piece, d, "start") && !(o.addressesAsIs && endsInAddress(out))) out = out.slice(0, -last.length) + reference(last);
