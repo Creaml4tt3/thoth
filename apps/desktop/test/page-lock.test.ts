@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // A page takes no changes while its file moves; a template's mark follows a rename without its half-done fill (ADR-0060).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isMoving, refusesChange, whileMoving, writeThenMove } from "../src/features/shell/page-lock.ts";
 import { freshMark, markFresh, moveFresh, renameEnded, takeTemplate, templateDone } from "../src/features/templates/fresh.ts";
 
@@ -99,6 +99,21 @@ describe("writeThenMove", () => {
       }, lock, unsaved, async (before) => before()),
     );
     expect([writes, refused]).toEqual([4, 1]);
+  });
+
+  it("a write that never ends lets the move go after a while, and the next one has its turn; a slow one is waited for", async () => {
+    vi.useFakeTimers();
+    try {
+      const run = (path: string, write: () => Promise<boolean>) => whileMoving(path, (lock) => writeThenMove(write, lock, unsaved, async (before) => (before(), path)));
+      const stuck = expect(run("Alpha.md", () => new Promise(() => {}))).rejects.toThrow("unsaved");
+      const slow = run("Beta.md", () => new Promise((resolve) => setTimeout(() => resolve(true), 15_000)));
+      await vi.advanceTimersByTimeAsync(40_000);
+      await stuck;
+      expect(await slow).toBe("Beta.md");
+      expect(isMoving("Alpha.md")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("nothing moves, and nothing is locked, when an edit could not be written", async () => {

@@ -95,14 +95,13 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
     const { saved } = await flushNamed(false);
     const key = pageKey({ kind: "file" }, root, moving ?? "");
     const own = ([, { left }]: (typeof last)[number]) => left === key || left!.startsWith(`${key}/`);
-    /** Have they all ended within `ms`? A disk may never answer. How they ended is not asked: nobody can act on it here. */
-    const ended = async (some: typeof last, ms: number) =>
-      some.length === 0 || Promise.race([Promise.allSettled(some.map(([flush]) => flush())).then(() => true), new Promise<false>((r) => setTimeout(() => r(false), ms))]);
+    /** How they ended is not asked: nobody can act on it here. */
+    const ended = (some: typeof last) => Promise.allSettled(some.map(([flush]) => flush()));
     // The last save of a page already left goes to its old path: nothing moves before it.
-    if (!(await ended(last.filter(own), 5000))) return false;
+    await ended(last.filter(own));
     // Another page's text may hold a link that the move writes anew: its save goes first, but gets its second only once.
     const others = last.filter((l) => !own(l) && !waited.current.has(l[0]));
-    await ended(others, 1000);
+    if (others.length > 0) await Promise.race([ended(others), new Promise((r) => setTimeout(r, 1000))]);
     for (const [flush] of others) waited.current.add(flush);
     return saved;
   }, [flushNamed, root]);

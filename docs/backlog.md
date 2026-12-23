@@ -26,10 +26,11 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 ## Owner said later
 
-- What is typed while a page's file moves is refused until the page is open under its new name (M), `writeThenMove` in
-  `apps/desktop/src/features/shell/page-lock.ts`: about a second when 200 pages link to it, since their links are written
-  first, also when the move then fails, and a little before the move when typing went on through three tries to write it. Before 0.19.1 that text was lost after it was shown. Have the tab follow
-  before the links are written, or keep those keys and type them again. Found in the review of 0.19.1.
+- What is typed while a page is renamed or moved can be refused (M), `writeThenMove` in
+  `apps/desktop/src/features/shell/page-lock.ts`: from the move of its file until it is open under its new name (about a
+  second when 200 pages link to it, since their links are written first), also when that move then fails, and from the
+  fourth try to write what is typed during it. Before 0.19.1 that text was mostly lost after it was shown. Have the tab
+  follow before the links are written, or keep those keys and type them again. Found in the review of 0.19.1.
 - A picture whose copy ends after its editor is gone (S), `packages/app-ui/src/editor/image-insert.ts`: the file is in
   the Space, but nothing says that it is not in the page. Found in the review of 0.19.1, there before it.
 - A rename whose tree refresh fails (S): the file and its tab have the new name, but the row keeps the old one until the

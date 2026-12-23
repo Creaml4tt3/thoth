@@ -28,11 +28,14 @@ let asked = 0;
 /** Something came in after the last write, right before the file would have moved. */
 class CameIn extends Error {}
 
+/** How long a move waits for the writes before it, in ms: a disk may never answer, and the next moves wait behind this one. */
+const WRITE_LIMIT = 20_000;
+
 /**
  * Writes the open edits, then runs `move`, which calls `before` when all that is left to do is move the file. That
  * locks, or, when something came in since the write, ends the move to write that too and start again. So nothing is left
  * to write under the lock, and nothing is refused before the move itself. Throws `unsaved()` when something could not be
- * written: then nothing has moved.
+ * written, or not in time: then nothing has moved.
  * What is typed in any page counts: the move may write a link in it.
  * shortcut: typing that goes on through three tries is refused from the fourth's start, and typing during a move that
  * then fails is refused too; keep what was refused and type it again if people notice.
@@ -41,7 +44,9 @@ export async function writeThenMove<T>(flushAll: () => Promise<boolean>, lock: (
   for (let tries = 1; ; tries++) {
     if (tries > 3) lock();
     const written = asked;
-    if (!(await flushAll())) throw unsaved();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const saved = await Promise.race([flushAll(), new Promise<false>((r) => (timer = setTimeout(() => r(false), WRITE_LIMIT)))]).finally(() => clearTimeout(timer));
+    if (!saved) throw unsaved();
     if (written !== asked && tries <= 3) continue;
     try {
       return await move(() => {
