@@ -22,14 +22,27 @@ export async function whileMoving<T>(path: string, job: (lock: () => void) => Pr
   }
 }
 
+/** How often an editor asked if it may change: something may have been typed. */
+let asked = 0;
+
 /**
- * Right before the file moves: writes the open edits, locks, and writes what came in meanwhile, so a slow write leaves
- * the page open for typing. False when something could not be written.
+ * Right before the file moves: writes the open edits until nothing came in during a write, then locks. So nothing is
+ * left to write under the lock, and a slow write leaves the page open for typing. False when something could not be
+ * written: then the page was never locked.
  */
 export async function writeThenLock(flushAll: () => Promise<boolean>, lock: () => void): Promise<boolean> {
-  if (!(await flushAll())) return false;
+  for (let before = -1; before !== asked; ) {
+    before = asked;
+    if (!(await flushAll())) return false;
+  }
   lock();
-  return flushAll();
+  return true;
 }
 
 export const isMoving = (path: string): boolean => [...moving].some((m) => path === m.path || path.startsWith(`${m.path}/`));
+
+/** For an editor, at every change: may it not change now? */
+export const refusesChange = (path: string): boolean => {
+  asked++;
+  return isMoving(path);
+};

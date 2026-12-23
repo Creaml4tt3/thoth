@@ -197,7 +197,7 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
         // At once: until its editor is gone, a page is still open at the old path (`whileMoving`).
         flushSync(() => pageTabs.remapPaths(from, to));
         // A page getting its first name: its caret goes to the line under the title (`renameEnded`), wherever it was.
-        if (!freshMark(to)?.renaming) caretsFollow(root, from, to);
+        caretsFollow(root, from, to, !freshMark(to)?.renaming);
         recent.remap(from, to);
         // Away in a workspace, the Private Space's saved tabs follow the page too.
         if (space !== null) saveTabs(root, remapIn(loadTabs(root, windowId), from, to), windowId);

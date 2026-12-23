@@ -41,14 +41,16 @@ interface Left {
   renamed?: true;
 }
 
-/** Page files of `space` moved (`from` is a page or a folder): where each was left goes with it. */
-export function caretsFollow(space: string, from: string, to: string): void {
+/** Page files of `space` moved (`from` is a page or a folder): where each was left goes with it, or is forgotten without `keep`. */
+export function caretsFollow(space: string, from: string, to: string, keep = true): void {
   const start = pageKey({ kind: "file" }, space, "");
+  const under = (key: string, path: string) => key === start + path || key.startsWith(`${start}${path}/`);
+  // A page that had the new name before is gone.
+  for (const key of [...left.keys()]) if (under(key, to)) left.delete(key);
   for (const [key, was] of [...left]) {
-    const page = key.startsWith(start) ? key.slice(start.length) : "";
-    if (page !== from && !page.startsWith(`${from}/`)) continue;
+    if (!under(key, from)) continue;
     left.delete(key);
-    left.set(start + to + page.slice(from.length), { ...was, renamed: true });
+    if (keep) left.set(start + to + key.slice(start.length + from.length), { ...was, renamed: true });
   }
 }
 
@@ -369,19 +371,25 @@ function PageFrameReady(props: PageFrameProps) {
   useLayoutEffect(() => {
     if (state.phase !== "ready") return;
     const was = left.get(key);
-    left.delete(key);
+    // A page renamed in both panes comes back in both, and where it was is the active one's: that one takes it.
+    if (!was?.renamed || paneActive) left.delete(key);
     if (!was || !handle.current) return;
     const idle = document.activeElement === null || document.activeElement === document.body;
-    handle.current.restore(was.renamed ? fromEnd(was, handle.current.markdown()?.length ?? was.length) : was.caret, was.focused && idle);
+    handle.current.restore(was.renamed ? fromEnd(was, handle.current.markdown()?.length ?? was.length) : was.caret, was.focused && idle && paneActive);
     if (scroll.current) scroll.current.scrollTop = was.scrollTop;
   }, [state.phase, key]);
   const phase = useRef(state.phase);
   phase.current = state.phase;
+  const active = useRef(paneActive);
+  active.current = paneActive;
   useLayoutEffect(
     () => () => {
       const editor = handle.current;
       // A page left before its text was in keeps what it had.
       if (!editor || !scroll.current || phase.current !== "ready") return;
+      // Left in both panes at once: the active one's caret counts. (A `renamed` one is from before this editor.)
+      const other = left.get(key);
+      if (other && !other.renamed && !active.current) return;
       const surface = scroll.current.querySelector("[data-editor-mode]");
       left.set(key, { caret: editor.caret(), scrollTop: scroll.current.scrollTop, focused: surface?.contains(document.activeElement) ?? false, length: editor.markdown()?.length ?? 0 });
     },

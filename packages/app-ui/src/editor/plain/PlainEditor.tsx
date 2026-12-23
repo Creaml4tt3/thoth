@@ -110,7 +110,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
       parent: host.current!,
       // Here and not in a change filter: Undo and Redo pass those by.
       dispatchTransactions: (trs, target) => {
-        if (loading.current || !(refuse.current?.() && trs.some((tr) => tr.docChanged))) target.update(trs);
+        if (loading.current || !trs.some((tr) => tr.docChanged) || !refuse.current?.()) target.update(trs);
       },
     });
     view.current = created;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Rename in place (F2, the row menu) and New folder in the Private Space tree (ADR-0016 rules 3 and 4, Phase 3b follow-up).
-import { mkdir, readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorView } from "@codemirror/view";
@@ -168,6 +168,51 @@ describe("rename a page with F2", () => {
     await app.user.click(await rowEl("Beta"));
     await waitFor(async () => expect(await readFile(join(root, "Delta.md"), "utf8")).toContain("one two"));
     expect(await readFile(join(root, "Beta.md"), "utf8")).toBe(BETA);
+  });
+
+  it.each(["plain", "blocks"] as const)("a new page that takes the name of one that is gone does not take its caret (%s)", async (mode) => {
+    setDefaultEditorMode(mode);
+    const app = await start();
+    await app.user.keyboard("{Control>}");
+    await app.user.click(await rowEl("Delta"));
+    await app.user.keyboard("{/Control}");
+    await waitFor(() => expect(current()).toBe("Delta"));
+    const surface = () => document.querySelector<HTMLElement>(mode === "plain" ? ".cm-content" : ".ProseMirror");
+    await waitFor(() => expect(surface()?.textContent).toContain("Just text"));
+    surface()!.focus();
+    await app.user.keyboard("{Control>}w{/Control}");
+    await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
+    await app.user.keyboard("{Control>}n{/Control}");
+    const field = (await screen.findByRole("textbox", { name: "Rename Untitled" })) as HTMLInputElement;
+    await rm(join(root, "Delta.md"));
+    app.platform.emit({ paths: ["Delta.md"] });
+    await waitFor(async () => expect(await rows()).not.toContain("Delta"));
+    await app.user.clear(field);
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    const move = Vault.prototype.move;
+    const moved = vi.spyOn(Vault.prototype, "move").mockImplementationOnce(async function (this: Vault, ...args) {
+      await wait;
+      return move.apply(this, args);
+    });
+    await app.user.type(field, "Delta{Enter}");
+    await waitFor(() => expect(moved).toHaveBeenCalled());
+    // A browser takes focus from a field that is disabled while it saves; jsdom leaves it there.
+    const other = await rowEl("Alpha");
+    other.focus();
+    other.blur();
+    expect(document.activeElement).toBe(document.body);
+    go();
+    await waitFor(() => expect(current()).toBe("Delta"));
+    await waitFor(() => expect(document.activeElement).toBe(surface()));
+    // On the empty line under the title.
+    if (mode === "plain") {
+      const { doc, selection } = EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!)!.state;
+      expect([doc.lineAt(selection.main.head).text, selection.main.head]).toEqual(["", doc.length]);
+    } else {
+      const { selection } = (surface() as unknown as { editor: { state: { selection: { $head: { parent: { type: { name: string }; content: { size: number } } } } } } }).editor.state;
+      expect([selection.$head.parent.type.name, selection.$head.parent.content.size]).toEqual(["paragraph", 0]);
+    }
   });
 
   it.each(["plain", "blocks"] as const)("a page renamed while it is written in keeps the caret (%s)", async (mode) => {
