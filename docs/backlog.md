@@ -45,6 +45,12 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - A rename from the palette that gives up after 20 seconds of waiting for a save says nothing (S), `RenamePage.tsx`: the
   dialog only takes input again. Say that the page has changes that could not be saved, as the tree does. And the save
   that F2 and the palette wait for first has no limit, as before 0.19.1. Found in the review of 0.19.1.
+- Leaving a page waits for a save under way, also right after an undo took the text back to the last saved one (S), `flush`
+  in `packages/app-ui/src/editor/page-session.ts`: a server that never answers then keeps you on the page, as it did before
+  0.19.1 for any other unsaved text. Leaving at once lost the undo. Leaving could stop waiting after some seconds, say so,
+  and keep the text. Found in the review of 0.19.1.
+- Move to… that gives up after 20 seconds of waiting for a save says nothing (S), `MoveToDialog.tsx`, as the palette's rename.
+  Found in the review of 0.19.1.
 - A page renamed to a name in another Unicode form (S), such as a decomposed `é`: its tab keeps that spelling and the tree
   has the usual one, so the next rename doesn't lock its editor, and its tab doesn't follow (`isMoving` in `page-lock.ts`,
   `remapPaths` in `packages/app-ui/src/tabs/model.ts`). Found in the review of 0.19.1, there before it.
