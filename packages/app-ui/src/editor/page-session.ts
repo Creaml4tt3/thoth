@@ -447,11 +447,12 @@ export function createPageSession(deps: PageSessionDeps): PageSession {
     });
 
   async function flush(): Promise<boolean> {
+    // A save being written changes what the text is compared with: the page is read once that is over, never before.
+    while (state.save === "saving" && !disposed) await chain;
     if (state.conflict) return false;
     if (state.phase !== "ready" || !state.editable) return true;
     const snapshot = editor.markdown();
-    // A save being written changes what the text is compared with: this one waits for it, then compares.
-    if (snapshot === null || (state.save !== "dirty" && state.save !== "saving" && !hasLocalEdits())) return true;
+    if (snapshot === null || (state.save !== "dirty" && !hasLocalEdits())) return true;
     const outcome = await save(snapshot);
     return outcome === "saved" || outcome === "unchanged" || outcome === "skipped";
   }

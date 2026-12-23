@@ -73,11 +73,14 @@ export function wrote(path: string): void {
 
 export const dropFresh = (path: string): void => void (fresh.has(path) && update(path, undefined));
 
+/** Focus has gone nowhere since the page's rename ended: the caret is still the page's to take. */
+export const awaitsCaret = (path: string): boolean => fresh.get(path)?.write === true;
+
 /** The waiting template, once, and the only text it may replace: the caller applies it, then calls `templateDone`. */
 export function takeTemplate(path: string): { id: string; blank: string | undefined } | undefined {
   const mark = fresh.get(path);
   if (!mark?.template || mark.renaming) return undefined;
-  update(path, { renaming: false, applying: true });
+  update(path, { renaming: false, applying: true, ...(mark.write ? { write: true as const } : {}) });
   return { id: mark.template, blank: mark.blank };
 }
 

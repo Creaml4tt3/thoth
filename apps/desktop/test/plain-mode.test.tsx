@@ -150,24 +150,23 @@ describe("Plain mode", () => {
     await app.user.click(modeButton("Plain"));
     const view = await plainView();
     await waitFor(() => expect(view.state.doc.toString()).toMatch(/Body\n$/));
-    const save = async () => {
+    const saves = async (end: RegExp) => {
       await app.user.keyboard("{Meta>}s{/Meta}");
-      await new Promise((r) => setTimeout(r, 60));
-      return app.read("Last.md");
+      await waitFor(async () => expect(await app.read("Last.md")).toMatch(end));
     };
     const end = view.state.doc.length;
     view.dispatch({ changes: { from: end - 1, to: end }, userEvent: "delete.backward" });
-    expect(await save()).toMatch(/Body$/);
+    await saves(/Body$/);
     view.dispatch({ changes: { from: end - 1, insert: "\n" }, userEvent: "input" });
-    expect(await save()).toMatch(/Body\n$/);
+    await saves(/Body\n$/);
     // Undone twice, the break is Blocks' again, not the page's; redone twice, the page's.
     undo(view);
     undo(view);
     expect(view.state.doc.toString()).toMatch(/Body\n$/);
-    expect(await save()).toMatch(/Body$/);
+    await saves(/Body$/);
     redo(view);
     redo(view);
-    expect(await save()).toMatch(/Body\n$/);
+    await saves(/Body\n$/);
   });
 
   it("takes no change while its file is being moved, Undo included", async () => {

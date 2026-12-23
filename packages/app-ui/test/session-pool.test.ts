@@ -175,6 +175,57 @@ describe("the last editor", () => {
     expect(page.disk()).toBe("# A\n");
   });
 
+  it("a flush behind a save being written never puts older text over newer", async () => {
+    const { page, a, ma } = await twoEditors();
+    const write = page.store.write;
+    let go!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    page.store.write = async (...args) => {
+      page.store.write = write;
+      await gate;
+      return write(...args);
+    };
+    const type = (text: string) => {
+      a.text = text;
+      ma.edited();
+    };
+    type("# A\n\none\n");
+    void ma.session.save();
+    await settle();
+    type("# A\n");
+    void ma.session.save();
+    const flushed = flushAll();
+    type("# A\n\nnewer\n");
+    go();
+    expect(await flushed).toBe(true);
+    expect(page.disk()).toBe("# A\n\nnewer\n");
+    expect(a.text).toBe("# A\n\nnewer\n");
+  });
+
+  it("the last editor leaving while a save is being written still saves what it showed", async () => {
+    const { page, a, ma, mb } = await twoEditors();
+    mb.release();
+    const write = page.store.write;
+    let go!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    page.store.write = async (...args) => {
+      page.store.write = write;
+      await gate;
+      return write(...args);
+    };
+    a.text = "# A\n\none\n";
+    ma.edited();
+    void ma.session.save();
+    await settle();
+    a.text = "# A\n";
+    ma.edited();
+    ma.release();
+    a.text = "gone";
+    go();
+    await vi.waitFor(() => expect(pool.size()).toBe(0));
+    expect(page.disk()).toBe("# A\n");
+  });
+
   it("leaving flushes what it showed and lets the session go", async () => {
     const page = memoryStore("# A\n");
     const a = fakeEditor();

@@ -96,6 +96,36 @@ describe("New page from template…", () => {
     inPage();
   });
 
+  it("leaves another row's name being typed alone while the template is filled in", async () => {
+    const app = await openApp(root);
+    await palette(app);
+    await app.user.keyboard("{Enter}");
+    const field = await screen.findByRole("textbox", { name: "Rename Untitled" });
+    await app.user.clear(field);
+    let go!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    const read = Vault.prototype.readPage;
+    let held = false;
+    vi.spyOn(Vault.prototype, "readPage").mockImplementation(async function (this: Vault, path) {
+      if (!held && path === "Plan D.md" && screen.getByRole("tab", { selected: true }).textContent === "Plan D") {
+        held = true;
+        await gate;
+      }
+      return read.call(this, path);
+    });
+    await app.user.keyboard("Plan D{Enter}");
+    await waitFor(() => expect(held).toBe(true));
+    (await within(await tree()).findByRole("treeitem", { name: "Alpha" })).focus();
+    await app.user.keyboard("{F2}");
+    const other = await screen.findByRole("textbox", { name: "Rename Alpha" });
+    await app.user.keyboard("{Control>}a{/Control}Partial");
+    go();
+    await waitFor(() => expect(document.querySelector(".prose")?.textContent).toContain("For Plan D."));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(document.activeElement).toBe(other);
+    expect(await app.read("Alpha.md")).toBe(ALPHA);
+  });
+
   it("leaves the focus in a palette opened while the template is filled in", async () => {
     const app = await openApp(root);
     await palette(app);

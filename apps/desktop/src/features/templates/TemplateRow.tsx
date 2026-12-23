@@ -17,7 +17,7 @@ import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { applyTemplate, failureText, templateFile, undoTemplate, undoTemplateOnDisk, type Applied } from "./apply.ts";
 import { isMoving } from "../shell/page-lock.ts";
-import { dropFresh, focusIsFree, takeTemplate, templateDone, useFresh, wrote } from "./fresh.ts";
+import { awaitsCaret, dropFresh, focusIsFree, takeTemplate, templateDone, useFresh, wrote } from "./fresh.ts";
 import { setStartersHidden, useStartersHidden } from "./hidden.ts";
 import { templateItems, type TemplateItem } from "./list.ts";
 import { registerApplyTemplate } from "./page-action.ts";
@@ -107,10 +107,10 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
   const usable = state.phase === "ready" && canType(state);
   const empty = usable && known !== null && isEmptyPage(known);
 
-  /** `from`: what had focus when the template was asked for: the page's own rename field, still saving, is no reason to stay away. */
-  const show = (done: Applied, from: Element | null) => {
+  const show = (done: Applied) => {
     const notes = done.notes.join(" ");
     if (done.kind === "applied") {
+      const named = awaitsCaret(path);
       dropFresh(path);
       setSaid(null);
       const applied = { text: done.text, replaced: done.replaced };
@@ -125,7 +125,7 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
       });
       // Not when the person is typing elsewhere by now: the palette, a name, another pane.
       const typing = document.activeElement?.closest('[role="dialog"], input, textarea, [contenteditable="true"]');
-      if (!typing || typing === from || (activePane.current && typing.closest(".page-scroll"))) focus();
+      if (!typing || named || (activePane.current && typing.closest(".page-scroll"))) focus();
     } else setSaid({ text: [done.message, notes].filter(Boolean).join(" "), alert: true });
   };
   const use = useCallback(
@@ -133,10 +133,8 @@ export function PageTemplates({ path, session, focus, write }: { path: string; s
       setPicking(null);
       if (busy.current || seen === null) return templateDone(path);
       busy.current = true;
-      const active = document.activeElement;
-      const from = active?.matches(".tree-rename") ? active : null;
       void applyTemplate({ vault, session, path, id, seen, lang, now: new Date(), t })
-        .then((done) => show(done, from))
+        .then(show)
         .finally(() => {
           busy.current = false;
           templateDone(path);

@@ -55,5 +55,6 @@ it("a page renamed while its template is filled in is not left waiting for it", 
   expect(freshMark("Untitled.md")?.applying).toBe(true);
   moveFresh("Untitled.md", "Week.md");
   templateDone("Untitled.md");
-  expect(freshMark("Week.md")).toEqual({ renaming: false });
+  expect(freshMark("Week.md")).toMatchObject({ renaming: false });
+  expect(freshMark("Week.md")).not.toHaveProperty("applying");
 });
