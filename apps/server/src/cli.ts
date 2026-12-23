@@ -49,8 +49,9 @@ Commands:
                                                             before migration 009; run once after it, safe to repeat and to run
                                                             while the server is serving; prints the counts as JSON
   backfill-tags [--batch <n>]                               fill in the tags and frontmatter date (ADR-0051) of pages written
-                                                            before migration 018, for workspace Timelines; same rules as
-                                                            backfill-kind
+                                                            before migration 018, for workspace Timelines, and read again
+                                                            the tags of pages with a # (Thai tags were cut short before
+                                                            0.20.0); same rules as backfill-kind
   backfill-title-keys [--batch <n>]                         fill in the title key of pages written before migration 025, so
                                                             search finds exact titles through an index; same rules as
                                                             backfill-kind

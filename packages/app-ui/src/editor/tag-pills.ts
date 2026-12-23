@@ -22,8 +22,10 @@ function tagsIn(doc: PMNode, from: number, to: number): Decoration[] {
       if (!node.text?.includes("#") || node.marks.some((m) => m.type.name === "inlineCode" || m.type.name === "link")) return;
       const at = pos + 1 + offset;
       const urls = findUrls(node.text);
+      let next = 0;
       for (const m of node.text.matchAll(INLINE_TAG)) {
-        if (!urls.some((u) => m.index >= u.from && m.index < u.to)) out.push(Decoration.inline(at + m.index, at + m.index + m[0].length, { class: "tag-pill" }));
+        while (next < urls.length && urls[next]!.to <= m.index) next++;
+        if (!(urls[next] && urls[next]!.from <= m.index)) out.push(Decoration.inline(at + m.index, at + m.index + m[0].length, { class: "tag-pill" }));
       }
     });
     return false;

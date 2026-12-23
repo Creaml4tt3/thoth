@@ -4,12 +4,13 @@
  * `<strong>`, `<em>`, `<s>` and its own to-do markup.
  */
 import { Extension } from "@tiptap/core";
+import { listStart } from "@thoth/editor";
 import type { TagParseRule } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 
 /** How to-dos in pasted HTML are read: before the plain list's `ul` and `li`, and with their tick. */
 export const TODO_RULES: Record<string, TagParseRule[]> = {
-  taskList: [{ tag: 'ul[data-type="taskList"], ol[data-type="taskList"]', priority: 60, getAttrs: (el) => ({ ordered: el.tagName === "OL" }) }],
+  taskList: [{ tag: 'ul[data-type="taskList"], ol[data-type="taskList"]', priority: 60, getAttrs: (el) => ({ ordered: el.tagName === "OL", start: listStart(el) }) }],
   taskItem: [{ tag: 'li[data-type="taskItem"]', priority: 60, getAttrs: (el) => ({ checked: el.dataset["checked"] === "true" }) }],
 };
 
@@ -29,7 +30,9 @@ export function normalizeHtml(html: string): string {
   const template = document.createElement("template");
   template.innerHTML = html;
   const { content } = template;
-  for (const el of content.querySelectorAll<HTMLElement>("b, i, del, strike, span[style]")) {
+  // A code editor's colours: its bold and italic are the theme's, not the text's.
+  const code = [...content.querySelectorAll<HTMLElement>("div, span")].some((el) => el.style.whiteSpace === "pre");
+  for (const el of content.querySelectorAll<HTMLElement>(code ? "b, i, del, strike" : "b, i, del, strike, span[style]")) {
     const { fontWeight: weight, fontStyle: style, textDecorationLine: line, textDecoration: decoration } = el.style;
     // A title and a header cell are bold already.
     const heavy = weight === "" ? el.tagName === "B" : /^bold/.test(weight) || Number(weight) >= 600;
@@ -40,7 +43,7 @@ export function normalizeHtml(html: string): string {
     ];
     if (tags.length > 0 || el.tagName !== "SPAN") rewrap(el, tags);
   }
-  for (const box of content.querySelectorAll<HTMLInputElement>('ul > li input[type="checkbox"]')) {
+  for (const box of content.querySelectorAll<HTMLInputElement>(':is(ul, ol) > li input[type="checkbox"]')) {
     const item = box.closest("li")!;
     item.dataset["type"] = "taskItem";
     item.dataset["checked"] = String(box.hasAttribute("checked"));

@@ -146,6 +146,7 @@ describe("parsePage", () => {
   });
 
   it("reads a Thai tag whole, vowels and tone marks too", () => {
+    expect(parsePage("a.md", "https://a.example/?a=#frag <https://b.example/?b=#part> [#work](https://c.example) #end\n").tags).toEqual(["work", "end"]);
     expect(parsePage("a.md", "ซื้อของ #งานที่บ้าน และ #บ้าน/สวน\n").tags).toEqual(["งานที่บ้าน", "บ้าน/สวน"]);
   });
 

@@ -20,19 +20,22 @@ symbols in Blocks mode, to be formatted again by hand. `#tags` counted in the in
    count: they go in as they are.
 2. **`•` lines are list lines** (also `◦`, `▪`, `‣`), outside code fences. Chat apps and Word copy lists that way.
 3. **Two undo steps, as in ADR-0020.** The first undo gives the pasted text back, the second takes the paste away.
-   Where the blocks would lose text (in a table cell), the plain paste stands.
+   Where the blocks would lose text, the plain paste stands. A table cell and a callout's title hold one line, so
+   several lines go in as one there. Lines join the list the caret is in only when both are numbered or both are not.
 4. **Clipboard HTML wins when it has structure.** HTML that holds only lines and colours, as code editors copy, is
-   ignored for the text beside it. `<b>`, `<i>`, their styles and checkboxes are kept.
+   ignored for the text beside it. Bold and italic count as structure, except in a code editor's copy
+   (`white-space: pre`), where they are the theme's. `<b>`, `<i>`, their styles and checkboxes are kept.
 5. **Typing.** `1) `, `• `, `[x] `, `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, `==highlight==`,
    `[text](https://…)`, and a web address at the space or Enter after it. Backspace or undo right after gives back what
-   was typed.
+   was typed; after Enter, the first undo takes the new line away and the second the link.
    - Nothing opens after a Latin letter or a digit, so `2*3*4` stays. It does after a Thai letter: Thai has no spaces
      between words.
    - `_` typed does nothing: `__init__` and `snake_case` are more common than underscored italics.
 6. **A `#tag` is a decoration.** The pill is drawn by the index's own rule (`INLINE_TAG`); neither the document nor the
    file changes. It is not drawn in code, links or addresses.
 7. **Thai tags are read whole.** `INLINE_TAG` counts combining marks: `#งานที่บ้าน` was indexed as `#งานท`. Index
-   version 8 reads again only the pages with a `#` in their text.
+   version 8 reads again only the pages with a `#` in their text. On a server, `backfill-tags` does the same for pages
+   written before. The `#` of an address is no longer a tag in the index either.
 8. **Left alone:** code, Cmd/Ctrl+Shift+V, and Plain mode.
 
 ## Not now
@@ -43,6 +46,7 @@ Clicking a tag, tag suggestions, tables while typing.
 
 - Text that only looks like Markdown is changed too; one undo puts it back.
 - A pasted text over 1,000,000 characters stays plain: reading it would hold up the window.
+- A colour such as `#fff` looks like a tag, as it already was one in the index: `#add` and `#cafe` are words too.
 - The first open after the update reads the pages with a `#` once more.
 
 ## Alternatives rejected

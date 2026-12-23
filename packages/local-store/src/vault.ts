@@ -382,7 +382,7 @@ export class Vault {
       // 6 → 7 adds a column, filled after the reconcile (`fillTitleKeys`): no file is read again.
       if (version === 6) await this.sql.exec("ALTER TABLE pages ADD COLUMN title_key TEXT NOT NULL DEFAULT ''");
       // 7 → 8 reads tags anew: the reconcile sees the pages with a # in their text as changed, and reads only those.
-      if (version === 6 || version === 7) await this.sql.exec("UPDATE pages SET content_hash = '', mtime_ms = -1 WHERE id IN (SELECT page_id FROM search_content WHERE body LIKE '%#%')");
+      if (version === 6 || version === 7) await this.sql.exec("UPDATE pages SET content_hash = '', mtime_ms = -1 WHERE id IN (SELECT page_id FROM search_content WHERE instr(body, '#') > 0)");
       else if (version !== INDEX_SCHEMA_VERSION) {
         // The index is a cache: drop everything and rebuild from files.
         // Drop every user table; dropping an FTS5 virtual table drops its shadow tables too.

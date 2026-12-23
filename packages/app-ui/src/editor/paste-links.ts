@@ -234,8 +234,15 @@ export function pasteLinksExtension(ctx: EditorContext) {
             },
             handlePaste: (view, event, slice) => {
               const link = view.state.schema.marks["link"];
-              if (!link || shift || !view.editable || inCode(view.state)) return false;
               const text = event.clipboardData?.getData("text/plain") ?? "";
+              const { $from, $to } = view.state.selection;
+              if (!link || shift || !view.editable) return false;
+              if (inCode(view.state)) {
+                // In inline code, HTML's styles would end the code: its text goes in, as code.
+                if ($from.parent.type.spec.code || !event.clipboardData?.getData("text/html") || text.includes("\n")) return false;
+                view.dispatch(view.state.tr.insertText(text).setMeta("paste", true).scrollIntoView());
+                return true;
+              }
               const href = pastedLink(text);
               if (href) {
                 pasteOneLink(view, href, link);
@@ -243,7 +250,13 @@ export function pasteLinksExtension(ctx: EditorContext) {
                 return true;
               }
               const html = event.clipboardData?.getData("text/html") ?? "";
-              const blocks = html === "" || isPlainHtml(html) ? markdownSlice(text, view.state.schema) : null;
+              const plain = html === "" || isPlainHtml(html);
+              // One line is all a table cell or a callout's title holds: more would split the table or the callout.
+              if (plain && /\S\s*\n\s*\S/.test(text) && $from.sameParent($to) && ["tableCell", "tableHeader", "calloutTitle"].includes($from.parent.type.name)) {
+                view.dispatch(view.state.tr.insertText(text.trim().replace(/\s*\n\s*/g, " ")).setMeta("paste", true).scrollIntoView());
+                return true;
+              }
+              const blocks = plain ? markdownSlice(text, view.state.schema) : null;
               if (blocks) {
                 const hrefs: string[] = [];
                 pasteBlocks(view, slice, blocks, (tr, from, to) => hrefs.push(...linkify(tr, from, to, link)));

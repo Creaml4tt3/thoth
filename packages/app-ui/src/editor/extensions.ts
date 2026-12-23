@@ -62,7 +62,7 @@ const Editing = Extension.create({
     return [
       textblockTypeInputRule({ find: /^(#{1,6})\s$/, type: nodes["heading"]!, getAttributes: (match) => ({ level: match[1]!.length }) }),
       wrappingInputRule({ find: /^\s*[-*+•]\s$/, type: nodes["list"]!, getAttributes: { ordered: false, tight: true } }),
-      wrappingInputRule({ find: /^(\d+)[.)]\s$/, type: nodes["list"]!, getAttributes: (match) => ({ ordered: true, start: Number(match[1]), tight: true }) }),
+      wrappingInputRule({ find: /^(\d{1,9})[.)]\s$/, type: nodes["list"]!, getAttributes: (match) => ({ ordered: true, start: Number(match[1]), tight: true }) }),
       wrappingInputRule({ find: /^\s*>\s$/, type: nodes["blockquote"]! }),
       textblockTypeInputRule({ find: /^```([a-z0-9+-]*)\s$/, type: nodes["code"]!, getAttributes: (match) => ({ lang: match[1] || null }) }),
       // `> ` stays a quote; `>> ` is a toggle (the second `>` is typed before the space, so the quote rule never fires).

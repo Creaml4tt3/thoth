@@ -137,6 +137,56 @@ describe("pasting Markdown text", () => {
     expect(editor.state.doc.textContent).toContain("# a");
   });
 
+  it("code is left as it is, whatever fence it has, and bullets after it are list lines", () => {
+    open();
+    paste("````md\n```\n• literal\n```\n• also\n````\n\n• outside\n• two");
+    expect(md()).toBe("````md\n```\n• literal\n```\n• also\n````\n\n- outside\n- two");
+  });
+
+  it("a callout stays one callout, and its title and a table cell take styled text in place", () => {
+    open("> [!note] Title\n> Body\n", "Ti");
+    paste("- a\n- b");
+    let callouts = 0;
+    editor.state.doc.descendants((n) => void (n.type.name === "callout" && callouts++));
+    expect(callouts).toBe(1);
+    expect(editor.state.doc.textContent).toContain("- a");
+    editor.destroy();
+    open("| h | i |\n| --- | --- |\n| orig | z |\n", "orig");
+    paste("- a\n- b");
+    expect(md()).not.toMatch(/^- a$/m);
+    editor.destroy();
+    open("| h | i |\n| --- | --- |\n| orig | z |\n", "orig");
+    paste(" **big**");
+    expect(md()).toContain("| orig **big** | z |");
+  });
+
+  it("numbered lines pasted in a bullet list keep their numbers and lines", () => {
+    open("- one\n", "one");
+    paste("3. a\n4. b");
+    expect(md()).toBe("- one\n  3. a\n  4. b");
+  });
+
+  it("styled HTML wins over the text beside it, but a code editor's bold and italic colours do not", () => {
+    open();
+    paste("**literal**", '<p><span style="font-style:italic">**literal**</span></p>');
+    expect(md()).toBe("*\\*\\*literal\\*\\**");
+    editor.destroy();
+    open();
+    const code = (line: string) => `<meta charset="utf-8"><div style="color:#ccc;font-family:Menlo, monospace;white-space: pre;"><div><span style="color:#569cd6;font-weight: bold;">${line}</span></div></div>`;
+    paste("# Title", code("# Title"));
+    expect(md()).toBe("# Title");
+    editor.destroy();
+    open();
+    paste("return x", code("return x"));
+    expect(md()).toBe("return x");
+  });
+
+  it("HTML pasted in inline code goes in as text", () => {
+    open("a `code` b\n", "co");
+    paste("Bold", "<b>Bold</b>");
+    expect(md()).toBe("a `coBoldde` b");
+  });
+
   it("HTML with structure wins over the text beside it; a code editor's colours do not", () => {
     open();
     paste("# not this", "<h2>From the web</h2><p>text</p>");

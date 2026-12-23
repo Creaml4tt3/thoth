@@ -1459,7 +1459,7 @@ describe("exact titles first", () => {
     }
   });
   it("upgrading a version-7 index reads again only the pages with a # in them, so their Thai tags are whole", async () => {
-    const { dir, vault } = await space({ "A.md": "a\n", "B.md": "ซื้อของ #งานที่บ้าน\n" });
+    const { dir, vault } = await space({ "A.md": "a\n", "B.md": "ซื้อของ #งานที่บ้าน\n", "C.md": "---\nasks: [\"hi\\0\"]\n---\nhello #งานที่บ้าน\n" });
     await vault.close();
     const index = join(dir, ".thoth", "index.sqlite");
     try {
@@ -1468,8 +1468,8 @@ describe("exact titles first", () => {
       await old.close();
       const { vault: opened, report } = await Vault.open({ fs: new NodeVaultFs(dir), sql: new NodeSqlDriver(index) });
       try {
-        expect(report).toMatchObject({ added: [], updated: ["B.md"], removed: [], unchanged: 1 });
-        expect((await opened.pageByPath("B.md"))?.tags).toEqual(["งานที่บ้าน"]);
+        expect(report).toMatchObject({ added: [], updated: ["B.md", "C.md"], removed: [], unchanged: 1 });
+        for (const path of ["B.md", "C.md"]) expect((await opened.pageByPath(path))?.tags).toEqual(["งานที่บ้าน"]);
       } finally {
         await opened.close();
       }

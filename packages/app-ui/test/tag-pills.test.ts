@@ -19,6 +19,14 @@ it("marks tags in text, headings, lists and tables, whole Thai words too, and no
   expect(docToMarkdown(editor.getJSON())).toBe(md);
 });
 
+it("a very long paragraph full of tags and addresses keeps up with typing", () => {
+  open(`${"https://example.test/#frag #work ".repeat(6000)}end\n`);
+  const started = performance.now();
+  editor.commands.insertContentAt(editor.state.doc.content.size - 1, "x", { updateSelection: false });
+  expect(performance.now() - started).toBeLessThan(1000);
+  expect(pills()).toHaveLength(6000);
+});
+
 it("follows typing, in one block at a time", () => {
   open("a #wor\n\nb #two\n");
   editor.commands.insertContentAt(7, "k");

@@ -444,16 +444,17 @@ docker compose -f compose.pglite.yaml pull && docker compose -f compose.pglite.y
 บางเวอร์ชันต้องรันคำสั่งเพิ่มหนึ่งครั้งหลัง migrate ถ้าต้องรัน `migrate` จะแจ้งให้ทราบ ตั้งแต่ 0.7.0 คำสั่ง
 `node src/cli.ts backfill-tags` จะเติมแท็กและวันที่ให้หน้าที่เขียนไว้ก่อนหน้านั้น เพื่อให้แสดงในไทม์ไลน์ของเวิร์กสเปซ
 (`docker compose exec server node src/cli.ts backfill-tags` รันซ้ำได้ และรันระหว่างที่เซิร์ฟเวอร์ทำงานอยู่ได้)
+หลังอัปเดตเป็น 0.20.0 ให้รันอีกหนึ่งครั้ง เพราะก่อนหน้านั้นแท็กภาษาไทยถูกตัดสั้น คำสั่งนี้จะอ่านแท็กใหม่ให้ครบ
 ตั้งแต่ 0.19.0 คำสั่ง `node src/cli.ts backfill-title-keys` ช่วยให้การค้นหาใช้ดัชนีหาหน้าเก่าที่ชื่อตรงกับคำค้นได้ ถ้าไม่รันก็ยังค้นเจอ
 แต่จะช้าลงในเวิร์กสเปซขนาดใหญ่ (รันซ้ำและรันระหว่างที่เซิร์ฟเวอร์ทำงานอยู่ได้เช่นกัน ถ้ามีเซิร์ฟเวอร์หลายตัว ให้รันอีกครั้งหลังหยุดตัวเก่าตัวสุดท้าย)
 migration ของเวอร์ชันนี้สร้างดัชนีใหม่ การบันทึกหน้าจึงต้องรอระหว่างสร้าง (ไม่กี่วินาที)
 
-ถ้าใช้ PGlite ไม่ต้องรัน `backfill-tags` แต่ถ้ามีหน้าจากก่อน 0.19.0 ให้รัน `backfill-title-keys` หนึ่งครั้ง และต้องหยุดเซิร์ฟเวอร์ก่อน
+ถ้าใช้ PGlite ให้รัน `backfill-title-keys` หนึ่งครั้งถ้ามีหน้าจากก่อน 0.19.0 และรัน `backfill-tags` หนึ่งครั้งถ้ามีหน้าที่ใช้แท็กภาษาไทยจากก่อน 0.20.0 โดยต้องหยุดเซิร์ฟเวอร์ก่อน
 เพราะเปิดโฟลเดอร์ฐานข้อมูลได้ทีละโปรเซส:
 
 ```sh
 docker compose -f compose.pglite.yaml stop server
-docker compose -f compose.pglite.yaml run --rm server node src/cli.ts backfill-title-keys
+docker compose -f compose.pglite.yaml run --rm server node src/cli.ts backfill-title-keys   # หรือ backfill-tags
 docker compose -f compose.pglite.yaml up -d
 ```
 

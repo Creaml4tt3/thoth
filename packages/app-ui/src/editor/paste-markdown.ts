@@ -12,6 +12,7 @@ import { Fragment, Slice, type Mark, type Node as PMNode, type Schema } from "@t
 import type { Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { markdownToDoc, stripSourceAttrs } from "@thoth/editor";
+import { normalizeHtml } from "./paste-html.ts";
 import { isPasteLinkHref } from "./paste-links.ts";
 
 /** shortcut: a longer text stays plain, since reading it would hold up the window; read it off the main thread if people paste that much. */
@@ -19,14 +20,20 @@ const MAX = 1_000_000;
 const FENCE = /^\s*(```|~~~)/;
 const COUNTS = new Set(["heading", "list", "taskList", "blockquote", "callout", "table", "image", "inlineImage", "wikilink", "embed", "math"]);
 
-/** `•` lines as Markdown's, outside code fences. */
+/** `•` lines as Markdown's, outside code fences: one ends at a line of its own character, as many or more, and no other text. */
 function dashed(text: string): string {
-  let fenced = false;
+  let fence: string | null = null;
   return text
     .split("\n")
     .map((line) => {
-      if (FENCE.test(line)) fenced = !fenced;
-      return fenced ? line : line.replace(/^([ \t]*)[•◦▪‣][ \t]+/, "$1- ");
+      const dash = line.replace(/^([ \t]*)[•◦▪‣][ \t]+/, "$1- ");
+      const run = /^(?:[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t])*(`{3,}|~{3,})(.*)$/.exec(dash);
+      if (fence === null) {
+        fence = run?.[1] ?? null;
+        return dash;
+      }
+      if (run && run[1]!.startsWith(fence) && run[2]!.trim() === "") fence = null;
+      return line;
     })
     .join("\n");
 }
@@ -71,15 +78,18 @@ export function markdownSlice(text: string, schema: Schema): Slice | null {
 
 /** HTML that says no more than the text beside it: lines and colours, as code editors copy. */
 export function isPlainHtml(html: string): boolean {
-  const { body } = new DOMParser().parseFromString(html, "text/html");
+  // Read as it is pasted: what a style makes bold or italic is an element by now.
+  const { body } = new DOMParser().parseFromString(normalizeHtml(html), "text/html");
   return [...body.querySelectorAll("*")].every((el) => ["P", "DIV", "SPAN", "BR", "META", "FONT"].includes(el.tagName) && !el.hasAttribute("data-pm-slice"));
 }
 
-/** `slice` as it goes in where the caret is: its lines join the list the caret is in. */
+/** `slice` as it goes in where the caret is: its lines join a list of their own kind that the caret is in. */
 function fitted(slice: Slice, view: EditorView): Slice {
   const { $from } = view.state.selection;
   const only = slice.content.childCount === 1 ? slice.content.firstChild! : null;
-  return only && $from.depth > 1 && $from.node(-2)?.type === only.type && $from.parent.isTextblock ? Slice.maxOpen(slice.content) : slice;
+  const list = $from.depth > 1 ? $from.node(-2) : null;
+  if (!only || !list || list.type !== only.type || list.attrs["ordered"] !== only.attrs["ordered"] || !$from.parent.isTextblock) return slice;
+  return Slice.maxOpen(slice.content);
 }
 
 /**

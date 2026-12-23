@@ -53,7 +53,7 @@ describe("typed Markdown", () => {
     expect(md()).not.toContain("\\*");
   });
 
-  it.each(["2*3*4 is 24", "a_b_c d", "a _b_ __init__ c", "ชื่อ_ไฟล์_ใหม่ a", "x==y==z a", "2**3**4 a", "** a ** b", "a == b == c", "5 * 3 * 2", "[t](javascript:x) a", "[t](notes.md) a", "http:// a", "a.b.c d", "*a", "f(**kw, **x) a"])("%j stays as typed", (typed) => {
+  it.each(["1234567890) invoice", "1234567890. invoice", "2*3*4 is 24", "a_b_c d", "a _b_ __init__ c", "ชื่อ_ไฟล์_ใหม่ a", "x==y==z a", "2**3**4 a", "** a ** b", "a == b == c", "5 * 3 * 2", "[t](javascript:x) a", "[t](notes.md) a", "http:// a", "a.b.c d", "*a", "f(**kw, **x) a"])("%j stays as typed", (typed) => {
     open();
     type(typed);
     expect(text()).toBe(typed);

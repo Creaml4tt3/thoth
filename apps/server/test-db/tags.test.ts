@@ -157,7 +157,7 @@ describe("migration 018_page_tags and backfill-tags", () => {
     }
   });
 
-  it("backfill fills every page in batches, touches nothing else, and a second run has nothing to do", async () => {
+  it("backfill fills every page in batches, touches nothing else, and a second run changes nothing", async () => {
     const before = (await pool.query("SELECT workspace_id, id, updated_at, current_revision_id FROM pages ORDER BY id")).rows;
     const db = createDatabase(database.url, { max: 2 });
     try {
@@ -168,20 +168,20 @@ describe("migration 018_page_tags and backfill-tags", () => {
       expect(rows).toEqual({ [ids.tagged]: [["project", "Plan", "launch"], "2026-03-14"], [ids.plain]: [[], null], [ids.deleted]: [["gone"], null], [ids.other]: [["solo"], null] });
       expect((await pool.query("SELECT workspace_id, id, updated_at, current_revision_id FROM pages ORDER BY id")).rows).toEqual(before);
       expect((await pool.query("SELECT count(*)::int AS n FROM changes")).rows).toEqual([{ n: 0 }]);
-      expect(await backfillPageTags(db)).toEqual({ pages: { scanned: 0, updated: 0 } });
+      expect((await backfillPageTags(db)).pages.updated).toBe(0);
     } finally {
       await db.close();
     }
   });
 
-  it("never overwrites tags a write has already derived, and refuses a bad batch size", async () => {
+  it("derives again the tags an older rule cut short, and refuses a bad batch size", async () => {
     const id = uuid();
-    await insertOld("ws_two", id, "#old\n");
-    await pool.query("UPDATE pages SET tags = ARRAY['new'] WHERE id = $1", [id]);
+    await insertOld("ws_two", id, "#งานที่บ้าน\n");
+    await pool.query("UPDATE pages SET tags = ARRAY['งานท'] WHERE id = $1", [id]);
     const db = createDatabase(database.url, { max: 2 });
     try {
-      await backfillPageTags(db);
-      expect((await pool.query("SELECT tags FROM pages WHERE id = $1", [id])).rows).toEqual([{ tags: ["new"] }]);
+      expect((await backfillPageTags(db)).pages.updated).toBe(1);
+      expect((await pool.query("SELECT tags FROM pages WHERE id = $1", [id])).rows).toEqual([{ tags: ["งานที่บ้าน"] }]);
       await expect(backfillPageTags(db, { batchSize: 0 })).rejects.toThrow(/batch size/);
     } finally {
       await db.close();

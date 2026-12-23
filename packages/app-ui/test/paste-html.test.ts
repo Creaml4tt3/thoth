@@ -39,6 +39,11 @@ describe("pasting from a web page", () => {
     expect(pasted('<ul><li><p><input type="checkbox" checked> a</p></li><li><label><input type="checkbox">b</label></li></ul>')).toBe("- [x] a\n- [ ] b");
     editor.destroy();
     expect(pasted("<ul><li>plain</li></ul>")).toBe("- plain");
+    editor.destroy();
+    expect(pasted('<ol start="5"><li><input type="checkbox" checked>yes</li><li>no</li></ol>')).toBe("5. [x] yes\n6. no");
+    editor.destroy();
+    expect(pasted('<ol start="3"><li>a</li><li>b</li></ol>')).toBe("3. a\n4. b");
+    expect(editor.view.dom.querySelector("ol")!.getAttribute("start")).toBe("3");
   });
 
   it("a to-do copied in Thoth keeps its tick, and table cells still paste", () => {

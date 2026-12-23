@@ -167,7 +167,7 @@ export function parsePageTree(path: string, source: string): { doc: PageDocument
       case "link":
       case "image": {
         const open = span.start + (node.type === "image" ? 1 : 0);
-        if (source[open] !== "[") return; // autolink or bare URL
+        if (source[open] !== "[") return false; // autolink or bare URL: a # in it is not a tag
         const close = matchBracket(source, open, span.end);
         if (close === -1 || source[close + 1] !== "(") return;
         const dest = destinationSpan(source, close + 2, span.end);
