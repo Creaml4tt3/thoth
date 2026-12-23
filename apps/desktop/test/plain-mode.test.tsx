@@ -11,7 +11,7 @@ import { tempDirs } from "./support/node-platform.ts";
 import { ALPHA, BETA, seed } from "./support/fixtures.ts";
 import { guardWrites } from "./support/write-guard.ts";
 import { setDefaultEditorMode } from "@thoth/app-ui/editor/mode.ts";
-import { undo } from "@codemirror/commands";
+import { redo, undo } from "@codemirror/commands";
 import { whileMoving } from "../src/features/shell/page-lock.ts";
 
 const dirs = tempDirs();
@@ -130,6 +130,12 @@ describe("Plain mode", () => {
     const { head } = view.state.selection.main;
     expect(head).toBe(view.state.doc.length);
     view.dispatch({ changes: { from: head, insert: "Next" }, userEvent: "input.type" });
+    // Undone, the page is as it was.
+    undo(view);
+    await app.user.keyboard("{Meta>}s{/Meta}");
+    await new Promise((r) => setTimeout(r, 60));
+    expect(await app.read("Last.md")).toMatch(/\r\nBody$/);
+    redo(view);
     await app.user.keyboard("{Meta>}s{/Meta}");
     await waitFor(async () => expect(await app.read("Last.md")).toBe("---\r\ntitle: Last\r\n---\r\n# Last\r\n\r\nBody\r\nNext"));
   });

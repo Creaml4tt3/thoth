@@ -1,6 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { Compartment, EditorSelection, EditorState, Transaction, type Extension } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, Transaction, type Extension, type Text } from "@codemirror/state";
 import { EditorView, drawSelection, keymap } from "@codemirror/view";
 import type { EditorContext } from "../context.ts";
 import type { PageEditorHandle } from "../PageEditor.tsx";
@@ -32,8 +32,8 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const bom = useRef("");
-  /** The last line break is only a place to write on (Blocks' empty last line), and not in the page's text until something is typed. */
-  const spare = useRef(false);
+  /** The text with a last line break that is only a place to write on (Blocks' empty last line): while the text is this one (Undo comes back to it too), the break is not the page's. */
+  const spare = useRef<Text | null>(null);
   const editable = useRef(true);
   const loading = useRef(false);
   const edit = useRef(onEdit);
@@ -80,9 +80,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
         ]),
         EditorView.contentAttributes.of({ "aria-label": ctx.strings.content, spellcheck: "true", class: "plain-content" }),
         EditorView.updateListener.of((update) => {
-          if (!update.docChanged || loading.current) return;
-          spare.current = false;
-          edit.current();
+          if (update.docChanged && !loading.current) edit.current();
         }),
       ],
     });
@@ -108,7 +106,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
     // The view is created once per mount; `ctx` is stable for a page.
   }, [ctx]);
 
-  const textOf = ({ state }: EditorView) => bom.current + (spare.current ? state.sliceDoc().slice(0, -state.lineBreak.length) : state.sliceDoc());
+  const textOf = ({ state }: EditorView) => bom.current + (spare.current?.eq(state.doc) ? state.sliceDoc().slice(0, -state.lineBreak.length) : state.sliceDoc());
 
   /** The caret on the empty last line, made when the text has no line break at its end; that is not an edit. */
   const lastLine = (current: EditorView) => {
@@ -125,7 +123,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
     } finally {
       loading.current = false;
     }
-    if (made) spare.current = true;
+    if (made) spare.current = current.state.doc;
   };
 
   useImperativeHandle(
@@ -141,7 +139,7 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
           if (!current) return;
           const hadFocus = current.hasFocus;
           loading.current = true;
-          spare.current = false;
+          spare.current = null;
           try {
             // A fresh state (not a transaction) so undo history starts clean: Undo must never resurrect replaced text.
             current.setState(createState(source, current.state.selection.main.head));
@@ -194,12 +192,11 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: 
           current.dispatch({ effects: EditorView.scrollIntoView(current.state.selection.main.head, { y: "center" }) });
           return true;
         },
-        write(text = "", focus = true) {
+        write() {
           const current = view.current;
           if (!current) return;
           lastLine(current);
-          if (text !== "") current.dispatch(current.state.replaceSelection(text), { userEvent: "input.type" });
-          if (focus) current.focus();
+          current.focus();
         },
         focusUnder(heading) {
           const current = view.current;

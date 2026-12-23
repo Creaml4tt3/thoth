@@ -175,16 +175,6 @@ test("a page just made is ready to write in: after its name, from the writing li
   expect(await read("Space.md")).toBe(before);
   await page.keyboard.type("Plainly");
   await expect.poll(() => read("Space.md")).toMatch(/\n# Space\n+Plainly\n?$/);
-  // Typed right after Enter, with Plain as the default.
-  await page.evaluate(() => localStorage.setItem("thoth.editor.defaultMode", "plain"));
-  await page.keyboard.press("ControlOrMeta+n");
-  await expect(page.getByRole("textbox", { name: /^Rename/ })).toBeFocused();
-  await page.keyboard.type("Quick");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("Typed at once");
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Quick");
-  await expect(page.locator(".cm-content")).toBeFocused();
-  await expect.poll(() => read("Quick.md")).toMatch(/\n# Quick\n+Typed at once\n?$/);
 });
 
 test("a click on a page still being renamed writes in it once it has its name, and focus that went elsewhere stays there", async ({ page }) => {
@@ -201,13 +191,13 @@ test("a click on a page still being renamed writes in it once it has its name, a
     const box = (await target.boundingBox())!;
     await page.mouse.click(box.x + 20, box.y + box.height / 2);
     await held.reached;
-    await page.keyboard.type(name === "Line" ? "Kept" : "Lost");
+    await page.keyboard.type("Lost");
     held.release();
     await expect(page.getByRole("tab", { selected: true })).toHaveText(name);
     await expect(editor).toBeFocused();
     await expect(page.locator(".prose > p")).toHaveCount(1);
     await expect(page.getByRole("tab", { selected: true })).toHaveText(name);
-    if (name === "Title") await page.keyboard.type("Kept");
+    await page.keyboard.type("Kept");
     await expect.poll(() => read(`${name}.md`)).toMatch(new RegExp(`\\n# ${name}\\n\\nKept\\n$`));
   }
   // A name that is taken: the page is not locked, and the line still writes.
@@ -245,6 +235,22 @@ test("a click on a page still being renamed writes in it once it has its name, a
   await expect(page.getByRole("tab", { selected: true })).toHaveText("Beta");
   await page.locator(".page-view h1").click();
   await expect(editor).toBeFocused();
+  // The caret doesn't wait for the tree to be read again.
+  await page.keyboard.press("ControlOrMeta+n");
+  await expect(field).toBeFocused();
+  await field.fill("Early");
+  await page.evaluate(() => {
+    const row = () => document.querySelector(".tree-rename");
+    addEventListener("focusin", (e) => (e.target as Element).matches(".prose") && ((window as unknown as { early: boolean }).early ??= row() !== null));
+  });
+  await page.keyboard.press("Enter");
+  await expect(editor).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as { early?: boolean }).early)).toBe(true);
+  await page.keyboard.type("Soon");
+  await expect(field).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  await page.keyboard.type("er");
+  await expect.poll(() => read("Early.md")).toMatch(/\n# Early\n\nSooner\n$/);
   // The palette opened meanwhile keeps the focus.
   await page.keyboard.press("ControlOrMeta+n");
   await expect(field).toBeFocused();
@@ -259,58 +265,6 @@ test("a click on a page still being renamed writes in it once it has its name, a
   await expect(page.getByRole("tab", { selected: true })).toHaveText("Palette");
   await page.waitForTimeout(500);
   await expect(search).toBeFocused();
-});
-
-test("what is typed before a new page has its name goes into it", async ({ page }) => {
-  await open(page);
-  const editor = page.getByRole("textbox", { name: "Page content" });
-  const field = page.getByRole("textbox", { name: /^Rename/ });
-  const start = async (name: string) => {
-    await page.keyboard.press("ControlOrMeta+n");
-    await expect(field).toBeFocused();
-    await page.keyboard.type(name);
-    const held = bridge.holdNext("fs.rename", (args) => args["to"] === `${name}.md`);
-    await page.keyboard.press("Enter");
-    return held;
-  };
-  // Typed at full speed, two lines, one of them a list: as in the page itself.
-  let held = await start("Fast");
-  await page.keyboard.type("First สวัสดี");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("- item");
-  await held.reached;
-  held.release();
-  await expect(editor).toBeFocused();
-  await page.keyboard.type(" more");
-  await expect.poll(() => read("Fast.md")).toMatch(/\n# Fast\n\nFirst สวัสดี\n\n- item more\n$/);
-  // A name that is refused gives the field back, and what was typed waits.
-  await page.keyboard.press("ControlOrMeta+n");
-  await expect(field).toBeFocused();
-  await page.keyboard.type("Fast");
-  await page.keyboard.press("Enter");
-  await expect(page.locator(".tree-rename-problem")).toBeVisible();
-  await expect(field).toBeFocused();
-  await page.keyboard.type("er");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("Right away");
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Faster");
-  await expect.poll(() => read("Faster.md")).toMatch(/\n# Faster\n\nRight away\n$/);
-  // Another page asked for meanwhile: each keeps its own words.
-  held = await start("One");
-  await page.keyboard.type("for one");
-  await held.reached;
-  await page.keyboard.press("ControlOrMeta+n");
-  held.release();
-  await expect(field).toBeFocused();
-  await expect(field).toHaveValue("Untitled");
-  await page.keyboard.type("Two");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("for two");
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Two");
-  await expect.poll(() => read("Two.md")).toMatch(/\n# Two\n\nfor two\n$/);
-  await page.locator(".private-tree").getByRole("treeitem", { name: "One" }).click();
-  await expect.poll(() => read("One.md")).toMatch(/\n# One\n\nfor one\n$/);
-  await expect(page.locator(".type-ahead")).toHaveCount(0);
 });
 
 test("a page being renamed from the palette takes no change, typed or by a command", async ({ page }) => {

@@ -45,8 +45,7 @@ import type { TransferTarget } from "../transfer/TransferDialog.tsx";
 import { currentOs } from "../settings/path.ts";
 import { openBoardFromPage } from "../board/from-page.ts";
 import { requestHistory } from "@thoth/app-ui/history/request.ts";
-import { focusIsFree, freshMark, markFresh, moveFresh, renameEnded } from "../templates/fresh.ts";
-import { typeAhead } from "../templates/type-ahead.ts";
+import { focusIsFree, markFresh, moveFresh, renameEnded } from "../templates/fresh.ts";
 import { DesktopTemplatePicker } from "../templates/TemplateRow.tsx";
 
 /** Every page below a folder, at any depth (boards are not pages: they never go to a workspace). */
@@ -95,7 +94,6 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
   const strings = useStrings();
   const tt = strings.tree;
   const ts = useDesktopStrings().transfer;
-  const { write } = useDesktopStrings().templates;
   const importFrom = useDesktopStrings().settings.importFrom;
   const revealName = useDesktopStrings().settings.reveal[currentOs()];
   const trashName = t.trashName[currentOs()];
@@ -108,8 +106,8 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
   const [renaming, setRenaming] = useState<string | null>(null);
   const field = useRef(renaming);
   field.current = renaming;
-  /** Where the entry being renamed is after a successful rename: focus goes there. */
-  const renamedTo = useRef<string | null>(null);
+  /** Where an entry being renamed is after a successful rename, by its old path: focus goes there. */
+  const renamedTo = useRef(new Map<string, string>());
   const [moving, setMoving] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [coloring, setColoring] = useState<string | null>(null);
@@ -241,20 +239,16 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
     if (renamed.kind === "folder") remapFolders(renamed.from, renamed.to);
     else moveFresh(renamed.from, renamed.to);
     tabs.remapPaths(renamed.from, renamed.to);
-    renamedTo.current = renamed.to;
+    renamedTo.current.set(node.path, renamed.to);
+    // A new page is ready now: its caret doesn't wait for the tree, which takes a while in a big space.
+    if (field.current === node.path) renameEnded(renamed.to, focusIsFree());
     await refresh();
     setSaid(tt.renamed(next));
     if (renamed.titleSkipped) setError(t.titleNotUpdated(next));
   };
-  const saveName = (node: TreeNode, next: string) => {
-    const mark = freshMark(node.path);
-    // Enter on a new page's name: what is typed from now on is for the page.
-    if (mark?.renaming && mark.template === undefined && document.activeElement?.matches(".tree-rename")) typeAhead(node.path, write);
-    return whileMoving(node.path, () => commitRename(node, next));
-  };
   const endRename = (node: TreeNode) => {
-    const path = renamedTo.current ?? node.path;
-    renamedTo.current = null;
+    const path = renamedTo.current.get(node.path) ?? node.path;
+    renamedTo.current.delete(node.path);
     // Another row went into rename while this one was saving: the field, and the focus in it, are that row's.
     if (field.current !== node.path) return void renameEnded(path, false);
     const active = document.activeElement;
@@ -609,7 +603,7 @@ export function PrivateTree({ tree, current, open, setFolder, remapFolders, sele
 
     if (renaming === node.path && !selection.active) {
       const field = (
-        <RenameInput value={stemOf(node)} label={tt.renameLabel(stemOf(node))} maxLength={NAME_MAX} emptyMessage={tt.renameDialog.empty} onCommit={(next) => saveName(node, next)} onDone={() => endRename(node)} />
+        <RenameInput value={stemOf(node)} label={tt.renameLabel(stemOf(node))} maxLength={NAME_MAX} emptyMessage={tt.renameDialog.empty} onCommit={(next) => whileMoving(node.path, () => commitRename(node, next))} onDone={() => endRename(node)} />
       );
       if (node.kind === "page") {
         return (

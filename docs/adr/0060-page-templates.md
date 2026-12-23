@@ -74,7 +74,7 @@ an edit: nothing is saved until something is typed, and the row stays until then
 switch and a tab left and come back to. The caret goes there only while focus is free: a palette or another page opened
 meanwhile keeps it. A template already chosen (rule 6) is unchanged. While a page's file is being renamed or moved,
 however that was asked for, its editors refuse every change: they still save to the old path. Moves run one at a
-time. What is typed between Enter on a new page's name and the page under that name is kept and typed into the page.
+time.
 
 ## Consequences
 
