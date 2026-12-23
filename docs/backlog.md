@@ -72,6 +72,7 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 **History, export and sync**
 - Save by an atomic exchange, not compare-then-rename, so an external editor's write between the hash check and the rename is never replaced (M), `crates/thoth-host/src/lib.rs` (`fs.write`); the same for every save since before 0.14.0 (review of PR #98).
 - Export a whole workspace as a Markdown ZIP with its attachments (M); download a page with its pictures, or a folder, as a ZIP (S), ADR-0036.
+- Share as image leaves a picture mostly empty when a list or table fits on one picture but not under what comes before it (S), `slicePage` in `apps/desktop/src/features/export/slices.ts`: the whole block moves on with its heading. Idea: cut it between items or rows when moving it would leave the picture more than about half empty (found making the 0.19.0 pictures: a title, a sentence and a 10-item list).
 - Workspace → Private Space transfers carry attachments (M); today they warn `attachments_stay_in_workspace`.
 - A tested guide for keeping a Private Space in Syncthing or iCloud (S), or sync through your own server (L).
 - Offline workspace pages: cache opened pages and queue edits (L), ADR-0005.
