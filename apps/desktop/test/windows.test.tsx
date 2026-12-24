@@ -4,10 +4,10 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { planImport, saveManifest } from "@thoth/importer-core";
 import { ObsidianVaultImporter } from "@thoth/importer-obsidian/node";
-import { JOURNAL_DIR, TEMP_DIR } from "@thoth/local-store";
+import { JOURNAL_DIR, TEMP_DIR, Vault } from "@thoth/local-store";
 import { openNodeVault } from "@thoth/local-store/node";
 import { createImportService } from "../src/features/import/service.ts";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { initialTabs, serializeTabs, type TabTarget } from "@thoth/app-ui/tabs/model.ts";
@@ -352,6 +352,41 @@ describe("the window's close button", () => {
     // A save that can never work (a read-only folder) must not trap the window: the person may choose to lose the edits.
     await app.user.click(screen.getByRole("button", { name: "Discard edits and close" }));
     await waitFor(() => expect(windows.closed).toBe(1));
+  });
+
+  it("waits for the last words of a page already left, which hold up no other tab", async () => {
+    const write = Vault.prototype.writePage;
+    const goes: (() => void)[] = [];
+    const spy = vi.spyOn(Vault.prototype, "writePage").mockImplementation(async function (this: Vault, ...args) {
+      await new Promise<void>((r) => goes.push(r));
+      return write.apply(this, args);
+    });
+    try {
+      const app = await mainWindow();
+      await app.user.click(tabs()[0]!);
+      await waitFor(async () => expect((await editorBox()).textContent).toContain("First paragraph stays exactly."));
+      const box = await editorBox();
+      box.focus();
+      caretAtEnd(paragraph(box, "First paragraph stays exactly."));
+      await app.user.keyboard(" One");
+      // The tab switch writes "One"; "Two" is typed while it does, and is written as the page is left.
+      fireEvent.click(tabs()[1]!);
+      await waitFor(() => expect(goes).toHaveLength(1));
+      await app.user.keyboard(" Two");
+      goes[0]!();
+      await waitFor(() => expect(current()).toBe("Beta"));
+      await waitFor(() => expect(goes).toHaveLength(2));
+      await app.user.click(tabs()[2]!);
+      await waitFor(() => expect(current()).toBe("Gamma"));
+      windows.emitCloseRequested();
+      await new Promise((r) => setTimeout(r, 100));
+      expect(windows.closed).toBe(0);
+      goes[1]!();
+      await waitFor(() => expect(windows.closed).toBe(1));
+      expect(await app.read("Alpha.md")).toContain("First paragraph stays exactly. One Two");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("closes a window that has no Private Space open at once", async () => {

@@ -1473,6 +1473,7 @@ export class Vault {
    *
    * - The target must not exist (`ConflictError`), except a rename that only changes letter case.
    * - `expectedHash` (files only) is compare-and-swap on the source bytes, like every other write (ADR-0001 §5).
+   * - `before` is called when only the rename itself is left to do; if it throws, nothing has moved.
    * - Links: every resolved link in the vault is resolved again against the file set after the move. A link that
    *   no longer reaches the same file is rewritten in place (`rewriteTargets`, byte for byte outside the target):
    *   a wikilink or embed to the shortest form that resolves, a Markdown link to a relative path. That includes
@@ -1485,7 +1486,7 @@ export class Vault {
    * one, never lost or doubled. A crash after the rename and before every link is rewritten leaves some links
    * unresolved (they show as such and can be fixed), never lost content. Frontmatter (`title:`) is not touched.
    */
-  async move(from: string, to: string, options: { expectedHash?: string } = {}): Promise<MoveReport> {
+  async move(from: string, to: string, options: { expectedHash?: string; before?: () => void } = {}): Promise<MoveReport> {
     return this.exclusive(async () => {
       const src = normalizeVaultPath(from);
       const dst = normalizeVaultPath(to);
@@ -1515,6 +1516,7 @@ export class Vault {
       const map = (path: string): string => (folder ? (path.startsWith(`${src}/`) ? dst + path.slice(src.length) : path) : path === src ? dst : path);
 
       await this.fs.mkdirp(dirname(dst));
+      options.before?.();
       await this.fs.rename(src, dst, { noReplace: !folder && !caseOnly });
       const report: MoveReport = { moved: [{ from: src, to: dst }], rewritten: [], skipped: [] };
 

@@ -5,7 +5,7 @@
  * template…" or one of Home's cards, filled in once the tree's rename ends.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { PageSession } from "@thoth/app-ui/editor/page-session.ts";
+import { canType, type PageSession } from "@thoth/app-ui/editor/page-session.ts";
 import { isEmptyPage } from "@thoth/app-ui/templates/empty-page.ts";
 import { TemplatePicker, type PickerItem } from "@thoth/app-ui/templates/TemplatePicker.tsx";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
@@ -16,7 +16,8 @@ import { basename, stripExtension } from "@thoth/domain";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { applyTemplate, failureText, templateFile, undoTemplate, undoTemplateOnDisk, type Applied } from "./apply.ts";
-import { dropFresh, takeTemplate, useFresh } from "./fresh.ts";
+import { isMoving } from "../shell/page-lock.ts";
+import { awaitsCaret, dropFresh, focusIsFree, takeTemplate, templateDone, useFresh, wrote } from "./fresh.ts";
 import { setStartersHidden, useStartersHidden } from "./hidden.ts";
 import { templateItems, type TemplateItem } from "./list.ts";
 import { registerApplyTemplate } from "./page-action.ts";
@@ -81,12 +82,14 @@ export function DesktopTemplatePicker({ onPick, onClose, title }: { onPick(id: s
 type Said = { text: string; alert: boolean };
 
 /** Under the editor of a Private Space page: the row, the picker, and what using a template said. */
-export function PageTemplates({ path, session, focus }: { path: string; session: PageSession; focus(): void }) {
+export function PageTemplates({ path, session, focus, write }: { path: string; session: PageSession; focus(): void; /** Puts the caret on an empty line under the title. */ write(): void }) {
   const { vault } = useSession();
   const lang = useStrings().lang;
   const t = useDesktopStrings().templates;
   const fresh = useFresh(path);
   const paneActive = usePaneActive();
+  const activePane = useRef(paneActive);
+  activePane.current = paneActive;
   const { items } = useTemplateList();
   /** The picker is open; what the page was when it opened: what using a template may replace. */
   const [picking, setPicking] = useState<{ seen: string | null } | null>(null);
@@ -101,12 +104,13 @@ export function PageTemplates({ path, session, focus }: { path: string; session:
   const labelId = useId();
   const state = session.getState();
   const known = session.known();
-  const usable = state.phase === "ready" && state.editable && !state.conflict;
+  const usable = state.phase === "ready" && canType(state);
   const empty = usable && known !== null && isEmptyPage(known);
 
   const show = (done: Applied) => {
     const notes = done.notes.join(" ");
     if (done.kind === "applied") {
+      const named = awaitsCaret(path);
       dropFresh(path);
       setSaid(null);
       const applied = { text: done.text, replaced: done.replaced };
@@ -119,17 +123,22 @@ export function PageTemplates({ path, session, focus }: { path: string; session:
         id,
         actions: [{ label: t.undo, undo: true, onClick: () => void undo().then((text) => toast(text, { kind: text === t.undoChanged ? "error" : "info", id })) }],
       });
-      focus();
+      // Not when the person is typing elsewhere by now: the palette, a name, another pane.
+      const typing = document.activeElement?.closest('[role="dialog"], input, textarea, [contenteditable="true"]');
+      if (!typing || named || (activePane.current && typing.closest(".page-scroll"))) focus();
     } else setSaid({ text: [done.message, notes].filter(Boolean).join(" "), alert: true });
   };
   const use = useCallback(
     (id: string, seen: string | null = session.known()) => {
       setPicking(null);
-      if (busy.current || seen === null) return;
+      if (busy.current || seen === null) return templateDone(path);
       busy.current = true;
       void applyTemplate({ vault, session, path, id, seen, lang, now: new Date(), t })
         .then(show)
-        .finally(() => void (busy.current = false));
+        .finally(() => {
+          busy.current = false;
+          templateDone(path);
+        });
     },
     // `show` reads the strings of this render; the session and path name the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -149,9 +158,43 @@ export function PageTemplates({ path, session, focus }: { path: string; session:
   useEffect(() => (paneActive && empty ? registerApplyTemplate(() => setPicking({ seen: session.known() })) : undefined), [paneActive, empty, session]);
 
   // A template picked with "New page from template…" is on its way: no row meanwhile.
-  const row = fresh && fresh.template === undefined && empty && items && items.length > 0;
+  const blank = fresh !== undefined && fresh.template === undefined && !fresh.applying && empty;
+  const row = blank && items && items.length > 0;
+
+  const caret = useRef(write);
+  caret.current = write;
+  // A click that ends the page's rename leaves it to the rename to put the caret here, once the page has its new name.
+  const begin = useCallback(() => void (isMoving(path) || caret.current()), [path]);
+  // The name is set: the caret goes into the page, so the next key writes. Not when focus went elsewhere meanwhile.
+  const writing = blank && fresh.write === true && paneActive;
+  useEffect(() => {
+    if (!writing) return;
+    wrote(path);
+    if (focusIsFree()) caret.current();
+  }, [writing, path]);
+  // Blank space anywhere on the page writes too: with the row under the title, the editor is only a line high.
+  const line = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const page = blank ? line.current?.closest<HTMLElement>(".page-scroll") : null;
+    if (!page) return;
+    const onClick = (event: MouseEvent) => {
+      // The page's own blank space (the editor's padding too), not what is on it (a dialog, a notice), nor the end of a selection dragged there.
+      if (!(event.target as Element).matches(".page-scroll, .page-col, .prose") || getSelection()?.isCollapsed === false) return;
+      if (!(event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)) begin();
+    };
+    page.addEventListener("click", onClick);
+    return () => page.removeEventListener("click", onClick);
+  }, [blank, begin]);
+
   return (
     <>
+      {blank && (
+        <div ref={line} className="template-write">
+          <button type="button" onClick={begin}>
+            {t.write}
+          </button>
+        </div>
+      )}
       {row && (
         <div role="group" aria-labelledby={labelId} className="template-row" data-template-row>
           <span id={labelId} className="template-row-label">

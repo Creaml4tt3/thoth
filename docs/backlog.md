@@ -43,6 +43,42 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 ## Owner said later
 
+- What is typed while a page is renamed or moved can be refused (M), `writeThenMove` in
+  `apps/desktop/src/features/shell/page-lock.ts`: from the move of its file until it is open under its new name (about a
+  second when 200 pages link to it, since their links are written first), also when that move then fails, and from the
+  fourth try to write what is typed during it. Before 0.19.1 that text was mostly lost after it was shown. Have the tab
+  follow before the links are written, or keep those keys and type them again. Found in the review of 0.19.1.
+- A picture whose copy ends after its editor is gone (S), `packages/app-ui/src/editor/image-insert.ts`: the file is in
+  the Space, but nothing says that it is not in the page. Found in the review of 0.19.1, there before it.
+- A rename whose tree refresh fails (S): the file and its tab have the new name, but the row keeps the old one until the
+  next refresh. Found in the review of 0.19.1, there before it; rename and refresh should fail apart.
+- The last save of a page that was left can fail unseen (M), `release` in `packages/app-ui/src/editor/session-pool.ts`:
+  when that write fails or meets a conflict, the session goes with its draft. Only a Quit that was waiting for that write says so.
+  Leaving normally saves first and stays on the page when it can't, so this needs an editor that goes without that.
+  Keep the draft and offer it again. For a workspace page, Quit doesn't wait for that last save at all. The same
+  loss: a rename writes a link in that page anew before its save lands (a save that takes over a second), or renames that
+  page from another window. Found in the
+  review of 0.19.1, there before it.
+- A rename from the palette that gives up after 20 seconds of waiting for a save says nothing (S), `RenamePage.tsx`: the
+  dialog only takes input again. Say that the page has changes that could not be saved, as the tree does. And the save
+  that F2 and the palette wait for first has no limit, as before 0.19.1. Found in the review of 0.19.1.
+- Leaving a page waits for a save under way, also right after an undo took the text back to the last saved one (S), `flush`
+  in `packages/app-ui/src/editor/page-session.ts`: a server that never answers then keeps you on the page, as it did before
+  0.19.1 for any other unsaved text. Leaving at once lost the undo. Leaving could stop waiting after some seconds, say so,
+  and keep the text. Found in the review of 0.19.1.
+- Move to… that gives up after 20 seconds of waiting for a save says nothing (S), `MoveToDialog.tsx`, as the palette's rename.
+  Found in the review of 0.19.1.
+- A page renamed to a name in another Unicode form (S), such as a decomposed `é`: its tab keeps that spelling and the tree
+  has the usual one, so the next rename doesn't lock its editor, and its tab doesn't follow (`isMoving` in `page-lock.ts`,
+  `remapPaths` in `packages/app-ui/src/tabs/model.ts`). Found in the review of 0.19.1, there before it.
+- An order record that can't be read counts as empty, so the next move or reorder writes over it (S), `readOrder` in
+  `packages/local-store/src/order.ts`: colors and places are lost after a failed read. Tell a failed read from a missing
+  record. Found in the review of 0.19.1, there before it.
+- `flush()` answers "saved" while a history restore or a template is still being written (S), `page-session.ts`: its
+  quick answer doesn't look at `writing`. Found in the review of 0.19.1, there before it.
+- A server that never answers a save holds the web app on that page (M): a tab switch waits for the save. A plain time
+  limit per request was tried for 0.19.1 and taken out: it also cut slow transfers and large pages, and a last save that
+  timed out lost its text. Needs a limit on silence, not on the whole request, and the draft kept first (above).
 - Install on quit from the Dock (S), ADR-0063 follow-up: a Dock Quit saves (0.19.0) but doesn't install; a logout
   that follows a pending Dock Quit isn't re-asked by AppKit, so the quit reason can't be trusted (needs the quit Apple
   event read before AppKit).

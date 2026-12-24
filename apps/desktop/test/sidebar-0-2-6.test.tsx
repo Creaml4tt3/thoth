@@ -87,6 +87,8 @@ describe("folder colors", () => {
     await app.user.clear(field);
     await app.user.type(field, "Papers{Enter}");
     await waitFor(async () => expect(JSON.parse(await app.read(".thoth/order.json")).colors).toEqual({ Papers: "green" }));
+    // The file is written before the row has its new name, and a menu on the old row goes with it.
+    await waitFor(() => expect(docs().getAttribute("aria-label") ?? docs().textContent).toContain("Papers"));
     await waitFor(() => expect(docs().querySelector(".tree-icon-folder")!.getAttribute("data-color")).toBe("green"));
 
     fireEvent.contextMenu(docs());

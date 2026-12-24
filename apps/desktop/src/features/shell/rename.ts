@@ -50,6 +50,9 @@ export interface Renamed {
   titleSkipped: boolean;
 }
 
+/** Runs a move whose `before` is called right before the file moves (`writeThenMove`). */
+export type Moving = <T>(move: (before: () => void) => Promise<T>) => Promise<T>;
+
 const join = (folder: string, name: string) => (folder === "" ? name : `${folder}/${name}`);
 
 /**
@@ -57,7 +60,7 @@ const join = (folder: string, name: string) => (folder === "" ? name : `${folder
  *
  * @throws RenameError the name is not acceptable (nothing changed)
  */
-export async function renamePrivate(vault: Vault, from: string, name: string, options: { retitle: boolean }): Promise<Renamed> {
+export async function renamePrivate(vault: Vault, from: string, name: string, options: { retitle: boolean; moving?: Moving }): Promise<Renamed> {
   const stat = await vault.fs.stat(from);
   const folder = stat?.kind === "directory";
   const file = basename(from);
@@ -78,9 +81,10 @@ export async function renamePrivate(vault: Vault, from: string, name: string, op
   const key = collisionKey(entry);
   if ((await vault.fs.list(dirname(from))).some((e) => e.name !== file && collisionKey(e.name) === key)) throw new RenameError("exists");
 
+  const move = (before?: () => void) => vault.move(from, to, before ? { before } : {});
   let report;
   try {
-    report = await vault.move(from, to);
+    report = await (options.moving ? options.moving(move) : move());
   } catch (error) {
     if (error instanceof ConflictError) throw new RenameError("exists");
     throw error;
@@ -88,9 +92,11 @@ export async function renamePrivate(vault: Vault, from: string, name: string, op
   // A starred folder follows (on the latest record); if that cannot be written, the star stays on the old path,
   // shown as not found, and the rename itself still stands.
   if (folder) await renameFolderFavorites(vault, report.moved).catch(() => undefined);
-  const moved = renameInOrder(order, report.moved);
-  const changed = JSON.stringify(moved) !== JSON.stringify(order);
-  if (changed) await writeOrder(vault, moved); // no order file appears just for a rename
+  // Read again: another window may have changed it while the file moved.
+  const latest = await readOrder(vault);
+  const moved = renameInOrder(latest, report.moved);
+  // No order file appears just for a rename. If it cannot be written, only the entry's place is lost: the file has moved.
+  const changed = JSON.stringify(moved) !== JSON.stringify(latest) && (await writeOrder(vault, moved).then(() => true, () => false));
 
   let titleUpdated = false;
   let titleSkipped = false;
@@ -111,7 +117,7 @@ export async function renamePrivate(vault: Vault, from: string, name: string, op
       titleSkipped = true;
     }
   }
-  return { from, to, kind: folder ? "folder" : "page", order: changed ? moved : order, titleUpdated, titleSkipped };
+  return { from, to, kind: folder ? "folder" : "page", order: changed ? moved : latest, titleUpdated, titleSkipped };
 }
 
 /** The text of a first-level heading (`# Title`) that is a whole top-level block, and where its line is in the source. */

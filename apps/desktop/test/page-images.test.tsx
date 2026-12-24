@@ -15,6 +15,7 @@ import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { seed } from "./support/fixtures.ts";
 import { setDefaultEditorMode } from "@thoth/app-ui/editor/mode.ts";
 import { newStableId } from "@thoth/domain";
+import { Vault } from "@thoth/local-store";
 import { FakeServers } from "../../../tests/helpers/fake-servers.ts";
 
 const dirs = tempDirs();
@@ -274,6 +275,39 @@ describe("adding an image", () => {
     await save(app);
     await waitFor(async () => expect(await app.read("Zoo/Birds.md")).not.toContain("Kite"));
     expect((await readdir(join(root, "Zoo"))).sort()).toEqual(["Birds.md", "Kite.png", "bird-uric-acid.svg", "my photo.png"]);
+  });
+
+  it("a picture that comes in while the page is being renamed is not called added", async () => {
+    const app = await openBirds();
+    const editor = editorOf(await editorBox());
+    caretAt(editor, endOf(editor, "Last line."));
+    let [go, copy] = [() => {}, () => {}];
+    const moving = new Promise<void>((resolve) => (go = resolve));
+    const copying = new Promise<void>((resolve) => (copy = resolve));
+    const { move, writeFileAtomic } = Vault.prototype;
+    vi.spyOn(Vault.prototype, "writeFileAtomic").mockImplementationOnce(async function (this: Vault, ...args) {
+      await copying;
+      return writeFileAtomic.apply(this, args);
+    });
+    let locked = false;
+    vi.spyOn(Vault.prototype, "move").mockImplementationOnce(async function (this: Vault, from, to, options) {
+      options!.before!();
+      locked = true;
+      await moving;
+      return move.call(this, from, to);
+    });
+    paste(editor.view.dom, files(new File([PNG], "Kite.png", { type: "image/png" })));
+    (await screen.findByRole("treeitem", { name: "Birds" })).focus();
+    await app.user.keyboard("{F2}");
+    const field = await screen.findByRole("textbox", { name: "Rename Birds" });
+    await app.user.clear(field);
+    await app.user.type(field, "Hawks{Enter}");
+    await waitFor(() => expect(locked).toBe(true));
+    copy();
+    await screen.findByText(/^Could not add the image: the page is being renamed/);
+    expect(screen.queryByText("Image added: Kite.png")).toBeNull();
+    go();
+    await waitFor(async () => expect(await app.read("Zoo/Hawks.md")).not.toContain("Kite.png"));
   });
 
   it("does nothing when the picker is cancelled", async () => {

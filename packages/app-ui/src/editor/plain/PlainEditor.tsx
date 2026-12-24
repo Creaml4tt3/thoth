@@ -1,6 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
+import { defaultKeymap, history, historyKeymap, indentWithTab, invertedEffects } from "@codemirror/commands";
+import { Compartment, EditorSelection, EditorState, StateEffect, StateField, Transaction, type Extension } from "@codemirror/state";
 import { EditorView, drawSelection, keymap } from "@codemirror/view";
 import type { EditorContext } from "../context.ts";
 import type { PageEditorHandle } from "../PageEditor.tsx";
@@ -17,7 +17,27 @@ interface Props {
   onEdit(): void;
   onSaveShortcut(): void;
   handleRef: Ref<PageEditorHandle>;
+  /** Asked at every change by the person, Undo too: true refuses it. Loading a text is not one. */
+  locked?: (() => boolean) | undefined;
 }
+
+/**
+ * True while the last line break is only a place to write on (Blocks' empty last line), not the page's: until a change
+ * at the end, Undo of which brings that back.
+ */
+const setSpare = StateEffect.define<boolean>();
+const spareBreak = StateField.define<boolean>({
+  create: () => false,
+  update(spare, tr) {
+    let next = spare && !(tr.docChanged && tr.changes.touchesRange(tr.startState.doc.length));
+    for (const effect of tr.effects) if (effect.is(setSpare)) next = effect.value;
+    return next;
+  },
+});
+const spareInHistory = invertedEffects.of((tr) => {
+  const was = tr.startState.field(spareBreak);
+  return was === tr.state.field(spareBreak) ? [] : [setSpare.of(was)];
+});
 
 /**
  * Plain mode: the page's Markdown as text, in CodeMirror 6, with live preview
@@ -26,7 +46,7 @@ interface Props {
  * applied and nothing else. `PageSession` decides when it is saved, exactly as
  * for the block editor.
  */
-export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
+export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef, locked }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const bom = useRef("");
@@ -37,6 +57,8 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
   edit.current = onEdit;
   save.current = onSaveShortcut;
   const access = useRef(new Compartment());
+  const refuse = useRef(locked);
+  refuse.current = locked;
 
   const accessExtensions = (on: boolean): Extension => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
 
@@ -50,6 +72,8 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
         EditorState.lineSeparator.of(lineBreak),
         access.current.of(accessExtensions(editable.current)),
         history(),
+        spareBreak,
+        spareInHistory,
         drawSelection(),
         EditorView.lineWrapping,
         markdownSupport(),
@@ -81,7 +105,14 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
   };
 
   useLayoutEffect(() => {
-    const created = new EditorView({ state: createState(""), parent: host.current! });
+    const created = new EditorView({
+      state: createState(""),
+      parent: host.current!,
+      // Here and not in a change filter: Undo and Redo pass those by.
+      dispatchTransactions: (trs, target) => {
+        if (loading.current || !trs.some((tr) => tr.docChanged) || !refuse.current?.()) target.update(trs);
+      },
+    });
     view.current = created;
     const handle = { refresh: () => created.dispatch({ effects: refreshLinks.of(null) }) };
     ctx.views.add(handle);
@@ -93,13 +124,32 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
     // The view is created once per mount; `ctx` is stable for a page.
   }, [ctx]);
 
+  const textOf = ({ state }: EditorView) => bom.current + (state.field(spareBreak) ? state.sliceDoc().slice(0, -state.lineBreak.length) : state.sliceDoc());
+
+  /** The caret on the empty last line, made when the text has no line break at its end; that is not an edit. */
+  const lastLine = (current: EditorView, scrollIntoView: boolean) => {
+    const { doc, lineBreak } = current.state;
+    const made = doc.line(doc.lines).length > 0;
+    loading.current = true;
+    try {
+      current.dispatch({
+        ...(made ? { changes: { from: doc.length, insert: lineBreak }, effects: setSpare.of(true) } : {}),
+        selection: EditorSelection.cursor(doc.length + (made ? 1 : 0)),
+        annotations: Transaction.addToHistory.of(false),
+        scrollIntoView,
+      });
+    } finally {
+      loading.current = false;
+    }
+  };
+
   useImperativeHandle(
     handleRef,
     (): PageEditorHandle => {
       const handle: PageEditorHandle = {
         markdown() {
           const current = view.current;
-          return current ? bom.current + current.state.sliceDoc() : "";
+          return current ? textOf(current) : "";
         },
         load(source) {
           const current = view.current;
@@ -131,8 +181,11 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
           // The page's Markdown has the BOM, and each line break is the file's (two characters for CRLF, one in CodeMirror).
           const extra = current.state.lineBreak.length - 1;
           const offset = (pos: number) => bom.current.length + pos + extra * (current.state.doc.lineAt(pos).number - 1);
-          const { anchor, head } = current.state.selection.main;
-          return { anchor: offset(anchor), head: offset(head) };
+          const { doc, selection } = current.state;
+          const { anchor, head, empty } = selection.main;
+          const line = empty && doc.lines > 1 && head === doc.length && doc.line(doc.lines).length === 0;
+          const end = textOf(current).length;
+          return { anchor: Math.min(offset(anchor), end), head: Math.min(offset(head), end), ...(line ? { line } : {}) };
         },
         restore(caret, focus) {
           const current = view.current;
@@ -144,7 +197,8 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
             const breaks = lineBreak.length > 1 ? text.slice(0, at).split(lineBreak).length - 1 : 0;
             return Math.min(at - breaks, doc.length);
           };
-          current.dispatch({ selection: EditorSelection.single(pos(caret.anchor), pos(caret.head)) });
+          if (caret.line && caret.head === textOf(current).length) lastLine(current, false);
+          else current.dispatch({ selection: EditorSelection.single(pos(caret.anchor), pos(caret.head)) });
           if (focus) current.focus();
         },
         revealAt(offset) {
@@ -153,6 +207,12 @@ export function PlainEditor({ ctx, onEdit, onSaveShortcut, handleRef }: Props) {
           handle.restore({ anchor: offset, head: offset }, true);
           current.dispatch({ effects: EditorView.scrollIntoView(current.state.selection.main.head, { y: "center" }) });
           return true;
+        },
+        write() {
+          const current = view.current;
+          if (!current) return;
+          lastLine(current, true);
+          current.focus();
         },
         focusUnder(heading) {
           const current = view.current;

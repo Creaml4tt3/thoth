@@ -30,7 +30,55 @@ import type { OpenOptions } from "../tabs/model.ts";
 import type { Caret } from "./caret.ts";
 
 /** Where each page was left (a tab switched away from, the page closed): its caret, its scroll, and whether it had focus. */
-const left = new Map<string, { caret: Caret; scrollTop: number; focused: boolean }>();
+const left = new Map<string, Left>();
+/** The pages left in this very moment: a page in both panes goes from both in one render. */
+const leaving = new Set<string>();
+interface Left {
+  caret: Caret;
+  scrollTop: number;
+  focused: boolean;
+  /** The same caret by lines, for a page whose text a rename changed. */
+  at: { anchor: Place; head: Place };
+  /** Its file has another name since, and its title may have too. */
+  renamed?: true;
+}
+
+/** Page files of `space` moved (`from` is a page or a folder): where each was left goes with it, or is forgotten without `keep`. */
+export function caretsFollow(space: string, from: string, to: string, keep = true): void {
+  const start = pageKey({ kind: "file" }, space, "");
+  const under = (key: string, path: string) => key === start + path || key.startsWith(`${start}${path}/`);
+  // A page that had the new name before is gone.
+  for (const key of [...left.keys()]) if (under(key, to)) left.delete(key);
+  for (const [key, was] of [...left]) {
+    if (!under(key, from)) continue;
+    left.delete(key);
+    if (keep) left.set(start + to + key.slice(start.length + from.length), { ...was, renamed: true });
+  }
+}
+
+/** A place in a text: its line, and that line's text on both sides of it. */
+interface Place {
+  line: number;
+  before: string;
+  after: string;
+}
+
+function placeOf(text: string, offset: number): Place {
+  const above = text.slice(0, offset).split("\n");
+  return { line: above.length - 1, before: above.at(-1)!, after: text.slice(offset).split("\n", 1)[0]! };
+}
+
+/** Where `place` is in `text`. A rename or a move writes the title and links anew, each inside its line: no line comes or goes, but for a title that its frontmatter folds over two. */
+function offsetOf({ line, before, after }: Place, text: string): number {
+  const lines = text.split("\n");
+  const n = Math.min(line, lines.length - 1);
+  const now = lines[n]!;
+  // At a line's end it stays at the end, also when the new title starts with the old one.
+  const column = after.trim() !== "" && now.startsWith(before) ? before.length : Math.max(0, now.length - after.length);
+  return lines.slice(0, n).reduce((sum, l) => sum + l.length + 1, column);
+}
+
+const moved = ({ caret, at }: Left, text: string): Caret => ({ anchor: offsetOf(at.anchor, text), head: offsetOf(at.head, text), ...(caret.line ? { line: true } : {}) });
 
 function ModeSwitch({ mode, disabled, onChange }: { mode: EditorMode; disabled: boolean; onChange(mode: EditorMode): void }) {
   const t = useStrings().editor;
@@ -216,9 +264,12 @@ export interface PageFrameProps {
   history?: { source(session: PageSession): HistorySource; title: string; canRestore: boolean; onOpenSettings?(): void };
   /**
    * Shown under the editor of a ready page, outside its text (the desktop's templates, ADR-0060): it gets the page's
-   * session, through which anything it writes goes, and a way to put the caret back in the editor.
+   * session, through which anything it writes goes, a way to put the caret back in the editor, and one to put it on an
+   * empty last line.
    */
-  below?(page: { session: PageSession; focus(): void }): ReactNode;
+  below?(page: { session: PageSession; focus(): void; write(): void }): ReactNode;
+  /** Asked at every change: true while the page's text may not change (its file is being moved). */
+  locked?(): boolean;
   /** The person changed the page's text in the editor (not a load). */
   onEdited?(): void;
 }
@@ -337,21 +388,31 @@ function PageFrameReady(props: PageFrameProps) {
   useLayoutEffect(() => {
     if (state.phase !== "ready") return;
     const was = left.get(key);
-    left.delete(key);
+    // A page renamed in both panes comes back in both, and where it was is the active one's: that one takes it.
+    if (!was?.renamed || paneActive) left.delete(key);
     if (!was || !handle.current) return;
     const idle = document.activeElement === null || document.activeElement === document.body;
-    handle.current.restore(was.caret, was.focused && idle);
+    handle.current.restore(was.renamed ? moved(was, handle.current.markdown() ?? "") : was.caret, was.focused && idle && paneActive);
     if (scroll.current) scroll.current.scrollTop = was.scrollTop;
   }, [state.phase, key]);
   const phase = useRef(state.phase);
   phase.current = state.phase;
+  const active = useRef(paneActive);
+  active.current = paneActive;
   useLayoutEffect(
     () => () => {
       const editor = handle.current;
       // A page left before its text was in keeps what it had.
       if (!editor || !scroll.current || phase.current !== "ready") return;
+      // Left in both panes at once: the active one's caret counts.
+      if (leaving.has(key) && !active.current) return;
+      leaving.add(key);
+      queueMicrotask(() => leaving.delete(key));
       const surface = scroll.current.querySelector("[data-editor-mode]");
-      left.set(key, { caret: editor.caret(), scrollTop: scroll.current.scrollTop, focused: surface?.contains(document.activeElement) ?? false });
+      const caret = editor.caret();
+      const text = editor.markdown() ?? "";
+      const at = { anchor: placeOf(text, caret.anchor), head: placeOf(text, caret.head) };
+      left.set(key, { caret, at, scrollTop: scroll.current.scrollTop, focused: surface?.contains(document.activeElement) ?? false });
     },
     [key],
   );
@@ -459,6 +520,7 @@ function PageFrameReady(props: PageFrameProps) {
       edited.current?.();
     },
     onSaveShortcut: saveNow,
+    locked: props.locked,
   };
   const Plain = plainEditorNow();
 
@@ -545,7 +607,7 @@ function PageFrameReady(props: PageFrameProps) {
           <div hidden={state.phase !== "ready"} data-editor-mode={mode} onFocus={() => member?.focused()}>
             {mode === "plain" && Plain ? <Plain key="plain" {...editorProps} /> : <PageEditor key="blocks" {...editorProps} />}
           </div>
-          {state.phase === "ready" && session && props.below?.({ session, focus: () => handle.current?.focus() })}
+          {state.phase === "ready" && session && props.below?.({ session, focus: () => handle.current?.focus(), write: () => handle.current?.write?.() })}
           {state.phase === "ready" && props.footer}
         </div>
       </div>

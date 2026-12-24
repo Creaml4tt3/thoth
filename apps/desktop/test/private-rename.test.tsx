@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 // Rename in place (F2, the row menu) and New folder in the Private Space tree (ADR-0016 rules 3 and 4, Phase 3b follow-up).
-import { mkdir, readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EditorView } from "@codemirror/view";
 import { ConflictError, Vault } from "@thoth/local-store";
+import { setDefaultEditorMode } from "@thoth/app-ui/editor/mode.ts";
 import { fireEvent } from "@testing-library/react";
 import { cleanup, openApp, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { tempDirs } from "./support/node-platform.ts";
@@ -41,6 +43,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  setDefaultEditorMode("blocks");
   localStorage.removeItem("thoth.desktop.lang");
   cleanup();
   await dirs.cleanup();
@@ -72,6 +75,343 @@ async function rename(app: Harness, row: string, label = row) {
 }
 
 describe("rename a page with F2", () => {
+  it("a rename still being saved leaves the next row's field, its text and its focus alone", async () => {
+    const app = await start();
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    const move = Vault.prototype.move;
+    vi.spyOn(Vault.prototype, "move").mockImplementationOnce(async function (this: Vault, ...args) {
+      await wait;
+      return move.apply(this, args);
+    });
+    const first = await rename(app, "Beta");
+    await app.user.clear(first);
+    await app.user.type(first, "Second{Enter}");
+    const next = await rename(app, "Delta");
+    await app.user.keyboard("Draft");
+    go();
+    await waitFor(async () => expect(await exists("Second.md")).toBe(true));
+    await rowEl("Second");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fieldNow()).toBe(next);
+    expect(next.value).toBe("Draft");
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("a page whose rename waits for another one still takes changes, and they move with it", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    // No links in it: the other rename leaves its text alone.
+    const view = await plain(app, "Delta");
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    const move = Vault.prototype.move;
+    vi.spyOn(Vault.prototype, "move").mockImplementationOnce(async function (this: Vault, ...args) {
+      await wait;
+      return move.apply(this, args);
+    });
+    const first = await rename(app, "Beta");
+    await app.user.clear(first);
+    await app.user.type(first, "Second{Enter}");
+    const second = await rename(app, "Delta");
+    await app.user.clear(second);
+    await app.user.type(second, "Later{Enter}");
+    await new Promise((r) => setTimeout(r, 50));
+    view.dispatch({ changes: { from: view.state.doc.length, insert: "typed while waiting" }, userEvent: "input.type" });
+    expect(view.state.doc.toString()).toContain("typed while waiting");
+    go();
+    await waitFor(async () => expect(await exists("Later.md")).toBe(true));
+    expect(await readFile(join(root, "Later.md"), "utf8")).toContain("typed while waiting");
+  });
+
+  /** Opens the page in Plain and gives its editor. */
+  const plain = async (app: Harness, row: string) => {
+    await app.user.click(await rowEl(row));
+    await waitFor(() => expect(current()).toBe(row));
+    return waitFor(() => {
+      const view = EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!);
+      if (!view || view.state.doc.length === 0) throw new Error("no text yet");
+      return view;
+    });
+  };
+  /** Holds the next write of a page. */
+  const holdWrite = () => {
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    const write = Vault.prototype.writePage;
+    vi.spyOn(Vault.prototype, "writePage").mockImplementationOnce(async function (this: Vault, ...args) {
+      await wait;
+      return write.apply(this, args);
+    });
+    return go;
+  };
+  const end = (view: EditorView, insert: string) => view.dispatch({ changes: { from: view.state.doc.length, insert }, selection: { anchor: view.state.doc.length + insert.length }, userEvent: "input.type" });
+
+  it("a refused rename never drops what is typed, and its slow save holds up nothing else in the tree", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    const view = await plain(app, "Delta");
+    const go = holdWrite();
+    end(view, "one ");
+    const field = await rename(app, "Delta");
+    await app.user.clear(field);
+    await app.user.type(field, "Beta{Enter}");
+    await new Promise((r) => setTimeout(r, 50));
+    end(view, "two");
+    expect(view.state.doc.toString()).toContain("one two");
+    await app.user.keyboard("{Control>}{Shift>}n{/Shift}{/Control}");
+    await waitFor(async () => expect(await exists("Untitled folder")).toBe(true));
+    go();
+    await waitFor(async () => expect(await readFile(join(root, "Delta.md"), "utf8")).toContain("one"));
+    await app.user.click(await rowEl("Beta"));
+    await waitFor(async () => expect(await readFile(join(root, "Delta.md"), "utf8")).toContain("one two"));
+    expect(await readFile(join(root, "Beta.md"), "utf8")).toBe(BETA);
+  });
+
+  it("typed while a rename or a move gets ready, right before the file moves: it goes with the page", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    const view = await plain(app, "Delta");
+    const move = Vault.prototype.move;
+    const typed: string[] = [];
+    vi.spyOn(Vault.prototype, "move").mockImplementationOnce(function (this: Vault, from, to, options) {
+      const before = () => {
+        end(view, "typed late");
+        typed.push(view.state.doc.toString());
+        options!.before!();
+      };
+      return move.call(this, from, to, { ...options, before });
+    });
+    const field = await rename(app, "Delta");
+    await app.user.clear(field);
+    await app.user.type(field, "Later{Enter}");
+    await waitFor(async () => expect(await exists("Later.md")).toBe(true));
+    expect(typed).toEqual([expect.stringContaining("typed late")]);
+    expect(await read("Later.md")).toContain("typed late");
+    await waitFor(() => expect(EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!)!.state.doc.toString()).toContain("typed late"));
+  });
+
+  it("a page just left, whose last save still runs, is saved before it gets another name", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    const view = await plain(app, "Delta");
+    let go = holdWrite();
+    end(view, "one ");
+    await app.user.click(await rowEl("Beta"));
+    await new Promise((r) => setTimeout(r, 50));
+    // Typed while the switch saves the page: the page writes it as it goes.
+    end(view, "two");
+    const first = go;
+    go = holdWrite();
+    first();
+    await waitFor(() => expect(current()).toBe("Beta"));
+    const field = await rename(app, "Delta");
+    await app.user.clear(field);
+    await app.user.type(field, "Later{Enter}");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await exists("Later.md")).toBe(false);
+    go();
+    await waitFor(async () => expect(await exists("Later.md")).toBe(true));
+    expect(await read("Later.md")).toContain("one two");
+  });
+
+  it("a page just left that links to the renamed one keeps its last words, and its link follows", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    const view = await plain(app, "Beta");
+    const first = holdWrite();
+    end(view, "one ");
+    await app.user.click(await rowEl("Alpha"));
+    await new Promise((r) => setTimeout(r, 50));
+    end(view, "two");
+    const last = holdWrite();
+    first();
+    await waitFor(() => expect(current()).toBe("Alpha"));
+    const field = await rename(app, "Alpha");
+    await app.user.clear(field);
+    await app.user.type(field, "Later{Enter}");
+    await new Promise((r) => setTimeout(r, 200));
+    last();
+    await waitFor(async () => expect(await exists("Later.md")).toBe(true));
+    await waitFor(async () => expect(await read("Beta.md")).toContain("[[Later]]"));
+    expect(await read("Beta.md")).toContain("one two");
+  });
+
+  it("a page just left whose last save never ends does not hold up another page's rename", async () => {
+    setDefaultEditorMode("plain");
+    const app = await start();
+    const view = await plain(app, "Delta");
+    const first = holdWrite();
+    end(view, "one ");
+    await app.user.click(await rowEl("Beta"));
+    await new Promise((r) => setTimeout(r, 50));
+    end(view, "two");
+    const last = holdWrite();
+    first();
+    await waitFor(() => expect(current()).toBe("Beta"));
+    const field = await rename(app, "Beta");
+    await app.user.clear(field);
+    await app.user.type(field, "Later{Enter}");
+    await waitFor(async () => expect(await exists("Later.md")).toBe(true));
+    last();
+    await waitFor(async () => expect(await read("Delta.md")).toContain("one two"));
+  });
+
+  it.each(["plain", "blocks"] as const)("a new page that takes the name of one that is gone does not take its caret (%s)", async (mode) => {
+    setDefaultEditorMode(mode);
+    const app = await start();
+    await app.user.keyboard("{Control>}");
+    await app.user.click(await rowEl("Delta"));
+    await app.user.keyboard("{/Control}");
+    await waitFor(() => expect(current()).toBe("Delta"));
+    const surface = () => document.querySelector<HTMLElement>(mode === "plain" ? ".cm-content" : ".ProseMirror");
+    await waitFor(() => expect(surface()?.textContent).toContain("Just text"));
+    surface()!.focus();
+    await app.user.keyboard("{Control>}w{/Control}");
+    await waitFor(() => expect(tabNames()).toEqual(["Alpha"]));
+    await app.user.keyboard("{Control>}n{/Control}");
+    const field = (await screen.findByRole("textbox", { name: "Rename Untitled" })) as HTMLInputElement;
+    await rm(join(root, "Delta.md"));
+    app.platform.emit({ paths: ["Delta.md"] });
+    await waitFor(async () => expect(await rows()).not.toContain("Delta"));
+    await app.user.clear(field);
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    const move = Vault.prototype.move;
+    const moved = vi.spyOn(Vault.prototype, "move").mockImplementationOnce(async function (this: Vault, ...args) {
+      await wait;
+      return move.apply(this, args);
+    });
+    await app.user.type(field, "Delta{Enter}");
+    await waitFor(() => expect(moved).toHaveBeenCalled());
+    // A browser takes focus from a field that is disabled while it saves; jsdom leaves it there.
+    const other = await rowEl("Alpha");
+    other.focus();
+    other.blur();
+    expect(document.activeElement).toBe(document.body);
+    go();
+    await waitFor(() => expect(current()).toBe("Delta"));
+    await waitFor(() => expect(document.activeElement).toBe(surface()));
+    // On the empty line under the title.
+    if (mode === "plain") {
+      const { doc, selection } = EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!)!.state;
+      expect([doc.lineAt(selection.main.head).text, selection.main.head]).toEqual(["", doc.length]);
+    } else {
+      const { selection } = (surface() as unknown as { editor: { state: { selection: { $head: { parent: { type: { name: string }; content: { size: number } } } } } } }).editor.state;
+      expect([selection.$head.parent.type.name, selection.$head.parent.content.size]).toEqual(["paragraph", 0]);
+    }
+  });
+
+  it.each(["plain", "blocks"] as const)("a page renamed while it is written in keeps the caret (%s)", async (mode) => {
+    setDefaultEditorMode(mode);
+    const app = await start();
+    await waitFor(() => expect(current()).toBe("Alpha"));
+    const surface = await waitFor(() => document.querySelector<HTMLElement>(mode === "plain" ? ".cm-content" : ".ProseMirror") ?? Promise.reject(new Error("no editor")));
+    const hold = Vault.prototype.move;
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    vi.spyOn(Vault.prototype, "move").mockImplementationOnce(async function (this: Vault, ...args) {
+      await wait;
+      return hold.apply(this, args);
+    });
+    const field = await rename(app, "Alpha");
+    await app.user.clear(field);
+    await app.user.type(field, "A much longer name{Enter}");
+    const offset = () => {
+      if (mode === "plain") {
+        const { state } = EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!)!;
+        return state.doc.length - state.selection.main.head;
+      }
+      const { state } = (document.querySelector(".ProseMirror") as unknown as { editor: { state: { doc: { content: { size: number } }; selection: { head: number } } } }).editor;
+      return state.doc.content.size - state.selection.head;
+    };
+    if (mode === "plain") {
+      const view = EditorView.findFromDOM(surface)!;
+      view.dispatch({ selection: { anchor: view.state.doc.length - 5 } });
+      view.focus();
+    } else {
+      const { editor } = surface as unknown as { editor: { state: { doc: { content: { size: number } } }; commands: { focus(at: number): void } } };
+      editor.commands.focus(editor.state.doc.content.size - 5);
+      surface.focus();
+    }
+    const at = offset();
+    go();
+    await waitFor(() => expect(current()).toBe("A much longer name"));
+    await waitFor(() => expect(document.querySelector("[data-editor-mode]")!.contains(document.activeElement)).toBe(true));
+    expect(document.contains(surface)).toBe(false);
+    expect(offset()).toBe(at);
+  });
+
+  it("a caret on a line the rename leaves alone stays there, whatever changed above or below it", async () => {
+    setDefaultEditorMode("plain");
+    await writeFile(join(root, "Alpha.md"), "Opening words.\n\n# Alpha\n\nMiddle words.\n\nBack to [this](Alpha.md) page.\n");
+    const app = await start();
+    const view = () =>
+      waitFor(() => {
+        const found = EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!);
+        if (!found || found.state.doc.length === 0) throw new Error("no text yet");
+        return found;
+      });
+    for (const [i, words] of ["Opening", "Middle", "Back to ", "page"].entries()) {
+      const before = await view();
+      const at = before.state.doc.toString().indexOf(words) + words.length;
+      before.dispatch({ selection: { anchor: at } });
+      before.focus();
+      const name = i % 2 ? "Alpha" : "A much longer name";
+      const old = i % 2 ? "A much longer name" : "Alpha";
+      const field = await rename(app, old);
+      await app.user.clear(field);
+      await app.user.type(field, `${name}{Enter}`);
+      await waitFor(() => expect(current()).toBe(name));
+      // The new editor has the page, and the rename is over: its field is gone, so F2 starts the next one.
+      await waitFor(async () => expect((await view()).state.doc.toString()).toContain(`# ${name}`));
+      await waitFor(() => expect(fieldNow()).toBeNull());
+      const { state } = await view();
+      expect(state.sliceDoc(0, state.selection.main.head).endsWith(words), `${words}: ${state.sliceDoc(0, state.selection.main.head)}`).toBe(true);
+    }
+  });
+
+  it("Enter and Escape that belong to an input method neither save nor close", async () => {
+    const app = await start();
+    const field = await rename(app, "Beta");
+    fireEvent.change(field, { target: { value: "ชื่อ" } });
+    fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+    expect(fieldNow()).toBe(field);
+    expect(field.disabled).toBe(false);
+    await app.user.keyboard("{Enter}");
+    await waitFor(async () => expect(await exists("ชื่อ.md")).toBe(true));
+  });
+
+  it("a folder renamed while its page is still being renamed: the tab ends on the page", async () => {
+    const app = await start();
+    await app.user.click(await rowEl("Docs"));
+    await app.user.click(await rowEl("Notes"));
+    await waitFor(() => expect(current()).toBe("Notes"));
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    const read = Vault.prototype.readPage;
+    // The file has moved, its title is not written yet.
+    const held = vi.spyOn(Vault.prototype, "readPage").mockImplementation(async function (this: Vault, path) {
+      if (path === "Docs/Words.md") await wait;
+      return read.call(this, path);
+    });
+    const page = await rename(app, "Notes");
+    await app.user.clear(page);
+    await app.user.type(page, "Words{Enter}");
+    await waitFor(async () => expect(await exists("Docs/Words.md")).toBe(true));
+    const folder = await rename(app, "Docs");
+    await app.user.clear(folder);
+    await app.user.type(folder, "Papers{Enter}");
+    await new Promise((r) => setTimeout(r, 100));
+    go();
+    await waitFor(async () => expect(await exists("Papers/Words.md")).toBe(true));
+    held.mockRestore();
+    await waitFor(() => expect(current()).toBe("Words"));
+    await waitFor(() => expect(document.querySelector(".prose")?.textContent).toContain("Back to"));
+  });
+
   it("edits the file name, moves the file, rewrites links, follows the title text, keeps the tab and the order entry", async () => {
     const app = await start();
     const field = await rename(app, "Alpha");
@@ -241,8 +581,7 @@ describe("rename a folder with F2", () => {
     // The tabs followed the rename (the one in the background was not closed for being "gone").
     await waitFor(() => expect(tabNames()).toEqual(["Notes", "Beta"]));
     expect(current()).toBe("Beta");
-    const notes = await rowEl("Notes");
-    await waitFor(() => expect(notes.getAttribute("title")?.split("\n")[0]).toBe("Papers/Notes.md"));
+    await waitFor(async () => expect((await rowEl("Notes")).getAttribute("title")?.split("\n")[0]).toBe("Papers/Notes.md"));
     await app.user.click(screen.getAllByRole("tab")[0]!);
     await waitFor(() => expect(current()).toBe("Notes"));
     await waitFor(async () => expect((await rowEl("Notes")).getAttribute("aria-current")).toBe("page"));
