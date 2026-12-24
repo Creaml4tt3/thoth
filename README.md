@@ -118,7 +118,7 @@ setting is in [`apps/server/README.md`](apps/server/README.md); the hosted demo'
 
 ## Build from source
 
-Requires Node 24 or later, [pnpm](https://pnpm.io) (`corepack enable`), and Rust 1.90 or later with the
+Requires Node 24 or later, [pnpm](https://pnpm.io) (`corepack enable`), and Rust 1.94 or later with the
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
 
 ```sh

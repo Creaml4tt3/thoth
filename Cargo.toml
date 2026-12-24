@@ -17,7 +17,7 @@ getrandom = "0.3"
 log = "0.4"
 notify = "8"
 notify-debouncer-full = "0.5"
-rusqlite = { version = "0.37", features = ["bundled", "hooks", "limits"] }
+rusqlite = { version = "0.43", features = ["bundled", "hooks", "limits"] }
 rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -49,17 +49,17 @@ icu_provider = "=2.4.0"
 icu_segmenter = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 # Workspace-server client (Phase 2b part 3). Exact pins; each release is at least three weeks old.
 # ureq: blocking HTTP, rustls + webpki roots, no gzip (bodies are capped before decoding), no env proxy.
-ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
-url = "=2.5.8"
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
+url = "=2.5.9"
 sha2 = "=0.10.9"
 # The OCR module's downloads (ADR-0055): gzip, and the model list's minisign signature. The versions the Tauri updater
 # already locks.
-flate2 = "=1.1.10"
-minisign-verify = "=0.2.5"
+flate2 = "=1.1.11"
+minisign-verify = "=0.3.0"
 # Backups of a Private Space (ADR-0059): a ZIP written, read back and checked, then restored into a new folder.
-# Exact pin, released 2026-11-10 (three weeks old); deflate through flate2 only, no other method or encryption.
-zip = { version = "=9.5.1", default-features = false, features = ["deflate-flate2"] }
-# The local time in a backup's name; the version `trash` already locks.
+# Exact pin, released 2026-11-28 (at least three weeks old); deflate through flate2 only, no other method or encryption.
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
+# The local time in a backup's name. Unmaintained since 2026-09 (RUSTSEC-2026-0543); moving to `jiff` is in docs/backlog.md.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # The OS keychain, desktop shell only. Platform-native stores only: macOS Keychain, Windows Credential
 # Manager, Linux kernel keyutils. No Secret Service/D-Bus, no OpenSSL.
@@ -69,22 +69,22 @@ dirs = "=7.0.0"
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
-# System notifications (ADR-0018). Exact pin, released 2026-10-01 (at least three weeks old); the JS side,
+# System notifications (ADR-0018). Exact pin, released 2026-11-10 (at least three weeks old); the JS side,
 # @tauri-apps/plugin-notification, is pinned to the same version.
-tauri-plugin-notification = "=2.5.1"
+tauri-plugin-notification = "=2.8.1"
 # In-app updates (ADR-0034), desktop shell only, through its Rust API (no JS permission is granted). Exact pin, released
-# 2026-10-07 (at least three weeks old), for tauri ^2.12. No system proxy (as the host's own requests), rustls only.
-tauri-plugin-updater = { version = "=2.13.2", default-features = false, features = ["rustls-tls"] }
+# 2026-10-28 (at least three weeks old), for tauri ^2.12. No system proxy (as the host's own requests), rustls only.
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["rustls-tls"] }
 # A small, redacted, rotating local log for bug reports (ADR-0040), desktop shell only, through its Rust API (no JS
-# permission is granted). Exact pin, released 2026-09-26 (at least three weeks old). Brings fern, and num_threads (the
+# permission is granted). Exact pin, released 2026-11-10 (at least three weeks old). Brings fern, and num_threads (the
 # plugin's required time/local-offset); its Android-only crates aren't built on desktop.
-tauri-plugin-log = "=2.10.0"
+tauri-plugin-log = "=2.10.2"
 # Windows and Linux: a second launch (Open With on a Markdown file while Thoth runs) hands its arguments to the running
 # app instead of starting another (ADR-0057). Exact pin, released 2026-10-28 (four weeks old), for tauri ^2.12.
 tauri-plugin-single-instance = "=2.5.5"
 # Deleting a page or folder of the Private Space moves it to the system Trash (Finder, Recycle Bin, freedesktop), desktop
-# shell only. Exact pin, released 2026-09-13 (at least three weeks old).
-trash = "=5.2.9"
+# shell only. Exact pin, released 2026-11-17 (at least three weeks old).
+trash = "=5.4.0"
 # Only to name the updater's redirect policy (no redirects) and TLS rule: the version tauri and the updater already lock.
 reqwest = { version = "=0.13.5", default-features = false }
 
