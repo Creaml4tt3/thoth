@@ -107,7 +107,8 @@ export function WaitingCard({ here }: { here: string }) {
     const el = root.current;
     const main = el?.closest<HTMLElement>(".main");
     if (!el || !main) return;
-    const fit = () => main.style.setProperty("--thoth-card-height", `${el.getBoundingClientRect().height}px`);
+    // The layout height: the arrival scales the card, and a scaled box measures too small.
+    const fit = () => main.style.setProperty("--thoth-card-height", `${el.offsetHeight}px`);
     fit();
     main.setAttribute("data-waiting", "");
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
