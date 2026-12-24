@@ -8,7 +8,7 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
-## [Unreleased]
+## [0.20.0] - 2026-12-24
 
 ### Added
 
@@ -18,7 +18,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 ### Fixed
 
 - Bold, italic and checkboxes copied from a web page are kept when you paste.
-- Thai tags are read whole: `#งานที่บ้าน` was cut off at its first vowel mark, on the Board for example.
+- Thai tags are read whole: `#งานที่บ้าน` was cut off at its first vowel mark, on the Board for example. Self-hosters: run `node src/cli.ts backfill-tags` once after the update, so pages written earlier get their whole tags.
 - A line stays a line when you add a bullet under it and leave the page before typing. Before, it opened again as a heading.
 - What is under a to-do stays under it when the to-do itself has no text. Before, deleting that text and opening the page again turned a to-do or a list below it into text such as `- [x] Book room`.
 - Text no longer goes missing from the file when only a part of inline code is bold, a link or another style. Before, that part stayed on screen but was left out when the page was saved. A picture in a selection made code stays too, a link with a `|` in its address no longer breaks the table it is in, and typing over a part of a table’s header row no longer drops a cell from the rows below.
@@ -654,7 +654,8 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
-[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.19.1...HEAD
+[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/Creaml4tt3/thoth/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/Creaml4tt3/thoth/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/Creaml4tt3/thoth/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/Creaml4tt3/thoth/compare/v0.17.0...v0.18.0
