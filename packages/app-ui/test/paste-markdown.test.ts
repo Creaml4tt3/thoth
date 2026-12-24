@@ -6,9 +6,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { docToMarkdown, markdownToDoc } from "@thoth/editor";
 import { createEditorContext } from "../src/editor/context.ts";
 import { createEditorExtensions } from "../src/editor/extensions.ts";
+import { findUrls } from "../src/editor/paste-links.ts";
 import { isPlainHtml, markdownSlice } from "../src/editor/paste-markdown.ts";
 
-const ctx = createEditorContext({ lookup: () => ({}) as never, suggester: () => ({}) as never, openPage: () => {} } as never);
+const ctx = createEditorContext({ lookup: () => ({ resolve: () => ({ status: "missing" }) }) as never, suggester: () => ({}) as never, openPage: () => {} } as never);
 let editor: Editor;
 afterEach(() => editor?.destroy());
 
@@ -423,6 +424,15 @@ describe("pasting Markdown text", () => {
     expect(md()).toBe("- [ ] Prep\n- [x] one\n- [ ] two\n- [x] invoice");
   });
 
+  it("a web page's checklist pasted over parts of two to-dos: each keeps its own tick", () => {
+    open("- [ ] Prepare plan\n- [x] Send invoice");
+    const at: number[] = [];
+    editor.state.doc.descendants((n, p) => void (n.isText && at.push(p)));
+    editor.commands.setTextSelection({ from: at[0]! + 4, to: at[1]! + 5 });
+    paste("one\ntwo", '<ul><li><input type="checkbox" checked> one</li><li><input type="checkbox"> two</li></ul>');
+    expect(md()).toBe("- [ ] Prep\n- [x] one\n- [ ] two\n- [x] invoice");
+  });
+
   it("sums and comparisons in pasted Markdown stay what they are", () => {
     for (const sum of ["2*3*4 = 24", "2**3**4", "(a+b)*c*d", "x==y==z", "a***b***c", "2*3*4*5*6"]) {
       open();
@@ -431,6 +441,32 @@ describe("pasting Markdown text", () => {
       expect(md()).toContain("and *this* `2*3*4` ==too==, ไทย**หนา**ต่อ");
       editor.destroy();
     }
+  });
+
+  it("sums in a page link, a formula, code or a footnote are not touched", () => {
+    for (const text of ["[[Formula 2*3*4]]", "[[Ticket|x==y==z]]", "![[2*3*4]]", "$$2*3*4 + x==y==z$$", "$$\na*b*c\n$$", "`a*b*c`", "[a][2*3*4]\n\n[2*3*4]: https://a.example", "y[^1]\n\n[^1]: a*b*c"]) {
+      open();
+      paste(`**T**\n\n${text}`);
+      expect(md()).toBe(`**T**\n\n${text}`);
+      editor.destroy();
+    }
+  });
+
+  it("a link to another app's address stays as it was written", () => {
+    open();
+    paste("# T\n\nUse [my **backup**](obsidian://open?vault=notes) or <obsidian://x>, [page](Other.md).");
+    expect(editor.state.doc.child(1).textContent).toBe("Use [my backup](obsidian://open?vault=notes) or obsidian://x, page.");
+    const saved = markdownToDoc(md()).doc;
+    expect(editor.schema.nodeFromJSON(saved).child(1).textContent).toBe(editor.state.doc.child(1).textContent);
+  });
+
+  it("an address with two styles of its own is linked whole, and a long run of `*` takes no time", () => {
+    open();
+    paste("# T\n\nhttps://a.example/?q=*a*&r=*b* end");
+    expect(editor.state.doc.child(1).firstChild!.text).toBe("https://a.example/?q=*a*&r=*b*");
+    const started = performance.now();
+    findUrls(`https://a.example/${"a".repeat(30_000)}${"*".repeat(30_000)}`);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it("an address in pasted Markdown keeps its `*` and `==`", () => {

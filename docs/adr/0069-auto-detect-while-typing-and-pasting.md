@@ -34,6 +34,8 @@ symbols in Blocks mode, to be formatted again by hand. `#tags` counted in the in
    was typed; after Enter, the first undo takes the new line away and the second the link.
    - Nothing opens after a Latin letter, a digit or a `)`, so `2*3*4` and `(a+b)*c*d` stay, typed or pasted. The price:
      `un**believ**able` pasted stays as written too. It does open after a Thai letter: Thai has no spaces between words.
+   - A pasted `[text](obsidian://…)` stays as it is written: a paste makes links to `http`, `https`, `mailto` and pages only
+     (ADR-0020), and the address must not be lost.
    - A `*` in a web address is part of the address, the last one of `?q=*word*` too.
    - After an open backtick nothing else turns into a style or a link: it may be code. A backtick opens nothing before a
      space or after a Latin letter or a digit.

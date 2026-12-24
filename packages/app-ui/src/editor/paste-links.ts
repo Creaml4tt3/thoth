@@ -60,7 +60,7 @@ function trimEnd(s: string, before: string): string {
   while (end > 0) {
     const last = s[end - 1]!;
     // `?q=*word*`: the last `*` belongs to the one inside, unless one stands before the address too.
-    if (last === "*" && before !== "*" && /^[^*]+\*[^*]+\*$/.test(s.slice(0, end))) break;
+    if (last === "*" && before !== "*" && s[end - 2] !== "*" && /^[^*]+(?:\*[^*]+\*[^*]+)*\*[^*]+\*$/.test(s.slice(0, end))) break;
     if (TRAILING.includes(last)) end--;
     else if (last === ")" && unmatched > 0) {
       end--;
@@ -221,8 +221,8 @@ function pasteAndLinkify(view: EditorView, slice: Slice, link: MarkType, joined?
 function joinItems(state: EditorState, slice: Slice, html: string): { tr: Transaction; from: number } | null {
   // One item is text for the line the caret is in; Thoth's own copy may start in the middle of an item.
   if ((slice.content.firstChild?.childCount ?? 0) < 2 || /\sdata-pm-slice=/.test(html)) return null;
-  const tr = closeHistory(state.tr).deleteSelection();
-  const from = joinList(tr, slice);
+  const tr = closeHistory(state.tr);
+  const from = joinList(tr, slice) ?? (tr.selection.empty ? null : joinList(tr.deleteSelection(), slice));
   return from === null ? null : { tr, from };
 }
 

@@ -22,27 +22,7 @@ const MAX = 1_000_000;
 const FENCE = /^\s*(```|~~~)/;
 const COUNTS = new Set(["heading", "list", "taskList", "blockquote", "callout", "table", "image", "inlineImage", "wikilink", "embed", "math"]);
 
-type MdNode = { type: string; position?: { start: { line: number; offset?: number | undefined }; end: { offset?: number | undefined } } | undefined; children?: MdNode[] };
-
-/**
- * `2*3*4`, `(a+b)*c*d` and `x==y==z` read as styles, but are more likely sums and comparisons: what would open one right
- * after a Latin letter, a digit or a `)` is text, as when it is typed.
- */
-function sums(text: string): string {
-  const literal = new Set<number>();
-  const read = (node: MdNode, inside: boolean): void => {
-    const [from, to] = [node.position?.start.offset ?? 0, node.position?.end.offset ?? 0];
-    // An address that stands by itself, not `[text](address)`, is all address.
-    if (node.type === "link" && text[from] !== "[") return;
-    const size = { emphasis: 1, strong: 2, delete: text.startsWith("~~", from) ? 2 : 1 }[node.type] ?? 0;
-    const sum = size > 0 && (inside || /[A-Za-z0-9)]/.test(text[from - 1] ?? ""));
-    if (sum) for (let i = 0; i < size; i++) literal.add(from + i).add(to - 1 - i);
-    if (node.type === "text") for (const m of text.slice(from, to).matchAll(/(?<=[A-Za-z0-9)])==[^\s=](?:[^=]*[^\s=])?(?===)/g)) literal.add(from + m.index).add(from + m.index + m[0].length);
-    node.children?.forEach((child) => read(child, sum && child.position?.start.offset === from + size));
-  };
-  read(parseMarkdownTree(text), false);
-  return literal.size === 0 ? text : Array.from(text.split(""), (c, i) => (literal.has(i) ? `\\${c}` : c)).join("");
-}
+type MdNode = { type: string; position?: { start: { line: number } } | undefined; children?: MdNode[] };
 
 /** `•` lines as Markdown's, where the reader then finds a list item: not in code, HTML or a line that goes on. */
 function dashed(text: string): string {
@@ -70,11 +50,23 @@ const isMarkdown = (doc: PMNode, source: PMNode): boolean => {
   return found;
 };
 
-/** Links to an address that a paste may not make keep only their text; a relative one is a page of this space. */
+/** A link to an address that a paste may not make stays as it was written, address and all; a relative one is a page of this space. */
 function safeLinks(fragment: Fragment): Fragment {
-  const bad = (m: Mark) => m.type.name === "link" && /^[a-z][a-z0-9+.-]*:/i.test(String(m.attrs["href"])) && !isPasteLinkHref(String(m.attrs["href"]));
+  const badLink = (node: PMNode | null): Mark | undefined =>
+    node?.marks.find((m) => m.type.name === "link" && /^[a-z][a-z0-9+.-]*:/i.test(String(m.attrs["href"])) && !isPasteLinkHref(String(m.attrs["href"])));
   const out: PMNode[] = [];
-  fragment.forEach((node) => out.push(node.isText ? node.mark(node.marks.filter((m) => !bad(m))) : node.copy(safeLinks(node.content))));
+  fragment.forEach((child, _offset, i) => {
+    const node = child.isLeaf ? child : child.copy(safeLinks(child.content));
+    const link = badLink(node);
+    if (!link) return void out.push(node);
+    const { schema } = node.type;
+    const same = (at: number) => at >= 0 && at < fragment.childCount && badLink(fragment.child(at))?.eq(link) === true;
+    // `<app:address>` is its own text.
+    const bare = node.text === link.attrs["href"];
+    if (!bare && !same(i - 1)) out.push(schema.text("["));
+    out.push(node.mark(link.removeFromSet(node.marks)));
+    if (!bare && !same(i + 1)) out.push(schema.text(`](${link.attrs["href"]})`));
+  });
   return Fragment.fromArray(out);
 }
 
@@ -90,7 +82,7 @@ export function markdownSlice(text: string, schema: Schema): Slice | null {
 }
 
 function readSlice(text: string, schema: Schema): Slice | null {
-  const read = markdownToDoc(sums(dashed(text.replace(/\r\n?/g, "\n"))));
+  const read = markdownToDoc(dashed(text.replace(/\r\n?/g, "\n")), { sums: true });
   if (read.frontmatter !== "") return null;
   const doc = schema.nodeFromJSON(stripSourceAttrs(read.doc));
   if (!isMarkdown(doc, schema.nodeFromJSON(read.doc))) return null;
