@@ -488,6 +488,8 @@ describe("pasting Markdown text", () => {
     "# Class plan\n\nclass starts at 9:\n\n- maths\n- art",
     "# Python\n\n```python\ndef __init__(self):\n    pass\n```",
     "x = 5 and y = 6\n\n**So** 11",
+    "Python magic methods:\n\n- `__init__()` runs first\n- `__str__()` gives text",
+    "The `__init__()` method is **called** first.",
   ])("%j is no code", (text) => {
     open();
     expect(markdownSlice(text, editor.schema)).not.toBeNull();
