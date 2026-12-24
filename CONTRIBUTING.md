@@ -36,8 +36,8 @@ pnpm e2e     # end-to-end tests, when you changed the app, importer or host
 ```
 
 While you work, run only the files you touched: `pnpm test board` or
-`pnpm e2e templates.e2e.ts`. CI runs everything on every push, in parts side by
-side, and a new push cancels the run before it. So collect your fixes, for
+`pnpm e2e templates.e2e.ts`. CI runs everything on every push to a pull request, in
+parts side by side, and a new push cancels the run before it. So collect your fixes, for
 example all of one review's, and push them once.
 
 If you work in several git worktrees, give them one Rust build folder: each one

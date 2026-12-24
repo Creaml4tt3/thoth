@@ -184,9 +184,13 @@ describe("The waiting card", () => {
   });
 
   it("makes room under the writing: the page's bottom padding is the card's height and 16 px", async () => {
+    // As in a browser while the card arrives: its box is still scaled down, its layout height is not.
     const real = Element.prototype.getBoundingClientRect;
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      return this.classList.contains("wait") ? new DOMRect(0, 0, 540, 120) : real.call(this);
+      return this.classList.contains("wait") ? new DOMRect(0, 0, 529, 117.6) : real.call(this);
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("wait") ? 120 : 0;
     });
     show([changes("Claude")]);
     const main = document.querySelector<HTMLElement>(".main")!;

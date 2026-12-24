@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { REPO, buildMcpServer } from "../ports/harness.ts";
 import { McpClient } from "../helpers/mcp-client.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
+import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
 import { pickSpace } from "./pick-space.ts";
 
@@ -147,6 +148,7 @@ test("an app asks, proposes, and each answer is given on the card at the bottom 
     await shoot(page, proposed, "changes");
 
     // Room under the writing: the page's scroll area ends where the card starts.
+    await settled(page); // the arrival scales the card, so its box is smaller until it ends
     const room = await page.evaluate(() => {
       const card = document.querySelector(".wait")!.getBoundingClientRect().height;
       const pad = Number.parseFloat(getComputedStyle(document.querySelector(".main .page-scroll")!).paddingBottom);
