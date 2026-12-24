@@ -164,7 +164,8 @@ describe("pasting Markdown text", () => {
   it("numbered lines pasted in a bullet list keep their numbers and lines", () => {
     open("- one\n", "one");
     paste("3. a\n4. b");
-    expect(md()).toBe("- one\n  3. a\n  4. b");
+    expect(md()).toBe("- one\n\n  3. a\n  4. b");
+    expect(markdownToDoc(md()).doc.content![0]!.content![0]!.content![1]!.type).toBe("list");
   });
 
   it("styled HTML wins over the text beside it, but a code editor's bold and italic colours do not", () => {
@@ -431,6 +432,34 @@ describe("pasting Markdown text", () => {
     editor.commands.setTextSelection({ from: at[0]! + 4, to: at[1]! + 5 });
     paste("one\ntwo", '<ul><li><input type="checkbox" checked> one</li><li><input type="checkbox"> two</li></ul>');
     expect(md()).toBe("- [ ] Prep\n- [x] one\n- [ ] two\n- [x] invoice");
+  });
+
+  const reopened = () => markdownToDoc(md()).doc.content;
+  const types = (n: { type?: string; attrs?: Record<string, unknown> | undefined; text?: string; content?: object[] }): unknown => n.text ?? [n.type, n.attrs?.["checked"], ...(n.content ?? []).map((c) => types(c))];
+  it.each(["- milk\n- eggs", "• milk\n• eggs", "1. one\n2. two", "# Head\n\ntext", "> quote", "| a | b |\n| - | - |\n| 1 | 2 |", "```js\na\n\nb\n```"])("%j pasted into an empty to-do reopens as it was shown", (text) => {
+    open("- [ ] Call Mum\n- [ ] x");
+    editor.commands.deleteRange({ from: editor.state.selection.from - 1, to: editor.state.selection.from });
+    paste(text);
+    const item = editor.state.doc.firstChild!.lastChild!;
+    expect(item.type.name).toBe("taskItem");
+    expect(item.childCount).toBeGreaterThan(1);
+    expect(reopened()!.map(types)).toEqual((editor.getJSON().content ?? []).map(types));
+    back();
+    back();
+    expect(editor.state.doc.textContent).toBe("Call Mum");
+  });
+
+  it.each([
+    ["- [x] A\n- [ ] B", ""],
+    ["A\nB", '<ul><li><input type="checkbox" checked> A</li><li><input type="checkbox"> B</li></ul>'],
+  ])("%j pasted over to-dos: the last one's own to-do stays one, tick and all", (text, html) => {
+    open("- [ ] Call Mum\n- [ ] Trip\n  - [x] Book room");
+    const at: number[] = [];
+    editor.state.doc.descendants((n, p) => void (n.isText && at.push(p)));
+    editor.commands.setTextSelection({ from: at[0]!, to: at[1]! + 4 });
+    paste(text, html);
+    expect(JSON.stringify(reopened()!.map(types))).toContain('["taskItem",true,["paragraph",null,"Book room"]]');
+    expect(reopened()!.map(types)).toEqual((editor.getJSON().content ?? []).map(types));
   });
 
   it("sums and comparisons in pasted Markdown stay what they are", () => {

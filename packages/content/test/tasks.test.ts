@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePage, parsePageTree, parseTasks } from "../src/index.ts";
+import { parsePage, parsePageTree, parseTasks, taskChecks } from "../src/index.ts";
 
 const at = (s: string, sub: string) => s.indexOf(sub);
 
@@ -109,6 +109,12 @@ describe("parseTasks", () => {
     const [task] = parseTasks(src);
     expect(src[task!.check]).toBe(" ");
     expect(task).toMatchObject({ text: "ก่อนนี้ 🚀 ส่งงาน", due: "2026-12-20" });
+  });
+
+  it("leaves out a to-do whose first line is empty, as Thoth writes it, and counts the one below", () => {
+    const source = "- [ ] &#x20;\n  - [x] Book room\n";
+    expect(parseTasks(source).map((t) => t.text)).toEqual(["Book room"]);
+    expect(taskChecks(source)).toEqual([3, 18]);
   });
 
   it("leaves out tasks with no text (Review Focus 5)", () => {

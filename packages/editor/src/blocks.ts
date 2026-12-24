@@ -47,11 +47,25 @@ const textOf = (n: JSONContent) => (n.content ?? []).map((c) => c.text ?? "").jo
 /** A tight list item may join a child to the previous one with a single newline only for these. */
 const TIGHT_NEXT = new Set(["list", "taskList", "code"]);
 
+/**
+ * An item's blocks as they are written. A to-do's box needs text after it, or what is below comes apart into its line
+ * (`- [ ] - milk`): an empty first line is written as a space, which `listItem` in parse.ts reads as empty again.
+ * A picture or an embed reads back from the box's own line.
+ */
+function kidsOf(item: JSONContent): JSONContent[] {
+  const kids = item.content ?? [];
+  const below = kids.find((k) => !isVoid(k));
+  return item.type === "taskItem" && below && below !== kids[0] && below.type !== "image" && below.type !== "embed" ? [{ type: "paragraph", content: [{ type: "text", text: " " }] }, ...kids.slice(1)] : kids;
+}
+
+/** A numbered list from another number than 1 needs a blank line after text, or it reads as more of that text. */
+const readsAsText = (prev: JSONContent, node: JSONContent) => prev.type === "paragraph" && listFamily(node) === "ordered" && readAttrs(ListAttrsSchema, node).start !== 1;
+
 /** Effective tightness: the attribute, unless an item's children need blank lines to stay separate blocks. */
 export function isTight(list: JSONContent): boolean {
   if (!readAttrs(ListAttrsSchema, list).tight) return false;
   return (list.content ?? []).every((item) =>
-    (item.content ?? []).filter((c) => !isVoid(c)).slice(1).every((c) => TIGHT_NEXT.has(c.type ?? "")),
+    kidsOf(item).filter((c) => !isVoid(c)).every((c, i, kids) => i === 0 || (TIGHT_NEXT.has(c.type ?? "") && !readsAsText(kids[i - 1]!, c))),
   );
 }
 
@@ -78,7 +92,7 @@ function canonList(node: JSONContent, marker: string): string {
   const tight = isTight(node);
   const parts = (node.content ?? []).map((item, i) => {
     const m = a.ordered ? `${Math.min(a.start + i, 999_999_999)}${marker}` : marker;
-    const kids = item.content ?? [];
+    const kids = kidsOf(item);
     let body = canonBlocks(kids, tight);
     if (item.type === "taskItem") {
       body = `${readAttrs(TaskItemAttrsSchema, item).checked ? "[x]" : "[ ]"}${body === "" ? "" : ` ${body}`}`;

@@ -128,7 +128,8 @@ function readTask(source: string, base: number, item: Extract<Nodes, { type: "li
     .replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
-  if (text === "") return null;
+  // `&#x20;`: how the editor writes an empty first line that has blocks below it.
+  if (text === "" || text === "&#x20;") return null;
   return {
     line: linesBefore + item.position!.start.line,
     check,

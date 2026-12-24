@@ -80,7 +80,7 @@ the whole body becomes one `raw` block.
 |---|---|
 | Bullet list marker | `-`. Adjacent sibling bullet lists alternate `-`, `*`, `+` so they do not merge |
 | Ordered list | `1.` numbering from the list's `start`, incrementing; adjacent ordered lists alternate `.` and `)` |
-| Task item | `- [ ] text` / `- [x] text` |
+| Task item | `- [ ] text` / `- [x] text`; with an empty first line and blocks below it `- [ ] &#x20;`, since the box needs text after it |
 | List item content | indented by marker width plus one space |
 | Tight / loose | `tight` attribute (from the source: a blank line between items or children makes it loose). A list is also written loose whenever an item has two non-list, non-code children, because a tight item cannot hold two paragraphs |
 | Heading | ATX `# `..`###### `, no closing hashes, single line. A trailing `#` run is escaped |

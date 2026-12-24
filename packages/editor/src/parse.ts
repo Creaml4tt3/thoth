@@ -212,6 +212,9 @@ function listItem(item: ListItem, task: boolean, ctx: Ctx): JSONContent {
   const kids = item.children.map((c) => block(c, ctx));
   if (typeof item.checked === "boolean" && task) {
     if (kids[0]?.type !== "paragraph") kids.unshift(emptyParagraph());
+    // The space the writer puts in an empty first line with blocks below it (`kidsOf` in blocks.ts).
+    const line = kids[0]!.content;
+    if (kids.length > 1 && line?.length === 1 && line[0]!.text === " ") kids[0] = emptyParagraph();
     return { type: "taskItem", attrs: { checked: item.checked }, content: kids };
   }
   return { type: "listItem", content: kids.length ? kids : [emptyParagraph()] };
