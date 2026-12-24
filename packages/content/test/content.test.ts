@@ -145,6 +145,11 @@ describe("parsePage", () => {
     for (const b of doc.blocks) expect(SAMPLE.slice(b.range.start, b.range.end).length).toBeGreaterThan(0);
   });
 
+  it("reads a Thai tag whole, vowels and tone marks too", () => {
+    expect(parsePage("a.md", "https://a.example/?a=#frag <https://b.example/?b=#part> [#work](https://c.example) #end\n").tags).toEqual(["work", "end"]);
+    expect(parsePage("a.md", "ซื้อของ #งานที่บ้าน และ #บ้าน/สวน\n").tags).toEqual(["งานที่บ้าน", "บ้าน/สวน"]);
+  });
+
   it("collects frontmatter and inline tags, ignoring URL fragments", () => {
     expect(doc.tags.sort()).toEqual(["inline-tag", "project"]);
   });

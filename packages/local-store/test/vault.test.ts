@@ -1449,10 +1449,29 @@ describe("exact titles first", () => {
           { title: "Café", title_key: "café" },
           { title: "B b", title_key: "b b" },
         ]);
-        expect(await sql.get("SELECT value FROM schema_meta WHERE key = 'version'")).toEqual({ value: "7" });
+        expect(await sql.get("SELECT value FROM schema_meta WHERE key = 'version'")).toEqual({ value: "8" });
         expect((await opened.vault.search("b b"))[0]).toMatchObject({ path: "Folder/B b.md", exact: true });
       } finally {
         await opened.vault.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  it("upgrading a version-7 index reads again only the pages with a # in them, so their Thai tags are whole", async () => {
+    const { dir, vault } = await space({ "A.md": "a\n", "B.md": "ซื้อของ #งานที่บ้าน\n", "C.md": "---\nasks: [\"hi\\0\"]\n---\nhello #งานที่บ้าน\n" });
+    await vault.close();
+    const index = join(dir, ".thoth", "index.sqlite");
+    try {
+      const old = new NodeSqlDriver(index);
+      await old.exec("UPDATE page_tags SET tag = 'งานท'; UPDATE schema_meta SET value = '7' WHERE key = 'version'");
+      await old.close();
+      const { vault: opened, report } = await Vault.open({ fs: new NodeVaultFs(dir), sql: new NodeSqlDriver(index) });
+      try {
+        expect(report).toMatchObject({ added: [], updated: ["B.md", "C.md"], removed: [], unchanged: 1 });
+        for (const path of ["B.md", "C.md"]) expect((await opened.pageByPath(path))?.tags).toEqual(["งานที่บ้าน"]);
+      } finally {
+        await opened.close();
       }
     } finally {
       await rm(dir, { recursive: true, force: true });

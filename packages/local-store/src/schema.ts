@@ -2,10 +2,10 @@
  * Local index schema (spec §6.3, ADR-001).
  *
  * Everything here is a cache derived from vault files and durable `.thoth/`
- * JSON records; a version mismatch simply drops and rebuilds the index (but 6 → 7, which adds a column in place).
+ * JSON records; a version mismatch simply drops and rebuilds the index (but 6 → 8, done in place: `ensureIndexSchema`).
  */
 // Bump it too when link resolution (`LinkResolver`) changes: a reconcile re-resolves only the links a change can affect.
-export const INDEX_SCHEMA_VERSION = 7; // 7: pages.title_key (exact titles first); 6: the tasks table (tasks across pages); 5: the search body has an `asks` line
+export const INDEX_SCHEMA_VERSION = 8; // 8: whole Thai words in #tags; 7: pages.title_key (exact titles first); 6: the tasks table (tasks across pages); 5: the search body has an `asks` line
 
 export const INDEX_DDL = `
 CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

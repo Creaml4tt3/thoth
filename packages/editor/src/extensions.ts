@@ -70,13 +70,17 @@ const Heading = Node.create({
   renderHTML: ({ node }) => [`h${node.attrs["level"] as number}`, 0],
 });
 
+/** The number a pasted `<ol>` starts at, within Markdown's nine digits. */
+export const listStart = (el: Element): number => (/^\d{1,9}$/.test(el.getAttribute("start") ?? "") ? Number(el.getAttribute("start")) : 1);
+const listAttrs = (attrs: Record<string, unknown>) => (attrs["ordered"] && attrs["start"] !== 1 ? { start: String(attrs["start"]) } : {});
+
 const List = Node.create({
   name: "list",
   group: "block",
   content: "listItem+",
   addAttributes: () => ({ ordered: attr(false), start: attr(1), tight: attr(true) }),
-  parseHTML: () => [{ tag: "ul", attrs: { ordered: false } }, { tag: "ol", attrs: { ordered: true } }],
-  renderHTML: ({ node }) => [node.attrs["ordered"] ? "ol" : "ul", 0],
+  parseHTML: () => [{ tag: "ul", attrs: { ordered: false } }, { tag: "ol", getAttrs: (el) => ({ ordered: true, start: listStart(el) }) }],
+  renderHTML: ({ node }) => [node.attrs["ordered"] ? "ol" : "ul", listAttrs(node.attrs), 0],
 });
 
 const ListItem = Node.create({
@@ -94,7 +98,7 @@ const TaskList = Node.create({
   content: "(taskItem | listItem)+",
   addAttributes: () => ({ ordered: attr(false), start: attr(1), tight: attr(true) }),
   parseHTML: () => [{ tag: 'ul[data-type="taskList"]' }],
-  renderHTML: ({ node }) => [node.attrs["ordered"] ? "ol" : "ul", { "data-type": "taskList" }, 0],
+  renderHTML: ({ node }) => [node.attrs["ordered"] ? "ol" : "ul", { "data-type": "taskList", ...listAttrs(node.attrs) }, 0],
 });
 
 const TaskItem = Node.create({

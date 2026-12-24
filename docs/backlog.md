@@ -24,6 +24,23 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
   run time instead of building it with `VITE_DEFAULT_SERVER` (today's workaround: `docs/deploy/self-host.md`, "A web
   client for your server"). Changes ADR-0015 decision 1, so it needs the owner's decision first.
 
+- **A style whose edge is a symbol, right beside an emoji or a web address, reopens as `**` (S).** `😀**(b)**😀` and
+  `https://a.example/a**(b)**`: no text is lost. Found in the review of auto-detect, there before it.
+- **A tag in a link's text is found but has no pill (S).** `[#tag](https://…)`: decide whether the index or the pill is right.
+- **A style whose edge is a symbol, right beside a page link, reopens as `**` (S).** `[[Page]]**(b)**`: the reader takes
+  the page link for a letter, and a page link can't be written as a character reference (ADR-0069). No text is lost.
+- Blank lines in pasted text (S), `packages/app-ui/src/editor/paste-links.ts` and `serialize.ts`: more than one between two
+  lines are gone after the first undo when the clipboard has only plain text, and after a save when its HTML has them as
+  `<br>`. Found in the review of ADR-0069.
+- Inline HTML over two lines in a quote gets one more `>` when the quote is edited (S), `parse.ts` and `blocks.ts` in
+  `packages/editor/src`. Found in the review of 0.19.1, there before it.
+- A bare address right beside styled code that holds a character reference such as `&copy;` (S), `escape.ts`: the
+  reference is read as part of the address. Found in the review of 0.19.1, there before it.
+- **A `|` that still ends a table's cell (S).** Inline code with `\|` in it, and an HTML tag with a bare `|` moved into a
+  cell: the table reopens as text, nothing is lost. Markdown can't write the first one; the second needs an ADR line.
+- **Lists of two kinds pasted into each other nest (S).** `- A` lines pasted in the middle of a to-do line become a list
+  inside it, not to-dos beside it. And text pasted as Markdown over a selection that is only partly code goes in as code.
+
 ## Owner said later
 
 - What is typed while a page is renamed or moved can be refused (M), `writeThenMove` in
@@ -108,6 +125,15 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 **History, export and sync**
 - Save by an atomic exchange, not compare-then-rename, so an external editor's write between the hash check and the rename is never replaced (M), `crates/thoth-host/src/lib.rs` (`fs.write`); the same for every save since before 0.14.0 (review of PR #98).
 - Export a whole workspace as a Markdown ZIP with its attachments (M); download a page with its pictures, or a folder, as a ZIP (S), ADR-0036.
+- Share as image leaves a picture mostly empty when a list or table fits on one picture but not under what comes before it (S), `slicePage` in `apps/desktop/src/features/export/slices.ts`: the whole block moves on with its heading. Idea: cut it between items or rows when moving it would leave the picture more than about half empty (found making the 0.19.0 pictures: a title, a sentence and a 10-item list).
+- Copying part of a numbered list from Blocks and pasting it starts at the whole list's number, not at the first copied item's (S): the slice keeps the list's `start`. Set it in `transformCopied` (review of auto-detect; before it, such a paste started at 1).
+- A list pasted over a selection from one list item to another, where the items hold headings of different levels (`- # Be|fore`, `- ## Af|ter`), can change the second heading's level (S): `joinList` in `packages/app-ui/src/editor/paste-markdown.ts`. Check it first; the text itself stays. The same for a checklist pasted over a selection from one to-do to
+  one nested deeper: what is left of the second takes the first one's tick.
+- Rare paste cases from the ninth review of auto-detect (S each): a web page's checklist pasted into or from a line of text loses its first box and tick, as before auto-detect (`joinItems` in `packages/app-ui/src/editor/paste-links.ts`); `*Terms: https://a.co/s?q=*urgent* now` typed splits the address; a pasted `[n](zotero://… "title")` loses the title (`safeLinks`); blocks pasted over a heading down to the end of the list below leave an empty `#`; 900 KB of list lines takes about 4 s.
+- More rare pastes from the same review (S each): blocks pasted from a line of text down to the end of the first to-do below leave its empty box, which reopens as a bullet `[x]` (new with auto-detect); a `$$` formula pasted into a list item reopens as text, and raw HTML there makes the whole list one raw block; a list from `3.` pasted at the start of a first nested bullet, or right under a to-do that is only a picture, reopens as text.
+- Pasted code without a fence is still read as Markdown when no line is surely code, such as a piece of a long comment (S): `isCode` in `packages/app-ui/src/editor/paste-markdown.ts`. And one word of 200,000 characters full of dots takes the Markdown reader 10 s, in a paste or a page.
+- Blocks pasted into an empty to-do go under it and leave its empty box (S): putting them in its place would split the list around them.
+- An empty to-do (`- [ ]` or `- [x]` with no text) reopens as a bullet that says `[ ]` (S): Markdown's to-do needs text after the box. The reader in `packages/content/src/parse.ts` (`parseMarkdownTree`) would have to take it, so the editor, the Tasks view and the server change together. There before auto-detect.
 - Workspace → Private Space transfers carry attachments (M); today they warn `attachments_stay_in_workspace`.
 - A tested guide for keeping a Private Space in Syncthing or iCloud (S), or sync through your own server (L).
 - Offline workspace pages: cache opened pages and queue edits (L), ADR-0005.

@@ -26,7 +26,21 @@ interface Ctx {
   mask: Mask | undefined;
   /** Highlight placeholders (ADR-0016), when the body has any. */
   styles: StyleMask | undefined;
+  /** `ParseOptions.sums`; `sum` is where the text inside the last style that was kept as text starts. */
+  sums: boolean;
+  sum?: number;
 }
+
+export interface ParseOptions {
+  /**
+   * Pasted text (ADR-0069): `2*3*4`, `(a+b)*c*d` and `x==y==z` are more likely sums and comparisons than styles, so
+   * what would open one right after a Latin letter, a digit or a `)` stays text, as when it is typed.
+   */
+  sums?: boolean;
+}
+
+const SUM = /[A-Za-z0-9)]/;
+const STYLES = { emphasis: "italic", strong: "bold", delete: "strike" } as const;
 
 type MarkJSON = { type: string; attrs?: Record<string, unknown> };
 const NON_BLANK = /[^ \t\r\n]/;
@@ -84,14 +98,18 @@ function inlineNodes(nodes: PhrasingContent[], marks: MarkJSON[], ctx: Ctx, out:
         pushPlain(node.value, marks, ctx, out);
         break;
       case "emphasis":
-        inlineNodes(node.children, [...marks, { type: "italic" }], ctx, out);
-        break;
       case "strong":
-        inlineNodes(node.children, [...marks, { type: "bold" }], ctx, out);
+      case "delete": {
+        const at = ctx.sums ? posOf(node) : undefined;
+        if (at && (at.start === ctx.sum || SUM.test(ctx.src[at.start - 1] ?? ""))) {
+          const size = node.type === "strong" || ctx.src.startsWith("~~", at.start) ? 2 : 1;
+          ctx.sum = at.start + size;
+          pushText(out, ctx.src.slice(at.start, at.start + size), marks);
+          inlineNodes(node.children, marks, ctx, out);
+          pushText(out, ctx.src.slice(at.end - size, at.end), marks);
+        } else inlineNodes(node.children, [...marks, { type: STYLES[node.type] }], ctx, out);
         break;
-      case "delete":
-        inlineNodes(node.children, [...marks, { type: "strike" }], ctx, out);
-        break;
+      }
       case "inlineCode":
         pushText(out, node.value.replace(/\r?\n|\r/g, " "), [...marks, { type: "inlineCode" }]);
         break;
@@ -194,6 +212,9 @@ function listItem(item: ListItem, task: boolean, ctx: Ctx): JSONContent {
   const kids = item.children.map((c) => block(c, ctx));
   if (typeof item.checked === "boolean" && task) {
     if (kids[0]?.type !== "paragraph") kids.unshift(emptyParagraph());
+    // The space the writer puts in an empty first line with blocks below it (`kidsOf` in blocks.ts).
+    const line = kids[0]!.content;
+    if (kids.length > 1 && line?.length === 1 && line[0]!.text === " ") kids[0] = emptyParagraph();
     return { type: "taskItem", attrs: { checked: item.checked }, content: kids };
   }
   return { type: "listItem", content: kids.length ? kids : [emptyParagraph()] };
@@ -354,7 +375,7 @@ function withSource(node: JSONContent, src: string, sep: string, ix: number): JS
   return { ...node, attrs: { ...node.attrs, mdSrc: src, mdSep: sep, mdFp: fp === src ? null : fp, mdIx: ix } };
 }
 
-export function markdownToDoc(source: string): MarkdownDoc {
+export function markdownToDoc(source: string, { sums = false }: ParseOptions = {}): MarkdownDoc {
   const split = splitFrontmatter(source);
   const frontmatter = source.slice(0, split.bodyOffset);
   const body = source.slice(split.bodyOffset);
@@ -367,12 +388,13 @@ export function markdownToDoc(source: string): MarkdownDoc {
     const links = body.includes("[[") ? findWikilinks(body, excludedSpans(tree, body)) : [];
     mask = maskWikilinks(body, links);
     // Highlight delimiters are found on the source, outside wikilinks; both placeholders keep every offset.
-    const delims = body.includes("==") ? findHighlightDelims(body, tree, links) : [];
+    const found = body.includes("==") ? findHighlightDelims(body, tree, links) : [];
+    const delims = sums ? found.map((d) => (SUM.test(body[d.start - 1] ?? "") ? { ...d, open: false } : d)).filter((d) => d.open || d.close) : found;
     const masked = maskHighlights(mask?.text ?? body, delims);
     styles = masked?.mask;
     if (mask || masked) tree = parseMarkdownTree(masked?.text ?? mask!.text);
   }
-  const ctx: Ctx = { src: body, mask, styles };
+  const ctx: Ctx = { src: body, mask, styles, sums };
 
   let content: JSONContent[] = [];
   let cursor = 0;

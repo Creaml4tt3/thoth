@@ -29,7 +29,8 @@ Constraints:
 
 ## Decision
 
-1. **Paste makes links** (Blocks mode, desktop and web).
+1. **Paste makes links** (Blocks mode, desktop and web). ADR-0069 adds: pasted Markdown becomes blocks, and an address
+   becomes a link as it is typed too.
    - One `http(s)` URL pasted over selected text links that text. With no selection it is inserted as a link whose
      text is the URL. `www.…` and `mailto:…` count as one link too.
    - Pasted text that contains URLs: each bare `http(s)://…` or `www.…` becomes a link, found by GitHub's

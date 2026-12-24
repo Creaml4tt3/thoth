@@ -8,6 +8,21 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Added
+
+- Lists, headings and styles turn real as you paste and type (Blocks mode). Paste an answer from ChatGPT, a README or a chat with `•` lines, and you get headings, lists, to-dos and tables instead of symbols; undo once to get the plain text back. Typing works too: `1)`, `•`, `[x]`, `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, `==highlight==`, and web addresses. Paste with Cmd/Ctrl+Shift+V to keep the text as it is.
+- `#tags` show as a soft pill in the text (Blocks mode). Your files do not change.
+
+### Fixed
+
+- Bold, italic and checkboxes copied from a web page are kept when you paste.
+- Thai tags are read whole: `#งานที่บ้าน` was cut off at its first vowel mark, on the Board for example.
+- A line stays a line when you add a bullet under it and leave the page before typing. Before, it opened again as a heading.
+- What is under a to-do stays under it when the to-do itself has no text. Before, deleting that text and opening the page again turned a to-do or a list below it into text such as `- [x] Book room`.
+- Text no longer goes missing from the file when only a part of inline code is bold, a link or another style. Before, that part stayed on screen but was left out when the page was saved. A picture in a selection made code stays too, a link with a `|` in its address no longer breaks the table it is in, and typing over a part of a table’s header row no longer drops a cell from the rows below.
+
 ## [0.19.1] - 2026-12-24
 
 ### Fixed

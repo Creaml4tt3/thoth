@@ -289,6 +289,8 @@
 
 /* Text styles (ADR-0016 rule 1). Highlight uses the accent only; colours are the design tokens
    --thoth-text-NAME, which have a light and a dark value (tokens.css). */
+/* A #tag: only its look, the text is the page's own (ADR-0069). */
+.tag-pill { color: var(--thoth-text-blue); background: color-mix(in srgb, var(--thoth-text-blue) 12%, transparent); border-radius: var(--thoth-radius-pill); padding: 0.05em 0.45em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .prose mark { background: var(--thoth-moon-soft); color: inherit; border-radius: var(--thoth-radius-xs); padding: 0 0.15em; margin: 0 -0.15em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .prose u { text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .text-color[data-color="gray"] { color: var(--thoth-text-gray); }

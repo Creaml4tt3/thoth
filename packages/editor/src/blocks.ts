@@ -10,7 +10,7 @@ import {
   readAttrs,
   type Align,
 } from "./attrs.ts";
-import { imageText, renderInline, wikilinkText } from "./inline.ts";
+import { imageText, longestRun, renderInline, wikilinkText } from "./inline.ts";
 
 /**
  * Canonical block serializer (docs/architecture/editor-serialization.md).
@@ -47,11 +47,32 @@ const textOf = (n: JSONContent) => (n.content ?? []).map((c) => c.text ?? "").jo
 /** A tight list item may join a child to the previous one with a single newline only for these. */
 const TIGHT_NEXT = new Set(["list", "taskList", "code"]);
 
+/**
+ * An item's blocks as they are written. A to-do's box needs text after it, or what is below comes apart into its line
+ * (`- [ ] - milk`): an empty first line is written as a space, which `listItem` in parse.ts reads as empty again.
+ * A picture or an embed reads back from the box's own line.
+ */
+function kidsOf(item: JSONContent): JSONContent[] {
+  const kids = item.content ?? [];
+  const below = kids.find((k) => !isVoid(k));
+  return item.type === "taskItem" && below && below !== kids[0] && below.type !== "image" && below.type !== "embed" ? [{ type: "paragraph", content: [{ type: "text", text: " " }] }, ...kids.slice(1)] : kids;
+}
+
+/**
+ * A list right under text reads as more of that text when it is numbered from another number than 1 or its first item is
+ * empty (`a` with `-` under it is a heading): it needs a blank line.
+ */
+const readsAsText = (prev: JSONContent, node: JSONContent) => {
+  const family = prev.type === "paragraph" ? listFamily(node) : undefined;
+  const first = node.content?.[0];
+  return (family === "ordered" && readAttrs(ListAttrsSchema, node).start !== 1) || (family !== undefined && first?.type === "listItem" && (first.content ?? []).every(isVoid));
+};
+
 /** Effective tightness: the attribute, unless an item's children need blank lines to stay separate blocks. */
 export function isTight(list: JSONContent): boolean {
   if (!readAttrs(ListAttrsSchema, list).tight) return false;
   return (list.content ?? []).every((item) =>
-    (item.content ?? []).filter((c) => !isVoid(c)).slice(1).every((c) => TIGHT_NEXT.has(c.type ?? "")),
+    kidsOf(item).filter((c) => !isVoid(c)).every((c, i, kids) => i === 0 || (TIGHT_NEXT.has(c.type ?? "") && !readsAsText(kids[i - 1]!, c))),
   );
 }
 
@@ -78,7 +99,7 @@ function canonList(node: JSONContent, marker: string): string {
   const tight = isTight(node);
   const parts = (node.content ?? []).map((item, i) => {
     const m = a.ordered ? `${Math.min(a.start + i, 999_999_999)}${marker}` : marker;
-    const kids = item.content ?? [];
+    const kids = kidsOf(item);
     let body = canonBlocks(kids, tight);
     if (item.type === "taskItem") {
       body = `${readAttrs(TaskItemAttrsSchema, item).checked ? "[x]" : "[ ]"}${body === "" ? "" : ` ${body}`}`;
@@ -100,8 +121,7 @@ function canonCode(node: JSONContent): string {
   const text = textOf(node);
   const info = [a.lang, a.meta].filter((s): s is string => !!s).join(" ").replace(/\r?\n|\r/g, " ");
   const ch = info.includes("`") ? "~" : "`";
-  const longest = Math.max(0, ...(text.match(new RegExp(`${ch}+`, "g")) ?? []).map((r) => r.length));
-  const fence = ch.repeat(Math.max(3, longest + 1));
+  const fence = ch.repeat(Math.max(3, longestRun(text, ch) + 1));
   return `${fence}${info}\n${text === "" ? "" : `${text}\n`}${fence}`;
 }
 
@@ -111,7 +131,8 @@ function canonTable(node: JSONContent): string {
   const rows = node.content ?? [];
   const head = rows[0];
   if (!head) return "";
-  const cols = Math.max(1, (head.content ?? []).length);
+  // The widest row: a cell past the header's last one would be lost.
+  const cols = rows.reduce((n, r) => Math.max(n, (r.content ?? []).length), 1);
   const align: Align[] = readAttrs(TableAttrsSchema, node).align;
   const row = (r: JSONContent) => {
     const cells = Array.from({ length: cols }, (_, i) => {

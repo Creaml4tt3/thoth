@@ -78,6 +78,7 @@ trade-off.
 | [0066](0066-board-sky-overview.md) | The Board Overview becomes Thoth's Sky, drawn on a canvas with a real DOM layer (amends 0056 rules 2 and 6) | Proposed 2026-12-15 |
 | [0067](0067-password-sign-in-and-first-run-setup.md) | Built-in username and password sign-in as a provider of the broker, and a first-run setup (`ADMIN_PASSWORD`, or the setup code from the log) (amends 0014, 0024, 0065 rule 4) | Accepted 2026-12-16 |
 | [0068](0068-tasks-across-pages.md) | Tasks across pages: a tasks index, hash-bound line edits inside the page session, and `list_tasks` | Proposed 2026-12-16 |
+| [0069](0069-auto-detect-while-typing-and-pasting.md) | Lists, styles and tags are detected while typing and pasting | Accepted 2026-12-24 |
 
 Template: [0000-template.md](0000-template.md).
 

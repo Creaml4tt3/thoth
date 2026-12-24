@@ -595,7 +595,7 @@ describe("toggles", () => {
       const ctx = await openPage();
       caretAt(ctx.editor, endOf(ctx.editor, "Open note"));
       type(ctx.editor, " **now**");
-      await ctx.saved(PAGE.replace("> [!note]+ Open note\n", "> [!note]+ Open note \\*\\*now\\*\\*\n"));
+      await ctx.saved(PAGE.replace("> [!note]+ Open note\n", "> [!note]+ Open note **now**\n"));
     });
 
     it("Enter in the title moves into the body and does not split the title", async () => {

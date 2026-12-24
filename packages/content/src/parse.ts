@@ -17,7 +17,8 @@ import {
 const WIKILINK = /(!?)\[\[([^[\]\n]+?)\]\]/g;
 const CALLOUT = /^>\s*\[!([A-Za-z0-9_-]+)\][+-]?/;
 const BLOCK_ANCHOR = /(?:^|\s)\^([A-Za-z0-9-]+)\s*$/;
-const INLINE_TAG = /(?<![\p{L}\p{N}_/&#\]])#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu;
+/** `#tag` in text. `\p{M}`: Thai vowels and tone marks are part of the word. */
+export const INLINE_TAG = /(?<![\p{L}\p{M}\p{N}_/&#\]])#([\p{L}\p{M}\p{N}_/-]*[\p{L}_/-][\p{L}\p{M}\p{N}_/-]*)/gu;
 const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
 export function isExternalTarget(target: string): boolean {
@@ -166,7 +167,7 @@ export function parsePageTree(path: string, source: string): { doc: PageDocument
       case "link":
       case "image": {
         const open = span.start + (node.type === "image" ? 1 : 0);
-        if (source[open] !== "[") return; // autolink or bare URL
+        if (source[open] !== "[") return false; // autolink or bare URL: a # in it is not a tag
         const close = matchBracket(source, open, span.end);
         if (close === -1 || source[close + 1] !== "(") return;
         const dest = destinationSpan(source, close + 2, span.end);

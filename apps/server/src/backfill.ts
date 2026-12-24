@@ -123,13 +123,14 @@ export interface BackfillTagsResult {
 
 /**
  * Fills in the tags and frontmatter `date` (ADR-0051 rule 16, migration 018) of pages written before the columns
- * existed (`tags IS NULL`), from each page's current revision, exactly as `putPage` derives them (`pageTagsOf`).
+ * existed (`tags IS NULL`), and derives again those of pages with a `#` in them, whose rule can change (ADR-0069: Thai
+ * tags are whole), from each page's current revision, exactly as `putPage` derives them (`pageTagsOf`).
  *
  * Safe to repeat and to run while the server is serving, with no workspace lock, for the reasons `backfillPageKind`
- * gives: rows are visited by key in batches; a row is updated only while `tags` is still NULL and it is still at the
+ * gives: rows are visited by key in batches; a row is updated only where its tags differ and while it is still at the
  * revision that was read, so a concurrent write is never overwritten; only `tags` and `page_date` change (`updated_at`,
  * revisions and the change feed are untouched, so clients see no new change). Every page gets an array (possibly
- * empty), so a second run finds nothing to do.
+ * empty), so a second run changes nothing.
  */
 export async function backfillPageTags(db: Database, options: Omit<BackfillKindOptions, "onBatch"> & { onBatch?: (progress: { scanned: number; updated: number }) => void } = {}): Promise<BackfillTagsResult> {
   const batch = options.batchSize ?? BACKFILL_BATCH_DEFAULT;
@@ -140,7 +141,7 @@ export async function backfillPageTags(db: Database, options: Omit<BackfillKindO
     const page: { rows: PageBatchRow[] } = await db.query<PageBatchRow>(
       `SELECT p.workspace_id, p.id, p.current_revision_id, r.markdown
          FROM pages p JOIN page_revisions r ON r.id = p.current_revision_id
-        WHERE p.tags IS NULL AND ($1::text IS NULL OR (p.workspace_id, p.id) > ($1, $2::uuid))
+        WHERE (p.tags IS NULL OR position('#' IN r.markdown) > 0) AND ($1::text IS NULL OR (p.workspace_id, p.id) > ($1, $2::uuid))
         ORDER BY p.workspace_id, p.id LIMIT $3`,
       [after?.workspace ?? null, after?.id ?? null, batch],
     );
@@ -151,7 +152,8 @@ export async function backfillPageTags(db: Database, options: Omit<BackfillKindO
     const res = await db.query(
       `UPDATE pages p SET tags = ARRAY(SELECT jsonb_array_elements_text(v.tags)), page_date = v.page_date
          FROM unnest($1::text[], $2::uuid[], $3::text[], $4::jsonb[], $5::text[]) AS v(workspace_id, id, revision_id, tags, page_date)
-        WHERE p.workspace_id = v.workspace_id AND p.id = v.id AND p.current_revision_id = v.revision_id AND p.tags IS NULL`,
+        WHERE p.workspace_id = v.workspace_id AND p.id = v.id AND p.current_revision_id = v.revision_id
+          AND p.tags IS DISTINCT FROM ARRAY(SELECT jsonb_array_elements_text(v.tags))`,
       [rows.map((r) => r.workspace_id), rows.map((r) => r.id), rows.map((r) => r.current_revision_id), derived.map((d) => JSON.stringify(d.tags)), derived.map((d) => d.date)],
     );
     result.pages.scanned += rows.length;

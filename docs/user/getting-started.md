@@ -72,7 +72,9 @@ A short tour of the sidebar, search, the editor and tabs follows. Choose
 Every page has two modes. Both edit the same Markdown file.
 
 - **Blocks**: formatted blocks, like Notion. Type `/` on an empty line for the
-  block menu. Drag the handle at the left of a block to move it.
+  block menu. Drag the handle at the left of a block to move it. Markdown you type
+  or paste becomes blocks: try `- ` for a list, `[ ] ` for a to-do or `**bold**`. Undo
+  gives the text back, and Ctrl/Cmd+Shift+V pastes it as it is.
 - **Plain**: Markdown text with a live preview, like Obsidian.
 
 Switch with the toggle above the page, or press Ctrl/Cmd+Shift+E. Choose the mode
