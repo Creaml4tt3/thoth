@@ -115,6 +115,13 @@ export function createUpdateService(updates: Updates, links: Links | undefined, 
     set({ install, ...(ended && state.latest ? { offer: state.latest } : {}), ...(stopped ? { problem: { kind: "stopped" as const } } : {}) });
   };
 
+  /** Follows the host's answer to a call, unless an event came after the call: the event is newer. */
+  const followAnswer = async (call: () => Promise<InstallState>) => {
+    const before = heard;
+    const answer = await call();
+    if (heard === before) follow(answer);
+  };
+
   /** One check. `manual`: the person asked, so the wait is skipped and a skipped version is shown anyway. */
   const run = (manual: boolean): Promise<void> => {
     // A check is on its way: "Check now" waits for it, then asks for itself (the wait is skipped).
@@ -197,10 +204,10 @@ export function createUpdateService(updates: Updates, links: Links | undefined, 
     },
     async update() {
       set({ problem: null });
-      follow(await updates.install().catch((): InstallState => ({ phase: "failed", reason: "failed" })));
+      await followAnswer(() => updates.install()).catch(() => follow({ phase: "failed", reason: "failed" }));
     },
     async cancel() {
-      follow(await updates.cancel().catch(() => state.install));
+      await followAnswer(() => updates.cancel()).catch(() => undefined);
     },
     async restart(restartOptions) {
       set({ problem: null });

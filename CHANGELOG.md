@@ -8,6 +8,12 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Fixed
+
+- Cancelling an app update no longer sometimes leaves the popup on the download.
+
 ## [0.20.0] - 2026-12-24
 
 ### Added

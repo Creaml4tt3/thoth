@@ -218,6 +218,9 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - UX notes from the 0.19.0 check, not picked for it (S each): the Board toolbar wraps to two rows with two similar
   switches; the Board sky looks empty with few pages; Tasks checkboxes are small and "+ date" shows only on hover;
   Home's Timeline link repeats the sidebar's; the sidebar's labels are 10–11 px.
+- A file another program writes just as a Private Space opens may stay out of the sidebar until the next change (S, not
+  proven): seen once in CI (`private-space.e2e.ts`, "@ links a folder", 2026-12-23). `VaultHost.tsx` starts watching
+  without looking again at what changed before the watch began.
 
 ## Waiting on the owner
 

@@ -268,6 +268,7 @@ test("[[ autocomplete in both modes, with real keystrokes", async ({ page }) => 
 
   // Plain: same page, same menu, plain text result.
   await page.getByRole("group", { name: "Editor mode" }).getByRole("button", { name: "Plain" }).click();
+  await expect(box).toHaveClass(/cm-content/); // a click before the switch lands in the Blocks editor
   await box.getByText("Plain:").click();
   await page.keyboard.press("End");
   await page.keyboard.type(" [[road");

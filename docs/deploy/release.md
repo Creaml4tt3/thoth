@@ -81,7 +81,9 @@ about 12 hours in which saves could fail. Check before every merge, not only a r
 
    Faster builds: a tag's run can only use the Rust caches saved on `main`, and only a run on `main` saves them. When
    `Cargo.lock` or the Rust version changed, first warm them: `gh workflow run release-desktop.yml --ref main -f
-   publish=false` (it builds and tests, uploads nothing), then tag once it has finished.
+   publish=false` (it builds and tests, uploads nothing), then tag once it has finished. Otherwise skip that run: the
+   tag's run does the same builds and tests, and publishes nothing unless all pass. The tag need not wait for CI on
+   `main` either when the release pull request was green and `git diff <its last commit> origin/main` is empty.
 4. **The website**, in its repository, once the workflow has passed: publish the post, copy the published
    `latest.json` into its download manifest, and push; Vercel deploys the website with the new post, the
    changelog entry (read from this repository's `main`) and the feeds. Then tell search engines (IndexNow); the

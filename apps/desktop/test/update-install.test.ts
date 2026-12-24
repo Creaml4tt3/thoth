@@ -162,6 +162,27 @@ describe("the update service, in the app", () => {
     stop();
   });
 
+  it("an answer to Cancel or Update never covers a newer event: the popup does not stay on the download", async () => {
+    const { host, service, stop } = await ready();
+    await service.update();
+    // The host stops the download before its answer to Cancel ("downloading" when it was written) arrives.
+    host.cancel = async () => {
+      const answer = host.state;
+      host.emit({ phase: "failed", reason: "cancelled" });
+      return answer;
+    };
+    await service.cancel();
+    expect(service.getState().install).toEqual({ phase: "failed", reason: "cancelled" });
+    // The same for a download that fails at once.
+    host.install = async () => {
+      host.emit({ phase: "failed", reason: "offline" });
+      return { phase: "downloading", received: 0 };
+    };
+    await service.update();
+    expect(service.getState().install).toEqual({ phase: "failed", reason: "offline" });
+    stop();
+  });
+
   it("lets the person choose while an assistant run is going", async () => {
     const { host, service, stop } = await ready();
     host.restartAnswer = { state: "busy", runs: 2 };
