@@ -5,7 +5,7 @@
  * - It counts as Markdown when it holds a heading, list, to-do, quote, table, code fence, divider, picture, `[[link]]`
  *   or styled text. Raw HTML, indented text and an empty list do not count, and text with frontmatter is left alone.
  * - Code copied without a fence stays text (`isCode`): `__init__` is no bold, `# comment` no heading.
- * - Lines that start with `•` (also `◦`, `▪`, `‣`), as chat apps and Word copy lists, are list lines.
+ * - Lines that start with `•` (also `◦`, `▪`, `‣`), as chat apps copy lists, are list lines.
  * - The text goes in as it is first, then turns into blocks: one undo gives the plain text back.
  */
 import { closeHistory } from "@tiptap/pm/history";

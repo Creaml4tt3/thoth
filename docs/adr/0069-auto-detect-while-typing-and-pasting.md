@@ -20,9 +20,9 @@ symbols in Blocks mode, to be formatted again by hand. `#tags` counted in the in
    count: they go in as they are. Nor does copied code without a fence (`isCode` in `paste-markdown.ts`): one line that
    prose hardly has (`def f(`, `import x from "y"`, `__name__ =`), and at least half of the lines looking like code. So
    `__init__` keeps its `__`, and `# comment` is no heading. Copied `.md` text still counts, wherever it comes from.
-2. **`•` lines are list lines** (also `◦`, `▪`, `‣`). Chat apps and Word copy lists that way. They change
+2. **`•` lines are list lines** (also `◦`, `▪`, `‣`). Chat apps copy lists that way (Word too, but it adds HTML, which is pasted as before). They change
    only where the reader then finds a list item: not in code, raw HTML or a line that goes on.
-3. **Two undo steps, as in ADR-0020.** The first undo gives the pasted text back, the second takes the paste away.
+3. **Two undo steps, as in ADR-0020.** The first undo gives the pasted text back, the second takes the paste away. A paste of formatted HTML is one step.
    Where the blocks would lose text, the plain paste stands. A table cell, a callout's title and inline code hold one
    line, so whatever is pasted goes in as one there, a grid of cells too. List lines pasted in a list of their own kind
    (both numbered, or both not) become items beside the caret's, each with its own tick; so do two or more from a web
