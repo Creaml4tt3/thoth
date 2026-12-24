@@ -86,7 +86,8 @@ jobs:
           mkdir -p ort "$OUT"
           curl -fsSL --retry 3 -o ort/ort.nupkg "$ORT_NUPKG_URL"
           echo "$ORT_NUPKG_SHA256  ort/ort.nupkg" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; }
-          unzip -q ort/ort.nupkg LICENSE ThirdPartyNotices.txt -d ort
+          # Python, as GitHub's Windows machines have no unzip.
+          $(command -v python3 || command -v python) -I -c 'import sys, zipfile; zipfile.ZipFile("ort/ort.nupkg").extractall("ort", sys.argv[1:])' LICENSE ThirdPartyNotices.txt
       - name: Program and notices
         run: |
           exe=thoth-embed; [ "${{ runner.os }}" = Windows ] && exe=thoth-embed.exe
@@ -150,7 +151,8 @@ jobs:
           mkdir -p ort
           curl -fsSL --retry 3 -o ort/ort.nupkg "$ORT_NUPKG_URL"
           echo "$ORT_NUPKG_SHA256  ort/ort.nupkg" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; }
-          unzip -q ort/ort.nupkg ${{ matrix.ort }} -d ort
+          # Python, as GitHub's Windows machines have no unzip.
+          $(command -v python3 || command -v python) -I -c 'import sys, zipfile; zipfile.ZipFile("ort/ort.nupkg").extractall("ort", sys.argv[1:])' ${{ matrix.ort }}
       - name: Score the test pair
         run: |
           bin=$(ls -d dist-meaning/modules/meaning/program/*/${{ matrix.target }})
