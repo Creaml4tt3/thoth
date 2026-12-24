@@ -224,6 +224,7 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - **Packages held back in the 2026-12-25 update (S each, M for the first).** Each needs its own change:
   - `prosemirror-view` 1.43 and later selects text by mouse itself: a selection dragged past the editor's edge stops
     short. Pinned to 1.42.9 in `pnpm-workspace.yaml`; try the newest, then remove the pin.
+  - `prosemirror-model` 1.25.13 doubles the time to type in a very long paragraph in Chromium. Pinned to 1.25.12 there too.
   - The OCR program: `oar-ocr` 0.12 (its `zip` 8 has known problems, used only to read Thoth's own signed models) and
     `ort` rc.15 with a new ONNX Runtime. Needs a new OCR module release, as `tokenizers` 1 does for meaning search.
   - `chrono` to `jiff`; `trash` 5.4.2 is that crate's last release, so it needs a replacement.
