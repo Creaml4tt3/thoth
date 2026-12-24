@@ -462,6 +462,37 @@ describe("pasting Markdown text", () => {
     expect(reopened()!.map(types)).toEqual((editor.getJSON().content ?? []).map(types));
   });
 
+  it.each([
+    "class A:\n    def __init__(self, *args, **kwargs):\n        # keep it\n        self.x = x",
+    "def __init__(self):",
+    "__all__ = ['a']",
+    'if __name__ == "__main__":\n    main()',
+    "# Load the data\nimport pandas as pd\n\n# Read it\ndf = pd.read_csv('a.csv')\nprint(df)",
+    "from os import path\n# where\nroot = path.join('a', 'b')",
+    "/**\n * Adds.\n * - fast\n */\nfunction add(a, b) {\n  return a + b;\n}",
+    "#!/bin/sh\n# Install\nset -e\necho hi",
+  ])("%j is code, and stays as it was copied", (text) => {
+    open();
+    paste(text);
+    // The editor's own paste of text leaves out blank lines.
+    const lines = text.replace(/\n+/g, "\n");
+    expect(editor.state.doc.textBetween(0, editor.state.doc.content.size, "\n")).toBe(lines);
+    const again = editor.schema.nodeFromJSON(markdownToDoc(md()).doc);
+    expect(again.textBetween(0, again.content.size, "\n")).toBe(lines);
+  });
+
+  it.each([
+    "# Notes\n\nimport the data first, then:\n\n- clean it\n- save it",
+    "for example:\n- one\n- two",
+    "# Setup\n\nRun `import os` and **save**.\n\n1. from the menu\n2. return to Home",
+    "# Class plan\n\nclass starts at 9:\n\n- maths\n- art",
+    "# Python\n\n```python\ndef __init__(self):\n    pass\n```",
+    "x = 5 and y = 6\n\n**So** 11",
+  ])("%j is no code", (text) => {
+    open();
+    expect(markdownSlice(text, editor.schema)).not.toBeNull();
+  });
+
   it("sums and comparisons in pasted Markdown stay what they are", () => {
     for (const sum of ["2*3*4 = 24", "2**3**4", "(a+b)*c*d", "x==y==z", "a***b***c", "2*3*4*5*6"]) {
       open();

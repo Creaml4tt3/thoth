@@ -58,8 +58,15 @@ function kidsOf(item: JSONContent): JSONContent[] {
   return item.type === "taskItem" && below && below !== kids[0] && below.type !== "image" && below.type !== "embed" ? [{ type: "paragraph", content: [{ type: "text", text: " " }] }, ...kids.slice(1)] : kids;
 }
 
-/** A numbered list from another number than 1 needs a blank line after text, or it reads as more of that text. */
-const readsAsText = (prev: JSONContent, node: JSONContent) => prev.type === "paragraph" && listFamily(node) === "ordered" && readAttrs(ListAttrsSchema, node).start !== 1;
+/**
+ * A list right under text reads as more of that text when it is numbered from another number than 1 or its first item is
+ * empty (`a` with `-` under it is a heading): it needs a blank line.
+ */
+const readsAsText = (prev: JSONContent, node: JSONContent) => {
+  const family = prev.type === "paragraph" ? listFamily(node) : undefined;
+  const first = node.content?.[0];
+  return (family === "ordered" && readAttrs(ListAttrsSchema, node).start !== 1) || (family !== undefined && first?.type === "listItem" && (first.content ?? []).every(isVoid));
+};
 
 /** Effective tightness: the attribute, unless an item's children need blank lines to stay separate blocks. */
 export function isTight(list: JSONContent): boolean {

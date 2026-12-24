@@ -17,7 +17,9 @@ symbols in Blocks mode, to be formatted again by hand. `#tags` counted in the in
 1. **Thoth's own reader decides.** Pasted text goes through `markdownToDoc`. It is Markdown when that gives a heading,
    list, to-do, quote, table, code fence, divider, picture, page link or styled text. So a paste looks as the same text
    in a file would, and there is no second set of rules. Raw HTML, an indented block, and text with frontmatter do not
-   count: they go in as they are.
+   count: they go in as they are. Nor does copied code without a fence (`isCode` in `paste-markdown.ts`): one line that
+   prose hardly has (`def f(`, `import x from "y"`, `__name__ =`), and at least half of the lines looking like code. So
+   `__init__` keeps its `__`, and `# comment` is no heading. Copied `.md` text still counts, wherever it comes from.
 2. **`•` lines are list lines** (also `◦`, `▪`, `‣`). Chat apps and Word copy lists that way. They change
    only where the reader then finds a list item: not in code, raw HTML or a line that goes on.
 3. **Two undo steps, as in ADR-0020.** The first undo gives the pasted text back, the second takes the paste away.
@@ -60,8 +62,8 @@ Clicking a tag, tag suggestions, tables while typing.
 - Text that only looks like Markdown is changed too; one undo puts it back.
 - A pasted text over 1,000,000 characters stays plain: reading it would hold up the window. So does one nested too
   deep to read.
-- A line of code copied from an editor that looks like Markdown (`# comment`) becomes a heading; one undo, or
-  Cmd/Ctrl+Shift+V, gives the text. The clipboard doesn't say which language it was.
+- A piece of code with no line that is surely code (a lone `# comment`, the middle of a long comment) is still read as
+  Markdown; one undo, or Cmd/Ctrl+Shift+V, gives the text. The clipboard doesn't say which language it was.
 - A colour such as `#fff` looks like a tag, as it already was one in the index: `#add` and `#cafe` are words too.
 - The first open after the update reads the pages with a `#` once more.
 

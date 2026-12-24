@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { docToMarkdown, markdownToDoc, stripSourceAttrs, thothSchema } from "../src/index.ts";
-import { FIXTURES, GOLDEN, canonical, markdownFiles, read, semantic, typesIn } from "./helpers.ts";
+import { FIXTURES, GOLDEN, canonical, markdownFiles, read, roundTrip, semantic, typesIn } from "./helpers.ts";
 
 const names = readdirSync(GOLDEN)
   .filter((f) => f.endsWith(".in.md"))
@@ -76,6 +76,20 @@ describe("a to-do with an empty first line", () => {
     expect(again.content![0]).toEqual({ type: "paragraph" });
     expect(again.content![1]!.type).toBe((below as { type: string }).type);
     expect(docToMarkdown(stripSourceAttrs(markdownToDoc(md).doc)).trimEnd()).toBe(md);
+  });
+
+  it.each([
+    ["bullet", false, "- a\n\n  -\n  - c\n\n- b"],
+    ["number", true, "- a\n\n  1.\n  2. c\n\n- b"],
+  ])("an empty first %s under an item stays one, and the item is no heading", (_name, ordered, md) => {
+    const li = (...content: object[]) => ({ type: "listItem", content });
+    const list = (o: boolean, ...content: object[]) => ({ type: "list", attrs: { ordered: o, start: 1, tight: true }, content });
+    const doc = { type: "doc", content: [list(false, li(p("a"), list(ordered, li(p()), li(p("c")))), li(p("b")))] };
+    expect(docToMarkdown(doc).trimEnd()).toBe(md);
+    const again = semantic(md)[0]!.content![0]!.content!;
+    expect(again.map((n) => n.type)).toEqual(["paragraph", "list"]);
+    expect(again[1]!.content).toHaveLength(2);
+    expect(roundTrip(md)).toBe(md);
   });
 
   it.each(["- [ ] ![[Page]]", "- [x] ![a](b.png)"])("%s stays on the box's line", (md) => {

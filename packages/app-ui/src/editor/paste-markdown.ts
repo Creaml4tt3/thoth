@@ -4,6 +4,7 @@
  *
  * - It counts as Markdown when it holds a heading, list, to-do, quote, table, code fence, divider, picture, `[[link]]`
  *   or styled text. Raw HTML, indented text and an empty list do not count, and text with frontmatter is left alone.
+ * - Code copied without a fence stays text (`isCode`): `__init__` is no bold, `# comment` no heading.
  * - Lines that start with `•` (also `◦`, `▪`, `‣`), as chat apps and Word copy lists, are list lines.
  * - The text goes in as it is first, then turns into blocks: one undo gives the plain text back.
  */
@@ -21,6 +22,31 @@ import { isPasteLinkHref } from "./paste-links.ts";
 const MAX = 1_000_000;
 const FENCE = /^\s*(```|~~~)/;
 const COUNTS = new Set(["heading", "list", "taskList", "blockquote", "callout", "table", "image", "inlineImage", "wikilink", "embed", "math"]);
+
+/** Lines that prose hardly has: a function, a class, an import, `__name__ =`, a declaration. */
+const CODE_LINE = [
+  /^\s*(?:async )?def \w+\(/,
+  /^\s*class [A-Z_]\w*(?:\(.*\))?:\s*$/,
+  /^\s*(?:export |default |abstract |final |public )*(?:class|interface|struct|enum) \w+.*\{\s*$/,
+  /^\s*(?:from [\w.]+ import \S|import [\w.]+(?: as \w+)?;?\s*$|import .* from ['"]|#include\s*[<"])/,
+  /\b__[a-z]\w{0,40}__(?:\s*=|\()/,
+  /^\s*(?:export |default |async )*function\*? ?\w*\s*\(/,
+  /^\s*(?:export )?(?:const|let|var) [\w${[].*=/,
+  /^\s*(?:public|private|protected|static|pub|fn|func|void|int)\b.*[({]\s*$/,
+  /^\s*(?:if|for|while|switch) ?\(.*\)\s*\{\s*$/,
+  /^\s*[\w.]+ = \w+\.[\w.]+\(/,
+];
+/** Lines that code has, and other text now and then: indented, a bracket or `;` at an edge, a comment, `a = b`, `f(x)`. */
+const LIKE_CODE = /^(?: {2}|\t)\s*(?!(?:[-*+•]|\d+[.)])\s)\S|[;{}([,]\s*$|^\s*(?:[)}\]]|\/\/|\/\*)|^ +\*|^\s*[\w.[\]'"]+ ?[-+*/]?= ?\S|^\s*[\w.]+\(.*\)\s*$/;
+
+/** Is this copied code? One line that is surely code, and half of the others look like it; `# …` may be a comment or a heading. */
+function isCode(text: string): boolean {
+  if (text.startsWith("#!/")) return true;
+  const lines = text.split("\n").filter((line) => line.trim() !== "" && !/^\s*#\s/.test(line));
+  if (lines.some((line) => FENCE.test(line))) return false;
+  const sure = lines.map((line) => CODE_LINE.some((re) => re.test(line)));
+  return sure.includes(true) && lines.filter((line, i) => sure[i] || LIKE_CODE.test(line)).length * 2 >= lines.length;
+}
 
 type MdNode = { type: string; position?: { start: { line: number } } | undefined; children?: MdNode[] };
 
@@ -82,7 +108,9 @@ export function markdownSlice(text: string, schema: Schema): Slice | null {
 }
 
 function readSlice(text: string, schema: Schema): Slice | null {
-  const read = markdownToDoc(dashed(text.replace(/\r\n?/g, "\n")), { sums: true });
+  const source = text.replace(/\r\n?/g, "\n");
+  if (isCode(source)) return null;
+  const read = markdownToDoc(dashed(source), { sums: true });
   if (read.frontmatter !== "") return null;
   const doc = schema.nodeFromJSON(stripSourceAttrs(read.doc));
   if (!isMarkdown(doc, schema.nodeFromJSON(read.doc))) return null;
