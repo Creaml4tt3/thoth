@@ -3,7 +3,7 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "packageManager": "pnpm@11.10.0",
+  "packageManager": "pnpm@11.29.0",
   "engines": {
     "node": ">=24"
   },
@@ -25,8 +25,8 @@
     "server:conformance": "node apps/server/scripts/server-conformance.ts"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
-    "@playwright/test": "^1.64.1",
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "^1.65.2",
     "@thoth/agent-claude": "workspace:*",
     "@thoth/agent-codex": "workspace:*",
     "@thoth/agent-core": "workspace:*",
@@ -43,13 +43,13 @@
     "@thoth/transfer": "workspace:*",
     "@thoth/workspace-client": "workspace:*",
     "@thoth/workspace-protocol": "workspace:*",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "@types/yazl": "^3.3.1",
     "ajv": "8.20.0",
-    "axe-core": "4.14.0",
-    "turbo": "^2.11.10",
+    "axe-core": "4.14.1",
+    "turbo": "^2.11.13",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.2",
     "yazl": "^3.3.1",
     "zod": "^4.6.7"
   }

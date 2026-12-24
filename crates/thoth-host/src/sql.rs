@@ -67,12 +67,12 @@ impl Sql {
     pub fn open(path: &Path) -> HostResult<Self> {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_NOFOLLOW;
         let conn = Connection::open_with_flags(path, flags).map_err(sql_error)?;
-        let sql = Self { conn, deadline: Arc::new(AtomicU64::new(u64::MAX)), epoch: Instant::now() };
+        let mut sql = Self { conn, deadline: Arc::new(AtomicU64::new(u64::MAX)), epoch: Instant::now() };
         sql.harden()?;
         sql.conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;").map_err(sql_error)?;
         sql.conn.busy_timeout(Duration::from_millis(5000)).map_err(sql_error)?;
         // Installed after the pragmas above, so only the host itself can choose the journal mode.
-        sql.conn.authorizer(Some(authorize));
+        sql.conn.authorizer(Some(authorize)).map_err(sql_error)?;
         Ok(sql)
     }
 
@@ -94,8 +94,8 @@ impl Sql {
         }
     }
 
-    fn harden(&self) -> HostResult<()> {
-        let c = &self.conn;
+    fn harden(&mut self) -> HostResult<()> {
+        let c = &mut self.conn;
         c.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0).map_err(sql_error)?;
         c.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_SQL_BYTES as i32).map_err(sql_error)?;
         c.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true).map_err(sql_error)?;
@@ -114,7 +114,7 @@ impl Sql {
         }
         let deadline = self.deadline.clone();
         let epoch = self.epoch;
-        c.progress_handler(10_000, Some(move || epoch.elapsed().as_millis() as u64 > deadline.load(Ordering::Relaxed)));
+        c.progress_handler(10_000, Some(move || epoch.elapsed().as_millis() as u64 > deadline.load(Ordering::Relaxed))).map_err(sql_error)?;
         Ok(())
     }
 
@@ -225,7 +225,7 @@ fn drain(stmt: &mut Statement<'_>) -> HostResult<()> {
 }
 
 fn column_names(stmt: &Statement<'_>) -> Vec<String> {
-    stmt.column_names().into_iter().map(str::to_owned).collect()
+    stmt.column_names().map(str::to_owned).collect()
 }
 
 fn row_object(row: &rusqlite::Row<'_>, names: &[String], budget: &mut usize) -> HostResult<Value> {

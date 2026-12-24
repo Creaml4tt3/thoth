@@ -2,4 +2,7 @@ packages:
   - apps/*
   - packages/*
 overrides:
-  vite: 8.3.5
+  vite: 8.4.1
+  # Held back: from 1.43 it selects text by mouse itself, and a selection dragged past the editor's edge stops short
+  # (tests/e2e/templates.e2e.ts, "only blank space writes").
+  prosemirror-view: 1.42.9

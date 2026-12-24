@@ -9,8 +9,8 @@
   },
   "dependencies": {
     "@thoth/content": "workspace:*",
-    "@tiptap/core": "^3.32.2",
-    "@tiptap/pm": "^3.32.2"
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/pm": "^3.35.1"
   },
   "devDependencies": {
     "@types/mdast": "^4.0.4"
