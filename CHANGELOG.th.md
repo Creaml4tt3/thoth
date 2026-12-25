@@ -4,7 +4,11 @@
 และจำนวนรายการต้องตรงกับ CHANGELOG.md เสมอ (มีเทสต์ตรวจ) หัวข้อที่เป็นโครงสร้าง เช่น `[Unreleased]`, `Added`,
 `Changed` และ `Fixed` คงเป็นภาษาอังกฤษไว้ตามรูปแบบ Keep a Changelog ส่วนหน้าเว็บจะแสดงเป็นภาษาไทยให้เอง
 
-## [Unreleased]
+## [0.20.1] - 2026-12-26
+
+### Changed
+
+- แอปบนเดสก์ท็อป เว็บแอป และเซิร์ฟเวอร์ใช้ส่วนประกอบรุ่นใหม่ขึ้น ในแอปบนเดสก์ท็อปมีการแก้ไขด้านความปลอดภัยมาด้วย เช่นใน SQLite ที่ใช้เก็บดัชนีการค้นหา
 
 ### Fixed
 
@@ -654,7 +658,8 @@
 - เว็บแอปที่ thothnotes.com/app/ เปิดเวิร์กสเปซบนเซิร์ฟเวอร์ทดลองที่ใช้ฟรี
 - แอปมีทั้งภาษาอังกฤษและภาษาไทย ตามภาษาของระบบ และเลือกได้ใน การตั้งค่า → ภาษา
 
-[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.20.1...HEAD
+[0.20.1]: https://github.com/Creaml4tt3/thoth/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/Creaml4tt3/thoth/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/Creaml4tt3/thoth/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/Creaml4tt3/thoth/compare/v0.18.0...v0.19.0
