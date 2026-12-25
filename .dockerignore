@@ -13,7 +13,9 @@ crates/*
 !crates/thoth-host
 !crates/thoth-mcp
 design
-apps/desktop
+# Its package.json stays: the root package.json names every workspace package, and pnpm refuses the lockfile without it.
+apps/desktop/*
+!apps/desktop/package.json
 tests/e2e
 **/.env
 **/.env.*
