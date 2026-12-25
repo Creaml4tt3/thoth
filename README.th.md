@@ -80,6 +80,17 @@ Thoth คือพื้นที่จดความรู้แบบโอ�
 ถ้าจะใช้ผู้ช่วย AI ให้ติดตั้ง [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) หรือ
 [Codex](https://github.com/openai/codex) เองแล้วลงชื่อเข้าใช้ Thoth จะหาเจอและรันให้
 
+## เซิร์ฟเวอร์ MCP
+
+แอปมีเซิร์ฟเวอร์ MCP ชื่อ `thoth-mcp` มาให้แล้ว ไม่ต้องติดตั้งเพิ่ม ใน Thoth เปิด **การตั้งค่า → แอปที่เชื่อมต่อ**
+เปิด **ให้แอปอื่นอ่านโน้ตของฉัน** ติ๊ก Private Space ที่จะแชร์ แล้วกด **ตั้งค่า** ที่ Claude Code, Codex, Claude Desktop
+หรือ Cursor เครื่องมือทำงานขณะที่เปิด Thoth อยู่ ส่วนความจำใช้ตอนปิด Thoth ได้ด้วย ถ้าคุณอนุญาต
+ดูทุกขั้นตอนได้ใน[คู่มือสำหรับ agent](docs/user/agents.md) (ภาษาอังกฤษ)
+
+[![คะแนนคุณภาพของเซิร์ฟเวอร์ MCP ของ Thoth Notes บน Glama](https://glama.ai/mcp/servers/Creaml4tt3/thoth/badges/score.svg)](https://glama.ai/mcp/servers/Creaml4tt3/thoth)
+
+ดูรายการเครื่องมือและคะแนนคุณภาพได้บน [Glama](https://glama.ai/mcp/servers/Creaml4tt3/thoth)
+
 ## ลองเว็บแอป
 
 [เว็บแอป](https://thothnotes.com/app/) เปิดเวิร์กสเปซบน**เซิร์ฟเวอร์ทดลอง**ที่ใช้ฟรี ลงชื่อเข้าใช้ด้วย Google หรือ GitHub
