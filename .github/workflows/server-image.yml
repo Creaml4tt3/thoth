@@ -51,6 +51,10 @@ jobs:
         with:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
+      # Run by hand, the list of files left out comes from the branch the workflow runs on, so a fix to it can still build
+      # an older tag. The code in the image is the tag's.
+      - if: github.event_name == 'workflow_dispatch'
+        run: git fetch --depth 1 origin "$GITHUB_SHA" && git checkout "$GITHUB_SHA" -- .dockerignore
       # The server reports apps/server/package.json's version (GET /capabilities): refuse an image that would lie.
       - name: Tag matches the server version
         run: |
