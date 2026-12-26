@@ -1,5 +1,8 @@
 # Windows signing with SignPath Foundation: readiness check
 
+**Declined on 7 December 2026:** the project isn't well known enough yet. We may apply again later; until then the
+Windows installers stay unsigned. The rest of this page is the check from before we applied.
+
 Checked on 2 November 2026 against https://signpath.org/terms and `.github/workflows/release-desktop.yml` at 0.3.1.
 The owner applies; nothing here is wired into CI yet, because the workflow needs the SignPath organization and project
 IDs that the application gives.
