@@ -261,7 +261,7 @@ The hashes are the release's `SHA256SUMS`.
 
 ## Signing (not yet)
 
-Windows: SignPath Foundation's free signing is being applied for; what it needs is in `signpath.md`.
+Windows: unsigned. SignPath Foundation declined free signing on 7 December 2026; what it needs is in `signpath.md`.
 
 The builds are not signed with a Developer ID. The macOS app is ad-hoc signed (a sealed bundle, so macOS does
 not call it damaged), but Gatekeeper still says it cannot check the app until the user chooses Open Anyway

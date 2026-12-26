@@ -235,7 +235,8 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 ## Waiting on the owner
 
-- Apply to SignPath (Windows signing, free); Apple signing later (`docs/deploy/signpath.md`).
+- Apple signing ($99 a year). SignPath (Windows signing, free) declined on 7 December 2026: apply again when Thoth is
+  better known (`docs/deploy/signpath.md`).
 - Open GitHub Sponsors, then add `.github/FUNDING.yml`.
 - A larger real Notion export, to test the importer (and Notion HTML import).
 - The AUR account, the winget CLA. (Thai text marked REVIEW is now reviewed by Codex.)
