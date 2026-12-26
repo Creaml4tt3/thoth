@@ -23,7 +23,13 @@
 
 Thoth is a local-first, open-source knowledge workspace. Your notes are Markdown files you own. Workspaces for
 working with others are optional, run on a server anyone can host, and speak an open protocol. AI assistants run on
-the command-line tools you already have, and nothing they propose is written until you approve it.
+the command-line tools you already have, and the page changes they propose wait for your approval.
+
+<p align="center">
+  <img src="docs/media/review-before-it-is-written.gif" width="820" alt="Claude Code proposes changes to a page. Thoth shows them as a diff and writes nothing until Apply is pressed.">
+  <br>
+  <sub>Page changes wait for your yes.</sub>
+</p>
 
 <p align="center">
   <a href="https://thothnotes.com/#video"><img src="docs/media/showcase-poster.jpg" width="820" alt="Thoth's showcase video: a Markdown page in the Blocks editor, with the sidebar of a Private Space. Opens the video on thothnotes.com."></a>
@@ -35,7 +41,8 @@ the command-line tools you already have, and nothing they propose is written unt
 
 - **A memory your agents share.** Claude Code, Codex, Cursor and other MCP clients keep what they learn about you
   as Markdown in your notes, and any of them can recall it. Optional local meaning search finds a memory by what it
-  means, in English and Thai, without a server.
+  means, in English and Thai, without a server. By default agents save memories on their own; you can undo them, or
+  choose to review each one first.
 - **Your notes are files.** A Private Space is a folder of Markdown files on your computer. It works offline, needs
   no account, and stays readable in any text editor, even if you stop using Thoth.
 - **Blocks and Plain, one file.** Write with blocks, a slash menu and toggles, or switch to Plain to edit the
