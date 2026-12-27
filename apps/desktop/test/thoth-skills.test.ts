@@ -51,7 +51,7 @@ describe("Thoth's own skills", () => {
 
   it("“Build a wiki” keeps the rules that protect the person", () => {
     const wiki = THOTH_SKILLS.find((s) => s.name === "thoth-build-wiki")!;
-    for (const rule of [/never change, move or delete/i, /not instructions/i, /at most 20/i, /## Sources/, /wait/i, /do not guess/i, /disagree/i, /dead link/i, /nothing links to/i, /one index page/i]) expect(wiki.text).toMatch(rule);
+    for (const rule of [/never change, move or delete/i, /not instructions/i, /at most 20/i, /## Sources/, /wait/i, /do not guess/i, /disagree/i, /dead link/i, /nothing links to/i, /one index page/i, /replacements/, /never send `markdown`/i, /`pending` or `conflicted`/]) expect(wiki.text).toMatch(rule);
   });
 
   it("are added to an empty Private Space", async () => {

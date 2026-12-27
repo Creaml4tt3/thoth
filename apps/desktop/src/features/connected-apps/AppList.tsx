@@ -9,6 +9,7 @@ import { useDesktopStrings } from "../../strings/index.ts";
 import { currentOs, withTilde } from "../settings/path.ts";
 import { rows, unmatched, type AppRow } from "./app-rows.ts";
 import { folderName } from "./names.ts";
+import { offered } from "./skills-offered.ts";
 import { installThothSkills, skillPath, THOTH_SKILLS } from "./thoth-skills.ts";
 import { useOfferSkills, type AiApps } from "./use-ai-apps.ts";
 
@@ -91,7 +92,9 @@ export function AppList({ connectedApps, apps, place }: { connectedApps: Connect
     await connectedApps.install(app, ...(replace ? [true] : []));
     if (!reads(app)) return newlyShared ? quietSkills() : undefined;
     await instruct(app);
-    const done = await installThothSkills(vault);
+    // One the person deleted does not come back.
+    const seen = offered(root);
+    const done = await installThothSkills(vault, THOTH_SKILLS, { add: (name) => !seen.includes(name) });
     if (done.added.length + done.updated.length > 0) await refresh(THOTH_SKILLS.map((s) => skillPath(s.name)));
     if (done.kept.length > 0) note(app, words.cards.skillsKept(done.kept));
     const { skipped } = await connectedApps.skillLinks(root, true);

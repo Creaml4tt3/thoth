@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, openApp, openSettingsAt, pastGuard, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { FakeConnectedApps, INSTRUCTIONS, SIDECAR, SOCKET } from "./support/connected-apps.ts";
+import { SKILLS_OFFERED_PREFIX } from "../src/features/connected-apps/skills-offered.ts";
 import { THOTH_SKILLS } from "../src/features/connected-apps/thoth-skills.ts";
 import type { SetupApp } from "@thoth/platform";
 
@@ -108,6 +109,15 @@ describe("Set up", () => {
     expect(within(row("Codex and ChatGPT")).getByText(/You changed Thoth's instructions by hand/)).toBeTruthy();
     await app.user.click(button(row("Codex and ChatGPT"), "View file Codex and ChatGPT"));
     expect(apps.calls).toContainEqual(["revealSetup", "codex", "instructions"]);
+  });
+
+  it("does not bring back a skill the person deleted", async () => {
+    localStorage.setItem(`${SKILLS_OFFERED_PREFIX}${root}`, JSON.stringify(["thoth-import-memories"]));
+    const { app, row } = await open();
+    await app.user.click(button(row("Claude Code"), "Set up Claude Code"));
+    await waitFor(async () => expect(await readFile(join(root, "Skills/thoth-build-wiki/SKILL.md"), "utf8")).toBe(THOTH_SKILLS[1]!.text));
+    await waitFor(() => expect(apps.calls.some((c) => c[0] === "skillLinks" && c[2] === true)).toBe(true));
+    await expect(readFile(join(root, "Skills/thoth-import-memories/SKILL.md"), "utf8")).rejects.toThrow();
   });
 
   it("says when a skill page the person edited was kept", async () => {

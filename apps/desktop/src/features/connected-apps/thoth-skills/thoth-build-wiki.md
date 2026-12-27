@@ -31,7 +31,7 @@ Ask once, in one short message, only what the user has not said yet:
 - **Which files?** A folder, or a list. Look at the names only, say how many you found and of what types, and wait for
   a yes before you read them. With more than about 50, suggest starting with a part.
 - **Which folder in Thoth?** Suggest one, such as `Wiki`. With more than one Private Space shared, ask which, and pass
-  it as `space` to every Thoth tool.
+  it as `space` to every Thoth tool that takes one (`list_proposals` does not).
 
 Write the pages in the language of the files. If they are in several, keep each page in the language of its own
 sources, unless the user wants one language.
@@ -50,8 +50,12 @@ read. Wait for a yes.
 
 ## 3. Propose the pages
 
-Send each page with `propose_create_page`, with `path` as `<folder>/<Title>.md`. For a subject that already has a page,
-use `propose_edit_page` with only what is new, and `expected` set to the page's version.
+Send each new page with `propose_create_page`, with `path` as `<folder>/<Title>.md`.
+
+For a subject that already has a page, `read_page` it first, then use `propose_edit_page` with `replacements`: each one
+finds a line that is there and puts back that same line with the new text next to it. Set `expected` to the page's
+version. Never send `markdown`: it replaces the whole page. Keep every word that is there, except a link to a page that is
+gone. Put all changes to one page in one proposal: a second one would no longer fit once the first is applied.
 
 Each page looks like this:
 
@@ -82,8 +86,9 @@ Short paragraphs or lists, with links like [[Another page]] where the text menti
 `Wiki/Wiki index.md`, and propose it in the last group. If there is one already, propose an edit of it.
 
 **Groups.** Propose at most 20 pages, index included. Then stop, say how many wait in Thoth and what comes next, and
-wait until the user says they reviewed them. Check with `list_proposals`: go on only when none of yours is `pending`. If
-the user declined a page, do not propose it again: leave it out of the index and take out the links to it.
+wait until the user says they reviewed them. Check with `list_proposals` and `limit` 100: go on only when none of this
+wiki's pages is `pending` or `conflicted` (the page changed meanwhile, and the user decides in Thoth). If the user
+declined a page, do not propose it again: leave it out of the index and take out the links to it.
 
 If Thoth answers:
 
@@ -100,7 +105,7 @@ When the last group is applied, read the pages back with `read_page` and look fo
 - **Pages missing from the index,** or listed but not there.
 - **Statements that disagree,** between pages or between a page and its source.
 
-Propose the fixes for links and the index, as one more group. Never settle a disagreement yourself.
+Propose the fixes for links and the index, as one more group, with `replacements` as in step 3. Never settle a disagreement yourself.
 
 ## 5. Report
 

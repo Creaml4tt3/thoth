@@ -597,6 +597,7 @@ fn connect(
         })
         .collect();
     if json {
+        let files: Vec<Value> = files.iter().map(|f| json!({ "path": f["path"].as_str().map(short), "what": f["what"], "backup": f["backup"] })).collect();
         print(out, &serde_json::to_string_pretty(&json!({ "app": app, "name": name, "state": state, "files": files })).unwrap_or_default());
         return Ok(OK);
     }
@@ -654,6 +655,9 @@ fn connect(
         install::install(app, state == "older", setup, home, claude).map_err(|e| match (app, e.code) {
             ("claude-code", "UNAVAILABLE") => {
                 HostError::new(e.code, format!("Thoth could not find the claude command. Run this yourself:\n{}", claude_command(setup)))
+            }
+            ("claude-code", "INTERNAL") => {
+                HostError::new(e.code, format!("Claude Code could not add Thoth. Run this yourself to see why:\n{}", claude_command(setup)))
             }
             _ => said(e),
         })?;
@@ -817,11 +821,20 @@ mod tests {
 
     /// `thoth connect [app]` answered with `answer` (None: no terminal): what it returned and printed.
     fn connected(app: Option<&str>, json: bool, at: &(tempfile::TempDir, Setup), answer: Option<&str>) -> (Result<i32, HostError>, String) {
-        let claude = |_: &[String]| -> Option<Value> { None };
+        connected_with(&|_| None, app, json, at, answer)
+    }
+
+    fn connected_with(
+        claude: RunClaude<'_>,
+        app: Option<&str>,
+        json: bool,
+        at: &(tempfile::TempDir, Setup),
+        answer: Option<&str>,
+    ) -> (Result<i32, HostError>, String) {
         let mut out = Vec::new();
         let mut input = answer.map(str::as_bytes);
         let ask = input.as_mut().map(|i| i as &mut dyn BufRead);
-        let done = connect(app, json, &at.1, at.0.path(), &claude, ask, &mut out);
+        let done = connect(app, json, &at.1, at.0.path(), claude, ask, &mut out);
         (done, String::from_utf8(out).unwrap())
     }
 
@@ -928,6 +941,12 @@ mod tests {
         // No `claude` to run: the command to run yourself.
         let missing = error("claude-code").message;
         assert!(missing.contains("claude mcp add --scope user thoth -- '/Thoth/thoth-mcp' '--socket' '/data/thoth.sock'") || cfg!(windows), "{missing}");
+        // What a failing `claude` prints is never shown: it can hold a key.
+        let failing = |_: &[String]| Some(json!({ "code": 1, "stdout": "KEY-out", "stderr": "KEY-err" }));
+        let (done, said) = connected_with(&failing, Some("claude-code"), false, &at, Some("y\n"));
+        let message = done.unwrap_err().message;
+        assert!(message.contains("claude mcp add --scope user thoth"), "{message}");
+        assert!(!message.contains("KEY") && !said.contains("KEY"), "{message}");
         std::fs::write(at.0.path().join(".cursor/mcp.json"), "{ not json").unwrap();
         assert!(error("cursor").message.contains("could not read"));
         assert_eq!(files(at.0.path()), [".cursor/mcp.json"]);
@@ -940,7 +959,7 @@ mod tests {
         assert_eq!(done.unwrap(), OK);
         assert_eq!(
             serde_json::from_str::<Value>(&said).unwrap(),
-            json!({ "app": "cursor", "name": "Cursor", "state": "ready", "files": [{ "path": at.0.path().join(".cursor/mcp.json"), "what": "server", "backup": false }] })
+            json!({ "app": "cursor", "name": "Cursor", "state": "ready", "files": [{ "path": Path::new("~").join(".cursor/mcp.json"), "what": "server", "backup": false }] })
         );
         assert!(files(at.0.path()).is_empty());
     }
