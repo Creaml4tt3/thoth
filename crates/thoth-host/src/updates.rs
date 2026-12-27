@@ -474,7 +474,11 @@ impl Updates {
         update.insert("skipped".into(), Value::Bool(skipped));
         update.insert("inApp".into(), Value::Bool(in_app));
         // "Install updates when you quit": the download starts now, in the background, and is checked as Update's is.
-        // Never for a skipped version, nor over an update under way, ready, or failed (a failure waits for Try again).
+        // Never for a skipped version, nor over an update under way, ready, or failed (a failure waits for Try again, or
+        // for "Check now", which clears it).
+        if force {
+            self.in_app.clear_failed();
+        }
         if self.on_quit(&state) && !skipped && self.in_app.start(InstallTiming::OnQuit).0 {
             update.insert("background".into(), Value::Bool(true));
         }

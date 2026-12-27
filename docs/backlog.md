@@ -161,8 +161,8 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 
 **Desktop app**
 - Clicking a system notification opens the item (S), ADR-0018.
-- After an update is refused because its file was changed, "Check now" keeps showing that refusal until Thoth is reopened,
-  even when a good update is out (S), ADR-0034.
+- In a narrow window the Settings sections are a row, but a screen reader still hears a vertical list (`aria-orientation`,
+  S), `SettingsLayout.tsx`.
 - Window size and place restored at start, macOS Window menu items (M), ADR-0019.
 - Split view extras and a "start on Home" setting (M), ADR-0029 and ADR-0030.
 - Linux keeps server sign-ins only until a restart (keyutils); a Secret Service backend needs a decision (S).

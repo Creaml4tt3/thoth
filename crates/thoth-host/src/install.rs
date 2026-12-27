@@ -183,6 +183,17 @@ impl InApp {
         *locked(&self.phase) = Phase::Failed(Failure::Quit);
     }
 
+    /// "Check now" found an update: one that failed before can be asked for again. Anything else stays as it is.
+    pub(crate) fn clear_failed(&self) {
+        let mut phase = locked(&self.phase);
+        if matches!(*phase, Phase::Failed(_)) {
+            *phase = Phase::Idle;
+            let value = self.view(&phase);
+            drop(phase);
+            (self.events)(PROGRESS_EVENT, value);
+        }
+    }
+
     pub(crate) fn supported(&self) -> bool {
         self.installer.supported()
     }

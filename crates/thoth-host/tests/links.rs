@@ -1099,10 +1099,61 @@ fn install_on_quit_downloads_in_the_background_only_when_a_check_finds_an_update
     assert_eq!(installer.fetches(), 0);
     serve_latest(&server, &latest("0.2.0"));
 
-    // A background download that failed waits for Try again: the next check does not start it again.
+    // A background download that failed waits: the next check by itself neither clears it nor starts it again. "Check
+    // now" that finds an update asks for it, so it starts once more.
     let (failing, installer) = with(ScriptedInstaller::new(Err(Failure::Verify)).installs_on_quit(true), json!({ "installOnQuit": true }));
     failing.check(false);
     assert_eq!(settled(&failing)["reason"], "verify");
-    assert!(failing.check(true)["update"].get("background").is_none());
-    assert_eq!(installer.fetches(), 1);
+    clock.tick(25 * 60 * 60);
+    assert!(failing.check(false)["update"].get("background").is_none());
+    assert_eq!((failing.status()["reason"].clone(), installer.fetches()), (json!("verify"), 1));
+    assert_eq!(failing.check(true)["update"]["background"], true);
+    assert_eq!((settled(&failing)["reason"].clone(), installer.fetches()), (json!("verify"), 2));
+}
+
+#[test]
+fn check_now_clears_a_failed_update_only_when_it_finds_one() {
+    use thoth_host::install::{Failure, Fetched, ScriptedInstaller};
+    let server = Server::start();
+    serve_latest(&server, &latest("0.2.0"));
+    let clock = Clock::new();
+    let notice = |installer: ScriptedInstaller| {
+        let told: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let sink = told.clone();
+        let mut options = UpdateOptions::new("0.1.3", server.url("/latest.json"));
+        (options.allow_loopback, options.clock, options.installer) = (true, clock.at(), Arc::new(installer));
+        options.events = Some(Arc::new(move |_: &str, value: Value| sink.lock().unwrap().push(value)));
+        (Updates::new(None, options), told)
+    };
+    let until = |notice: &Updates, phase: &str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while notice.status()["phase"] != phase {
+            assert!(Instant::now() < deadline, "{}", notice.status());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let (failed, told) = notice(ScriptedInstaller::new(Err(Failure::Verify)));
+    failed.install().unwrap();
+    until(&failed, "failed");
+    // Not by a check of its own, nor by one that fails or finds nothing.
+    failed.check(false);
+    server.route("/latest.json", Answer::Full(500, vec![], vec![]));
+    assert_eq!(state(&failed.check(true)), "failed");
+    serve_latest(&server, &latest("0.1.3"));
+    assert_eq!(state(&failed.check(true)), "current");
+    assert_eq!(failed.status(), json!({ "phase": "failed", "reason": "verify" }));
+    // Found: Update is there to press again, and every window hears it.
+    serve_latest(&server, &latest("0.2.0"));
+    assert_eq!(state(&failed.check(true)), "available");
+    assert_eq!(failed.status(), json!({ "phase": "idle" }));
+    assert_eq!(told.lock().unwrap().last(), Some(&json!({ "phase": "idle" })));
+    // A download going, or ready, is never touched.
+    let works = || ScriptedInstaller::new(Ok(Fetched { version: "0.2.0".into(), installed: true }));
+    let (busy, _) = notice(works().chunks(&[(1, Some(4)); 4]).step(Duration::from_millis(100)));
+    busy.install().unwrap();
+    busy.check(true);
+    assert_eq!(busy.status()["phase"], "downloading");
+    until(&busy, "ready");
+    busy.check(true);
+    assert_eq!(busy.status()["phase"], "ready");
 }
