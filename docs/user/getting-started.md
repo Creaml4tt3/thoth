@@ -13,7 +13,7 @@
 <!-- repo-only:end -->
 
 Thoth is a notes app. Your notes are Markdown files in a folder on your computer. You can also write with
-other people in workspaces on a Thoth server. These pages describe the desktop app, version 0.9.0.
+other people in workspaces on a Thoth server. These pages describe the desktop app.
 
 ## Install
 

@@ -131,6 +131,10 @@ export function TasksView() {
   const ctx = { host, root: connection.root, vault, refresh };
 
   const [ticked, setTicked] = useState<string | null>(null);
+  // Gone from the list: when the task comes back (Undo, or its page), its row is not ticked.
+  useEffect(() => {
+    if (!shownRows.some((r) => rowKey(r) === ticked)) setTicked(null);
+  }, [data]);
   const tick = async (row: TaskRow) => {
     if (row.repeats) {
       // A toast, not the view's status: the page opens in this tab, in place of the view.
@@ -156,6 +160,7 @@ export function TasksView() {
     toast(t.ticked(row.text), { kind: "success", duration: 5000, actions: [{ label: t.undo, undo: true, onClick: () => void undo(row, outcome.hash) }] });
   };
   const undo = async (row: TaskRow, hash: string) => {
+    setTicked((key) => (key === rowKey(row) ? null : key));
     const outcome = await changeTask(ctx, { path: row.path, hash, check: row.check }, { done: false });
     if (typeof outcome === "string") toast(outcome === "unsaved" ? t.unsaved : outcome === "not-editable" ? t.notEditable : t.undoChanged);
   };

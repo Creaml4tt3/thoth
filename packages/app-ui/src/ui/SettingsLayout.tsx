@@ -193,6 +193,23 @@ export function SettingsLayout({ sections, initial, request, beforeLeave, childr
     return () => watch.disconnect();
   }, [query, current, wanted]);
 
+  // In a narrow window the sections are a row that scrolls (editor.css): the chosen one is kept in view.
+  useEffect(() => {
+    const row = tabList.current;
+    if (!row || current === null) return;
+    const show = () => {
+      const tab = row.querySelector<HTMLElement>(`[id="${current}-tab"]`);
+      if (!tab || row.scrollWidth <= row.clientWidth) return;
+      const [box, at] = [row.getBoundingClientRect(), tab.getBoundingClientRect()];
+      row.scrollLeft += at.left + at.width / 2 - (box.left + box.width / 2);
+    };
+    show();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(show);
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [current]);
+
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape" && query) {
       event.preventDefault();

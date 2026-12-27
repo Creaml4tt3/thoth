@@ -838,9 +838,15 @@ describe("the assistant's runs: Codex", () => {
       expect(optionOf("claude")).toBe("Claude Code · Ready, 2.1.310");
       await openAssistantSettings(app);
       await waitFor(() => expect(status("codex").dataset["state"]).toBe("sandbox_unavailable"));
-      expect(status("codex").textContent).toBe("Codex's sandbox does not work on this computer, so Thoth will not run Codex: without it, the commands Codex runs would have all your permissions. Codex said: Error: the sandbox could not be started (fake)");
-      expect(screen.getByRole("region", { name: "Codex" }).textContent).toContain("install bubblewrap");
-      expect(screen.getByRole("region", { name: "Codex" }).textContent).toContain("No sandbox");
+      // A plain sentence, the fix for this computer only (jsdom's user agent names none: Linux), and Codex's own words under Details.
+      expect(status("codex").textContent).toBe("Codex can't start its sandbox, the limits that keep it inside its own folder. Thoth won't run Codex without it.");
+      const codex = screen.getByRole("region", { name: "Codex" });
+      expect(codex.textContent).toContain("Install bubblewrap");
+      expect(codex.textContent).not.toContain("Windows");
+      expect(codex.textContent).toContain("No sandbox");
+      const details = codex.querySelector("details")!;
+      expect(details.open).toBe(false);
+      expect(details.querySelector("p")!.textContent).toBe("Error: the sandbox could not be started (fake)");
     } finally {
       delete process.env["FAKE_CODEX_NO_SANDBOX"];
     }

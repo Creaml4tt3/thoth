@@ -80,6 +80,24 @@ describe("a tick", () => {
     await waitFor(() => expect(rowTexts(view)).toContain("First"));
   });
 
+  it("Undo brings the row back unticked, after it left and while it is still struck through", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    const { app, view } = await start();
+    for (const left of [true, false]) {
+      row(view, "First").focus();
+      await app.user.keyboard(" ");
+      await waitFor(() => expect(row(view, "First").classList.contains("tasks-row-ticked")).toBe(true));
+      const undo = await screen.findByRole("button", { name: "Undo" });
+      if (left) await waitFor(() => expect(rowTexts(view)).not.toContain("First"));
+      await app.user.click(undo);
+      await waitFor(async () => expect(await app.read("Plan.md")).toBe(PLAN));
+      await waitFor(() => expect(rowTexts(view)).toContain("First"));
+      await waitFor(() => expect(row(view, "First").classList.contains("tasks-row-ticked")).toBe(false));
+      expect(within(row(view, "First")).getByRole<HTMLInputElement>("checkbox").checked).toBe(false);
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
+    }
+  });
+
   it("a stale Undo says This task changed since and writes nothing", async () => {
     const { app, view } = await start();
     row(view, "First").focus();

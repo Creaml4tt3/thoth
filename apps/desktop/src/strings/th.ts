@@ -14,7 +14,7 @@ export const th: DesktopStrings = {
     openExisting: "เปิดโฟลเดอร์ที่คุณใช้อยู่",
     opening: "กำลังเปิด…",
     headline: ["โน้ตของคุณ", "ไฟล์ของคุณ"],
-    startNewNote: "โฟลเดอร์ว่าง พร้อมหน้าแนะนำการใช้งานไม่กี่หน้า",
+    startNewNote: "โฟลเดอร์ใหม่ พร้อมหน้าแนะนำการใช้งานไม่กี่หน้า",
     openExistingNote: "โฟลเดอร์ Obsidian หรือโฟลเดอร์ Markdown ใดก็ได้ ไม่มีการคัดลอกหรือย้ายไฟล์",
     promise: ["อยู่ในคอมพิวเตอร์ของคุณ", "Markdown ธรรมดา", "ไม่ต้องมีบัญชี"],
     folderNote: {
@@ -908,8 +908,8 @@ export const th: DesktopStrings = {
         unsupportedFix: "อัปเดต Claude Code (รัน claude update ในเทอร์มินัล) แล้วกด ตรวจอีกครั้ง",
         notLoggedIn: "ติดตั้ง Claude Code แล้ว แต่ยังไม่ได้เข้าสู่ระบบ",
         notLoggedInFix: "รัน claude ในเทอร์มินัลแล้วเข้าสู่ระบบ (หรือ claude auth login) แล้วกด ตรวจอีกครั้ง",
-        sandboxUnavailable: (message) => `ตรวจ Claude Code ไม่ได้: ${message}`,
-        sandboxFix: "ตรวจอีกครั้ง",
+        sandboxUnavailable: "ตรวจ Claude Code ไม่ได้",
+        sandboxFix: (_os) => "ตรวจอีกครั้ง",
         error: (message) => `Claude Code ไม่ตอบ: ${message}`,
         modelHint: "เว้นว่างไว้เพื่อใช้ค่าเริ่มต้นของ Claude Code หรือพิมพ์ชื่อย่อ เช่น sonnet, opus หรือ haiku",
         badModel: "ชื่อโมเดลนี้ Claude Code ไม่รับ",
@@ -939,8 +939,14 @@ export const th: DesktopStrings = {
         unsupportedFix: "อัปเดต Codex (รัน codex update ในเทอร์มินัล) แล้วกด ตรวจอีกครั้ง",
         notLoggedIn: "ติดตั้ง Codex แล้ว แต่ยังไม่ได้เข้าสู่ระบบ",
         notLoggedInFix: "รัน codex login ในเทอร์มินัล แล้วกด ตรวจอีกครั้ง",
-        sandboxUnavailable: (message) => `แซนด์บ็อกซ์ของ Codex ใช้งานบนคอมพิวเตอร์เครื่องนี้ไม่ได้ Thoth จึงจะไม่รัน Codex เพราะถ้าไม่มีแซนด์บ็อกซ์ คำสั่งที่ Codex รันจะมีสิทธิ์ทั้งหมดของคุณ Codex แจ้งว่า: ${message}`,
-        sandboxFix: "บน Linux ให้ติดตั้ง bubblewrap (เช่น sudo apt install bubblewrap) บน Windows ให้ตั้งค่าแซนด์บ็อกซ์ Windows ของ Codex (developers.openai.com/codex/windows) แล้วกด ตรวจอีกครั้ง",
+        // REVIEW
+        sandboxUnavailable: "Codex เปิดแซนด์บ็อกซ์ไม่ได้ ซึ่งเป็นตัวจำกัดให้ Codex ทำงานอยู่แค่ในโฟลเดอร์ของตัวเอง Thoth จึงจะไม่รัน Codex",
+        sandboxFix: (os) =>
+          os === "linux"
+            ? "ติดตั้ง bubblewrap (เช่น sudo apt install bubblewrap) แล้วกด ตรวจอีกครั้ง"
+            : os === "windows"
+              ? "ตั้งค่าแซนด์บ็อกซ์ Windows ของ Codex (developers.openai.com/codex/windows) แล้วกด ตรวจอีกครั้ง"
+              : "อัปเดต Codex (รัน codex update ในเทอร์มินัล) แล้วกด ตรวจอีกครั้ง",
         error: (message) => `Codex ไม่ตอบ: ${message}`,
         modelHint: "เว้นว่างไว้เพื่อใช้ค่าเริ่มต้นของ Codex หรือพิมพ์ชื่อโมเดล เช่น gpt-5.5",
         badModel: "ชื่อโมเดลนี้ Codex ไม่รับ",

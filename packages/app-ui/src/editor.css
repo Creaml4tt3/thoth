@@ -164,7 +164,15 @@
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--thoth-space-4); }
   .settings-layout > .page-col, .settings-side { width: 100%; max-width: var(--thoth-content-width); margin: 0 auto; }
   .settings-side { position: static; padding-top: var(--thoth-space-2); }
-  .settings-nav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
+  /* A shadow at an edge says there are more sections that way; the covers scroll with the row and hide it at each end. */
+  .settings-nav {
+    display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 4px;
+    background:
+      linear-gradient(to right, var(--thoth-bg) 40%, transparent) left / 48px 100% no-repeat local,
+      linear-gradient(to left, var(--thoth-bg) 40%, transparent) right / 48px 100% no-repeat local,
+      linear-gradient(to right, rgb(var(--thoth-ink) / 0.1), transparent) left / 20px 100% no-repeat scroll,
+      linear-gradient(to left, rgb(var(--thoth-ink) / 0.1), transparent) right / 20px 100% no-repeat scroll;
+  }
   .settings-tab { flex: none; white-space: nowrap; }
   .settings-group { display: none; }
 }

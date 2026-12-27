@@ -24,7 +24,7 @@ export const en = {
     opening: "Opening…",
     /** The first screen's headline (as on thothnotes.com) and what each card is for (the cards keep startNew/openExisting as names). */
     headline: ["Your notes.", "Your files."],
-    startNewNote: "An empty folder, with a few pages that show you around.",
+    startNewNote: "A new folder, with a few pages that show you around.",
     openExistingNote: "Obsidian or any folder of Markdown. Nothing is copied or moved.",
     promise: ["On your computer", "Plain Markdown", "No account"],
     /** Said before a folder that already holds Markdown is opened (ADR-0051 rule 4). Obsidian is named only here. */
@@ -984,8 +984,8 @@ export const en = {
         unsupportedFix: "Update Claude Code (claude update in a terminal), then check again.",
         notLoggedIn: "Claude Code is installed but not signed in.",
         notLoggedInFix: "Run claude in a terminal and sign in (or claude auth login), then check again.",
-        sandboxUnavailable: (message: string) => `Claude Code could not be checked: ${message}`,
-        sandboxFix: "Check again.",
+        sandboxUnavailable: "Claude Code could not be checked.",
+        sandboxFix: (_os: Os): string => "Check again.",
         error: (message: string) => `Claude Code did not answer: ${message}`,
         modelHint: "Leave empty for Claude Code's default, or type an alias such as sonnet, opus or haiku.",
         badModel: "That is not a model name Claude Code accepts.",
@@ -1015,8 +1015,13 @@ export const en = {
         unsupportedFix: "Update Codex (codex update in a terminal), then check again.",
         notLoggedIn: "Codex is installed but not signed in.",
         notLoggedInFix: "Run codex login in a terminal, then check again.",
-        sandboxUnavailable: (message: string) => `Codex's sandbox does not work on this computer, so Thoth will not run Codex: without it, the commands Codex runs would have all your permissions. Codex said: ${message}`,
-        sandboxFix: "On Linux, install bubblewrap (for example sudo apt install bubblewrap). On Windows, set up Codex's Windows sandbox (developers.openai.com/codex/windows). Then check again.",
+        sandboxUnavailable: "Codex can't start its sandbox, the limits that keep it inside its own folder. Thoth won't run Codex without it.",
+        sandboxFix: (os: Os): string =>
+          os === "linux"
+            ? "Install bubblewrap (for example sudo apt install bubblewrap), then check again."
+            : os === "windows"
+              ? "Set up Codex's Windows sandbox (developers.openai.com/codex/windows), then check again."
+              : "Update Codex (codex update in a terminal), then check again.",
         error: (message: string) => `Codex did not answer: ${message}`,
         modelHint: "Leave empty for Codex's default, or type a model name such as gpt-5.5.",
         badModel: "That is not a model name Codex accepts.",

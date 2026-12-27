@@ -65,4 +65,17 @@ test("tick a task with Space, then Undo: one byte changes, CRLF kept, and the fi
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(onDisk).toBe(SEED);
   await expect(page.getByRole("list", { name: "Today, 1 task" })).toBeVisible();
+  await expect(row.getByRole("checkbox")).not.toBeChecked();
+});
+
+test("beside the sidebar in a small window, a task keeps its name: the page goes on a line of its own", async ({ page }) => {
+  await writeFile(join(vault, DAILY), SEED.replace("Call the bank", "Buy green tea for the team"));
+  await page.setViewportSize({ width: 690, height: 800 });
+  await page.getByRole("group", { name: "Views" }).getByRole("button", { name: "Tasks" }).click();
+  const row = page.getByRole("list", { name: "Today, 1 task" }).getByRole("listitem");
+  const name = row.locator(".tasks-text");
+  await expect(name).toHaveText("Buy green tea for the team");
+  await expect.poll(async () => (await name.boundingBox())!.width).toBeGreaterThan(140);
+  const [text, where] = [(await name.boundingBox())!, (await row.locator(".tasks-page").boundingBox())!];
+  expect(where.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
 });
