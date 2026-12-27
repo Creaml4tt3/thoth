@@ -14,7 +14,7 @@ import { REPO } from "../ports/harness.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
-import { pickSpace } from "./pick-space.ts";
+import { pickSpace, startWriting } from "./pick-space.ts";
 import { TOUR_STEPS } from "../../apps/desktop/src/features/tour/steps.ts";
 import { GUARD_MS } from "../../packages/app-ui/src/ui/guards.ts";
 
@@ -52,7 +52,7 @@ test.beforeEach(async ({ page, context }) => {
     await expect(page.getByRole("button", { name: /start writing/i })).toBeVisible({ timeout: 20_000 });
     await shoot(page, "start-writing");
   }
-  await page.getByRole("button", { name: /start writing/i }).click();
+  await startWriting(page);
 });
 
 test.afterEach(async ({ page }) => {

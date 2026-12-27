@@ -18,7 +18,7 @@ import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
 import { welcomeDone } from "./welcome.ts";
 import { newPrivatePage } from "./new-page.ts";
-import { pickSpace } from "./pick-space.ts";
+import { notNow, pickSpace, startWriting } from "./pick-space.ts";
 
 let built: { dist: string; bridgeDir: string; binary: string };
 let scratch: string;
@@ -55,7 +55,7 @@ async function editor(page: Page) {
 }
 
 test("create a note offline, edit it, edit it externally, resolve the conflict", async ({ page }) => {
-  await page.getByRole("button", { name: /start writing/i }).click();
+  await startWriting(page);
   await newPrivatePage(page, "Today", "Journal");
 
   const box = await editor(page);
@@ -126,6 +126,7 @@ test("import an Obsidian ZIP through the wizard, cancel a second import and resu
   await expect(wizard.getByRole("heading", { name: "Import done" })).toBeVisible({ timeout: 60_000 });
   expect((await readdir(join(vault, "Imports/First"))).length).toBeGreaterThan(0);
   await wizard.getByRole("button", { name: "Close" }).click();
+  await notNow(page);
 
   // Second import: cancel mid-run, then resume from "Unfinished imports".
   await page.getByRole("button", { name: "Settings" }).click();
@@ -174,7 +175,7 @@ test("import an Obsidian ZIP through the wizard, cancel a second import and resu
 test("Plain mode: type real keystrokes, switch modes, save exact bytes", async ({ page }) => {
   // CRLF, a BOM and odd spacing: Plain mode must change only what is typed.
   const source = "﻿# Plain\r\n\r\n* star   bullet\r\n\r\nSee [[Plain]] here.\r\n";
-  await page.getByRole("button", { name: /start writing/i }).click();
+  await startWriting(page);
   await writeFile(join(vault, "Plain.md"), source); // the Rust watcher picks it up
   await page.getByRole("treeitem", { name: "Plain" }).click({ timeout: 15_000 });
 
@@ -208,7 +209,7 @@ test("Plain mode: type real keystrokes, switch modes, save exact bytes", async (
 
 test("the caret stays where it was across a mode switch and a tab switch, in both modes", async ({ page }) => {
   const source = "# Caret\n\nFirst para.\n\nSecond para here.\n";
-  await page.getByRole("button", { name: /start writing/i }).click();
+  await startWriting(page);
   await writeFile(join(vault, "Caret.md"), source);
   await page.getByRole("treeitem", { name: "Caret" }).click({ timeout: 15_000 });
   const box = await editor(page);
@@ -249,7 +250,7 @@ test("the caret stays where it was across a mode switch and a tab switch, in bot
 });
 
 test("[[ autocomplete in both modes, with real keystrokes", async ({ page }) => {
-  await page.getByRole("button", { name: /start writing/i }).click();
+  await startWriting(page);
   await mkdir(join(vault, "Projects"));
   await writeFile(join(vault, "Projects/Roadmap.md"), "# Roadmap\n");
   await writeFile(join(vault, "Linking.md"), "# Linking\n\nBlocks:\n\nPlain:\n");
@@ -281,7 +282,7 @@ test("[[ autocomplete in both modes, with real keystrokes", async ({ page }) => 
 });
 
 test("@ links a folder (ADR-0049): the chip shows the folder in the sidebar; no menu inside an email address", async ({ page }) => {
-  await page.getByRole("button", { name: /start writing/i }).click();
+  await startWriting(page);
   await mkdir(join(vault, "Projects"));
   await writeFile(join(vault, "Projects/Roadmap.md"), "# Roadmap\n");
   await writeFile(join(vault, "Mention.md"), "# Mention\n\nSee:\n");
@@ -310,7 +311,7 @@ test("@ links a folder (ADR-0049): the chip shows the folder in the sidebar; no 
 test("Blocks mode: / menu, drag a block by its handle, fold a toggle, exact bytes on disk", async ({ page }) => {
   // Odd formatting that Blocks must not touch: double spaces, a `*` bullet, trailing spaces.
   const source = "# Blocks\n\nalpha  para\n\n* star   bullet\n\nomega para   \n";
-  await page.getByRole("button", { name: /start writing/i }).click();
+  await startWriting(page);
   await writeFile(join(vault, "Blocks.md"), source); // the Rust watcher picks it up
   await page.getByRole("treeitem", { name: "Blocks" }).click({ timeout: 15_000 });
   const box = await editor(page);
@@ -387,7 +388,7 @@ test("Blocks mode: / menu, drag a block by its handle, fold a toggle, exact byte
 test("Blocks mode: select text, highlight with Ctrl/Cmd+Shift+H, colour it from the toolbar, exact bytes on disk", async ({ page }) => {
   // Phase 3b AC 3 and 4 (ADR-0016): highlight is `==x==`, colour is a named span; untouched blocks keep their bytes.
   const source = "# Styles\n\nalpha  para\n\nomega para   \n";
-  await page.getByRole("button", { name: /start writing/i }).click();
+  await startWriting(page);
   await writeFile(join(vault, "Styles.md"), source); // the Rust watcher picks it up
   await page.getByRole("treeitem", { name: "Styles" }).click({ timeout: 15_000 });
   const box = await editor(page);

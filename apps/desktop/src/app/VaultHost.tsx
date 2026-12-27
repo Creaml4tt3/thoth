@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Vault } from "@thoth/local-store";
 import type { Platform, VaultConnection } from "@thoth/platform";
+import { ConnectApps } from "../features/onboarding/ConnectApps.tsx";
 import { Intro } from "../features/onboarding/Intro.tsx";
 import { createImportService } from "../features/import/service.ts";
 import { createTransferService } from "../features/transfer/service.ts";
@@ -50,6 +51,8 @@ interface Props {
   vault: Vault;
   options: AppOptions;
   intro: boolean;
+  /** Show "Connect your AI apps" once, after the welcome step (0.21.0). */
+  connectApps?: boolean;
   switchVault(next?: string): void;
   /** Which window this is (ADR-0019): "main", or the id of a window the app opened. */
   windowId?: string;
@@ -67,12 +70,15 @@ interface Props {
 }
 
 /** Owns the live Session of one open Private Space: revision counter, watcher, import service. */
-export function VaultHost({ platform, connection, vault, options, intro, switchVault, windowId = MAIN_WINDOW, startTabs = null, startPage = null, readPage = null, startWorkspace = null, onStarted, flushOnClose }: Props) {
+export function VaultHost({ platform, connection, vault, options, intro, connectApps = false, switchVault, windowId = MAIN_WINDOW, startTabs = null, startPage = null, readPage = null, startWorkspace = null, onStarted, flushOnClose }: Props) {
   // The revision and what it changed, in one state: bumps React renders together add their paths up (null wins).
   const [{ revision, changedPaths }, setRevision] = useState<{ revision: number; changedPaths: readonly string[] | null }>({ revision: 0, changedPaths: null });
   const [reveal, setReveal] = useState<Session["reveal"]>(null);
   const [watchError, setWatchError] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(intro);
+  const [showConnect, setShowConnect] = useState(connectApps && platform.connectedApps !== undefined);
+  /** The Welcome page just written: the one "Connect your AI apps" asks about. */
+  const [welcomePage, setWelcomePage] = useState<string | null>(null);
   /** The Memories view (ADR-0052), from the bell or Settings → Connected apps. */
   const [memoriesOpen, setMemoriesOpen] = useState(false);
 
@@ -595,12 +601,15 @@ export function VaultHost({ platform, connection, vault, options, intro, switchV
               if (welcome) {
                 // The Welcome pages were just written (ADR-0032): open the first, then the tour, unless it was seen.
                 bump();
+                setWelcomePage(welcome);
                 tabs.open({ kind: "page", path: welcome });
                 requestFirstRunTour();
               }
               setShowIntro(false);
             }}
           />
+        ) : showConnect && platform.connectedApps ? (
+          <ConnectApps connectedApps={platform.connectedApps} welcome={welcomePage} onDone={() => setShowConnect(false)} />
         ) : (
           <Shell />
         )}

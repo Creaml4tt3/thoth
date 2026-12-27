@@ -36,7 +36,7 @@ import { desktopOnlyIn } from "../../apps/web/test/bundle.ts";
 import { generateToken, hashToken } from "../../apps/server/src/auth.ts";
 import { opaqueId } from "../../apps/server/src/ids.ts";
 import { newPrivatePage } from "./new-page.ts";
-import { pickSpace, START } from "./pick-space.ts";
+import { pickSpace, START, startWriting } from "./pick-space.ts";
 import { choose } from "./select.ts";
 
 let built: { dist: string; bridgeDir: string; binary: string };
@@ -206,7 +206,7 @@ test.describe.serial("the MVP, end to end (spec §14)", () => {
 
   test("1. create Markdown notes privately, with no network", async () => {
     await openApp(vaults.mine);
-    await page.getByRole("button", { name: /start writing/i }).click();
+    await startWriting(page);
 
     const create = async (name: string, line: string) => {
       const parts = name.split("/");

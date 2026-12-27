@@ -285,16 +285,9 @@ export function AppList({ connectedApps, apps, place }: { connectedApps: Connect
         <div className="ai-apps-none">
           <Title id={headingId}>{t.none(os)}</Title>
           <p>{t.noneHint}</p>
-          <div className="set-actions">
-            <Button variant="primary" small onClick={again}>
-              {t.checkAgain}
-            </Button>
-            {place === "first-run" && settings.setup && (
-              <Button small onClick={() => copy(setupJson(settings.setup!))}>
-                {t.first.copySetup}
-              </Button>
-            )}
-          </div>
+          <Button variant="primary" small onClick={again}>
+            {t.checkAgain}
+          </Button>
         </div>
       ) : (
         <>

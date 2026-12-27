@@ -61,6 +61,7 @@ test("a Thai system gets the Thai UI with the bundled fonts, and Settings change
   await expect(page.locator("html")).toHaveAttribute("lang", "th");
   await page.getByRole("button", { name: "เริ่ม Private Space ใหม่" }).click();
   await page.getByRole("button", { name: "เริ่มเขียน" }).click();
+  await page.getByRole("button", { name: "ยังไม่ทำตอนนี้" }).click();
   // Since 0.2.6 New page makes "ไม่มีชื่อ" (Untitled) and starts its rename in the tree.
   await page.getByRole("button", { name: "หน้าใหม่", exact: true }).click();
   const field = page.getByRole("textbox", { name: /^เปลี่ยนชื่อ ไม่มีชื่อ/ });
@@ -100,6 +101,7 @@ test("a Thai system gets the Thai UI with the bundled fonts, and Settings change
 test("Settings shows the folder shortened with the full path as a tooltip, and Show in reaches the host", async ({ page }) => {
   await page.getByRole("button", { name: "เริ่ม Private Space ใหม่" }).click();
   await page.getByRole("button", { name: "เริ่มเขียน" }).click();
+  await page.getByRole("button", { name: "ยังไม่ทำตอนนี้" }).click();
   await page.getByRole("button", { name: "การตั้งค่า" }).click();
   await page.getByRole("tablist", { name: "หัวข้อการตั้งค่า" }).getByRole("tab", { name: "Private Space" }).click();
   const location = page.getByTestId("vault-location");
@@ -114,6 +116,7 @@ test("Settings shows the folder shortened with the full path as a tooltip, and S
 test("Thai at 13px fits the sidebar's rows: a tree row with stacked marks, the Pages label, the view switch, the space button and its menu (spec 3.8, 5.4)", async ({ page }) => {
   await page.getByRole("button", { name: "เริ่ม Private Space ใหม่" }).click();
   await page.getByRole("button", { name: "เริ่มเขียน" }).click();
+  await page.getByRole("button", { name: "ยังไม่ทำตอนนี้" }).click();
   await page.getByRole("button", { name: "หน้าใหม่", exact: true }).click();
   const field = page.getByRole("textbox", { name: /^เปลี่ยนชื่อ ไม่มีชื่อ/ });
   await expect(field).toBeFocused();

@@ -18,7 +18,7 @@ import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
 import { welcomeDone } from "./welcome.ts";
 import { newPrivatePage } from "./new-page.ts";
-import { pickSpace } from "./pick-space.ts";
+import { pickSpace, startWriting } from "./pick-space.ts";
 
 let built: { dist: string; bridgeDir: string; binary: string };
 let scratch: string;
@@ -53,7 +53,7 @@ async function press(page: Page, name: RegExp | string) {
 
 async function openVault(page: Page) {
   await pickSpace(page, { keyboard: true });
-  await press(page, /start writing/i);
+  await startWriting(page, { keyboard: true });
   await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible(); // an empty Private Space: a new tab
 }
 
