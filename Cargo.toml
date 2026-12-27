@@ -52,6 +52,9 @@ icu_segmenter = { version = "=2.4.0", default-features = false, features = ["com
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 url = "=2.5.9"
 sha2 = "=0.10.9"
+# Codex's settings, read to check that setup changes nothing but Thoth's own entry. Released 2026-11-25; Tauri's build
+# already locks it.
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 # The OCR module's downloads (ADR-0055): gzip, and the model list's minisign signature. The versions the Tauri updater
 # already locks.
 flate2 = "=1.1.11"

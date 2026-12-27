@@ -86,9 +86,10 @@ Short paragraphs or lists, with links like [[Another page]] where the text menti
 `Wiki/Wiki index.md`, and propose it in the last group. If there is one already, propose an edit of it.
 
 **Groups.** Propose at most 20 pages, index included. Then stop, say how many wait in Thoth and what comes next, and
-wait until the user says they reviewed them. Check with `list_proposals` and `limit` 100: go on only when none of this
-wiki's pages is `pending` or `conflicted` (the page changed meanwhile, and the user decides in Thoth). If the user
-declined a page, do not propose it again: leave it out of the index and take out the links to it.
+wait until the user says they reviewed them. Check with `list_proposals` and `limit` 100, and with
+`get_proposal` for one of yours that is not in the list: go on only when none of this wiki's pages is `pending` or
+`conflicted` (the page changed meanwhile, and the user decides in Thoth). If the user declined a page, do not propose it
+again: leave it out of the index and take out the links to it.
 
 If Thoth answers:
 

@@ -100,6 +100,15 @@ describe("Set up", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(`claude mcp add --scope user thoth -- ${SIDECAR} --socket '${SOCKET}'`));
   });
 
+  it("when the claude command fails says so, and gives the command to copy", async () => {
+    const { app, row } = await open();
+    vi.spyOn(apps, "install").mockRejectedValue(Object.assign(new Error("Claude Code could not add Thoth: copy the command and run it yourself"), { code: "INTERNAL" }));
+    await app.user.click(button(row("Claude Code"), "Set up Claude Code"));
+    expect((await within(row("Claude Code")).findByRole("alert")).textContent).toContain("Claude Code could not add Thoth");
+    await app.user.click(button(row("Claude Code"), "Copy the command"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`claude mcp add --scope user thoth -- ${SIDECAR} --socket '${SOCKET}'`));
+  });
+
   it("goes on when only the instructions were changed by hand, and offers to show that file", async () => {
     apps.setup.codex.instructions = "edited";
     vi.spyOn(apps, "instruct").mockRejectedValue(Object.assign(new Error("edited"), { code: "EEXIST" }));

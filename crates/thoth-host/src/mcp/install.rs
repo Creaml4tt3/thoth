@@ -347,7 +347,8 @@ fn codex_out(setup: &Setup, path: &Path) -> HostResult<(&'static str, Option<Pat
             let before = codex_found(before, setup).ok()?;
             (before.found == Found::None).then(|| appended(&before.kept, &before.block))
         };
-        Ok(without(path, text, with_thoth, joined(&toml.kept[..toml.at], &toml.kept[toml.at..])))
+        let taken_out = codex_checked(text, joined(&toml.kept[..toml.at], &toml.kept[toml.at..]), None)?;
+        Ok(without(path, text, with_thoth, taken_out))
     })
 }
 
@@ -589,7 +590,7 @@ fn codex(replace: bool, setup: &Setup, path: &Path) -> HostResult<Value> {
             Found::Other => "replaced",
             Found::None => "added",
         };
-        Ok(Edit::Write(status, appended(&toml.kept, &toml.block)))
+        Ok(Edit::Write(status, codex_checked(text.unwrap_or_default(), appended(&toml.kept, &toml.block), Some(setup))?))
     })?;
     Ok(json!({ "status": status, "file": path, "backup": backup }))
 }
@@ -610,7 +611,33 @@ fn codex_block(command: &str, args: &[String]) -> String {
     format!("[mcp_servers.{NAME}]\ncommand = {}\nargs = [{}]\n", quote(command), args.join(", "))
 }
 
-/// An error for `mcp_servers = { … }` without a `thoth` in it: TOML lets no `[mcp_servers.thoth]` table follow it.
+/// Codex's settings as they mean, and the `thoth` server in them, taken out.
+fn codex_parsed(text: &str) -> HostResult<(toml::Table, Option<toml::Value>)> {
+    // The parser's own message quotes the file, which can hold keys.
+    let mut all: toml::Table =
+        toml::from_str(text).map_err(|_| HostError::bad_argument("Codex's config.toml is not one Thoth can read: copy the setup instead"))?;
+    let mut thoth = None;
+    if let Some(servers) = all.get_mut("mcp_servers").and_then(toml::Value::as_table_mut) {
+        thoth = servers.remove(NAME);
+        if servers.is_empty() {
+            all.remove("mcp_servers");
+        }
+    }
+    Ok((all, thoth))
+}
+
+/// `after` when it means the same as `before` but for the `thoth` server, which is just `setup`'s (None: gone). The text
+/// is edited line by line, so this is what keeps a form those lines do not expect from being broken or lost.
+fn codex_checked(before: &str, after: String, setup: Option<&Setup>) -> HostResult<String> {
+    let ours = setup.map(|s| {
+        let args = s.args.iter().cloned().map(toml::Value::String).collect();
+        toml::Value::Table([("command".into(), toml::Value::String(s.command.clone())), ("args".into(), toml::Value::Array(args))].into_iter().collect())
+    });
+    let right = matches!((codex_parsed(before), codex_parsed(&after)), (Ok((was, _)), Ok((is, thoth))) if was == is && thoth == ours);
+    if right { Ok(after) } else { Err(HostError::bad_argument("Codex's config.toml has a form Thoth cannot change safely: change it yourself")) }
+}
+
+/// An error when it is not TOML, or adding Thoth's table to it would break it (`mcp_servers = { … }`).
 fn codex_found(text: &str, setup: &Setup) -> HostResult<Toml> {
     let block = codex_block(&setup.command, &setup.args);
     let bare = |line: &str| line.trim().replace([' ', '\t', '"', '\''], "");
@@ -619,25 +646,9 @@ fn codex_found(text: &str, setup: &Setup) -> HostResult<Toml> {
         t.starts_with('[').then(|| t.split('#').next().unwrap_or_default().trim_start_matches('[').trim_end_matches(']').to_owned())
     };
     let ours = format!("mcp_servers.{NAME}");
-    // A dotted key or an inline table.
-    let (mut unusual, mut closed, mut under) = (false, false, String::new());
-    for line in text.lines() {
-        if let Some(name) = header(line) {
-            under = name;
-            continue;
-        }
-        let t = bare(line);
-        let starts = |with: String| t.starts_with(&with);
-        unusual |= starts(format!("{ours}=")) || starts(format!("{ours}.")) || starts(format!("{NAME}={{"));
-        unusual |= under == "mcp_servers" && (starts(format!("{NAME}=")) || starts(format!("{NAME}.")));
-        // In whatever table it seems to be: a line of a longer array can look like a header, and refusing is the safe side.
-        if starts("mcp_servers={".into()) {
-            closed = true;
-            unusual |= t.contains(&format!("{{{NAME}=")) || t.contains(&format!(",{NAME}="));
-        }
-    }
-    if closed && !unusual {
-        return Err(HostError::bad_argument("Codex's settings keep their servers on one line, which Thoth cannot add to: copy the setup instead"));
+    if codex_parsed(text)?.1.is_none() {
+        codex_checked(text, appended(text, &block), Some(setup))?;
+        return Ok(Toml { block, kept: text.to_owned(), at: text.len(), found: Found::None });
     }
     let (mut kept, mut table, mut waiting) = (String::new(), String::new(), String::new());
     let (mut at, mut inside, mut approval) = (None, false, false);
@@ -668,10 +679,9 @@ fn codex_found(text: &str, setup: &Setup) -> HostResult<Toml> {
         let args: Vec<String> = serde_json::from_str(value("args = ")?).ok()?;
         (by_thoth(&command, &args) && table.trim() == codex_block(&command, &args).trim()).then_some(Found::Other)
     };
-    let found = if unusual {
+    // Not found as a table of its own: a dotted key or an inline table.
+    let found = if at.is_none() {
         Found::Edited
-    } else if at.is_none() {
-        Found::None
     } else if table.trim() == block.trim() {
         Found::This
     } else {
@@ -976,12 +986,15 @@ mod tests {
         assert_eq!(status("codex")["server"], "edited");
         std::fs::write(h.join(".codex/config.toml"), "[mcp_servers]\nthoth = { command = \"x\" }\n").unwrap();
         assert_eq!(status("codex")["server"], "edited");
-        // Forms a `[mcp_servers.thoth]` table after them would break: nothing is written.
+        // Forms a `[mcp_servers.thoth]` table after them would break, and one that is not TOML: nothing is written.
         for (text, state) in [
             ("[mcp_servers]\nthoth.command = \"x\"\n", "edited"),
             ("mcp_servers = { other = { command = \"x\" }, thoth = { command = \"x\" } }\n", "edited"),
             ("mcp_servers = { other = { command = \"x\" } }\n", "unknown"),
             ("\"mcp_servers\"\t={}\n[tui]\nx = 1\n", "unknown"),
+            ("\"mcp\\u005fservers\" = { other = { command = \"x\" } }\n", "unknown"),
+            ("\"mcp\\u005fservers\" = { \"tho\\u0074h\" = { command = \"x\" } }\n", "edited"),
+            ("model = \n", "unknown"),
         ] {
             std::fs::write(h.join(".codex/config.toml"), text).unwrap();
             assert_eq!(status("codex")["server"], state, "{text}");
@@ -991,9 +1004,24 @@ mod tests {
             let _ = remove("codex", &setup(), h, &none);
             assert_eq!(std::fs::read_to_string(h.join(".codex/config.toml")).unwrap(), text);
         }
-        // The same words in another table are not Codex's servers.
-        std::fs::write(h.join(".codex/config.toml"), "[profiles.a]\nthoth.x = 1\n").unwrap();
+        // The same words in another table, or in a text, are not Codex's servers.
+        let example =
+            "note = \"\"\"\nmcp_servers = {}\n[mcp_servers.thoth.tools.recall]\napproval_mode = 1\n\"\"\"\n\n[profiles.a]\nmcp_servers = {}\nthoth.x = 1\n";
+        let file = h.join(".codex/config.toml");
+        std::fs::write(&file, example).unwrap();
         assert_eq!(status("codex")["server"], "none");
+        assert_eq!(install("codex", false, &setup(), h, &none).unwrap()["status"], "added");
+        let added = std::fs::read_to_string(&file).unwrap();
+        assert!(added.starts_with(example) && added.ends_with(&codex_block(&setup().command, &setup().args)), "{added}");
+        // Its lines there cannot be told from Thoth's, so Disconnect leaves the file rather than lose some of the text.
+        let _ = std::fs::remove_file(h.join(".codex/config.toml.thoth.bak"));
+        let _ = remove("codex", &setup(), h, &none);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), added);
+        // The same for an update of an older copy's entry.
+        let older = format!("{example}\n{OLD_TABLE}");
+        std::fs::write(&file, &older).unwrap();
+        assert!(install("codex", true, &setup(), h, &none).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), older);
         // An older version of the instructions, and lines changed by hand.
         let claude_md = h.join(".claude/CLAUDE.md");
         std::fs::write(&claude_md, std::fs::read_to_string(&claude_md).unwrap().replace(INSTRUCTIONS, PAST[0])).unwrap();
@@ -1058,7 +1086,7 @@ mod tests {
             }
         }
         assert_eq!(ran.get(), 0, "claude not run");
-        let ours = codex_found("", &setup()).unwrap().block;
+        let ours = codex_block(&setup().command, &setup().args);
         for text in [
             format!("{ours}enabled = false\n"),
             format!("{ours}\n[mcp_servers.thoth.env]\nA = \"1\"\n"),

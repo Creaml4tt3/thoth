@@ -128,10 +128,12 @@ export function AppList({ connectedApps, apps, place }: { connectedApps: Connect
   };
   const failureOf = (row: AppRow, action: Action, error: unknown): Failure => {
     const { app } = row;
-    if (codeOf(error) !== "UNAVAILABLE" || (action !== "setUp" && action !== "update" && action !== "disconnect")) return { reason: t.failed(messageOf(error)), again: action };
+    // The claude command ran and failed: its message says to run it yourself.
+    const claudeFailed = app === "claude-code" && codeOf(error) === "INTERNAL";
+    if ((codeOf(error) !== "UNAVAILABLE" && !claudeFailed) || (action !== "setUp" && action !== "update" && action !== "disconnect")) return { reason: t.failed(messageOf(error)), again: action };
     if (app !== "claude-code") return { reason: t.notThere(t.names[app]), again: action };
     const command = action === "disconnect" ? CLAUDE_REMOVE : settings?.setup ? claudeCommand(settings.setup) : undefined;
-    return { reason: t.noClaude, again: action, ...(command ? { command } : {}) };
+    return { reason: claudeFailed ? t.failed(messageOf(error)) : t.noClaude, again: action, ...(command ? { command } : {}) };
   };
   const run = async (row: AppRow, action: Action) => {
     if (running.current) return;
