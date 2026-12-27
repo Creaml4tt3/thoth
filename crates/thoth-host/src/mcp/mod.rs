@@ -528,6 +528,13 @@ impl Relay {
         Ok(status)
     }
 
+    /// `mcp.revealSetup { app, what }`: the file `setup_status` names for that part (`server`, `instructions`), when it
+    /// is there.
+    pub fn setup_file(&self, app: &str, what: &str, home: Option<&Path>) -> HostResult<PathBuf> {
+        let (_, home) = self.install_setup(home)?;
+        install::file(app, what, home).filter(|file| file.is_file()).ok_or_else(|| HostError::bad_argument("Thoth has no such file to show"))
+    }
+
     /// `mcp.disconnect { app }`: takes this Thoth out of the app's settings and instructions (`install::remove`), and
     /// forgets that the app was allowed, so it must ask again; one the user denied stays denied. The skill links go once
     /// neither Claude Code nor Codex is set up. Pages, memories, proposals and sharing stay. Safe to repeat.

@@ -72,6 +72,12 @@ describe("Thoth's own skills", () => {
     expect(await onDisk()).toBe("Mine\n");
   });
 
+  it("written twice at the same moment, are not called changed by the user", async () => {
+    const results = await Promise.all([installThothSkills(vault, [skill]), installThothSkills(vault, [skill]), installThothSkills(vault, [skill])]);
+    expect(results.flatMap((r) => r.kept)).toEqual([]);
+    expect(await onDisk()).toBe(skill.text);
+  });
+
   it("say which state a page is in", () => {
     const s: BundledSkill = { ...skill, past: ["old\n"] };
     expect(skillState(s, null)).toBe("missing");

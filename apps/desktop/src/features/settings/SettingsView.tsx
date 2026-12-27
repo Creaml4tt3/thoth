@@ -92,14 +92,14 @@ export function SettingsView({ section = "top", request }: { section?: "top" | "
   ];
 
   /**
-   * Import memories lives in Connected apps' Set up cards (spec 2026-11-25 §2): its section is shown and its Set up
-   * heading gets focus, with the cards after it; where Connected apps cannot run, its heading, which says why.
+   * Import memories lives in Connected apps (spec 2026-11-25 §2): its section is shown and the heading of that part gets
+   * focus, with the buttons after it; where Connected apps cannot run, the section's heading, which says why.
    */
   const toMemoryImport = () => {
     document.getElementById("set-connected-apps-tab")?.click();
     let tries = 40;
     const focus = () => {
-      const target = document.getElementById("set-mcp-setup") ?? document.getElementById("set-connected-apps");
+      const target = document.getElementById("set-mcp-import") ?? document.getElementById("set-connected-apps");
       if (target && !target.closest("[hidden]")) {
         target.scrollIntoView?.({ block: "start" });
         target.focus();

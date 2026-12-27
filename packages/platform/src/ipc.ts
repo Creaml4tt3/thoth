@@ -435,6 +435,8 @@ export interface Commands {
   "mcp.disconnect": { args: { app: SetupApp }; result: DisconnectReport };
   /** What each app already has of this Thoth's setup, read without changing anything and without any file's contents. */
   "mcp.setupStatus": { args: Record<string, never>; result: Record<SetupApp, SetupState> };
+  /** Shows that part's file (as `files` names it) in the file manager. */
+  "mcp.revealSetup": { args: { app: SetupApp; what: SetupPart }; result: null };
   "mcp.skillLinks": { args: { root: string; on?: boolean }; result: SkillLinksReport };
   /** The name agents use for this window's shared Private Space now, and how many they see. `NOT_FOUND` when not shared. */
   "mcp.spaceLabel": { args: { root: string }; result: { label: string; shared: number } };

@@ -123,6 +123,7 @@
     "allow-mcp-install",
     "allow-mcp-disconnect",
     "allow-mcp-setupStatus",
+    "allow-mcp-revealSetup",
     "allow-mcp-spaceLabel",
     "allow-mcp-terminal",
     "allow-diag-report",

@@ -57,7 +57,9 @@ export async function installThothSkills(
       (state === "missing" ? done.added : done.updated).push(skill.name);
     } catch (error) {
       if (!(error instanceof ConflictError)) throw error;
-      done.kept.push(skill.name);
+      // Written meanwhile: by this window's other offer of the same text (nothing to say), or by someone else.
+      const now = await vault.readPage(path).then((p) => p.source, () => null);
+      if (now !== skill.text) done.kept.push(skill.name);
     }
   }
   return done;

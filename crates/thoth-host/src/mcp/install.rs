@@ -165,6 +165,11 @@ fn files(app: &str, home: &Path) -> Vec<Value> {
     files
 }
 
+/// The file of one part (`server`, `instructions`) of `app`, as `files` names it.
+pub fn file(app: &str, what: &str, home: &Path) -> Option<PathBuf> {
+    files(app, home).into_iter().find(|f| f["what"] == what && what != "skills").and_then(|f| f["path"].as_str().map(PathBuf::from))
+}
+
 /// Thoth's lines in an instruction file.
 enum Marked {
     None,

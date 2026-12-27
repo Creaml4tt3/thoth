@@ -187,6 +187,9 @@ export class FakeConnectedApps implements ConnectedApps {
   async setupStatus() {
     return structuredClone(this.setup);
   }
+  async revealSetup(app: SetupApp, what: SetupPart) {
+    this.calls.push(["revealSetup", app, what]);
+  }
   /** What `skillLinks` answers (its `on` follows the settings). */
   linkReport: Omit<SkillLinksReport, "on"> = { linked: [], skipped: [], folders: ["/Users/someone/.agents/skills"] };
   async skillLinks(root: string, on?: boolean) {

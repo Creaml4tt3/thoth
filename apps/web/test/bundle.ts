@@ -72,6 +72,7 @@ export const DESKTOP_ONLY = [
   "mcp.install",
   "mcp.disconnect",
   "mcp.setupStatus",
+  "mcp.revealSetup",
   "mcp.terminal",
   "thoth:mcp-memories",
   "mcp-memories",

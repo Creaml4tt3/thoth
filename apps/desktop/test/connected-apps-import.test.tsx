@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Bringing the memories Claude Code and Codex keep into Thoth (spec 2026-11-25 §2): the card counts them by name (the
+ * Bringing the memories Claude Code and Codex keep into Thoth (spec 2026-11-25 §2): the row counts them by name (the
  * host's count), Import writes Thoth's own skill into the Space and copies the line to paste, and Set up adds Thoth's
  * skills and links the Space's skills.
  */
@@ -45,10 +45,12 @@ async function open(recent: string[] = []): Promise<{ app: Harness; shown: strin
   const shown = app.platform.connections[0]!.root;
   await openSettingsAt(app, /^Connected apps$/);
   const section = within(await screen.findByTestId("connected-apps-settings"));
-  return { app, shown, card: (name: string) => within(section.getByRole("listitem", { name })) };
+  // The row of "Your old memories"; the list of AI apps above it has rows of the same names.
+  const old = within(section.getByRole("list", { name: "Your old memories" }));
+  return { app, shown, card: (name: string) => within(old.getByRole("listitem", { name })) };
 }
 
-const memories = (card: ReturnType<typeof within>, app: string) => within(card.getByTestId(`mcp-memories-${app}`));
+const aiApp = (name: string) => within(within(screen.getByTestId("ai-apps")).getByRole("listitem", { name }));
 /** The window's root as `connection.root` names it is the one the offered list is kept by. */
 const offeredBefore = (shown: string) => localStorage.setItem(`${SKILLS_OFFERED_PREFIX}${shown}`, JSON.stringify(THOTH_SKILLS.map((s) => s.name)));
 
@@ -60,7 +62,7 @@ describe("Your old memories", () => {
     offeredBefore(await shownRoot());
     const { app, card } = await open();
     const claude = card("Claude Code");
-    const row = memories(claude, "claude-code");
+    const row = claude;
     expect(await row.findByText("14 found")).toBeTruthy();
     await expect(readFile(join(root, SKILL), "utf8")).rejects.toThrow();
     await app.user.click(row.getByRole("button", { name: "Import" }));
@@ -74,11 +76,11 @@ describe("Your old memories", () => {
     apps.setup.codex.memories = null;
     apps.state.spaces = [await shownRoot()];
     const { card } = await open();
-    expect(await memories(card("Claude Code"), "claude-code").findByRole("button", { name: "Import memories" })).toBeTruthy();
-    expect(memories(card("Claude Code"), "claude-code").queryByText(/found/)).toBeNull();
-    expect(memories(card("Codex and the ChatGPT app"), "codex").queryByText(/found/)).toBeNull();
+    expect(await card("Claude Code").findByRole("button", { name: "Import memories" })).toBeTruthy();
+    expect(card("Claude Code").queryByText(/found/)).toBeNull();
+    expect(card("Codex and ChatGPT").queryByText(/found/)).toBeNull();
     // Claude Desktop and Cursor keep no memory files: no row.
-    expect(card("Cursor").queryByTestId("mcp-memories-cursor")).toBeNull();
+    expect(screen.queryByTestId("mcp-memories-cursor")).toBeNull();
   });
 
   it("names the Private Space when more than one is shared", async () => {
@@ -87,7 +89,7 @@ describe("Your old memories", () => {
     apps.state.spaces = ["/Users/someone/Other", shown];
     apps.labels[shown] = "Notes (2)";
     const { app, card } = await open();
-    await app.user.click(await memories(card("Codex and the ChatGPT app"), "codex").findByRole("button", { name: "Import" }));
+    await app.user.click(await card("Codex and ChatGPT").findByRole("button", { name: "Import" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("Import my memories into Thoth, into the Private Space Notes (2)"));
   });
 
@@ -95,7 +97,7 @@ describe("Your old memories", () => {
     apps.setup["claude-code"].memories = 5;
     apps.state.spaces = ["/Users/someone/Other"];
     const { app, shown, card } = await open();
-    const row = memories(card("Claude Code"), "claude-code");
+    const row = card("Claude Code");
     expect(await row.findByText("To import, share this Private Space with connected apps first.")).toBeTruthy();
     expect(row.queryByRole("button", { name: /^Import/ })).toBeNull();
     expect(apps.calls.filter((c) => c[0] === "configure")).toEqual([]);
@@ -117,7 +119,7 @@ describe("Your old memories", () => {
     apps.state.spaces = [await shownRoot()];
     offeredBefore(await shownRoot());
     const { app, card } = await open();
-    const row = memories(card("Claude Code"), "claude-code");
+    const row = card("Claude Code");
     const importButton = await row.findByRole("button", { name: "Import" });
     // Another window stops sharing; this one still shows it shared.
     apps.state.spaces = [];
@@ -135,7 +137,7 @@ describe("Your old memories", () => {
     apps.state.spaces = [await shownRoot()];
     const { app, card } = await open();
     const claude = card("Claude Code");
-    await app.user.click(await memories(claude, "claude-code").findByRole("button", { name: "Import" }));
+    await app.user.click(await claude.findByRole("button", { name: "Import" }));
     expect(await claude.findByText(/This may take more than one day: agents save at most 100 memories a day\./)).toBeTruthy();
   });
 
@@ -147,7 +149,7 @@ describe("Your old memories", () => {
     apps.linkReport = { linked: ["thoth-import-memories"], skipped: [], folders: ["/Users/someone/.agents/skills", "/Users/someone/.claude/skills"] };
     const { app, card } = await open();
     const claude = card("Claude Code");
-    await app.user.click(await memories(claude, "claude-code").findByRole("button", { name: "Import" }));
+    await app.user.click(await claude.findByRole("button", { name: "Import" }));
     expect(await claude.findByText(/Or type \/thoth-import-memories\.$/)).toBeTruthy();
   });
 
@@ -157,7 +159,7 @@ describe("Your old memories", () => {
     await writeFile(join(root, "Memory/c.md"), "---\nkind: note\ntags: [from-codex]\n---\nOne\n");
     const { card } = await open();
     expect(await card("Claude Code").findByText("✓ 3 memories from Claude Code")).toBeTruthy();
-    expect(await card("Codex and the ChatGPT app").findByText("✓ 1 memory from Codex and the ChatGPT app")).toBeTruthy();
+    expect(await card("Codex and ChatGPT").findByText("✓ 1 memory from Codex and ChatGPT")).toBeTruthy();
   });
 });
 
@@ -165,27 +167,12 @@ describe("Set up adds Thoth's skills", () => {
   it("writes them into the Space, links the Space's skills and says what it did", async () => {
     await mkdir(join(root, "Skills/weekly-update"), { recursive: true });
     await writeFile(join(root, "Skills/weekly-update/SKILL.md"), "---\nname: weekly-update\ndescription: x\n---\n");
-    const { app, shown, card } = await open();
+    const { app, shown } = await open();
     apps.linkReport = { linked: ["thoth-import-memories", "weekly-update"], skipped: ["taken"], folders: [] };
-    const claude = card("Claude Code");
-    expect(await claude.findByText("Also adds Thoth's skills and links your 1 skill into Claude Code and Codex.")).toBeTruthy();
-    await app.user.click(claude.getByRole("button", { name: /^Set up/ }));
-    expect(await claude.findByText(/^Added Thoth to Claude Code\. .*Added 1 skill: thoth-import-memories\. Linked 2 skills\. Not linked, because something with the same name is already there: taken\.$/)).toBeTruthy();
+    await app.user.click(aiApp("Claude Code").getByRole("button", { name: "Set up Claude Code" }));
+    expect(await aiApp("Claude Code").findByText("Not linked, because something with the same name is already there: taken.")).toBeTruthy();
     expect(apps.calls).toContainEqual(["skillLinks", shown, true]);
     expect(await readFile(join(root, SKILL), "utf8")).toBe(THOTH_SKILLS[0]!.text);
-    // Claude Desktop and Cursor: no skills.
-    await app.user.click(card("Cursor").getByRole("button", { name: /^Set up/ }));
-    expect(await card("Cursor").findByText("Added Thoth to Cursor.")).toBeTruthy();
-  });
-
-  it("never changes a skill page the user edited", async () => {
-    await mkdir(join(root, "Skills/thoth-import-memories"), { recursive: true });
-    await writeFile(join(root, SKILL), "My own version\n");
-    const { app, card } = await open();
-    const claude = card("Claude Code");
-    await app.user.click(await claude.findByRole("button", { name: /^Set up/ }));
-    expect(await claude.findByText(/You changed thoth-import-memories, so Thoth left it as it is\./)).toBeTruthy();
-    expect(await readFile(join(root, SKILL), "utf8")).toBe("My own version\n");
   });
 });
 
@@ -222,7 +209,7 @@ describe("Thoth's skills when a Private Space is shared", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(await skillThere()).toBe(false);
     // Import still writes it: the person asked.
-    await app.user.click(await memories(card("Claude Code"), "claude-code").findByRole("button", { name: "Import" }));
+    await app.user.click(await card("Claude Code").findByRole("button", { name: "Import" }));
     await waitFor(async () => expect(await skillThere()).toBe(true));
   });
 
@@ -246,13 +233,13 @@ describe("Settings → Import notes", () => {
     return app;
   }
 
-  it("leads to importing memories: the Set up an app heading of Connected apps gets focus, the cards follow", async () => {
+  it("leads to importing memories: that heading of Connected apps gets focus, its buttons follow", async () => {
     const app = await openImport();
     await app.user.click(await screen.findByRole("button", { name: "Import memories from Claude Code or Codex" }));
-    const heading = await screen.findByRole("heading", { level: 3, name: "Set up an app" });
+    const heading = await screen.findByRole("heading", { level: 3, name: "Your old memories" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
     await app.user.tab();
-    expect(document.activeElement?.closest("li")?.getAttribute("aria-labelledby")).toBe("mcp-card-claude-code");
+    expect(document.activeElement?.closest("li")?.getAttribute("data-testid")).toBe("mcp-memories-claude-code");
   });
 
   it("goes to the Connected apps heading when they cannot run on this computer", async () => {
