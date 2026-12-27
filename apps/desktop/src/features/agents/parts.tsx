@@ -11,6 +11,7 @@ import { conflictCopyPath } from "@thoth/app-ui/editor/page-session.ts";
 import { isMarkdownPath } from "@thoth/domain";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings, type DesktopStrings } from "../../strings/index.ts";
+import { currentOs } from "../settings/path.ts";
 import { DiffView } from "./Review.tsx";
 import type { AgentsService, AgentsState } from "./service.ts";
 import { isAgentProvider, type AgentProviderId } from "./settings.ts";
@@ -27,7 +28,7 @@ export const providerOf = (t: T, id: string): ProviderStrings => t.providers[isA
 export function Status({ provider, status, checking, onCheck }: { provider: AgentProviderId; status: AgentInstallationStatus | null; checking: boolean; onCheck(): void }) {
   const strings = useDesktopStrings().agents;
   const t = { ...strings.status, ...strings.providers[provider] };
-  let body: { text: string; fix?: string; list?: string[]; listLabel?: string; ok?: boolean };
+  let body: { text: string; fix?: string; list?: string[]; listLabel?: string; details?: string; ok?: boolean };
   if (!status || checking) body = { text: t.checking };
   else
     switch (status.state) {
@@ -47,7 +48,7 @@ export function Status({ provider, status, checking, onCheck }: { provider: Agen
         body = { text: t.notLoggedIn, fix: t.notLoggedInFix };
         break;
       case "sandbox_unavailable":
-        body = { text: t.sandboxUnavailable(status.message), fix: t.sandboxFix };
+        body = { text: t.sandboxUnavailable, fix: t.sandboxFix(currentOs()), details: status.message };
         break;
       case "error":
         body = { text: t.error(status.message) };
@@ -74,6 +75,12 @@ export function Status({ provider, status, checking, onCheck }: { provider: Agen
         </div>
       )}
       {body.fix && <p className="muted">{body.fix}</p>}
+      {body.details && (
+        <details className="agents-status-details small">
+          <summary>{strings.facts.label}</summary>
+          <p className="mono">{body.details}</p>
+        </details>
+      )}
       <div className="set-actions">
         <Button variant="ghost" small onClick={onCheck} disabled={checking}>
           {t.check}

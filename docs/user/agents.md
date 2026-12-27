@@ -90,7 +90,8 @@ is empty until something is saved.
   it. It is read-only: to tick or add a task, propose an edit of its page, and skip tasks that repeat.
 
 Each app may save up to 100 memories a day without review. The person sees what was saved under **Show memories**
-in Settings → Connected apps, and can undo any change from the last 30 days.
+in Settings → Connected apps, and can undo recent changes
+(Thoth lists up to 20 from the last 30 days).
 
 ## Bring your old memories
 

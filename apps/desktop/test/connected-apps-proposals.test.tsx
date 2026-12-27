@@ -10,7 +10,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { axeViolations } from "../../../tests/helpers/axe.ts";
-import { cleanup, openApp, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
+import { cleanup, editorBox, openApp, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { FakeConnectedApps } from "./support/connected-apps.ts";
 
@@ -98,6 +98,30 @@ describe("Proposed changes, under the bell", () => {
     expect(await onDisk("Plan.md")).toBe("# Plan\n\nThe budget is large.\n");
     expect(dialog.getByRole("status").textContent).toBe("Applied to Plan.md.");
     expect(dialog.getByText("No proposed changes wait for review.")).toBeTruthy();
+  });
+
+  it("Apply shows the new text in the page that is open", async () => {
+    const { app, shown } = await open();
+    await app.user.click(within(screen.getByRole("tree")).getByRole("treeitem", { name: "Plan" }));
+    const box = await editorBox();
+    await waitFor(() => expect(box.textContent).toContain("The budget is small."));
+    proposeEdit(shown, "# Plan\n\nThe budget is large.\n");
+    const dialog = await review(app);
+    await app.user.click((await waitFor(() => item(dialog, "Plan.md"))).getByRole("button", { name: "Apply" }));
+    await waitFor(async () => expect((await editorBox()).textContent).toContain("The budget is large."));
+    expect((await editorBox()).textContent).not.toContain("small");
+  });
+
+  it("after the last Apply the keyboard is still in the window, and Escape closes it", async () => {
+    const { app, shown } = await open();
+    proposeEdit(shown, "# Plan\n\nThe budget is large.\n");
+    const dialog = await review(app);
+    (await waitFor(() => item(dialog, "Plan.md"))).getByRole("button", { name: "Apply" }).focus();
+    await app.user.keyboard("{Enter}");
+    await dialog.findByText("No proposed changes wait for review.");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Proposed changes" })));
+    await app.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Proposed changes" })).toBeNull());
   });
 
   it("Decline writes nothing", async () => {

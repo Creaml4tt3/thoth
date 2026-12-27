@@ -265,7 +265,7 @@ describe("the first screen and the Ready screen (0.15.0)", () => {
     expect(main.closest(".first-choice-main")).not.toBeNull();
     // The name is the words on the button (WCAG 2.5.3); the note is outside it.
     expect(main.textContent).toBe("Start a new Private Space");
-    expect(document.getElementById(main.getAttribute("aria-describedby")!)!.textContent).toBe("An empty folder, with a few pages that show you around.");
+    expect(document.getElementById(main.getAttribute("aria-describedby")!)!.textContent).toBe("A new folder, with a few pages that show you around.");
     const other = screen.getByRole("button", { name: "Open a folder you already use" });
     expect(document.getElementById(other.getAttribute("aria-describedby")!)!.textContent).toContain("Nothing is copied or moved.");
     // The stage is decoration only.

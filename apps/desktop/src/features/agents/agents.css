@@ -72,6 +72,8 @@
 .agents-provider-head { display: grid; gap: 6px; }
 .agents-provider h4 { margin: 0; font: 600 14px / 20px var(--thoth-font-sans); }
 .agents-provider p { margin: 0; }
+.agents-status-details summary { color: var(--thoth-ink-secondary); width: fit-content; }
+.agents-status-details p { margin-top: var(--thoth-space-1); color: var(--thoth-ink-secondary); overflow-wrap: anywhere; white-space: pre-wrap; }
 .agents-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
 .agents-facts li::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 50%; background: var(--thoth-ink-faint); vertical-align: 1px; }
 .agents-facts li[data-ok="true"]::before { background: var(--thoth-success); }

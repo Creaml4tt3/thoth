@@ -38,7 +38,7 @@ export async function load(apps: ConnectedApps, root: string, read: (path: strin
 }
 
 export function ProposalsReview({ connectedApps, onClose }: { connectedApps: ConnectedApps; onClose(): void }) {
-  const { vault, connection } = useSession();
+  const { vault, connection, refresh } = useSession();
   const t = useDesktopStrings().connectedApps.proposals;
   const [items, setItems] = useState<Item[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,6 +59,8 @@ export function ProposalsReview({ connectedApps, onClose }: { connectedApps: Con
       if (outcome.status === "applied") {
         update(item.proposal.id, null);
         setStatus(t.applied(item.proposal.path));
+        // This window's own write is an echo the watcher keeps quiet about: an open page is told here.
+        await refresh([item.proposal.path]).catch(() => undefined);
       } else {
         update(item.proposal.id, { proposal: { ...item.proposal, status: "conflicted" }, current: outcome.current, error: undefined });
       }

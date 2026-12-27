@@ -62,6 +62,11 @@ export function Modal({ title, onClose, theme = "paper", wide, palette, covered,
     };
   }, []);
 
+  // The focused control left with the last change (an applied row's button): the keyboard stays in the dialog, so Escape works.
+  useEffect(() => {
+    if (!covered && document.activeElement === document.body) box.current?.focus({ preventScroll: true });
+  });
+
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === "Escape" && close.current) {
       event.stopPropagation();

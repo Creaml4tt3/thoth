@@ -583,6 +583,8 @@ test("widths 1280, 1024, 860, 600 and 400 px and 200% zoom: the frame, Settings 
       await page.setViewportSize({ width, height });
       await settled(page);
       problems.push(...(await check(`${screen.id} at ${label}`)));
+      // Where the Settings sections are a scrolling row, the chosen one is in it.
+      if (screen.id === "settings") await expect(page.locator('.settings-tab[aria-selected="true"]'), `the chosen section at ${label}`).toBeInViewport({ ratio: 0.99 });
       // The sidebar beside the page down to 601 px, above it at 600 px and less (spec part 2, row 7).
       const side = await page.locator(".sidebar").boundingBox();
       const main = await page.locator(".main").boundingBox();
