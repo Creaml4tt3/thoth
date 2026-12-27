@@ -141,6 +141,7 @@ test("a new Private Space shows the three Welcome pages, and the Welcome page re
   await expect(here.first()).toContainText("Vault");
   await expect(page.getByRole("button", { name: /start a new private space/i })).toHaveCount(0);
   await page.mouse.move(0, 0);
+  await settled(page); // not halfway through its fade
   await expectAccessible(page, ".onboarding");
   await shoot(page, "where-next");
 });

@@ -59,6 +59,8 @@ export function AppList({ connectedApps, apps, place }: { connectedApps: Connect
   const [failures, setFailures] = useState<Partial<Record<SetupApp, Failure>>>({});
   const [notes, setNotes] = useState<Partial<Record<SetupApp, string[]>>>({});
   const [said, setSaid] = useState("");
+  /** An answer to an app without a row of its own that could not be saved. */
+  const [unsaved, setUnsaved] = useState("");
   const list = useRef<HTMLUListElement>(null);
   const os = currentOs();
   // Under the screen's own title, or under the section's in Settings.
@@ -268,11 +270,13 @@ export function AppList({ connectedApps, apps, place }: { connectedApps: Connect
     if (running.current) return;
     running.current = true;
     setBusy(true);
+    setSaid("");
+    setUnsaved("");
     try {
       await connectedApps.decide(name, allow);
       setSaid(allow ? t.said.allow(name) : t.said.dontAllow(name));
     } catch (error) {
-      setSaid(t.failed(messageOf(error)));
+      setUnsaved(t.failed(messageOf(error)));
     }
     await reload();
     running.current = false;
@@ -341,6 +345,11 @@ export function AppList({ connectedApps, apps, place }: { connectedApps: Connect
       <p role="status" className="ai-apps-said" data-testid="ai-apps-said">
         {said}
       </p>
+      {unsaved && (
+        <p role="alert" className="ai-app-failed">
+          {unsaved}
+        </p>
+      )}
     </div>
   );
 }

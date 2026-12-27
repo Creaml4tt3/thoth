@@ -8,7 +8,7 @@ import type { PageSummary } from "@thoth/domain";
 import { App, DEFAULT_OPTIONS } from "../src/app/App.tsx";
 import { tryPage } from "../src/features/onboarding/try-question.ts";
 import { setLangPreference } from "../src/strings/index.ts";
-import { cleanup, openApp, screen, TEST_OPTIONS, waitFor, within } from "./support/render.tsx";
+import { cleanup, openApp, pastGuard, screen, TEST_OPTIONS, waitFor, within } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { FakeConnectedApps } from "./support/connected-apps.ts";
 
@@ -144,6 +144,20 @@ describe("on it", () => {
     const asking = await screen.findByRole("listitem", { name: "Some App" });
     expect(within(asking).getByText("Let “Some App” read your notes?")).toBeTruthy();
     expect(within(asking).getByRole("button", { name: "Don't allow" })).toBeTruthy();
+  });
+
+  it("an answer that could not be saved is said as a problem, and the app can still be answered", async () => {
+    const app = await open();
+    await title();
+    apps.connect("Some App");
+    const asking = await screen.findByRole("listitem", { name: "Some App" });
+    vi.spyOn(apps, "decide").mockRejectedValueOnce(new Error("disk full"));
+    await pastGuard();
+    await app.user.click(within(asking).getByRole("button", { name: "Don't allow" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("disk full");
+    await app.user.click(within(screen.getByRole("listitem", { name: "Some App" })).getByRole("button", { name: "Don't allow" }));
+    await waitFor(() => expect(screen.queryByRole("listitem", { name: "Some App" })).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("is in Thai too, and its picture says nothing to a screen reader", async () => {
