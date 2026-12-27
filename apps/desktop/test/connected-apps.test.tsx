@@ -305,103 +305,15 @@ describe("Agents' memory (ADR-0052)", () => {
   });
 });
 
-describe("Set up an app (ADR-0052 rule 10)", () => {
-  it("sets up each app from its card, replaces another thoth server only when asked, and copies the command", async () => {
-    const app = await open();
-    const writeText = vi.fn(async (_text: string) => undefined);
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    apps.taken.add("codex");
-    const section = await openSettings(app);
-    const card = (name: string) => within(section.getByRole("listitem", { name }));
-
-    await app.user.click(card("Cursor").getByRole("button", { name: /^Set up/ }));
-    expect(await card("Cursor").findByText("Added Thoth to Cursor.")).toBeTruthy();
-    expect(apps.calls).toContainEqual(["install", "cursor"]);
-
-    await app.user.click(card("Codex and the ChatGPT app").getByRole("button", { name: /^Set up/ }));
-    expect(await card("Codex and the ChatGPT app").findByText(/already has a server called thoth/)).toBeTruthy();
-    await app.user.click(card("Codex and the ChatGPT app").getByRole("button", { name: "Replace it" }));
-    expect(await card("Codex and the ChatGPT app").findByText(/^Replaced the thoth server in Codex and the ChatGPT app\. /)).toBeTruthy();
-    expect(apps.calls).toContainEqual(["install", "codex", true]);
-
-    await app.user.click(card("Claude Code").getByRole("button", { name: "Copy the command" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0]![0]).toBe(`claude mcp add --scope user thoth -- ${SIDECAR} --socket '${SOCKET}'`);
-    await app.user.click(card("Any other agent").getByRole("button", { name: "Copy the prompt" }));
-    await waitFor(() => expect(writeText.mock.calls[1]![0]).toContain("thothnotes.com/agents/setup"));
-  });
-
-  it("says on each card what the app has now, and checks again after each button", async () => {
-    Object.assign(apps.setup["claude-code"], { server: "this", instructions: "outdated" });
-    Object.assign(apps.setup.codex, { server: "other", instructions: "edited" });
-    apps.setup["claude-desktop"].server = "unavailable";
-    apps.setup.cursor.server = "unknown";
-    apps.taken.add("codex");
-    const app = await open();
-    const section = await openSettings(app);
-    const card = (name: string) => within(section.getByRole("listitem", { name }));
-
-    const claude = card("Claude Code");
-    expect(await claude.findByText("Set up", { selector: ".badge" })).toBeTruthy();
-    expect(claude.getByText("Older instructions: add them again to update")).toBeTruthy();
-    expect(claude.getByRole("button", { name: "Set up again" })).toBeTruthy();
-    expect(claude.queryByRole("button", { name: "Replace it" })).toBeNull();
-
-    const codex = card("Codex and the ChatGPT app");
-    expect(codex.getByText("Set up for another copy of Thoth")).toBeTruthy();
-    expect(codex.getByText("Instructions changed by hand")).toBeTruthy();
-    expect(codex.getByRole("button", { name: "Set up" })).toBeTruthy();
-    // Another copy's server is replaced straight from the card.
-    await app.user.click(codex.getByRole("button", { name: "Replace it" }));
-    expect(await codex.findByText("Set up", { selector: ".badge" })).toBeTruthy();
-    expect(apps.calls).toContainEqual(["install", "codex", true]);
-    expect(codex.getByRole("button", { name: "Set up again" })).toBeTruthy();
-
-    expect(card("Claude Desktop").getByText("Not on this computer")).toBeTruthy();
-    expect(card("Cursor").getByText("Could not check its settings")).toBeTruthy();
-    // Claude Desktop and Cursor keep their instructions in their own settings: no line for them.
-    expect(card("Cursor").queryByText(/instructions/i, { selector: ".mcp-card-state *" })).toBeNull();
-
-    await app.user.click(claude.getByRole("button", { name: "Add the instructions" }));
-    expect(await claude.findByText("Instructions added")).toBeTruthy();
-    // Set up again when it is exactly this one: already, no replace offered.
-    await app.user.click(claude.getByRole("button", { name: "Set up again" }));
-    expect(await claude.findByText(/^Claude Code is already set up\. /)).toBeTruthy();
-    expect(claude.queryByRole("button", { name: "Replace it" })).toBeNull();
-  });
-
-  it("offers no replace for a server written by hand, which the host never replaces", async () => {
-    apps.setup.codex.server = "edited";
-    const app = await open();
-    const section = await openSettings(app);
-    const codex = within(section.getByRole("listitem", { name: "Codex and the ChatGPT app" }));
-    expect(await codex.findByText("Set up by hand in a form Thoth cannot change")).toBeTruthy();
-    await app.user.click(codex.getByRole("button", { name: "Set up" }));
-    expect((await codex.findByRole("alert")).textContent).toContain("Copy the setup and edit its settings yourself");
-    expect(codex.queryByRole("button", { name: "Replace it" })).toBeNull();
-  });
-});
-
-describe("Agent instructions and first steps", () => {
-  it("adds the instructions for Claude Code and Codex, copies them for the others, and copies the starter prompts", async () => {
+describe("Any other app, and first steps", () => {
+  it("copies the prompt that sets an agent up, and the starter prompts", async () => {
     const app = await open();
     const writeText = vi.fn(async (_text: string) => undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     const section = await openSettings(app);
-    const card = (name: string) => within(section.getByRole("listitem", { name }));
-
-    await app.user.click(card("Claude Code").getByRole("button", { name: "Add the instructions" }));
-    expect(await card("Claude Code").findByText(/^Added the instructions to \/Users\/someone\/\.claude\/CLAUDE\.md\. The file as it was is kept in/)).toBeTruthy();
-    expect(apps.calls).toContainEqual(["instruct", "claude-code"]);
-    await app.user.click(card("Codex and the ChatGPT app").getByRole("button", { name: "Add the instructions" }));
-    await waitFor(() => expect(apps.calls).toContainEqual(["instruct", "codex"]));
-
-    expect(card("Cursor").queryByRole("button", { name: "Add the instructions" })).toBeNull();
-    await app.user.click(card("Cursor").getByRole("button", { name: "Copy the instructions" }));
-    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(INSTRUCTIONS));
-
-    const first = card("First steps");
-    await app.user.click(first.getAllByRole("button", { name: /^Copy:/ })[1]!);
+    await app.user.click(section.getByRole("button", { name: "Copy the prompt" }));
+    await waitFor(() => expect(writeText.mock.lastCall![0]).toContain("thothnotes.com/agents/setup"));
+    await app.user.click(section.getAllByRole("button", { name: /^Copy:/ })[1]!);
     await waitFor(() => expect(writeText.mock.lastCall![0]).toMatch(/^Ask me 5 short questions/));
   });
 });

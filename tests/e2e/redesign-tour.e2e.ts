@@ -24,7 +24,7 @@ import { th as thShared } from "../../packages/app-ui/src/strings/th.ts";
 import { McpClient } from "../helpers/mcp-client.ts";
 import { REPO, buildMcpServer } from "../ports/harness.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
-import { pickSpace } from "./pick-space.ts";
+import { connectGo, pickSpace } from "./pick-space.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
 import { welcomeDone } from "./welcome.ts";
@@ -197,6 +197,9 @@ for (const variant of VARIANTS) {
     await expect(page.getByRole("button", { name: d.onboarding.startWriting })).toBeVisible({ timeout: 20_000 });
     await shoot("first-run-ready", ".onboarding");
     await page.getByRole("button", { name: d.onboarding.startWriting }).click();
+    await expect(connectGo(page)).toHaveText(d.aiApps.first.notNow, { timeout: 20_000 });
+    await shoot("first-run-connect", ".onboarding");
+    await connectGo(page).click();
     const tour = page.locator(".tour");
     await expect(tour).toBeVisible({ timeout: 20_000 });
     await shoot("first-run-tour", ".tour");
@@ -496,6 +499,14 @@ test("the first screen and Ready at 1280 to 400 px, with reduced motion and in f
     await settled(page);
     problems.push(...(await check(`Ready at ${width}`)));
     await page.screenshot({ path: join(shots, `width-${width}-first-run-ready.png`) });
+  }
+  await page.getByRole("button", { name: d.onboarding.startWriting }).click();
+  await expect(connectGo(page)).toHaveText(d.aiApps.first.notNow, { timeout: 20_000 });
+  for (const width of [1280, 860, 600, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await settled(page);
+    problems.push(...(await check(`Connect your AI apps at ${width}`)));
+    await page.screenshot({ path: join(shots, `width-${width}-first-run-connect.png`), fullPage: true });
   }
   expect(problems).toEqual([]);
 });

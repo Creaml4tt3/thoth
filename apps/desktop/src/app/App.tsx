@@ -147,6 +147,8 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
   const [launchTabs, setLaunchTabs] = useState(launch.tabs);
   /** A workspace chosen on Where to next?: shown in the sidebar of the Private Space it opened, once. */
   const [startWorkspace, setStartWorkspace] = useState<WorkspaceChoice | null>(null);
+  /** The Private Space being opened is the person's very first: "Connect your AI apps" follows it (0.21.0). Never stored. */
+  const [first, setFirst] = useState(false);
   const launched = useRef(false);
   useEffect(() => {
     if (launched.current || launch.root === null) return;
@@ -190,6 +192,7 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
       setHost(null);
       if (current) {
         setLeft(current.connection.root);
+        setFirst(false);
         void closeHost(current);
       }
       if (launch.id === MAIN_WINDOW && !next) saveLastSpace(null);
@@ -227,8 +230,9 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
         error={error}
         left={left}
         starter={merged.starterServer}
-        onOpen={(root, workspace) => {
+        onOpen={(root, workspace, picked) => {
           setStartWorkspace(workspace ?? null);
+          setFirst(picked === true);
           void openRoot(root);
         }}
       />
@@ -242,6 +246,8 @@ function AppBody({ platform, options, launch }: { platform: Platform; options?: 
         vault={host.vault}
         options={merged}
         intro={host.empty && launch.root === null}
+        // Not over a page opened while a big folder was getting ready: they are reading.
+        connectApps={first && launch.id === MAIN_WINDOW && reading === null}
         switchVault={switchVault}
         windowId={launch.id}
         startTabs={host.connection.root === launch.root ? launchTabs : null}

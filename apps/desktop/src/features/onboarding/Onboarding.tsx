@@ -19,8 +19,11 @@ interface Props {
   left?: string | null;
   /** AppOptions.starterServer: offered by Connect to a server until it is added. */
   starter?: StarterServer | null;
-  /** Opens a Private Space; with `workspace`, shows that workspace in its sidebar once it is open. */
-  onOpen(root: string, workspace?: WorkspaceChoice): void;
+  /**
+   * Opens a Private Space; with `workspace`, shows that workspace in its sidebar once it is open. `first`: it was picked
+   * on the first screen, so Thoth knew of none before.
+   */
+  onOpen(root: string, workspace?: WorkspaceChoice, first?: boolean): void;
 }
 
 /**
@@ -54,14 +57,14 @@ export function Onboarding({ platform, busy, error, left = null, starter = null,
     };
   }, [platform]);
 
+  const listed = left === null ? (recent ?? []) : [left, ...(recent ?? []).filter((root) => root !== left)];
   const open = (root: string, workspace?: WorkspaceChoice) => {
     if (opening.current) return;
     opening.current = true;
-    onOpen(root, workspace);
+    onOpen(root, workspace, listed.length === 0);
   };
   const picker = useFolderPicker(platform, open);
   const shown = error ?? picker.error;
-  const listed = left === null ? (recent ?? []) : [left, ...(recent ?? []).filter((root) => root !== left)];
 
   if (recent === null && left === null) return <main className="onboarding" {...dragRegion()} />;
   if (listed.length > 0)

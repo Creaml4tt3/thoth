@@ -14,7 +14,7 @@ import { REPO } from "../ports/harness.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
-import { pickSpace } from "./pick-space.ts";
+import { pickSpace, startWriting } from "./pick-space.ts";
 import { TOUR_STEPS } from "../../apps/desktop/src/features/tour/steps.ts";
 import { GUARD_MS } from "../../packages/app-ui/src/ui/guards.ts";
 
@@ -52,7 +52,7 @@ test.beforeEach(async ({ page, context }) => {
     await expect(page.getByRole("button", { name: /start writing/i })).toBeVisible({ timeout: 20_000 });
     await shoot(page, "start-writing");
   }
-  await page.getByRole("button", { name: /start writing/i }).click();
+  await startWriting(page);
 });
 
 test.afterEach(async ({ page }) => {
@@ -141,6 +141,7 @@ test("a new Private Space shows the three Welcome pages, and the Welcome page re
   await expect(here.first()).toContainText("Vault");
   await expect(page.getByRole("button", { name: /start a new private space/i })).toHaveCount(0);
   await page.mouse.move(0, 0);
+  await settled(page); // not halfway through its fade
   await expectAccessible(page, ".onboarding");
   await shoot(page, "where-next");
 });

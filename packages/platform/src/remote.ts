@@ -452,6 +452,7 @@ export function remoteConnectedApps(transport: Transport, events: Pick<Connected
     instruct: (app) => transport.call("mcp.install", { app, instructions: true }),
     disconnect: (app) => transport.call("mcp.disconnect", { app }),
     setupStatus: () => transport.call("mcp.setupStatus", {}),
+    revealSetup: async (app, what) => void (await transport.call("mcp.revealSetup", { app, what })),
     skillLinks: (root, on) => transport.call("mcp.skillLinks", on === undefined ? { root } : { root, on }),
     spaceLabel: (root) => transport.call("mcp.spaceLabel", { root }),
     terminal: (on) => transport.call("mcp.terminal", on === undefined ? {} : { on }),

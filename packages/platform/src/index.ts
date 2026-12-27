@@ -7,7 +7,7 @@
 import type { AgentHost } from "@thoth/agent-core";
 import type { SourceHost } from "@thoth/importer-core";
 import type { SqlDriver, VaultFs, Writer } from "@thoth/local-store";
-import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, DisconnectReport, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, TerminalReport, InstallState, LinkPreview, MeaningFillProgress, MeaningModuleStatus, MeaningPages, MeaningScopeState, MeaningScope, MeaningSettings, MeaningSimilar, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
+import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, DisconnectReport, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupPart, SetupState, SkillLinksReport, TerminalReport, InstallState, LinkPreview, MeaningFillProgress, MeaningModuleStatus, MeaningPages, MeaningScopeState, MeaningScope, MeaningSettings, MeaningSimilar, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
 
 export type * from "./ipc.ts";
 
@@ -232,6 +232,8 @@ export interface ConnectedApps {
   disconnect(app: SetupApp): Promise<DisconnectReport>;
   /** What each app already has of this Thoth's setup and instructions; changes nothing. */
   setupStatus(): Promise<Record<SetupApp, SetupState>>;
+  /** Shows the app's settings or instruction file in the file manager. */
+  revealSetup(app: SetupApp, what: SetupPart): Promise<void>;
   /** Links this window's Private Space's skills into the home folder (`on`), or only brings the links up to date. */
   skillLinks(root: string, on?: boolean): Promise<SkillLinksReport>;
   /** The name agents use for this window's shared Private Space, and how many Spaces they see. */

@@ -124,6 +124,44 @@ html[data-titlebar="overlay"] .onboarding { padding-top: var(--thoth-bar); }
 .ready-title { margin: 0; }
 .ready-ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); }
 
+/* Connect your AI apps (0.21.0): the Private Space and what apps may do with it on a card at the left, under the ibis;
+   the title, a question to try and the list of apps at the right. Read in this order: title, card, list. */
+.connect-panel { display: grid; grid-template-columns: minmax(290px, 360px) minmax(0, 560px); grid-template-rows: auto 1fr; justify-content: center; align-content: center; column-gap: var(--thoth-space-16); row-gap: var(--thoth-space-6); padding: var(--thoth-space-10); }
+.connect-head { grid-column: 2; display: grid; gap: var(--thoth-space-3); justify-items: start; min-width: 0; }
+.connect-title { font-size: clamp(30px, 3.4vw, 40px); margin-top: var(--thoth-space-1); outline: none; }
+.connect-try { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--thoth-space-3); padding: var(--thoth-space-3) var(--thoth-space-4); border-radius: var(--thoth-radius-lg); background: var(--thoth-bg-sidebar); }
+.connect-try-label { font: var(--thoth-text-small); font-weight: 600; color: var(--thoth-ink-secondary); }
+.connect-try p { grid-column: 1; margin: 0; overflow-wrap: anywhere; }
+.connect-try .btn { grid-area: 1 / 2 / 3; display: inline-flex; align-items: center; gap: var(--thoth-space-1); }
+.connect-space { grid-area: 1 / 1 / 3; align-self: center; display: grid; border-radius: var(--thoth-radius-lg); overflow: hidden; background: var(--thoth-bg-sidebar); }
+.connect-art { position: relative; height: clamp(220px, 40vh, 340px); background: var(--first-glow); }
+.connect-art .first-moon { width: auto; height: 84%; }
+.connect-art .first-ibis { height: 92%; bottom: 0; }
+.connect-terms { display: grid; gap: var(--thoth-space-2); padding: var(--thoth-space-4) var(--thoth-space-6) var(--thoth-space-6); }
+.connect-terms h2, .connect-terms h3, .connect-terms p { margin: 0; }
+.connect-terms h2 { display: flex; align-items: center; gap: var(--thoth-space-2); font: 600 14px / 20px var(--thoth-font-sans); min-width: 0; }
+.connect-terms h2 .icon { flex: none; }
+.connect-space-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connect-terms small { margin-inline-start: auto; flex: none; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
+.connect-terms h3 { font: 600 13px / 18px var(--thoth-font-sans); }
+.connect-terms p { font: var(--thoth-text-chrome); line-height: 1.5; color: var(--thoth-ink-secondary); text-wrap: pretty; }
+.connect-terms hr { width: 100%; margin: var(--thoth-space-1) 0; border: 0; border-top: 1px solid var(--thoth-border); }
+.connect-terms label { width: fit-content; display: flex; align-items: center; gap: var(--thoth-space-2); min-height: 32px; font: var(--thoth-text-chrome); font-weight: 550; }
+.connect-terms input { width: 16px; height: 16px; margin: 0; accent-color: var(--thoth-accent); }
+.connect-apps { grid-column: 2; min-width: 0; display: grid; align-content: start; gap: var(--thoth-space-3); }
+.connect-fine { margin: 0; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); text-wrap: pretty; }
+.connect-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--thoth-space-2); margin-top: var(--thoth-space-2); }
+.connect-foot .btn-quiet { margin-inline-start: calc(var(--thoth-space-3) * -1); }
+.connect-copied { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
+.connect-go { margin-inline-start: auto; display: inline-flex; align-items: center; gap: var(--thoth-space-1); }
+@media (max-width: 860px) {
+  .connect-panel { grid-template-columns: minmax(0, 560px); grid-template-rows: none; align-content: start; padding: var(--thoth-space-6); }
+  .connect-head, .connect-space, .connect-apps { grid-area: auto; }
+  .connect-art { display: none; }
+  .connect-terms { padding: var(--thoth-space-4); }
+}
+@media (max-width: 480px) { .connect-panel { padding: var(--thoth-space-4); } }
+
 /* The import before the first page, on the same page. */
 .wizard-panel { display: grid; place-items: start center; padding: var(--thoth-space-10) var(--thoth-space-6); text-align: start; overflow: auto; }
 
@@ -135,6 +173,7 @@ html[data-titlebar="overlay"] .onboarding { padding-top: var(--thoth-bar); }
 
 /* Thai stacks marks above and below the line: room for them, and no tracking (the tokens). */
 :lang(th) .first-title { line-height: 1.24; }
+:lang(th) .connect-terms p, :lang(th) .connect-fine { line-height: 1.7; }
 :lang(th) .first-lede, :lang(th) .first-choice-note { line-height: 1.7; }
 :lang(th) .first-choice-button, :lang(th) .recent-text b { line-height: 22px; }
 :lang(th) .recent-text span { line-height: 20px; }
@@ -145,7 +184,7 @@ html[data-titlebar="overlay"] .onboarding { padding-top: var(--thoth-bar); }
   .first-choice { border: 1px solid ButtonText; }
   .first-choice-main { border-width: 2px; }
   .first-promise li::before { forced-color-adjust: none; background: CanvasText; }
-  .first-stage { border: 1px solid CanvasText; }
+  .first-stage, .connect-space, .connect-try { border: 1px solid CanvasText; }
   .first-choice:has(.first-choice-button:focus-visible), .recent-item:focus-visible { outline-color: Highlight; }
   .next-dot { forced-color-adjust: none; background: GrayText; }
   .next-dot[data-live] { background: CanvasText; }

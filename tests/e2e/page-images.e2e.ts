@@ -15,7 +15,7 @@ import { GUARD_MS } from "../../packages/app-ui/src/ui/guards.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
-import { pickSpace } from "./pick-space.ts";
+import { notNow, pickSpace } from "./pick-space.ts";
 import { clickInEditor } from "./editor-click.ts";
 
 const SHOTS = join(REPO, "tests", ".tmp", "page-images");
@@ -143,6 +143,8 @@ test("an Obsidian folder: the note before it opens, then ![[…]] pictures show 
   await writeFile(join(vault, "Zoo", "Trip.md"), trip);
   // A folder Thoth has not opened before (this test's beforeEach opened it: forget that).
   await rm(join(vault, ".thoth"), { recursive: true, force: true });
+  // Nor does the app open it by itself at launch, which races the click below.
+  await fresh.addInitScript(() => localStorage.removeItem("thoth.desktop.lastSpace"));
   await fresh.addInitScript(bridge.initScript);
   await fresh.goto(bridge.url);
   // The first screen, or Where to next? where the host lists the folder as recent.
@@ -156,9 +158,7 @@ test("an Obsidian folder: the note before it opens, then ![[…]] pictures show 
   await note.getByRole("button", { name: "Open", exact: true }).click();
 
   const tree = fresh.getByRole("tree", { name: "Pages in this Private Space" });
-  const start = fresh.getByRole("button", { name: /start writing/i });
-  await expect(tree.or(start)).toBeVisible();
-  if (await start.isVisible()) await start.click();
+  await notNow(fresh);
   // Its daily notes setting brings the one-time Today question (ADR-0051 rule 11); this test keeps Thoth's.
   const daily = fresh.getByRole("dialog", { name: "Use Obsidian's daily notes folder?" });
   await daily.getByRole("button", { name: "Keep Thoth's" }).click();

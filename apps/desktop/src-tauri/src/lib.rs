@@ -402,7 +402,7 @@ impl Browser for SystemBrowser {
 /// Shows a vault folder in Finder, File Explorer or the Linux file manager, or an entry in it selected. The host
 /// passes only the canonical root of an open vault, and an entry it has checked under that root (`vault.reveal`); the
 /// path goes to the launcher as one argument (no shell). The same for the folder a page's pictures were saved in
-/// (`file.reveal_saved`), which the person picked. An absolute path starts with `/` or a drive letter, so the
+/// (`file.reveal_saved`), which the person picked, and for the settings file of an app Thoth sets up (`mcp.revealSetup`). An absolute path starts with `/` or a drive letter, so the
 /// launcher cannot read it as an option.
 ///
 /// An entry: macOS `open -R` (Finder, selected); Windows `explorer.exe /select,"<path>"`; Linux opens the folder that
@@ -2746,6 +2746,7 @@ mod tests {
                 "allow-mcp-install",
                 "allow-mcp-disconnect",
                 "allow-mcp-setupStatus",
+                "allow-mcp-revealSetup",
                 "allow-mcp-spaceLabel",
                 "allow-mcp-terminal"
             ])

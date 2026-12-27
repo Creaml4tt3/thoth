@@ -27,11 +27,18 @@ configure({ asyncUtilTimeout: 5000 });
 // The picker at launch: a test that wants the last Private Space reopened says so (reopenLast: true).
 export const TEST_OPTIONS: Partial<AppOptions> = { autosaveMs: 0, reconcileDebounceMs: 15, starterServer: null, reopenLast: false };
 
-export async function openApp(root: string, options: Partial<AppOptions> = {}, platform = createNodePlatform({ vault: root })): Promise<Harness> {
+/** `connect`: stay on "Connect your AI apps", which a first Private Space with connected apps shows; else Not now goes past it. */
+export async function openApp(root: string, options: Partial<AppOptions> = {}, platform = createNodePlatform({ vault: root }), { connect = false }: { connect?: boolean } = {}): Promise<Harness> {
   const user = userEvent.setup();
   render(<App platform={platform} options={{ ...DEFAULT_OPTIONS, ...TEST_OPTIONS, ...options }} />);
   // English or Thai, whichever the test set up; Where to next? when the platform lists recent Private Spaces.
   await user.click(await screen.findByRole("button", { name: /^(start a new private space|new private space|เริ่ม Private Space ใหม่|Private Space ใหม่)$/i }));
+  if (!connect && platform.connectedApps && (await platform.recentVaults()).length === 0) {
+    // By class: its label goes from Not now to Finish later or Done once the apps are read.
+    const goOn = () => document.querySelector<HTMLElement>(".connect-go");
+    await waitFor(() => expect(goOn() ?? screen.queryByRole("tree") ?? screen.queryByRole("heading", { name: /^(Ready|พร้อมแล้ว)$/ })).toBeTruthy());
+    if (goOn()) await user.click(goOn()!);
+  }
   return {
     platform,
     root,

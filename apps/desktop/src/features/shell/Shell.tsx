@@ -69,6 +69,7 @@ import type { MenuItem } from "@thoth/app-ui/order/ContextMenu.tsx";
 import { useFavoritesController } from "../favorites/useFavoritesController.ts";
 import { workspaceRefOf } from "@thoth/app-ui/favorites/useWorkspaceFavorites.ts";
 import { HomeView, type HomeRow } from "@thoth/app-ui/home/HomeView.tsx";
+import { HomeConnect } from "../connected-apps/HomeConnect.tsx";
 import { NewPageIn, type HomeToday } from "../templates/NewPageIn.tsx";
 import { TimelineView, type TimelineSource } from "@thoth/app-ui/timeline/TimelineView.tsx";
 import { privateTimelineItems } from "@thoth/app-ui/timeline/timeline.ts";
@@ -670,7 +671,18 @@ export function Shell() {
     ) : shown.kind === "board" ? (
       <BoardTab key={`${id}\n${shown.path ?? ""}`} tabId={id} path={shown.path} />
     ) : (
-      <HomeView recent={homeRecent} favorites={homeFavorites} start={<NewPageIn {...(daily.on ? { today: homeToday } : {})} newWorkspacePage={newWorkspacePageIn} />} onTimeline={openTimeline} now={now} />
+      <HomeView
+        recent={homeRecent}
+        favorites={homeFavorites}
+        start={
+          <>
+            <NewPageIn {...(daily.on ? { today: homeToday } : {})} newWorkspacePage={newWorkspacePageIn} />
+            {host.connectedApps && <HomeConnect connectedApps={host.connectedApps} />}
+          </>
+        }
+        onTimeline={openTimeline}
+        now={now}
+      />
     );
 
   // Unsaved edits are written first, so the transfer sends (and hashes) what is on screen.

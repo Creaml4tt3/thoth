@@ -1577,3 +1577,16 @@ fn decided_while_the_window_is_told() {
     quickly(started, "The memory folder");
     assert_eq!(answer["ok"], true, "{answer}");
 }
+
+#[test]
+fn only_the_files_setting_up_names_can_be_shown() {
+    let f = fixture(fast());
+    let (_made, home) = agents_home();
+    std::fs::write(home.join(".codex/config.toml"), "").unwrap();
+    let file = |app: &str, what: &str| f.relay.setup_file(app, what, Some(&home));
+    assert!(file("codex", "server").unwrap().ends_with(".codex/config.toml"));
+    // Not there yet, a skills folder, or not an app: nothing to show.
+    for (app, what) in [("codex", "instructions"), ("codex", "skills"), ("vscode", "server"), ("codex", "../x")] {
+        assert_eq!(file(app, what).unwrap_err().code, "BAD_ARGUMENT", "{app} {what}");
+    }
+}

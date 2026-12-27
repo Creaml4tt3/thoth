@@ -28,7 +28,7 @@ import { expectIndicator, indicators, rowByName, rowNames, startDrag } from "./d
 import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
 import { welcomeDone } from "./welcome.ts";
-import { pickSpace } from "./pick-space.ts";
+import { pickSpace, startWriting } from "./pick-space.ts";
 
 const SUBJECT = "sub-e2e-dnd";
 
@@ -176,7 +176,7 @@ test.describe("workspace tree drag and drop", () => {
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.goto(bridge.url);
     await pickSpace(page);
-    await page.getByRole("button", { name: /start writing/i }).click();
+    await startWriting(page);
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Servers" }).click();
     const servers = page.getByRole("tabpanel", { name: "Servers" });
@@ -329,7 +329,7 @@ test.describe("workspace tree drag and drop", () => {
     // Restart: the order comes back.
     await page.reload();
     await pickSpace(page);
-    await page.getByRole("button", { name: /start writing/i }).click(); // the vault holds no page, so it is "Ready" again
+    await startWriting(page); // the vault holds no page, so it is "Ready" again
     await expect(page.getByRole("region", { name: /^Server / })).toBeVisible({ timeout: 15_000 });
     await expect.poll(sections).toEqual(["Server", "Private"]);
   });

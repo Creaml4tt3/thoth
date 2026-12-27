@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 async function open(): Promise<Harness> {
-  const app = await openApp(root, {}, createNodePlatform({ vault: root, servers, connectedApps: apps }));
+  const app = await openApp(root, {}, createNodePlatform({ vault: root, servers, connectedApps: apps, recent: [root] }));
   await screen.findByRole("tree");
   return app;
 }

@@ -131,7 +131,7 @@ export function HomeView({
       <div className="home-inner">
         <header className="home-head">
           <div className="home-hello">
-            <h1>{t.greeting[greetingAt(clock().getHours())]}</h1>
+            <h1 tabIndex={-1}>{t.greeting[greetingAt(clock().getHours())]}</h1>
             <Tonight now={now} />
           </div>
           {onTimeline && (

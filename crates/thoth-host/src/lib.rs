@@ -99,7 +99,7 @@ pub const COMMANDS: &[&str] = &[
     "meaning.status", "meaning.similar", "meaning.fill", "meaning.scope.get", "meaning.scope.set", "meaning.pages",
     "mcp.settings", "mcp.configure", "mcp.decide", "mcp.forget", "mcp.answer", "mcp.log",
     "mcp.mayPropose", "mcp.proposals", "mcp.proposal", "mcp.settle",
-    "mcp.mayRemember", "mcp.memoryFolder", "mcp.memoryHistory", "mcp.skillLinks", "mcp.install", "mcp.disconnect", "mcp.setupStatus",
+    "mcp.mayRemember", "mcp.memoryFolder", "mcp.memoryHistory", "mcp.skillLinks", "mcp.install", "mcp.disconnect", "mcp.setupStatus", "mcp.revealSetup",
     "mcp.spaceLabel", "mcp.terminal",
     "diag.report", "diag.collect", "diag.settings",
     "history.list", "history.read", "history.deleted", "history.status", "history.clear",
@@ -165,9 +165,9 @@ pub trait Picker: Send + Sync {
 /// Shows an open vault's folder in the system file manager (Finder, File Explorer, Files), or an entry in it selected.
 /// The desktop shell launches it; the harness and tests record the paths. `root` is always the canonical root of an
 /// open vault; `entry`, when given, is `root` joined with a vault-relative path the host has checked: an existing file
-/// or folder inside the root, reached without following a symlink, and not in `.thoth/`. Two exceptions, neither named
-/// by the webview: the backup folder (`backup.reveal`), and a picture this host saved in the folder the person picked
-/// for it (`file.reveal_saved`).
+/// or folder inside the root, reached without following a symlink, and not in `.thoth/`. Three exceptions, none
+/// named by the webview: the backup folder (`backup.reveal`), a picture this host saved in the folder the person picked
+/// for it (`file.reveal_saved`), and the settings or instruction file of an app Thoth sets up (`mcp.revealSetup`).
 pub trait FileManager: Send + Sync {
     fn reveal(&self, root: &Path, entry: Option<&Path>) -> HostResult<()>;
     /// Moves `entry` (checked as for `reveal`, and never the root) to the system Trash, where it can be put back from.
@@ -880,6 +880,12 @@ impl Host {
                 json(self.mcp.disconnect(str_arg(args, "app")?, self.home.as_deref(), &claude)?)
             }
             "mcp.setupStatus" => json(self.mcp.setup_status(self.home.as_deref())?),
+            // The file Thoth left alone because the user changed it: named by app and part, never by a path.
+            "mcp.revealSetup" => {
+                let file = self.mcp.setup_file(str_arg(args, "app")?, str_arg(args, "what")?, self.home.as_deref())?;
+                self.config.file_manager.reveal(file.parent().unwrap_or(&file), Some(&file))?;
+                null()
+            }
             "mcp.spaceLabel" => json(self.mcp.space_label(owner, str_arg(args, "root")?)?),
             // "Use Thoth from the terminal" (ADR-0064): `thoth` on the user's PATH, or off it, and what changed.
             "mcp.terminal" => {

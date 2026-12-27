@@ -435,6 +435,8 @@ export interface Commands {
   "mcp.disconnect": { args: { app: SetupApp }; result: DisconnectReport };
   /** What each app already has of this Thoth's setup, read without changing anything and without any file's contents. */
   "mcp.setupStatus": { args: Record<string, never>; result: Record<SetupApp, SetupState> };
+  /** Shows that part's file (as `files` names it) in the file manager. */
+  "mcp.revealSetup": { args: { app: SetupApp; what: SetupPart }; result: null };
   "mcp.skillLinks": { args: { root: string; on?: boolean }; result: SkillLinksReport };
   /** The name agents use for this window's shared Private Space now, and how many they see. `NOT_FOUND` when not shared. */
   "mcp.spaceLabel": { args: { root: string }; result: { label: string; shared: number } };
@@ -679,7 +681,7 @@ export type SetupApp = "claude-code" | "codex" | "claude-desktop" | "cursor";
 
 /**
  * What an app already has (`mcp.setupStatus`). `server`: `unavailable` (the app is not on this computer), `none`, `this`
- * (exactly this Thoth), `other` (another thoth server, e.g. an older copy), `edited` (written by hand in a form Thoth never replaces) or `unknown` (its file cannot be read).
+ * (exactly this Thoth), `other` (what an older copy of Thoth wrote), `edited` (made or changed by the user: Thoth never replaces it) or `unknown` (its file cannot be read).
  * `instructions`, for Claude Code and Codex: `outdated` is a block Thoth shipped before (it replaces it), `edited` was
  * changed by hand. `memories`, for Claude Code and Codex: how many memories the app keeps in its own folder, counted by
  * name (never read); null when none or no folder, "999+" above 999, "unknown" when its folder could not be listed.

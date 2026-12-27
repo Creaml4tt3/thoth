@@ -8,9 +8,9 @@
 //!   directly, so Thoth never opens a `cursor://` link).
 //!
 //! An app that is not set up on this computer (its folder missing) is `UNAVAILABLE`. A `thoth` entry that is
-//! already there is left alone (`EEXIST`, or `already` when it is exactly this one) unless the user asked to replace it. Every
-//! file is backed up as `<name>.thoth.bak` before it is changed, and written whole with a rename; nothing else in it
-//! changes.
+//! already there is left alone (`EEXIST`, or `already` when it is exactly this one) unless the user asked to replace it
+//! and it is just what another copy of Thoth writes: one the user made or changed is never replaced. Every file is backed
+//! up as `<name>.thoth.bak` before it is changed, and written whole with a rename; nothing else in it changes.
 //!
 //! The instructions (`instructions`): a few lines in the agent's own instruction file, `~/.claude/CLAUDE.md` for Claude
 //! Code and `~/.codex/AGENTS.md` for Codex, telling it to use Thoth's memory. Those files weigh more with the agent than
@@ -165,6 +165,11 @@ fn files(app: &str, home: &Path) -> Vec<Value> {
     files
 }
 
+/// The file of one part (`server`, `instructions`) of `app`, as `files` names it.
+pub fn file(app: &str, what: &str, home: &Path) -> Option<PathBuf> {
+    files(app, home).into_iter().find(|f| f["what"] == what && what != "skills").and_then(|f| f["path"].as_str().map(PathBuf::from))
+}
+
 /// Thoth's lines in an instruction file.
 enum Marked {
     None,
@@ -197,8 +202,8 @@ fn marked(text: &str) -> Marked {
 
 /// What is set up in each app, only read: nothing is written and no file's contents are returned (settings files can
 /// hold keys). `server` is `unavailable` (the app is not on this computer), `none`, `this` (exactly this Thoth), `other`
-/// (another thoth server: an older copy or another socket, which Thoth replaces when asked), `edited` (a Codex entry
-/// written another way, which Thoth never replaces) or `unknown` (the file cannot be read); `instructions`, for Claude Code and Codex, is `unavailable`, `none`, `this`, `outdated` (a block
+/// (what an older copy of Thoth, or one with another socket, wrote: replaced when asked), `edited` (made or changed by the
+/// user, which Thoth never replaces) or `unknown` (the file cannot be read); `instructions`, for Claude Code and Codex, is `unavailable`, `none`, `this`, `outdated` (a block
 /// Thoth shipped before, which it replaces), `edited` (changed by hand) or `unknown`. `files` is what setting up
 /// writes (`files`), and `names` the names the app gives when it connects.
 pub fn status(setup: &Setup, home: &Path) -> Value {
@@ -206,6 +211,7 @@ pub fn status(setup: &Setup, home: &Path) -> Value {
         Ok(Found::None) => "none",
         Ok(Found::This) => "this",
         Ok(Found::Other) => "other",
+        Ok(Found::Edited) => "edited",
         Err(e) if e.code == "UNAVAILABLE" => "unavailable",
         Err(_) => "unknown",
     };
@@ -222,11 +228,10 @@ pub fn status(setup: &Setup, home: &Path) -> Value {
     let ours = json!({ "command": setup.command, "args": setup.args });
     let json_app =
         |app: &str| server(settings_file(app, home).and_then(|path| json_config(&path, read(&path)?.as_deref())).map(|config| json_found(&config, &ours)));
-    let codex = settings_file("codex", home).and_then(|path| Ok(codex_found(&read(&path)?.unwrap_or_default(), setup)));
-    let codex = if codex.as_ref().is_ok_and(|t| t.unusual) { "edited" } else { server(codex.map(|t| t.found)) };
+    let codex = settings_file("codex", home).and_then(|path| Ok(codex_found(&read(&path)?.unwrap_or_default(), setup).found));
     let mut all = json!({
         "claude-code": { "server": server(claude_code_found(&ours, home)), "instructions": instructions("claude-code") },
-        "codex": { "server": codex, "instructions": instructions("codex") },
+        "codex": { "server": server(codex), "instructions": instructions("codex") },
         "claude-desktop": { "server": json_app("claude-desktop") },
         "cursor": { "server": json_app("cursor") },
     });
@@ -334,7 +339,8 @@ fn codex_out(setup: &Setup, path: &Path) -> HostResult<(&'static str, Option<Pat
         let toml = codex_found(text, setup);
         match toml.found {
             Found::None => return Ok(Edit::Keep("absent")),
-            Found::Other => return Ok(Edit::Keep(if toml.unusual { "edited" } else { "other" })),
+            Found::Other => return Ok(Edit::Keep("other")),
+            Found::Edited => return Ok(Edit::Keep("edited")),
             Found::This => {}
         }
         let with_thoth = |before: &str| {
@@ -352,6 +358,7 @@ fn json_out(setup: &Setup, path: &Path) -> HostResult<(&'static str, Option<Path
         match json_found(&config, &ours) {
             Found::None => return Ok(Edit::Keep("absent")),
             Found::Other => return Ok(Edit::Keep("other")),
+            Found::Edited => return Ok(Edit::Keep("edited")),
             Found::This => {}
         }
         // `shift_remove`: the other servers and keys keep their order.
@@ -373,6 +380,7 @@ fn claude_code_out(setup: &Setup, home: &Path, claude: RunClaude<'_>) -> HostRes
     match claude_code_found(&json!({ "command": setup.command, "args": setup.args }), home)? {
         Found::None => return Ok(("absent", None)),
         Found::Other => return Ok(("other", None)),
+        Found::Edited => return Ok(("edited", None)),
         Found::This => {}
     }
     let ran = claude(&["mcp".into(), "remove".into(), "--scope".into(), "user".into(), NAME.into()]);
@@ -443,9 +451,13 @@ fn claude_desktop_dir(home: &Path) -> HostResult<PathBuf> {
 }
 
 fn claude_code(replace: bool, setup: &Setup, home: &Path, claude: RunClaude<'_>) -> HostResult<Value> {
-    // `claude mcp add` only says "already exists", even when the entry is exactly this one.
-    if !replace && matches!(claude_code_found(&json!({ "command": setup.command, "args": setup.args }), home), Ok(Found::This)) {
+    // `claude mcp add` only says "already exists", whatever the entry is.
+    let found = claude_code_found(&json!({ "command": setup.command, "args": setup.args }), home);
+    if !replace && matches!(found, Ok(Found::This)) {
         return Ok(json!({ "status": "already" }));
+    }
+    if matches!(found, Ok(Found::Edited)) {
+        return Err(exists("Claude Code"));
     }
     let mut add = vec!["mcp".into(), "add".into(), "--scope".into(), "user".into(), NAME.into(), "--".into(), setup.command.clone()];
     add.extend(setup.args.iter().cloned());
@@ -457,7 +469,8 @@ fn claude_code(replace: bool, setup: &Setup, home: &Path, claude: RunClaude<'_>)
     if !said.to_lowercase().contains("already exists") {
         return Err(HostError::new("INTERNAL", format!("Claude Code could not add Thoth: {said}")));
     }
-    if !replace {
+    // Not seen in its file (kept elsewhere, or unreadable): it may be the user's own.
+    if !replace || !matches!(found, Ok(Found::This | Found::Other)) {
         return Err(exists("Claude Code"));
     }
     let removed = claude(&["mcp".into(), "remove".into(), "--scope".into(), "user".into(), NAME.into()]).ok_or_else(no_claude)?;
@@ -483,12 +496,19 @@ fn exists(app: &str) -> HostError {
     HostError::new("EEXIST", format!("{app} already has a server called thoth"))
 }
 
-/// A `thoth` server in an app's settings: none, exactly this Thoth, or another.
+/// A `thoth` server in an app's settings: none, exactly this Thoth, one another copy of Thoth wrote, or one the user made
+/// or changed.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Found {
     None,
     This,
     Other,
+    Edited,
+}
+
+/// Whether a server is just what a copy of Thoth writes, wherever that copy and its socket are.
+fn by_thoth(command: &str, args: &[String]) -> bool {
+    matches!(command.rsplit(['/', '\\']).next(), Some("thoth-mcp" | "thoth-mcp.exe")) && matches!(args, [flag, _] if flag == "--socket")
 }
 
 /// `mcpServers.thoth` in a JSON settings file (Claude Desktop, Cursor). Other keys keep their order.
@@ -498,6 +518,7 @@ fn json_file(replace: bool, setup: &Setup, path: &Path) -> HostResult<Value> {
         let config = json_config(path, text)?;
         let status = match json_found(&config, &ours) {
             Found::This => return Ok(Edit::Keep("already")),
+            Found::Edited => return Err(exists(&path.display().to_string())),
             Found::Other if !replace => return Err(exists(&path.display().to_string())),
             Found::Other => "replaced",
             Found::None => "added",
@@ -546,7 +567,15 @@ fn json_found(config: &Map<String, Value>, ours: &Value) -> Found {
             entry.remove("env");
         }
     }
-    if existing == *ours { Found::This } else { Found::Other }
+    if existing == *ours {
+        return Found::This;
+    }
+    // Any other key is the user's.
+    let entry: Option<(String, Vec<String>)> = existing.as_object().filter(|entry| entry.len() == 2).and_then(|entry| {
+        let part = |key: &str| entry.get(key).cloned();
+        Some((serde_json::from_value(part("command")?).ok()?, serde_json::from_value(part("args")?).ok()?))
+    });
+    if entry.is_some_and(|(command, args)| by_thoth(&command, &args)) { Found::Other } else { Found::Edited }
 }
 
 /// `[mcp_servers.thoth]` in Codex's `config.toml`, edited as text: the table (and its sub-tables) replaced or added at
@@ -556,7 +585,8 @@ fn codex(replace: bool, setup: &Setup, path: &Path) -> HostResult<Value> {
         let toml = codex_found(text.unwrap_or_default(), setup);
         let status = match toml.found {
             Found::This => return Ok(Edit::Keep("already")),
-            Found::Other if toml.unusual || !replace => return Err(exists(&path.display().to_string())),
+            Found::Edited => return Err(exists(&path.display().to_string())),
+            Found::Other if !replace => return Err(exists(&path.display().to_string())),
             Found::Other => "replaced",
             Found::None => "added",
         };
@@ -566,27 +596,30 @@ fn codex(replace: bool, setup: &Setup, path: &Path) -> HostResult<Value> {
 }
 
 /// What Codex's `config.toml` has: Thoth's table as it would be written, the file without any `thoth` table and where
-/// in it the first one was, the server found, and whether it is written another way (a dotted key or an inline table),
-/// which the user edits.
+/// in it the first one was, and the server found.
 struct Toml {
     block: String,
     kept: String,
     at: usize,
     found: Found,
-    unusual: bool,
+}
+
+fn codex_block(command: &str, args: &[String]) -> String {
+    // A JSON string is a valid TOML basic string.
+    let quote = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    let args: Vec<String> = args.iter().map(|a| quote(a)).collect();
+    format!("[mcp_servers.{NAME}]\ncommand = {}\nargs = [{}]\n", quote(command), args.join(", "))
 }
 
 fn codex_found(text: &str, setup: &Setup) -> Toml {
-    // A JSON string is a valid TOML basic string.
-    let quote = |s: &str| serde_json::to_string(s).unwrap_or_default();
-    let args: Vec<String> = setup.args.iter().map(|a| quote(a)).collect();
-    let block = format!("[mcp_servers.{NAME}]\ncommand = {}\nargs = [{}]\n", quote(&setup.command), args.join(", "));
+    let block = codex_block(&setup.command, &setup.args);
     let bare = |line: &str| line.trim().replace([' ', '"', '\''], "");
     let header = |line: &str| {
         let t = bare(line);
         t.starts_with('[').then(|| t.split('#').next().unwrap_or_default().trim_start_matches('[').trim_end_matches(']').to_owned())
     };
     let ours = format!("mcp_servers.{NAME}");
+    // A dotted key or an inline table.
     let unusual = text.lines().any(|l| {
         let t = bare(l);
         header(l).is_none() && (t.starts_with(&format!("{ours}=")) || t.starts_with(&format!("{ours}.")) || t.starts_with(&format!("{NAME}={{")))
@@ -614,14 +647,22 @@ fn codex_found(text: &str, setup: &Setup) -> Toml {
         waiting.clear();
     }
     kept.push_str(&waiting);
-    let found = if unusual || (at.is_some() && table.trim() != block.trim()) {
-        Found::Other
+    let value = |key: &str| table.lines().find_map(|line| line.strip_prefix(key));
+    let another = || {
+        let command: String = serde_json::from_str(value("command = ")?).ok()?;
+        let args: Vec<String> = serde_json::from_str(value("args = ")?).ok()?;
+        (by_thoth(&command, &args) && table.trim() == codex_block(&command, &args).trim()).then_some(Found::Other)
+    };
+    let found = if unusual {
+        Found::Edited
     } else if at.is_none() {
         Found::None
-    } else {
+    } else if table.trim() == block.trim() {
         Found::This
+    } else {
+        another().unwrap_or(Found::Edited)
     };
-    Toml { block, at: at.unwrap_or(kept.len()), kept, found, unusual }
+    Toml { block, at: at.unwrap_or(kept.len()), kept, found }
 }
 
 fn read(path: &Path) -> HostResult<Option<String>> {
@@ -698,6 +739,14 @@ mod tests {
     fn none(_: &[String]) -> Option<Value> {
         None
     }
+    /// Codex's table as an older copy of Thoth wrote it.
+    const OLD_TABLE: &str = "[mcp_servers.thoth]\ncommand = \"/old/thoth-mcp\"\nargs = [\"--socket\", \"/old/thoth.sock\"]\n";
+
+    /// A JSON settings file with an older copy's entry.
+    fn old_json() -> Value {
+        json!({ "mcpServers": { "thoth": { "command": "/old/thoth-mcp", "args": ["--socket", "/old/thoth.sock"] } } })
+    }
+
     fn code(result: HostResult<Value>) -> &'static str {
         result.unwrap_err().code
     }
@@ -723,16 +772,12 @@ mod tests {
         assert_eq!(std::fs::read_to_string(home.path().join(".codex/config.toml.thoth.bak")).unwrap(), mine);
         assert_eq!(install("codex", false, &setup(), home.path(), &none).unwrap()["status"], "already");
 
-        // Another thoth table (an older setup) stays unless the user replaces it; its sub-tables go with it.
-        std::fs::write(&file, format!("{mine}\n[mcp_servers.thoth]\ncommand = \"old\"\n\n[mcp_servers.thoth.env]\nA = \"1\"\n\n[profiles.x]\nmodel = \"y\"\n"))
-            .unwrap();
+        // Another thoth table (an older setup) stays unless the user replaces it.
+        std::fs::write(&file, format!("{mine}\n{OLD_TABLE}\n[profiles.x]\nmodel = \"y\"\n")).unwrap();
         assert_eq!(code(install("codex", false, &setup(), home.path(), &none)), "EEXIST");
         assert_eq!(install("codex", true, &setup(), home.path(), &none).unwrap()["status"], "replaced");
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(
-            !text.contains("old") && !text.contains("thoth.env") && text.contains("[profiles.x]\nmodel = \"y\"") && text.contains("[mcp_servers.other]"),
-            "{text}"
-        );
+        assert!(!text.contains("old") && text.contains("[profiles.x]\nmodel = \"y\"") && text.contains("[mcp_servers.other]"), "{text}");
         // Written as a dotted key: left to the user.
         std::fs::write(&file, "mcp_servers.thoth.command = \"old\"\n").unwrap();
         assert_eq!(code(install("codex", true, &setup(), home.path(), &none)), "EEXIST");
@@ -749,7 +794,11 @@ mod tests {
         let written: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(written, json!({ "mcpServers": { "thoth": { "command": setup().command, "args": setup().args } } }));
 
-        std::fs::write(&file, r#"{"zeta":1,"mcpServers":{"other":{"command":"x"},"thoth":{"command":"old"}},"alpha":2}"#).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"zeta":1,"mcpServers":{"other":{"command":"x"},"thoth":{"command":"C:\\old\\thoth-mcp.exe","args":["--socket","x"]}},"alpha":2}"#,
+        )
+        .unwrap();
         assert_eq!(code(install("cursor", false, &setup(), home.path(), &none)), "EEXIST");
         assert_eq!(install("cursor", true, &setup(), home.path(), &none).unwrap()["status"], "replaced");
         let text = std::fs::read_to_string(&file).unwrap();
@@ -794,6 +843,9 @@ mod tests {
             ["mcp", "add", "--scope", "user", "thoth", "--", "/Applications/Thoth.app/Contents/MacOS/thoth-mcp", "--socket", "/Users/a b/thoth.sock"]
         );
         assert_eq!(code(install("claude-code", false, &setup(), home.path(), &claude)), "EEXIST");
+        // Not seen in ~/.claude.json: not known to be Thoth's, so not replaced.
+        assert_eq!(code(install("claude-code", true, &setup(), home.path(), &claude)), "EEXIST");
+        std::fs::write(home.path().join(".claude.json"), old_json().to_string()).unwrap();
         assert_eq!(install("claude-code", true, &setup(), home.path(), &claude).unwrap()["status"], "replaced");
         assert_eq!(calls.borrow().iter().filter(|c| c[1] == "remove").count(), 1);
 
@@ -896,7 +948,7 @@ mod tests {
         let old = json!({ "mcpServers": { "thoth": { "command": "/old/thoth-mcp", "args": setup().args } } }).to_string();
         std::fs::write(h.join(".claude.json"), &old).unwrap();
         std::fs::write(h.join(".cursor/mcp.json"), &old).unwrap();
-        std::fs::write(h.join(".codex/config.toml"), "[mcp_servers.thoth]\ncommand = \"/old/thoth-mcp\"\n").unwrap();
+        std::fs::write(h.join(".codex/config.toml"), OLD_TABLE).unwrap();
         assert_eq!(
             [status("claude-code")["server"].clone(), status("codex")["server"].clone(), status("cursor")["server"].clone()],
             [json!("other"), json!("other"), json!("other")]
@@ -944,6 +996,52 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_changed_by_hand_is_never_replaced() {
+        let home = every_app();
+        let h = home.path();
+        let ran = std::cell::Cell::new(0);
+        let claude = |_: &[String]| {
+            ran.set(ran.get() + 1);
+            Some(json!({ "code": 0, "stdout": "", "stderr": "" }))
+        };
+        let args = setup().args;
+        for entry in [
+            json!({ "command": setup().command, "args": args, "env": { "A": "1" } }),
+            json!({ "command": setup().command, "args": args, "disabled": true }),
+            json!({ "command": setup().command, "args": [args[0], args[1], "--mine"] }),
+            json!({ "command": setup().command }),
+            json!({ "command": "/mine/start.sh", "args": args }),
+            json!({ "url": "http://localhost:1" }),
+            json!("mine"),
+        ] {
+            let text = json!({ "mcpServers": { "thoth": entry } }).to_string();
+            for app in ["cursor", "claude-desktop", "claude-code"] {
+                let file = if app == "claude-code" { h.join(".claude.json") } else { settings_file(app, h).unwrap() };
+                std::fs::write(&file, &text).unwrap();
+                assert_eq!(status(&setup(), h)[app]["server"], "edited", "{app} {entry}");
+                assert_eq!(code(install(app, true, &setup(), h, &claude)), "EEXIST", "{app} {entry}");
+                assert_eq!(remove(app, &setup(), h, &claude).unwrap()["server"], "edited", "{app} {entry}");
+                assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+            }
+        }
+        assert_eq!(ran.get(), 0, "claude not run");
+        let ours = codex_found("", &setup()).block;
+        for text in [
+            format!("{ours}enabled = false\n"),
+            format!("{ours}\n[mcp_servers.thoth.env]\nA = \"1\"\n"),
+            format!("{OLD_TABLE}# mine\nstartup_timeout_sec = 5\n"),
+            "[mcp_servers.thoth]\ncommand = \"/mine\"\nargs = []\n".to_owned(),
+        ] {
+            let file = settings_file("codex", h).unwrap();
+            std::fs::write(&file, &text).unwrap();
+            assert_eq!(status(&setup(), h)["codex"]["server"], "edited", "{text}");
+            assert_eq!(code(install("codex", true, &setup(), h, &none)), "EEXIST", "{text}");
+            assert_eq!(undo("codex", h)["server"], "edited", "{text}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        }
+    }
+
+    #[test]
     fn codex_gets_agents_md_and_the_others_are_copied() {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir(home.path().join(".codex")).unwrap();
@@ -974,7 +1072,7 @@ mod tests {
             assert_eq!(status(&setup(), home.path())["codex"]["server"], "this", "{more}");
         }
         // Replacing an older one keeps the comment of the table after it.
-        std::fs::write(&file, "[mcp_servers.thoth]\ncommand = \"old\"\n\n# Linear\n[mcp_servers.linear]\nurl = \"x\"\n").unwrap();
+        std::fs::write(&file, format!("{OLD_TABLE}\n# Linear\n[mcp_servers.linear]\nurl = \"x\"\n")).unwrap();
         install("codex", true, &setup(), home.path(), &none).unwrap();
         assert!(std::fs::read_to_string(&file).unwrap().contains("# Linear\n[mcp_servers.linear]"));
         // A quoted name is the same table: a second one would make the file invalid.
@@ -1145,12 +1243,14 @@ mod tests {
     fn disconnect_leaves_edited_and_other_entries() {
         let home = every_app();
         let h = home.path();
-        let old = json!({ "mcpServers": { "thoth": { "command": "/old/thoth-mcp" } } }).to_string();
+        let old = old_json().to_string();
         let agents = format!("{START}\n## Thoth\nMy own words.\n{END}\n");
         for (app, part, text, says) in [
             ("cursor", "server", old.as_str(), "other"),
             ("claude-desktop", "server", &old, "other"),
-            ("codex", "server", "[mcp_servers.thoth]\ncommand = \"/old\"\n", "other"),
+            ("codex", "server", OLD_TABLE, "other"),
+            ("codex", "server", "[mcp_servers.thoth]\ncommand = \"/old\"\n", "edited"),
+            ("cursor", "server", r#"{"mcpServers":{"thoth":{"command":"/mine"}}}"#, "edited"),
             ("codex", "server", "mcp_servers.thoth.command = \"x\"\n", "edited"),
             ("codex", "instructions", &agents, "edited"),
             ("claude-code", "instructions", &agents, "edited"),
@@ -1170,10 +1270,7 @@ mod tests {
     fn disconnect_never_restores_an_older_thoth() {
         let home = every_app();
         let h = home.path();
-        for (app, old) in [
-            ("cursor", json!({ "a": 1, "mcpServers": { "thoth": { "command": "/old" } } }).to_string()),
-            ("codex", "a = 1\n\n[mcp_servers.thoth]\ncommand = \"/old\"\n".to_owned()),
-        ] {
+        for (app, old) in [("cursor", json!({ "a": 1, "mcpServers": old_json()["mcpServers"] }).to_string()), ("codex", format!("a = 1\n\n{OLD_TABLE}"))] {
             let file = settings_file(app, h).unwrap();
             std::fs::write(&file, old).unwrap();
             install(app, true, &setup(), h, &none).unwrap();
