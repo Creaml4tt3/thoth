@@ -32,7 +32,7 @@ type Rebuild = { state: "idle" } | { state: "running" } | { state: "done"; pages
  * Private Space (its folder, search index, meaning search and page history), Backup, Today (the daily note), Import.
  * Connections: Servers, the assistant, Connected apps. App: Modules (desktop only), Updates, Help and feedback (with the tour).
  */
-export function SettingsView({ section = "top", request }: { section?: "top" | "servers" | "agents" | "import" | "today" | "modules" | "backup"; request?: object }) {
+export function SettingsView({ section = "top", request }: { section?: "top" | "servers" | "agents" | "import" | "today" | "modules" | "backup" | "connected-apps"; request?: object }) {
   const { connection, vault, refresh, switchVault, openPage, openFolder, openSettings, flushToLeave, platform } = useSession();
   const previews = usePageHost().links;
   const t = useDesktopStrings().settings;

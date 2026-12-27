@@ -80,6 +80,8 @@
 .ai-app[data-state="added"] .ai-app-state, .ai-app[data-state="connected"] .ai-app-state { color: var(--thoth-ink-primary); }
 .ai-app-failed { color: var(--thoth-danger); }
 .ai-app-action { display: flex; }
+/* Several Set up buttons in a column stay quiet: Moon is for the one main action. */
+.ai-app-action .btn-primary { background: var(--thoth-accent-soft); color: var(--thoth-ink-primary); }
 .ai-app-more { grid-column: 2 / -1; min-width: 0; display: grid; gap: var(--thoth-space-1); justify-items: start; }
 .ai-app-more:empty { display: none; }
 .ai-app-buttons { display: flex; flex-wrap: wrap; gap: var(--thoth-space-2); margin-inline-start: calc(var(--thoth-space-2) * -1); }
@@ -106,3 +108,22 @@
   .ai-app-more { grid-column: 1 / -1; }
 }
 @media (forced-colors: active) { .ai-app-request { border: 1px solid CanvasText; } }
+
+/* Home's card about AI apps (0.21.0), one at a time, between New page in and Recent. */
+.home-connect { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto auto; align-items: center; gap: var(--thoth-space-1) var(--thoth-space-3); margin-block: calc(var(--thoth-space-3) * -1); padding: var(--thoth-space-3); border: 1px solid var(--thoth-border); border-radius: var(--thoth-radius-lg); }
+.home-connect > img { width: 48px; height: 48px; object-fit: cover; object-position: top; border-radius: var(--thoth-radius-md); background: var(--thoth-bg-container); }
+.home-connect h2, .home-connect p { margin: 0; }
+.home-connect h2 { font: var(--thoth-text-chrome); font-weight: 600; }
+.home-connect p { font: var(--thoth-text-small); color: var(--thoth-ink-secondary); text-wrap: pretty; overflow-wrap: anywhere; }
+.home-connect p:lang(th) { line-height: 1.6; }
+.home-connect > .icon-btn { grid-area: 1 / 4; }
+.home-connect > .home-connect-ask { grid-area: 2 / 2; color: var(--thoth-ink-primary); }
+.home-connect-ask + .btn { grid-area: 2 / 3 / auto / span 2; display: inline-flex; align-items: center; gap: var(--thoth-space-1); justify-self: end; }
+.home-connect > [role="status"] { grid-column: 2 / -1; font: var(--thoth-text-small); color: var(--thoth-ink-secondary); }
+.home-connect > [role="status"]:empty { display: none; }
+@container home (max-width: 420px) {
+  .home-connect { grid-template-columns: 40px minmax(0, 1fr) auto; align-items: start; }
+  .home-connect > img { width: 40px; height: 40px; }
+  .home-connect > .icon-btn { grid-area: 1 / 3; }
+  .home-connect > .btn, .home-connect-ask + .btn { grid-area: auto; grid-column: 2 / -1; justify-self: start; }
+}

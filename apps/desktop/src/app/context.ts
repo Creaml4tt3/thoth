@@ -76,7 +76,7 @@ export interface Session {
   /** Opens a page in the current tab, or in a new one (`newTab`: Cmd/Ctrl+click, middle-click, Cmd/Ctrl+Enter). */
   openPage(path: string, options?: OpenOptions): void;
   /** Opens Settings as a tab (one only), optionally scrolled to a section. */
-  openSettings(section?: "servers" | "agents" | "import" | "today" | "modules" | "backup"): void;
+  openSettings(section?: "servers" | "agents" | "import" | "today" | "modules" | "backup" | "connected-apps"): void;
   /** The window's tabs (ADR-0016 rule 5): those of the space it shows. A tab of another space opens in that space. */
   tabs: TabsController;
   /** What the window shows (O5): its Private Space (null) or a workspace. The sidebar's tree and the tabs are its. */

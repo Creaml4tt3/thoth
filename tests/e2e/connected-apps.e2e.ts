@@ -15,7 +15,7 @@ import { REPO, buildMcpServer } from "../ports/harness.ts";
 import { McpClient } from "../helpers/mcp-client.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
-import { pickSpace, START } from "./pick-space.ts";
+import { connectGo, pickSpace, START } from "./pick-space.ts";
 
 const SHOTS = join(REPO, "tests", ".tmp", "mcp");
 const PLAN = "---\nthoth_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b\n---\n# Plan for 2027\n\nแผนงานปีหน้า: a garden, and a quieter inbox.\n\nSecret line that stays out of the log.\n";
@@ -212,4 +212,107 @@ test("after the identifier change, someone with apps set up is told once to copy
   await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Connected apps" }).click();
   await expect(section.getByRole("list", { name: "Apps", exact: true }).getByRole("listitem", { name: "Claude Desktop" })).toBeVisible();
   await expect(section.getByRole("note")).toHaveCount(0);
+});
+
+/** "Connect your AI apps" after the very first Private Space (0.21.0), on a computer with Claude Code and Codex. */
+async function firstRun(page: Page) {
+  await bridge.close();
+  home = join(scratch, "home2");
+  data = join(scratch, "data2");
+  await mkdir(join(home, ".claude"), { recursive: true });
+  await mkdir(join(home, ".codex"));
+  await writeFile(join(home, ".codex", "config.toml"), 'model = "mine"\n');
+  await rm(join(vault, ".thoth"), { recursive: true, force: true });
+  bridge = await startBridge({ dist: built.dist, bridgeDir: built.bridgeDir, host: { binary: built.binary, pickVault: vault, dataDir: data, env: { HOME: home } } });
+  await page.context().route((url) => !url.href.startsWith(bridge.url), (route) => route.abort());
+  await page.addInitScript(bridge.initScript);
+  await page.goto(bridge.url);
+  await pickSpace(page, { connect: true });
+  await expect(page.getByRole("heading", { level: 1, name: "Connect your AI apps" })).toBeVisible();
+  const codex = page.getByRole("listitem", { name: "Codex and ChatGPT" });
+  await expect(codex).toBeVisible();
+  return codex;
+}
+/** The whole window, light and dark. */
+async function windowShot(page: Page, name: string) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const dark of [false, true]) {
+    await theme(page, dark);
+    await page.screenshot({ path: join(SHOTS, `${name}-${dark ? "dark" : "light"}.png`) });
+  }
+  await theme(page, false);
+}
+/** Home, once the space has opened its first page by itself: it does so a moment after the tree shows. */
+async function goHome(page: Page) {
+  await expect(page.getByRole("tab", { selected: true })).toHaveText(/^(Inbox|Plan)$/);
+  await page.getByRole("group", { name: "Views" }).getByRole("button", { name: "Home" }).click();
+}
+
+test("first run: Set up writes Codex's settings with a backup, the app asks in its row, and once allowed it reads", async ({ page }) => {
+  const codex = await firstRun(page);
+  await expect(page.getByText('In Thoth, find my page "Inbox" and sum it up.').or(page.getByText('In Thoth, find my page "Plan" and sum it up.'))).toBeVisible();
+  await codex.getByText("What changes").click();
+  await expect(codex).toContainText(join(home, ".codex", "config.toml"));
+  await expectAccessible(page, ".onboarding");
+  await windowShot(page, "first-run");
+  await codex.getByText("What changes").click();
+
+  await codex.getByRole("button", { name: "Set up Codex and ChatGPT" }).click();
+  await expect(codex).toContainText("Added · open the app to finish");
+  await expect(connectGo(page)).toHaveText("Finish later");
+  const config = await readFile(join(home, ".codex", "config.toml"), "utf8");
+  expect(config).toContain('model = "mine"');
+  expect(config).toContain("[mcp_servers.thoth]");
+  expect((await readdir(join(home, ".codex"))).some((name) => name.startsWith("config.toml.thoth"))).toBe(true);
+
+  const client = new McpClient(mcp, join(data, "mcp", "thoth.sock"));
+  try {
+    await client.initialize("codex-mcp-client");
+    const reading = client.request(1, "tools/call", { name: "search", arguments: { query: "garden" } });
+    await expect(codex.getByRole("button", { name: "Allow", exact: true })).toBeVisible({ timeout: 10_000 });
+    await expectAccessible(page, ".onboarding");
+    await windowShot(page, "first-run-asks");
+    await codex.getByRole("button", { name: "Allow", exact: true }).press("Enter");
+    expect(result(await reading).isError).toBeFalsy();
+    await expect(codex).toContainText("Connected");
+    await expect(connectGo(page)).toHaveText("Done");
+    await windowShot(page, "first-run-connected");
+  } finally {
+    await client.close();
+  }
+  await connectGo(page).click();
+  await expect(page.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible();
+  await goHome(page);
+  await expect(page.getByTestId("home")).toBeVisible();
+  await expect(page.getByTestId("home-connect")).toHaveCount(0);
+
+  // An app opened for the first time later gets a card on Home, once.
+  await mkdir(join(home, ".cursor"));
+  await page.reload();
+  await expect(page.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible();
+  await goHome(page);
+  const card = page.getByTestId("home-connect");
+  await expect(card).toContainText(/Found Cursor on this (Mac|computer)/);
+  await expectAccessible(page, '[data-testid="home-connect"]');
+  await windowShot(page, "home-found");
+  await card.getByRole("button", { name: "Review" }).click();
+  await expect(page.getByTestId("ai-apps").getByRole("button", { name: "Set up Cursor" })).toBeVisible();
+});
+
+test("first run left before the end: Home says Almost there, and its question can be copied", async ({ page }) => {
+  const codex = await firstRun(page);
+  await codex.getByRole("button", { name: "Set up Codex and ChatGPT" }).click();
+  await expect(connectGo(page)).toHaveText("Finish later");
+  await connectGo(page).click();
+  await goHome(page);
+  const card = page.getByTestId("home-connect");
+  await expect(card).toContainText("Open Codex and ChatGPT and ask about a page. Then allow it here.");
+  await expect(card.getByRole("button", { name: "Copy" })).toBeVisible();
+  await expectAccessible(page, '[data-testid="home-connect"]');
+  await windowShot(page, "home-almost");
+  await page.setViewportSize({ width: 400, height: 800 });
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, "home-almost-400.png") });
+  await card.getByRole("button", { name: "Dismiss" }).click();
+  await expect(card).toHaveCount(0);
 });
