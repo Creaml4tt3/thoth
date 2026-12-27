@@ -9,7 +9,7 @@ import { useDesktopStrings } from "../../strings/index.ts";
 import { displayPath, withTilde } from "../settings/path.ts";
 import { folderName } from "./names.ts";
 import { TeamMemorySettings } from "./TeamMemory.tsx";
-import { installThothSkills, skillPath, skillState, THOTH_SKILLS } from "./thoth-skills.ts";
+import { IMPORT_SKILL, installThothSkills, skillPath, skillState, THOTH_SKILLS } from "./thoth-skills.ts";
 import { AppList, setupJson } from "./AppList.tsx";
 import { useAiApps, useOfferSkills, type AiApps } from "./use-ai-apps.ts";
 import "./connected-apps.css";
@@ -504,7 +504,8 @@ function OldMemories({ connectedApps, apps, settings }: { connectedApps: Connect
   };
   const updateSkills = () =>
     attempt("skills", async () => {
-      const done = await installThothSkills(vault);
+      // Only what is there: one deleted on purpose does not come back.
+      const done = await installThothSkills(vault, THOTH_SKILLS, { add: () => false });
       if (done.updated.length > 0) await refresh(done.updated.map(skillPath));
       say("skills", [done.updated.length > 0 ? t.skillsUpdated(done.updated) : "", done.kept.length > 0 ? t.skillsKept(done.kept) : ""].filter(Boolean).join(" "));
     });
@@ -527,8 +528,8 @@ function OldMemories({ connectedApps, apps, settings }: { connectedApps: Connect
         void apps.reload();
         return say(app, t.memories.needsShare, true);
       }
-      const done = await installThothSkills(vault, THOTH_SKILLS, { still: sharedNow });
-      if (done.added.length + done.updated.length > 0) await refresh(THOTH_SKILLS.map((s) => skillPath(s.name)));
+      const done = await installThothSkills(vault, [IMPORT_SKILL], { still: sharedNow });
+      if (done.added.length + done.updated.length > 0) await refresh([skillPath(IMPORT_SKILL.name)]);
       const space = await connectedApps.spaceLabel(root);
       await copyText(space.shared > 1 ? t.memories.promptIn(space.label) : t.memories.prompt);
       const lines = [t.memories.paste(names[app])];
@@ -536,7 +537,7 @@ function OldMemories({ connectedApps, apps, settings }: { connectedApps: Connect
       if (settings.skillLinks?.includes(root)) {
         const report = await connectedApps.skillLinks(root);
         const folder = app === "codex" ? "/.agents/skills" : "/.claude/skills";
-        if (report.linked.includes("thoth-import-memories") && report.folders.some((f) => f.replaceAll("\\", "/").endsWith(folder))) {
+        if (report.linked.includes(IMPORT_SKILL.name) && report.folders.some((f) => f.replaceAll("\\", "/").endsWith(folder))) {
           lines.push(t.memories.orType(app === "codex" ? "$thoth-import-memories" : "/thoth-import-memories"));
         }
       }

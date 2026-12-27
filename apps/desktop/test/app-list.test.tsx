@@ -128,7 +128,7 @@ describe("What changes", () => {
     expect(line("~/.claude.json")).not.toContain("backs up");
     expect(line("~/.claude/CLAUDE.md")).toContain("Thoth backs up this file first");
     expect(line("~/.claude/skills")).toContain("~/.agents/skills");
-    expect(line("Skills/thoth-import-memories/SKILL.md")).toBeTruthy();
+    expect(line("Skills/thoth-import-memories/SKILL.md")).toContain("SKILL.md, Skills/thoth-build-wiki/SKILL.md");
     expect(changes.textContent).toContain("Lets the apps you allow read");
     expect(changes.textContent).not.toContain("/Users/someone");
     expect(apps.calls.filter((c) => !["skillLinks", "terminal"].includes(String(c[0])))).toEqual([]);

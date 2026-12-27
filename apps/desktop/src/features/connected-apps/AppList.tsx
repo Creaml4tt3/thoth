@@ -375,9 +375,10 @@ function Changes({ row, settings, root }: { row: AppRow; settings: ConnectedApps
         {folders.length > 0 && (
           <li>
             {t.skillPages}{" "}
-            {THOTH_SKILLS.map((s) => (
-              <span key={s.name} className="mono">
-                {skillPath(s.name)}
+            {THOTH_SKILLS.map((s, i) => (
+              <span key={s.name}>
+                {i > 0 && ", "}
+                <span className="mono">{skillPath(s.name)}</span>
               </span>
             ))}
           </li>
