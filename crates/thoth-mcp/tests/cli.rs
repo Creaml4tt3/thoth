@@ -284,6 +284,40 @@ fn oversized_wire_requests_are_refused_before_sending_and_answers_are_not_printe
     assert!(plain.stdout.is_empty());
 }
 
+/// The program as cargo built it, with `thoth-mcp` beside it: no terminal, so only the plan is printed. Thoth is closed.
+#[test]
+fn connect_without_a_terminal_changes_nothing_and_sends_nothing() {
+    let dir = temp();
+    let home = dir.path();
+    std::fs::create_dir(home.join(".cursor")).unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_thoth"))
+            .args(args)
+            .env("HOME", home)
+            .env("USERPROFILE", home)
+            .env("APPDATA", home.join("AppData"))
+            .env_remove("XDG_DATA_HOME")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    let (code, said, err) = run(&["connect"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(said.contains("Cursor") && said.contains("not set up"), "{said}");
+    let (code, said, _) = run(&["connect", "cursor"]);
+    assert_eq!(code, 1);
+    assert!(said.contains("mcp.json") && said.contains("Nothing was changed"), "{said}");
+    assert_eq!(run(&["connect", "vscode"]).0, 1);
+    assert_eq!(std::fs::read_dir(home.join(".cursor")).unwrap().count(), 0);
+    // A copy with no `thoth-mcp` beside it (the AppImage's) cannot name one that stays: Thoth's own screen can.
+    let alone = home.join(if cfg!(windows) { "thoth.exe" } else { "thoth" });
+    std::fs::copy(env!("CARGO_BIN_EXE_thoth"), &alone).unwrap();
+    let out = Command::new(&alone).arg("connect").env("HOME", home).env("USERPROFILE", home).stdin(Stdio::null()).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("Settings"), "says where to do it instead");
+}
+
 #[test]
 fn bad_input_is_an_error_before_any_request() {
     let app = app(|_| json!({ "ok": true, "result": { "text": "", "structured": null } }));

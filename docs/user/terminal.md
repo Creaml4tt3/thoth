@@ -32,6 +32,7 @@ Turning the switch off removes only what Thoth added. A `thoth` that was already
 | `thoth memories [--kind K]` | Lists your memories, newest first. |
 | `thoth tasks [--due overdue\|today\|upcoming\|none] [--folder F] [--limit N]` | Lists the open tasks, overdue first ([tasks.md](tasks.md)). |
 | `thoth open <file.md>` | Opens a Markdown file in Thoth. |
+| `thoth connect [app]` | Lists the AI apps on this computer, or sets one up. Works with Thoth closed. |
 
 The request limit is 2,162,688 bytes (2 MiB + 64 KiB), including arguments, JSON escaping and the line ending.
 The CLI reads at most that much from stdin or a file. Escaping may reduce how much text fits. Answers are at most 1 MiB.
@@ -48,6 +49,18 @@ echo "- called the bank" | thoth append --today --heading Done
 thoth recall "release steps" --project thoth --json
 ```
 
+## Set up an AI app
+
+`thoth connect` lists the AI apps found on this computer. `thoth connect cursor` sets one up, as **Set up** does in
+Settings: it names each file it will change, says which one gets a backup, and asks `Continue? [y/N]`. Anything but `y`
+changes nothing. The apps are `claude-code`, `codex` (Codex and ChatGPT), `claude-desktop` and `cursor`.
+
+- It never shares a Private Space and never allows an app. Do both in Thoth.
+- Outside a terminal, such as in a script, it says what it would change and changes nothing (exit code 1). With `--json`
+  it prints the same as JSON.
+- An entry you changed by hand is left alone. An older one from another copy of Thoth is brought up to date.
+- In a Linux AppImage, use Settings → Connected apps instead.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -60,6 +73,6 @@ thoth recall "release steps" --project thoth --json
 
 ## While Thoth is closed
 
-Only `status` and `open` work, unless you turned on **Let agents use my memory folder while Thoth is closed**. Then
+Only `status`, `open` and `connect` work, unless you turned on **Let agents use my memory folder while Thoth is closed**. Then
 `recall`, `memories` and `remember` (a new memory) work too, as they do for other agents. An alternate socket specified
 with `--socket` is for live connections only.
