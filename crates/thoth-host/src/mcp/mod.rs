@@ -198,6 +198,15 @@ struct State {
     error: Option<String>,
 }
 
+impl State {
+    /// Removes an app: it is asked about again next time it connects.
+    fn forget(&mut self, name: &str) {
+        self.settings.apps.retain(|a| a.name != name);
+        self.pending.retain(|p| p != name);
+        self.proposers.retain(|p| p != name);
+    }
+}
+
 pub(crate) struct Inner {
     dir: Option<PathBuf>,
     events: EventSink,
@@ -423,9 +432,7 @@ impl Relay {
         let name = app_name(app).ok_or_else(|| HostError::bad_argument("app must be an app's name"))?;
         {
             let mut state = self.inner.state();
-            state.settings.apps.retain(|a| a.name != name);
-            state.pending.retain(|p| p != &name);
-            state.proposers.retain(|p| p != &name);
+            state.forget(&name);
             self.inner.save(&state.settings)?;
         }
         self.inner.decided.notify_all();
@@ -504,7 +511,47 @@ impl Relay {
         for app in ["claude-code", "codex"] {
             status[app]["memories"] = memories::count(app, home, codex_home.as_deref()).json();
         }
+        // When each app last got an answer, from the log.
+        let mut waiting: Vec<&str> = install::APPS.iter().copied().filter(|app| !install::names(app).is_empty()).collect();
+        for app in install::APPS {
+            status[app]["lastUsed"] = Value::Null;
+        }
+        for entry in self.inner.log.entries() {
+            if waiting.is_empty() {
+                break;
+            }
+            let Some(name) = entry["app"].as_str().filter(|_| entry["ok"] == true) else { continue };
+            if let Some(i) = waiting.iter().position(|app| install::names(app).contains(&name)) {
+                status[waiting.remove(i)]["lastUsed"] = entry["time"].clone();
+            }
+        }
         Ok(status)
+    }
+
+    /// `mcp.disconnect { app }`: takes this Thoth out of the app's settings and instructions (`install::remove`), and
+    /// forgets that the app was allowed, so it must ask again; one the user denied stays denied. The skill links go once
+    /// neither Claude Code nor Codex is set up. Pages, memories, proposals and sharing stay. Safe to repeat.
+    pub fn disconnect(&self, app: &str, home: Option<&Path>, claude: install::RunClaude<'_>) -> HostResult<Value> {
+        let (setup, home) = self.install_setup(home)?;
+        let report = install::remove(app, &setup, home, claude)?;
+        let status = install::status(&setup, home);
+        let unused = |app: &str| matches!(status[app]["server"].as_str(), Some("none" | "unavailable"));
+        let no_links = matches!(app, "claude-code" | "codex") && unused("claude-code") && unused("codex");
+        let (saved, linked) = {
+            let mut state = self.inner.state();
+            for name in install::names(app) {
+                if !state.settings.apps.iter().any(|a| a.name == *name && !a.allowed) {
+                    state.forget(name);
+                }
+            }
+            let linked = if no_links { std::mem::take(&mut state.settings.skill_links) } else { Vec::new() };
+            (self.inner.save(&state.settings), linked)
+        };
+        let unlinked = linked.iter().try_for_each(|root| skills::sync(home, Path::new(root), false).map(drop));
+        self.inner.decided.notify_all();
+        self.inner.emit_pending();
+        saved.and(unlinked)?;
+        Ok(report)
     }
 
     /// `mcp.terminal { on? }` (ADR-0064): `thoth` put on the user's PATH, or taken off it, saying what changed; without

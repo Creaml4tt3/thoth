@@ -43,9 +43,9 @@ pub const TAURI_COMMANDS: &[&str] = &[
     // history of memory writes in the Private Spaces it has open (for Undo), and the links of its skills into the home
     // folder's skills folders (the host makes them; the webview has no fs permission).
     "mcp_mayRemember", "mcp_memoryFolder", "mcp_memoryHistory", "mcp_skillLinks",
-    // Setting up an app (ADR-0052 rule 10): the host adds thoth-mcp to that app's own MCP settings, and says what each
+    // Setting up an app (ADR-0052 rule 10): the host adds thoth-mcp to that app's own MCP settings, or takes it out, and says what each
     // app already has (read only, never a file's contents).
-    "mcp_install", "mcp_setupStatus",
+    "mcp_install", "mcp_disconnect", "mcp_setupStatus",
     // The name agents use for this window's Private Space, for the import prompt (read only).
     "mcp_spaceLabel",
     // "Use Thoth from the terminal" (ADR-0064): the host puts `thoth` on the user's PATH and says what it changed.

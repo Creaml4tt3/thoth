@@ -99,7 +99,7 @@ pub const COMMANDS: &[&str] = &[
     "meaning.status", "meaning.similar", "meaning.fill", "meaning.scope.get", "meaning.scope.set", "meaning.pages",
     "mcp.settings", "mcp.configure", "mcp.decide", "mcp.forget", "mcp.answer", "mcp.log",
     "mcp.mayPropose", "mcp.proposals", "mcp.proposal", "mcp.settle",
-    "mcp.mayRemember", "mcp.memoryFolder", "mcp.memoryHistory", "mcp.skillLinks", "mcp.install", "mcp.setupStatus",
+    "mcp.mayRemember", "mcp.memoryFolder", "mcp.memoryHistory", "mcp.skillLinks", "mcp.install", "mcp.disconnect", "mcp.setupStatus",
     "mcp.spaceLabel", "mcp.terminal",
     "diag.report", "diag.collect", "diag.settings",
     "history.list", "history.read", "history.deleted", "history.status", "history.clear",
@@ -874,6 +874,10 @@ impl Host {
                 let replace = matches!(args.get("replace"), Some(Value::Bool(true)));
                 let claude = |a: &[String]| self.agents.run_once("claude", a);
                 json(self.mcp.install(str_arg(args, "app")?, replace, self.home.as_deref(), &claude)?)
+            }
+            "mcp.disconnect" => {
+                let claude = |a: &[String]| self.agents.run_once("claude", a);
+                json(self.mcp.disconnect(str_arg(args, "app")?, self.home.as_deref(), &claude)?)
             }
             "mcp.setupStatus" => json(self.mcp.setup_status(self.home.as_deref())?),
             "mcp.spaceLabel" => json(self.mcp.space_label(owner, str_arg(args, "root")?)?),

@@ -2744,6 +2744,7 @@ mod tests {
                 "allow-mcp-memoryHistory",
                 "allow-mcp-skillLinks",
                 "allow-mcp-install",
+                "allow-mcp-disconnect",
                 "allow-mcp-setupStatus",
                 "allow-mcp-spaceLabel",
                 "allow-mcp-terminal"

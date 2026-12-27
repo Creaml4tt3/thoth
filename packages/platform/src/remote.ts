@@ -450,6 +450,7 @@ export function remoteConnectedApps(transport: Transport, events: Pick<Connected
     memoryFolder: (root, folder) => transport.call("mcp.memoryFolder", { root, folder }),
     install: (app, replace) => transport.call("mcp.install", replace ? { app, replace } : { app }),
     instruct: (app) => transport.call("mcp.install", { app, instructions: true }),
+    disconnect: (app) => transport.call("mcp.disconnect", { app }),
     setupStatus: () => transport.call("mcp.setupStatus", {}),
     skillLinks: (root, on) => transport.call("mcp.skillLinks", on === undefined ? { root } : { root, on }),
     spaceLabel: (root) => transport.call("mcp.spaceLabel", { root }),

@@ -47,27 +47,21 @@ impl Log {
 
     /// The entries of the last `KEEP_DAYS` days, newest first, at most `MAX_READ`.
     pub fn read(&self) -> Vec<Value> {
-        let Some(dir) = &self.dir else { return Vec::new() };
-        self.prune(dir, days_now());
-        let mut days: Vec<(u64, PathBuf)> =
-            std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| day_of(&e.file_name().to_string_lossy()).map(|d| (d, e.path()))).collect();
-        days.sort_by_key(|a| std::cmp::Reverse(a.0));
-        let mut out = Vec::new();
-        for (_, path) in days {
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            for line in text.lines().rev() {
-                if line.len() > MAX_LINE {
-                    continue;
-                }
-                if let Ok(value) = serde_json::from_str::<Value>(line) {
-                    out.push(value);
-                    if out.len() >= MAX_READ {
-                        return out;
-                    }
-                }
-            }
+        self.entries().take(MAX_READ).collect()
+    }
+
+    /// The entries of the last `KEEP_DAYS` days, newest first; a day's file is read when its turn comes.
+    pub fn entries(&self) -> impl Iterator<Item = Value> {
+        let mut days: Vec<(u64, PathBuf)> = Vec::new();
+        if let Some(dir) = &self.dir {
+            self.prune(dir, days_now());
+            days.extend(std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| day_of(&e.file_name().to_string_lossy()).map(|d| (d, e.path()))));
         }
-        out
+        days.sort_by_key(|a| std::cmp::Reverse(a.0));
+        days.into_iter().filter_map(|(_, path)| std::fs::read_to_string(path).ok()).flat_map(|text| {
+            let entries = text.lines().rev().filter(|line| line.len() <= MAX_LINE).filter_map(|line| serde_json::from_str(line).ok());
+            entries.collect::<Vec<Value>>()
+        })
     }
 
     fn prune(&self, dir: &Path, today: u64) {

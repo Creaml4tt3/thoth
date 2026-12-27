@@ -7,7 +7,7 @@
 import type { AgentHost } from "@thoth/agent-core";
 import type { SourceHost } from "@thoth/importer-core";
 import type { SqlDriver, VaultFs, Writer } from "@thoth/local-store";
-import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, TerminalReport, InstallState, LinkPreview, MeaningFillProgress, MeaningModuleStatus, MeaningPages, MeaningScopeState, MeaningScope, MeaningSettings, MeaningSimilar, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
+import type { FolderContents, OpenedFileInfo, ApiCallArgs, ApiCallResult, ConnectedAppProposal, ConnectedAppProposalText, ConnectedAppsLogEntry, ConnectedAppsSettings, BackupStatus, RestoreResult, DeletedPage, DiagnosticsBundle, DisconnectReport, HistoryList, HistoryStatus, MemoryHistoryChange, MemoryHistoryText, MemoryWritten, SetupApp, SetupState, SkillLinksReport, TerminalReport, InstallState, LinkPreview, MeaningFillProgress, MeaningModuleStatus, MeaningPages, MeaningScopeState, MeaningScope, MeaningSettings, MeaningSimilar, ModuleStatus, OcrModel, McpAnswer, McpRequest, RestartAnswer, ServerInfo, UpdateCheck, UpdateSettings, VaultChangedEvent } from "./ipc.ts";
 
 export type * from "./ipc.ts";
 
@@ -228,6 +228,8 @@ export interface ConnectedApps {
   install(app: SetupApp, replace?: boolean): Promise<{ status: "added" | "already" | "replaced"; file?: string; backup?: string | null }>;
   /** Adds Thoth's instructions to Claude Code's ~/.claude/CLAUDE.md or Codex's ~/.codex/AGENTS.md. */
   instruct(app: "claude-code" | "codex"): Promise<{ status: "added" | "already" | "replaced"; file?: string; backup?: string | null }>;
+  /** Takes this Thoth out of an app's settings and instructions, and forgets that it was allowed. Safe to repeat. */
+  disconnect(app: SetupApp): Promise<DisconnectReport>;
   /** What each app already has of this Thoth's setup and instructions; changes nothing. */
   setupStatus(): Promise<Record<SetupApp, SetupState>>;
   /** Links this window's Private Space's skills into the home folder (`on`), or only brings the links up to date. */

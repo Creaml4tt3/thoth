@@ -15,7 +15,7 @@ const MAX_LINKED: usize = 200;
 
 /// Where agents look for skills in the home folder: `~/.agents/skills` always (the shared place, made when missing),
 /// `~/.claude/skills` only where Claude Code is set up.
-fn targets(home: &Path) -> Vec<PathBuf> {
+pub(super) fn targets(home: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![home.join(".agents").join("skills")];
     let claude = home.join(".claude");
     if claude.is_dir() {
