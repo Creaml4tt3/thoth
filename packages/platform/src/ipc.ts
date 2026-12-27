@@ -428,6 +428,11 @@ export interface Commands {
    * the app is not set up on this computer; `EEXIST` when it has another `thoth` server, unless `replace`.
    */
   "mcp.install": { args: { app: SetupApp; replace?: boolean; instructions?: boolean }; result: { status: "added" | "already" | "replaced"; file?: string; backup?: string | null } };
+  /**
+   * Takes this Thoth out of an app again: its entry, its unedited instructions and its permission (a denied app stays
+   * denied). A part that fails is an `error` in the answer, the other is still done, and the call can be repeated.
+   */
+  "mcp.disconnect": { args: { app: SetupApp }; result: DisconnectReport };
   /** What each app already has of this Thoth's setup, read without changing anything and without any file's contents. */
   "mcp.setupStatus": { args: Record<string, never>; result: Record<SetupApp, SetupState> };
   "mcp.skillLinks": { args: { root: string; on?: boolean }; result: SkillLinksReport };
@@ -678,11 +683,32 @@ export type SetupApp = "claude-code" | "codex" | "claude-desktop" | "cursor";
  * `instructions`, for Claude Code and Codex: `outdated` is a block Thoth shipped before (it replaces it), `edited` was
  * changed by hand. `memories`, for Claude Code and Codex: how many memories the app keeps in its own folder, counted by
  * name (never read); null when none or no folder, "999+" above 999, "unknown" when its folder could not be listed.
+ * `files`: what setting up writes, and whether that file is backed up first. `names`: the names the app gives when it
+ * connects (none known yet: empty). `lastUsed`: its last successful request in the log (UTC), or null.
  */
 export interface SetupState {
   server: "unavailable" | "none" | "this" | "other" | "edited" | "unknown";
   instructions?: "unavailable" | "none" | "this" | "outdated" | "edited" | "unknown";
   memories?: number | "999+" | "unknown" | null;
+  files: { path: string; what: SetupPart | "skills"; backup: boolean }[];
+  names: string[];
+  lastUsed: string | null;
+}
+
+/** What Thoth writes in an app: its server entry, and the lines in its instruction file. */
+export type SetupPart = "server" | "instructions";
+
+/**
+ * What became of a part (`mcp.disconnect`): `restored` (the file is exactly as before Thoth), `removed` (only Thoth's
+ * lines went), `absent`, or left alone as `edited` (changed by hand) or `other` (another thoth server).
+ */
+export type DisconnectResult = "restored" | "removed" | "absent" | "edited" | "other" | { error: { code: string; message: string } };
+
+/** `files` names each file changed (with its backup) or left with something of Thoth's. `instructions`: Claude Code and Codex. */
+export interface DisconnectReport {
+  server: DisconnectResult;
+  instructions?: DisconnectResult;
+  files: { path: string; what: SetupPart; backup: string | null }[];
 }
 
 /** What `opened.stat` says about an opened file: its name, its folder's name (not the path), when it changed and its size. */

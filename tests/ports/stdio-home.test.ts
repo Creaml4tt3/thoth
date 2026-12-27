@@ -4,7 +4,7 @@
  * use the real home refuses before it starts anything. Otherwise the Connected apps cards would count the developer's
  * own Claude Code memories, and Set up could change their agents' settings.
  */
-import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -34,6 +34,22 @@ it("gives the harness a home of its own, and removes it on close", async () => {
   await transport.close();
   transport = undefined;
   expect(await stat(home).then(() => true, () => false)).toBe(false);
+});
+
+it("sets an app up and takes Thoth out again, leaving its file as it was", async () => {
+  transport = new StdioTransport({ binary: await buildHarness(), dataDir: (data = await tempDir("thoth-home-test-data-")) });
+  await mkdir(join(transport.home!, ".cursor"));
+  // As the host writes it: on macOS the temporary folder is behind a link.
+  const file = join(await realpath(join(transport.home!, ".cursor")), "mcp.json");
+  await writeFile(file, '{"mine" :1}');
+  const cursor = async () => (await transport!.call("mcp.setupStatus", {})).cursor;
+  expect(await cursor()).toEqual({ server: "none", files: [{ path: file, what: "server", backup: true }], names: [], lastUsed: null });
+  await transport.call("mcp.install", { app: "cursor" });
+  expect((await cursor()).server).toBe("this");
+  const done = await transport.call("mcp.disconnect", { app: "cursor" });
+  expect(done).toMatchObject({ server: "restored", files: [{ path: file, what: "server" }] });
+  expect(done.files[0]!.backup).toMatch(/mcp\.json\.thoth\.bak$/);
+  expect(await readFile(file, "utf8")).toBe('{"mine" :1}');
 });
 
 it("refuses the real home folder before it starts the harness", () => {

@@ -332,12 +332,10 @@ describe("Set up an app (ADR-0052 rule 10)", () => {
   });
 
   it("says on each card what the app has now, and checks again after each button", async () => {
-    apps.setup = {
-      "claude-code": { server: "this", instructions: "outdated" },
-      codex: { server: "other", instructions: "edited" },
-      "claude-desktop": { server: "unavailable" },
-      cursor: { server: "unknown" },
-    };
+    Object.assign(apps.setup["claude-code"], { server: "this", instructions: "outdated" });
+    Object.assign(apps.setup.codex, { server: "other", instructions: "edited" });
+    apps.setup["claude-desktop"].server = "unavailable";
+    apps.setup.cursor.server = "unknown";
     apps.taken.add("codex");
     const app = await open();
     const section = await openSettings(app);
@@ -373,7 +371,7 @@ describe("Set up an app (ADR-0052 rule 10)", () => {
   });
 
   it("offers no replace for a server written by hand, which the host never replaces", async () => {
-    apps.setup.codex = { server: "edited", instructions: "none" };
+    apps.setup.codex.server = "edited";
     const app = await open();
     const section = await openSettings(app);
     const codex = within(section.getByRole("listitem", { name: "Codex and the ChatGPT app" }));

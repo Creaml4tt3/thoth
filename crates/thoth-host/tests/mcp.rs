@@ -1307,6 +1307,100 @@ fn skills_are_linked_into_the_home_folder_and_nothing_there_is_ever_replaced() {
     assert_eq!(f.relay.skill_links("main", &at, Some(true), Some(&home)).unwrap_err().code, "NOT_ALLOWED");
 }
 
+/// A home folder where Claude Code and Codex were opened once, and a `claude` that keeps its entry in `~/.claude.json`.
+fn agents_home() -> (tempfile::TempDir, PathBuf) {
+    let made = temp("home");
+    let home = thoth_host::paths::canonicalize_path(made.path()).unwrap();
+    for dir in [".claude", ".codex", ".cursor"] {
+        std::fs::create_dir(home.join(dir)).unwrap();
+    }
+    (made, home)
+}
+
+fn fake_claude(home: &Path) -> impl Fn(&[String]) -> Option<Value> {
+    let file = home.join(".claude.json");
+    move |args| {
+        let servers = if args[1] == "add" { json!({ "thoth": { "command": args[6], "args": args[7..] } }) } else { json!({}) };
+        std::fs::write(&file, json!({ "mcpServers": servers }).to_string()).unwrap();
+        Some(json!({ "code": 0, "stdout": "", "stderr": "" }))
+    }
+}
+
+#[test]
+fn disconnect_forgets_the_apps_permission_but_never_a_no() {
+    let f = fixture(fast());
+    let (_made, home) = agents_home();
+    let claude = fake_claude(&home);
+    ready(&f, "claude-code");
+    ready(&f, "codex-mcp-client");
+    ready(&f, "Someone else");
+    f.relay.decide("codex-mcp-client", false).unwrap();
+    for app in ["claude-code", "codex"] {
+        f.relay.install(app, false, Some(&home), &claude).unwrap();
+        assert_eq!(f.relay.disconnect(app, Some(&home), &claude).unwrap()["server"], "removed", "{app}");
+    }
+    let known = |f: &Fixture| f.relay.settings()["apps"].as_array().unwrap().iter().map(|a| (a["name"].clone(), a["allowed"].clone())).collect::<Vec<_>>();
+    assert_eq!(known(&f), [(json!("codex-mcp-client"), json!(false)), (json!("Someone else"), json!(true))]);
+    // Kept on disk too, where `thoth-mcp` reads it while Thoth is closed. Sharing stays as it was.
+    let saved = std::fs::read_to_string(f.dir.join("settings.json")).unwrap();
+    assert!(!saved.contains("claude-code") && saved.contains("codex-mcp-client"));
+    assert_eq!(f.relay.settings()["spaces"], json!([NOTES]));
+    // Connecting again asks again.
+    let socket = socket(&f);
+    let asking = std::thread::spawn(move || ask(&socket, "claude-code", "list_pages", json!({})));
+    pending_is(&f, json!({ "apps": ["claude-code"] }));
+    f.relay.decide("claude-code", false).unwrap();
+    assert_eq!(error_code(&asking.join().unwrap()), "DENIED");
+    assert_eq!(f.relay.disconnect("vscode", Some(&home), &claude).unwrap_err().code, "BAD_ARGUMENT");
+}
+
+#[test]
+fn skill_links_go_when_neither_claude_code_nor_codex_is_set_up() {
+    let f = fixture(fast());
+    let (_made, home) = agents_home();
+    let claude = fake_claude(&home);
+    let root = home.join("Notes");
+    std::fs::create_dir_all(root.join("Skills/review")).unwrap();
+    std::fs::write(root.join("Skills/review/SKILL.md"), "---\nname: review\n---\n").unwrap();
+    f.open.lock().unwrap().push(OpenSpace { root: root.clone(), owner: "space-a".into() });
+    for app in ["claude-code", "codex", "cursor"] {
+        f.relay.install(app, false, Some(&home), &claude).unwrap();
+    }
+    f.relay.skill_links("space-a", &root.to_string_lossy(), Some(true), Some(&home)).unwrap();
+    let linked = || [".agents/skills/review", ".claude/skills/review"].map(|link| std::fs::symlink_metadata(home.join(link)).is_ok());
+    for app in ["cursor", "claude-code"] {
+        f.relay.disconnect(app, Some(&home), &claude).unwrap();
+        assert_eq!(linked(), [true, true], "Codex still uses them after {app}");
+    }
+    f.relay.disconnect("codex", Some(&home), &claude).unwrap();
+    assert_eq!(linked(), [false, false]);
+    assert_eq!(f.relay.settings()["skillLinks"], json!([]));
+    assert!(root.join("Skills/review/SKILL.md").exists(), "the pages stay");
+}
+
+#[test]
+fn the_setup_status_says_when_each_app_last_used_thoth() {
+    let f = fixture(fast());
+    let (_made, home) = agents_home();
+    ready(&f, "claude-code");
+    let socket = socket(&f);
+    let last = |app: &str| f.relay.setup_status(Some(&home)).unwrap()[app]["lastUsed"].clone();
+    let first = last("claude-code");
+    assert!(first.as_str().is_some_and(|t| t.ends_with('Z')), "{first}");
+    assert_eq!((last("codex"), last("cursor")), (Value::Null, Value::Null));
+    // A call that failed, or was refused, is not a use; nor does another app's long day hide this one's.
+    let today = std::fs::read_dir(f.dir.join("log")).unwrap().next().unwrap().unwrap().path();
+    let mut log = std::fs::read_to_string(&today).unwrap();
+    for i in 0..600 {
+        log.push_str(&json!({ "time": format!("2099-01-01T00:00:{:02}Z", i % 60), "app": "Someone else", "tool": "search", "ok": true }).to_string());
+        log.push('\n');
+    }
+    std::fs::write(&today, log).unwrap();
+    f.relay.decide("claude-code", false).unwrap();
+    ask(&socket, "claude-code", "list_pages", json!({}));
+    assert_eq!(last("claude-code"), first);
+}
+
 #[test]
 fn a_shared_workspaces_team_memory_is_reached_through_a_window_and_never_forgotten_by_apps() {
     let f = fixture(fast());

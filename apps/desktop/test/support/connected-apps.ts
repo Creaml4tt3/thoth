@@ -8,11 +8,13 @@ import type {
   ConnectedApps,
   ConnectedAppsLogEntry,
   ConnectedAppsSettings,
+  DisconnectReport,
   McpAnswer,
   McpRequest,
   MemoryHistoryText,
   MemoryWritten,
   SetupApp,
+  SetupPart,
   SetupState,
   SkillLinksReport,
   TerminalReport,
@@ -21,6 +23,7 @@ import type {
 export const SIDECAR = "/Applications/Thoth.app/Contents/MacOS/thoth-mcp";
 export const SOCKET = "/Users/someone/Library/Application Support/com.thothnotes.desktop/mcp/thoth.sock";
 export const INSTRUCTIONS = "## Thoth\nThoth (the MCP server `thoth`) is my memory, shared by all my agents.";
+const SKILL_FOLDERS: SetupState["files"] = [".agents", ".claude"].map((dir) => ({ path: `/Users/someone/${dir}/skills`, what: "skills", backup: false }));
 
 export class FakeConnectedApps implements ConnectedApps {
   state: ConnectedAppsSettings = { available: true, enabled: false, listening: false, error: null, spaces: [], apps: [], pending: [], proposers: [], memories: true, memoryFolders: {}, folders: [], setup: { command: SIDECAR, args: ["--socket", SOCKET], instructions: INSTRUCTIONS } };
@@ -116,10 +119,35 @@ export class FakeConnectedApps implements ConnectedApps {
   taken = new Set<string>();
   /** What each app has now (`setupStatus`); `install` and `instruct` change it as the host would. */
   setup: Record<SetupApp, SetupState> = {
-    "claude-code": { server: "none", instructions: "none" },
-    codex: { server: "none", instructions: "none" },
-    "claude-desktop": { server: "none" },
-    cursor: { server: "none" },
+    "claude-code": {
+      server: "none",
+      instructions: "none",
+      files: [
+        { path: "/Users/someone/.claude.json", what: "server", backup: false },
+        { path: "/Users/someone/.claude/CLAUDE.md", what: "instructions", backup: true },
+        ...SKILL_FOLDERS,
+      ],
+      names: ["claude-code"],
+      lastUsed: null,
+    },
+    codex: {
+      server: "none",
+      instructions: "none",
+      files: [
+        { path: "/Users/someone/.codex/config.toml", what: "server", backup: true },
+        { path: "/Users/someone/.codex/AGENTS.md", what: "instructions", backup: true },
+        ...SKILL_FOLDERS,
+      ],
+      names: ["codex-mcp-client"],
+      lastUsed: null,
+    },
+    "claude-desktop": {
+      server: "none",
+      files: [{ path: "/Users/someone/Library/Application Support/Claude/claude_desktop_config.json", what: "server", backup: true }],
+      names: [],
+      lastUsed: null,
+    },
+    cursor: { server: "none", files: [{ path: "/Users/someone/.cursor/mcp.json", what: "server", backup: true }], names: [], lastUsed: null },
   };
   async install(app: SetupApp, replace?: boolean) {
     this.calls.push(replace ? ["install", app, true] : ["install", app]);
@@ -136,6 +164,25 @@ export class FakeConnectedApps implements ConnectedApps {
     this.setup[app].instructions = "this";
     const file = app === "codex" ? "/Users/someone/.codex/AGENTS.md" : "/Users/someone/.claude/CLAUDE.md";
     return { status: "added" as const, file, backup: `${file}.thoth.bak` };
+  }
+  async disconnect(app: SetupApp): Promise<DisconnectReport> {
+    this.calls.push(["disconnect", app]);
+    const now = this.setup[app];
+    // As the host: what is not exactly Thoth's own is left alone, and an app the user denied stays denied.
+    const out = (part: SetupPart, state: SetupState["server"] | SetupState["instructions"]) => {
+      if (state !== "this" && state !== "outdated") return state === "edited" || state === "other" ? state : "absent";
+      now[part] = "none";
+      return "removed";
+    };
+    const report: DisconnectReport = { server: out("server", now.server), files: [] };
+    if (now.instructions !== undefined) report.instructions = out("instructions", now.instructions);
+    for (const { path, what } of now.files) {
+      if (what !== "skills" && report[what] !== "absent") report.files.push({ path, what, backup: report[what] === "removed" && what !== "server" ? `${path}.thoth.bak` : null });
+    }
+    this.state.apps = this.state.apps.filter((a) => !a.allowed || !now.names.includes(a.name));
+    if (app !== "cursor" && app !== "claude-desktop" && this.setup["claude-code"].server === "none" && this.setup.codex.server === "none") this.state.skillLinks = [];
+    this.emitPending();
+    return report;
   }
   async setupStatus() {
     return structuredClone(this.setup);

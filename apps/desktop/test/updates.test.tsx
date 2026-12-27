@@ -590,6 +590,27 @@ describe("in-app updates (ADR-0034)", () => {
     expect(within(dialog).getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
+  it("Check now offers a failed update again", async () => {
+    updates.canInstall = true;
+    updates.answer = inApp();
+    updates.state = { phase: "failed", reason: "verify" };
+    const app = await start();
+    await openSettingsAt(app, "Updates");
+    const tab = await screen.findByRole("tabpanel", { name: "Updates" });
+    await within(tab).findByText(/could not be verified as signed by Thoth/);
+    // The host clears the failure and tells every window before it answers.
+    const check = updates.check.bind(updates);
+    updates.check = async (options) => {
+      const answer = await check(options);
+      if (options?.force) updates.emit({ phase: "idle" });
+      return answer;
+    };
+    await app.user.click(within(tab).getByRole("button", { name: "Check now" }));
+    await app.user.click(await within(tab).findByRole("button", { name: "Update" }));
+    expect(within(tab).queryByText(/could not be verified/)).toBeNull();
+    expect(updates.calls).toEqual(["install"]);
+  });
+
   it("Settings follows the update too", async () => {
     updates.canInstall = true;
     updates.answer = inApp();
