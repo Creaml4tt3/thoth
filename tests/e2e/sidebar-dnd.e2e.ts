@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { settled } from "./settled.ts";
+import { expandFolder } from "./expand-folder.ts";
 import { expectIndicator, indicators, recordIndicators, recorded, rowByName, rowNames, startDrag } from "./drag.ts";
 import { startBridge, type Bridge } from "./bridge.ts";
 import { buildAll } from "./setup.ts";
@@ -66,9 +67,7 @@ test.afterEach(async ({ page }) => {
 const tree = (page: Page) => page.getByRole("tree", { name: "Pages in this Private Space" });
 const row = rowByName;
 const open = async (page: Page, folder: string) => {
-  const r = row(page, folder);
-  if ((await r.getAttribute("aria-expanded")) !== "true") await r.click();
-  await expect(r).toHaveAttribute("aria-expanded", "true");
+  await expandFolder(row(page, folder));
   await settled(page); // the folder slides open; positions are read after that
 };
 

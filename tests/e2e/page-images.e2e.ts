@@ -17,6 +17,7 @@ import { settled } from "./settled.ts";
 import { buildAll } from "./setup.ts";
 import { notNow, pickSpace } from "./pick-space.ts";
 import { clickInEditor } from "./editor-click.ts";
+import { expandFolder } from "./expand-folder.ts";
 
 const SHOTS = join(REPO, "tests", ".tmp", "page-images");
 
@@ -120,8 +121,7 @@ async function openBirds(page: Page) {
   await expect(tree.or(start)).toBeVisible();
   if (await start.isVisible()) await start.click();
   const folder = tree.getByRole("treeitem", { name: "Zoo", exact: true });
-  if ((await folder.getAttribute("aria-expanded")) !== "true") await folder.click();
-  await expect(folder).toHaveAttribute("aria-expanded", "true");
+  await expandFolder(folder);
   await settled(page);
   await tree.getByRole("treeitem", { name: "Birds", exact: true }).click();
   const box = page.getByRole("textbox", { name: /page content/i });
@@ -164,7 +164,7 @@ test("an Obsidian folder: the note before it opens, then ![[…]] pictures show 
   await daily.getByRole("button", { name: "Keep Thoth's" }).click();
   await expect(daily).toBeHidden();
   const folder = tree.getByRole("treeitem", { name: "Zoo", exact: true });
-  if ((await folder.getAttribute("aria-expanded")) !== "true") await folder.click();
+  await expandFolder(folder);
   await tree.getByRole("treeitem", { name: "Trip", exact: true }).click();
   const box = fresh.getByRole("textbox", { name: /page content/i });
   const picture = box.getByRole("img", { name: "shore at dusk.png", exact: true });
