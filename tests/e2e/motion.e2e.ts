@@ -9,7 +9,7 @@
  * MOTION_CAPTURE=<dir> also records pictures of the key moments (each paused part way through its motion) in light and dark,
  * and a video, into <dir>. It is off by default, so `pnpm e2e` writes nothing outside tests/.tmp.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -79,6 +79,26 @@ const backdrop = (page: Page, state: "in" | "out") =>
   page.evaluate((s) => document.querySelector(s === "in" ? ".modal-scrim:not([data-state])" : '.modal-scrim[data-state="closing"]')?.getAnimations({ subtree: true }).map((a) => (a instanceof CSSAnimation ? a.animationName : "other")) ?? [], state);
 
 const folderRow = (page: Page, name: string) => page.getByRole("treeitem", { name: new RegExp(`^${name}`) });
+
+/**
+ * Clicks a folder's row without moving focus, and says how its list is at the first moment it is in `state`. All in the
+ * page: the motion lasts 140 ms, and on a busy computer it can be over before a second call from here.
+ */
+const clickFolder = (row: Locator, state: "open" | "closed") =>
+  row.evaluate(async (el, wanted) => {
+    (el as HTMLElement).click();
+    const group = () => document.querySelector<HTMLElement>(".tree-collapse");
+    const until = performance.now() + 5_000;
+    while (group()?.dataset["state"] !== wanted && performance.now() < until) await new Promise(requestAnimationFrame);
+    const list = group()?.querySelector("ul");
+    return {
+      state: group()?.dataset["state"],
+      inert: list?.hasAttribute("inert"),
+      hidden: list?.getAttribute("aria-hidden"),
+      rowFocused: document.activeElement === el,
+      moving: group()?.getAnimations().map((a) => (a as CSSTransition).transitionProperty) ?? [],
+    };
+  }, state);
 
 /** From now on, notes every page fade the shell starts (page-fade.ts): its duration and where it runs. */
 const recordFades = (page: Page) =>
@@ -161,18 +181,12 @@ test.describe("with motion", () => {
     const row = page.getByRole("treeitem", { name: "Old" });
     await row.focus();
     await page.keyboard.press("Shift");
-    await folderRow(page, "Archive").evaluate((el) => (el as HTMLElement).click()); // click without moving focus
-    await expect(group).toHaveAttribute("data-state", "closed");
-    await expect(folderRow(page, "Archive")).toBeFocused();
-    expect(await group.locator("ul").getAttribute("inert")).not.toBeNull();
-    expect(await group.locator("ul").getAttribute("aria-hidden")).toBe("true");
-    await expect(page.getByRole("treeitem", { name: "Old" })).toHaveCount(0); // not exposed while leaving
-    expect(await running(page, ".tree-collapse")).toEqual(expect.arrayContaining(["transition:grid-template-rows"]));
+    // Not exposed while leaving: inert and hidden.
+    expect(await clickFolder(folderRow(page, "Archive"), "closed")).toEqual({ state: "closed", inert: true, hidden: "true", rowFocused: true, moving: expect.arrayContaining(["grid-template-rows"]) });
+    await expect(page.getByRole("treeitem", { name: "Old" })).toHaveCount(0);
     await expect(group).toHaveCount(0); // and gone once it has closed
 
-    await folderRow(page, "Archive").click();
-    await expect(group).toHaveAttribute("data-state", "open");
-    expect(await running(page, ".tree-collapse")).toEqual(expect.arrayContaining(["transition:grid-template-rows"]));
+    expect(await clickFolder(folderRow(page, "Archive"), "open")).toMatchObject({ state: "open", inert: false, moving: expect.arrayContaining(["grid-template-rows"]) });
     await settled(page);
     await expect(page.getByRole("treeitem", { name: "Old" })).toBeVisible();
     // Arrow keys inside the open list work, and do not animate.
