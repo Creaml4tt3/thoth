@@ -236,8 +236,7 @@ a command to run yourself. For another app, choose **Copy the setup** and paste 
 app's MCP settings, or copy the prompt under **Any other agent** into the agent and it sets Thoth up from
 [the setup guide](https://thothnotes.com/agents/setup).
 
-**Disconnect** takes out only what Thoth added. A settings file that Thoth edited is again exactly as it was if nothing
-else in it has changed since; otherwise your later changes stay. The app has to ask again next time. Your pages, memories and skill
+**Disconnect** takes out only what Thoth added and keeps your own changes to the app's settings. The app has to ask again next time. Your pages, memories and skill
 pages stay. If you changed Thoth's lines yourself, Thoth leaves them alone and shows you the file.
 
 To choose which Private Spaces apps may read, or to turn it all off, use **What apps may read** in the same place.
