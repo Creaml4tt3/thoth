@@ -16,7 +16,8 @@ will change and why, and wait for their yes. Never ask for, read or save passwor
 
 ## 2. Turn on connected apps in Thoth
 
-The person does this in Thoth, not you. From 0.21.0, **Set up** in step 3 does it too, for the Private Space that is open.
+Skip this step if the person uses **Set up** in step 3 (from 0.21.0): it does this for the Private Space that is open.
+Otherwise the person does it in Thoth, not you.
 
 1. **Settings → Connected apps**: turn on **Let other apps read my notes**.
 2. Tick the Private Space whose memory agents may use. The others stay invisible to apps.

@@ -222,7 +222,7 @@ propose changes, which you review before anything is written, and keep a shared 
 off until you set up an app or turn it on.
 
 After you choose your first Private Space, Thoth shows **Connect your AI apps** with the AI apps found on your computer.
-The same list is always at the top of **Settings → Connected apps**.
+The same list is at the top of **Settings → Connected apps**.
 
 1. Choose **Set up** next to Claude Code, Codex and ChatGPT, Claude Desktop or Cursor. This lets the apps you allow read
    the Private Space you have open, adds Thoth to that app's settings, and gives Claude Code and Codex the memory
@@ -231,12 +231,13 @@ The same list is always at the top of **Settings → Connected apps**.
 3. The first time an app connects, Thoth asks whether it may read your notes. Choose **Allow** or **Don't allow**. You can
    change your answer later.
 
-An app is missing? Open it once, then come back to Thoth. For another app, choose **Copy the setup** and paste it into the
+An app is missing? Open it once, then come back to Thoth. If Thoth can't find Claude Code's `claude` command, it gives you
+a command to run yourself. For another app, choose **Copy the setup** and paste it into the
 app's MCP settings, or copy the prompt under **Any other agent** into the agent and it sets Thoth up from
 [the setup guide](https://thothnotes.com/agents/setup).
 
-**Disconnect** takes out only what Thoth added. If nothing else has changed in the app's settings file since, it is again
-exactly as it was; otherwise your later changes stay. The app has to ask again next time. Your pages, memories and skill
+**Disconnect** takes out only what Thoth added. A settings file that Thoth edited is again exactly as it was if nothing
+else in it has changed since; otherwise your later changes stay. The app has to ask again next time. Your pages, memories and skill
 pages stay. If you changed Thoth's lines yourself, Thoth leaves them alone and shows you the file.
 
 To choose which Private Spaces apps may read, or to turn it all off, use **What apps may read** in the same place.

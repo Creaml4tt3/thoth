@@ -26,7 +26,8 @@ editing its settings by hand.
    Private Space or presses Set up, as "What changes" says. A page the person changed is never replaced, and one they
    deleted does not come back. Skills from agents stay proposals (ADR-0052 rule 7).
 5. **Disconnect takes out only what Thoth added.**
-   - A file still exactly as Thoth left it becomes the file from before, byte for byte. Otherwise only Thoth's lines go.
+   - A file Thoth edited, still exactly as Thoth left it, becomes the file from before, byte for byte. Otherwise only
+     Thoth's lines go. Claude Code's settings are the exception: its own `claude` command adds and removes the entry.
      No file is deleted; one that held only Thoth's lines is left empty (`{}` for JSON).
    - There is no record of what was written, which could go stale: when adding Thoth to the backup gives the file there
      now, the backup is what to put back.
