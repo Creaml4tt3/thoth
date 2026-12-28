@@ -633,7 +633,9 @@ fn codex_checked(before: &str, after: String, setup: Option<&Setup>) -> HostResu
         let args = s.args.iter().cloned().map(toml::Value::String).collect();
         toml::Value::Table([("command".into(), toml::Value::String(s.command.clone())), ("args".into(), toml::Value::Array(args))].into_iter().collect())
     });
-    let right = matches!((codex_parsed(before), codex_parsed(&after)), (Ok((was, _)), Ok((is, thoth))) if was == is && thoth == ours);
+    // As printed too: a `nan` in the file is never equal to itself.
+    let same = |was: &toml::Table, is: &toml::Table| was == is || format!("{was:?}") == format!("{is:?}");
+    let right = matches!((codex_parsed(before), codex_parsed(&after)), (Ok((was, _)), Ok((is, thoth))) if same(&was, &is) && thoth == ours);
     if right { Ok(after) } else { Err(HostError::bad_argument("Codex's config.toml has a form Thoth cannot change safely: change it yourself")) }
 }
 
@@ -1139,6 +1141,17 @@ mod tests {
         // A quoted name is the same table: a second one would make the file invalid.
         std::fs::write(&file, "[mcp_servers.\"thoth\"]\ncommand = \"old\"\n").unwrap();
         assert_eq!(code(install("codex", false, &setup(), home.path(), &none)), "EEXIST");
+    }
+
+    #[test]
+    fn a_nan_in_codexs_settings_counts_as_unchanged() {
+        let (home, file) = codex_home();
+        let before = "limit = nan\n";
+        std::fs::write(&file, before).unwrap();
+        install("codex", false, &setup(), home.path(), &none).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().starts_with(before));
+        remove("codex", &setup(), home.path(), &none).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
     }
 
     #[test]

@@ -249,7 +249,7 @@ async function goHome(page: Page) {
   await page.getByRole("group", { name: "Views" }).getByRole("button", { name: "Home" }).click();
 }
 
-test("first run: Set up writes Codex's settings with a backup, the app asks in its row, and once allowed it reads", async ({ page }) => {
+test("first run: Set up writes Codex's settings with a backup, the app asks in its row, once allowed it reads, and Disconnect puts the file back", async ({ page }) => {
   const codex = await firstRun(page);
   await expect(page.getByText('In Thoth, find my page "Inbox" and sum it up.').or(page.getByText('In Thoth, find my page "Plan" and sum it up.'))).toBeVisible();
   await codex.getByText("What changes").click();
@@ -297,7 +297,22 @@ test("first run: Set up writes Codex's settings with a backup, the app asks in i
   await expectAccessible(page, '[data-testid="home-connect"]');
   await windowShot(page, "home-found");
   await card.getByRole("button", { name: "Review" }).click();
-  await expect(page.getByTestId("ai-apps").getByRole("button", { name: "Set up Cursor" })).toBeVisible();
+  const apps = page.getByTestId("ai-apps");
+  await apps.getByRole("button", { name: "Set up Cursor" }).click();
+  await expect(apps.getByRole("listitem", { name: "Cursor" })).toContainText("Added · open the app to finish");
+  const cursor = join(home, ".cursor", "mcp.json");
+  expect(JSON.parse(await readFile(cursor, "utf8"))).toHaveProperty("mcpServers.thoth");
+
+  // Disconnect puts back what was there: Codex's file byte for byte, and a file Thoth made is left empty.
+  await apps.getByRole("button", { name: "Disconnect Codex and ChatGPT" }).click();
+  await expect(apps.getByRole("button", { name: "Set up Codex and ChatGPT" })).toBeVisible();
+  expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe('model = "mine"\n');
+  expect(await readFile(join(home, ".codex", "AGENTS.md"), "utf8")).toBe("");
+  await apps.getByRole("button", { name: "Undo Cursor" }).click();
+  await expect(apps.getByRole("button", { name: "Set up Cursor" })).toBeVisible();
+  expect(JSON.parse(await readFile(cursor, "utf8"))).toEqual({});
+  // The app was forgotten: it has to ask again.
+  await expect(page.getByTestId("connected-apps-settings").getByRole("list", { name: "Apps", exact: true }).getByRole("listitem", { name: "codex-mcp-client" })).toHaveCount(0);
 });
 
 test("first run left before the end: Home says Almost there, and its question can be copied", async ({ page }) => {
