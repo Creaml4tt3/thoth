@@ -90,8 +90,8 @@ To use the AI assistant, install [Claude Code](https://docs.claude.com/en/docs/c
 ## The MCP server
 
 The app comes with an MCP server, `thoth-mcp`, so there is nothing more to install. In Thoth, open
-**Settings → Connected apps**, turn on **Let other apps read my notes**, tick the Private Space to share, and choose
-**Set up** for Claude Code, Codex, Claude Desktop or Cursor. The tools work while Thoth is open. The memory tools can
+**Settings → Connected apps** and choose **Set up** next to Claude Code, Codex and ChatGPT, Claude Desktop or Cursor. It
+shares the Private Space you have open, and Thoth asks before an app reads it for the first time. The tools work while Thoth is open. The memory tools can
 also work while it is closed, if you allow that. The [agents guide](docs/user/agents.md) has every step.
 
 [![Thoth Notes MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/Creaml4tt3/thoth/badges/score.svg)](https://glama.ai/mcp/servers/Creaml4tt3/thoth)

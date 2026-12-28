@@ -61,7 +61,7 @@ trade-off.
 | [0049](0049-at-links-to-pages-folders-and-people.md) | "@" to link pages, folders and people | Proposed 2026-11-01 |
 | [0050](0050-connections-and-today.md) | Connections and Today | Proposed 2026-11-03 |
 | [0051](0051-timeline-folders-you-use-and-daily-notes.md) | Timeline, a folder you already use, and daily notes your way | Proposed 2026-11-04 |
-| [0052](0052-agent-memory-and-skills.md) | Agent memory and skills in Thoth | Accepted 2026-11-07; import and skills over MCP by 0058 |
+| [0052](0052-agent-memory-and-skills.md) | Agent memory and skills in Thoth | Accepted 2026-11-07; import and skills over MCP by 0058; setup (rule 10) by 0070 |
 | [0053](0053-papyrus-black.md) | Papyrus Black, the colour system for the app and the site | Accepted 2026-11-15 |
 | [0054](0054-hooded-ibis-mascot.md) | The hooded ibis replaces Moon Crown as the mascot | Accepted 2026-11-18 |
 | [0055](0055-ocr-module.md) | The OCR module: engine, models, PDF renderer and the broken-text check | Accepted 2026-11-19 |
@@ -73,12 +73,13 @@ trade-off.
 | [0061](0061-memory-recall-phase-1.md) | Agent memory recall, Phase 1: coverage ranking, `asks`, replaced and ended memories, project scope (amends 0052) | Accepted 2026-12-07 |
 | [0062](0062-memory-meaning-search.md) | Agent memory Phase 2: meaning search as a download, memories first, all notes per Private Space (amends 0055, 0061) | Accepted 2026-12-07 |
 | [0063](0063-redesign-0-15.md) | The 0.15.0 redesign: a floating page, quiet selection, and mistake-proof answers (amends 0018, 0019, 0037, 0053, 0054) | Proposed 2026-12-08 |
-| [0064](0064-thoth-cli.md) | The Thoth CLI: `thoth` over the Connected apps socket as "Thoth CLI", ten commands, exit codes, and a PATH switch | Accepted 2026-12-10 |
+| [0064](0064-thoth-cli.md) | The Thoth CLI: `thoth` over the Connected apps socket as "Thoth CLI", ten commands, exit codes, and a PATH switch | Accepted 2026-12-10; `connect` added by 0070 |
 | [0065](0065-server-admin-page-stored-limits-and-pglite.md) | Server admin page at `/admin`, limits stored in the database with environment variables as defaults, and PGlite as a second database | Accepted 2026-12-11 |
 | [0066](0066-board-sky-overview.md) | The Board Overview becomes Thoth's Sky, drawn on a canvas with a real DOM layer (amends 0056 rules 2 and 6) | Proposed 2026-12-15 |
 | [0067](0067-password-sign-in-and-first-run-setup.md) | Built-in username and password sign-in as a provider of the broker, and a first-run setup (`ADMIN_PASSWORD`, or the setup code from the log) (amends 0014, 0024, 0065 rule 4) | Accepted 2026-12-16 |
 | [0068](0068-tasks-across-pages.md) | Tasks across pages: a tasks index, hash-bound line edits inside the page session, and `list_tasks` | Proposed 2026-12-16 |
 | [0069](0069-auto-detect-while-typing-and-pasting.md) | Lists, styles and tags are detected while typing and pasting | Accepted 2026-12-24 |
+| [0070](0070-setting-up-and-disconnecting-ai-apps.md) | Setting up and disconnecting AI apps: one list, Disconnect, `thoth connect`, the wiki skill (refines 0021, 0052, 0058, 0064) | Accepted 2026-12-26 |
 
 Template: [0000-template.md](0000-template.md).
 

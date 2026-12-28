@@ -16,7 +16,8 @@ will change and why, and wait for their yes. Never ask for, read or save passwor
 
 ## 2. Turn on connected apps in Thoth
 
-The person does this in Thoth, not you:
+Skip this step if the person uses **Set up** in step 3 (from 0.21.0): it does this for the Private Space that is open.
+Otherwise the person does it in Thoth, not you.
 
 1. **Settings → Connected apps**: turn on **Let other apps read my notes**.
 2. Tick the Private Space whose memory agents may use. The others stay invisible to apps.
@@ -24,9 +25,12 @@ The person does this in Thoth, not you:
 
 ## 3. Add Thoth to the agent
 
-The easiest way: under **Settings → Connected apps → Set up an app**, the person chooses **Set up** on the card for
-Claude Code, Codex (also the ChatGPT desktop app), Claude Desktop or Cursor. Thoth says what it changes and keeps a
-backup of any file it edits.
+The easiest way: at the top of **Settings → Connected apps**, the person chooses **Set up** next to Claude Code, Codex and
+ChatGPT, Claude Desktop or Cursor. **What changes** lists every file first, and Thoth keeps a backup of any file it
+edits. **Disconnect** takes out only what Thoth added.
+
+With the `thoth` command, the person can run `thoth connect` in a terminal instead. It asks before it changes anything.
+**Agent:** leave that question to the person; do not answer it for them.
 
 For another agent, or to do it by hand, the person chooses **Copy the setup** and gives you the text. It names the
 program to start (`thoth-mcp`, which comes with Thoth) and its socket, for example on macOS:
@@ -86,6 +90,8 @@ is empty until something is saved.
   again), and `list_memories` lists them.
 - **Skills:** `list_skills`, then `get_skill` when one fits the task. A skill is `Skills/<name>/SKILL.md` in the
   Private Space. Change a skill only by proposing its page; the person reviews it.
+  - `thoth-build-wiki` turns files the person chooses into linked pages that name their sources. Follow it when they ask
+    for a wiki from their files.
 - **Tasks:** `list_tasks` gives the open tasks (`- [ ]` lines), overdue first; `due`, `folder` and `limit` narrow
   it. It is read-only: to tick or add a task, propose an edit of its page, and skip tasks that repeat.
 
@@ -97,8 +103,8 @@ in Settings → Connected apps, and can undo recent changes
 
 Claude Code and Codex keep memories of their own. Thoth can bring them in, so every agent shares them:
 
-1. In **Settings → Connected apps**, the Claude Code and Codex cards show **Your old memories** with how many each
-   keeps. Thoth counts the files by name only; **it never opens or reads them**.
+1. In **Settings → Connected apps**, **Your old memories** shows how many Claude Code and Codex each
+   keep. Thoth counts the files by name only; **it never opens or reads them**.
 2. The person chooses **Import**. Thoth adds its skill `thoth-import-memories` to the Private Space and copies a line
    to paste. A Space that is not shared yet shows **Share this Private Space** first; Import never shares it.
 3. The person pastes the line into the agent. **Agent:** ask the person before you read your own memory files. Save

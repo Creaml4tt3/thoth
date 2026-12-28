@@ -612,7 +612,7 @@ fn codex_block(command: &str, args: &[String]) -> String {
 }
 
 /// Codex's settings as they mean, and the `thoth` server in them, taken out.
-fn codex_parsed(text: &str) -> HostResult<(toml::Table, Option<toml::Value>)> {
+fn codex_parsed(text: &str) -> HostResult<(toml::Value, Option<toml::Value>)> {
     // The parser's own message quotes the file, which can hold keys.
     let mut all: toml::Table =
         toml::from_str(text).map_err(|_| HostError::bad_argument("Codex's config.toml is not one Thoth can read: copy the setup instead"))?;
@@ -623,7 +623,18 @@ fn codex_parsed(text: &str) -> HostResult<(toml::Table, Option<toml::Value>)> {
             all.remove("mcp_servers");
         }
     }
-    Ok((all, thoth))
+    Ok((toml::Value::Table(all), thoth))
+}
+
+/// Equal, with floats compared by their bits: a `nan` is never equal to itself.
+fn same(a: &toml::Value, b: &toml::Value) -> bool {
+    use toml::Value::{Array, Float, Table};
+    match (a, b) {
+        (Float(a), Float(b)) => a.to_bits() == b.to_bits(),
+        (Array(a), Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b)),
+        (Table(a), Table(b)) => a.len() == b.len() && a.iter().all(|(key, a)| b.get(key).is_some_and(|b| same(a, b))),
+        _ => a == b,
+    }
 }
 
 /// `after` when it means the same as `before` but for the `thoth` server, which is just `setup`'s (None: gone). The text
@@ -633,7 +644,7 @@ fn codex_checked(before: &str, after: String, setup: Option<&Setup>) -> HostResu
         let args = s.args.iter().cloned().map(toml::Value::String).collect();
         toml::Value::Table([("command".into(), toml::Value::String(s.command.clone())), ("args".into(), toml::Value::Array(args))].into_iter().collect())
     });
-    let right = matches!((codex_parsed(before), codex_parsed(&after)), (Ok((was, _)), Ok((is, thoth))) if was == is && thoth == ours);
+    let right = matches!((codex_parsed(before), codex_parsed(&after)), (Ok((was, _)), Ok((is, thoth))) if same(&was, &is) && thoth == ours);
     if right { Ok(after) } else { Err(HostError::bad_argument("Codex's config.toml has a form Thoth cannot change safely: change it yourself")) }
 }
 
@@ -1139,6 +1150,19 @@ mod tests {
         // A quoted name is the same table: a second one would make the file invalid.
         std::fs::write(&file, "[mcp_servers.\"thoth\"]\ncommand = \"old\"\n").unwrap();
         assert_eq!(code(install("codex", false, &setup(), home.path(), &none)), "EEXIST");
+    }
+
+    #[test]
+    fn a_nan_in_codexs_settings_counts_as_unchanged() {
+        let (home, file) = codex_home();
+        let before = "limit = nan\n";
+        std::fs::write(&file, before).unwrap();
+        install("codex", false, &setup(), home.path(), &none).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().starts_with(before));
+        remove("codex", &setup(), home.path(), &none).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        assert!(codex_checked("a = [{ b = nan }]\n", "a = [{ b = nan }]\n".into(), None).is_ok());
+        assert!(codex_checked("a = [{ b = nan }]\n", "a = [{ b = -nan }]\n".into(), None).is_err());
     }
 
     #[test]

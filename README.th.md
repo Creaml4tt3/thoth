@@ -90,8 +90,8 @@ Thoth คือพื้นที่จดความรู้แบบโอ�
 ## เซิร์ฟเวอร์ MCP
 
 แอปมีเซิร์ฟเวอร์ MCP ชื่อ `thoth-mcp` มาให้แล้ว ไม่ต้องติดตั้งเพิ่ม ใน Thoth เปิด **การตั้งค่า → แอปที่เชื่อมต่อ**
-เปิด **ให้แอปอื่นอ่านโน้ตของฉัน** ติ๊ก Private Space ที่จะแชร์ แล้วกด **ตั้งค่า** ที่ Claude Code, Codex, Claude Desktop
-หรือ Cursor เครื่องมือทำงานขณะที่เปิด Thoth อยู่ ส่วนความจำใช้ตอนปิด Thoth ได้ด้วย ถ้าคุณอนุญาต
+แล้วกด **ตั้งค่า** ข้าง Claude Code, Codex และ ChatGPT, Claude Desktop หรือ Cursor ปุ่มนี้แชร์ Private Space ที่เปิดอยู่ให้ด้วย
+และ Thoth จะถามคุณก่อนที่แอปจะอ่านเป็นครั้งแรก เครื่องมือทำงานขณะที่เปิด Thoth อยู่ ส่วนความจำใช้ตอนปิด Thoth ได้ด้วย ถ้าคุณอนุญาต
 ดูทุกขั้นตอนได้ใน[คู่มือสำหรับ agent](docs/user/agents.md) (ภาษาอังกฤษ)
 
 [![คะแนนคุณภาพของเซิร์ฟเวอร์ MCP ของ Thoth Notes บน Glama](https://glama.ai/mcp/servers/Creaml4tt3/thoth/badges/score.svg)](https://glama.ai/mcp/servers/Creaml4tt3/thoth)

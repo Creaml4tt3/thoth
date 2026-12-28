@@ -157,6 +157,7 @@ Constraints:
     ChatGPT desktop app (`~/.codex/config.toml`), Claude Desktop (its config file), Cursor (its install link), and a
     prompt to copy for any other agent. Each card says what it changes, keeps a backup of any file it edits, and has
     Copy as a fallback. ChatGPT on the web, claude.ai and phones need a public HTTPS server and are not part of this.
+    (0.21.0, ADR-0070: the cards are one list of the AI apps found on the computer, with Disconnect.)
 
 ## Consequences
 

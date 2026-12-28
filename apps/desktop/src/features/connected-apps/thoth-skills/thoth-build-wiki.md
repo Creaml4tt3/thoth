@@ -9,7 +9,8 @@ metadata:
 # Build a wiki in Thoth
 
 You turn files the user chooses into short, linked pages in their Private Space, with the Thoth tools
-(`list_pages`, `search`, `read_page`, `backlinks`, `propose_create_page`, `propose_edit_page`, `list_proposals`).
+(`list_pages`, `search`, `read_page`, `backlinks`, `propose_create_page`, `propose_edit_page`, `list_proposals`,
+`get_proposal`).
 Nothing is written until the user applies it in Thoth. The user's own words win over these steps.
 
 ## Rules that hold throughout
