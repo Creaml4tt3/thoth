@@ -9,6 +9,7 @@ import { useDesktopStrings } from "../../strings/index.ts";
 import { currentOs, withTilde } from "../settings/path.ts";
 import { rows, unmatched, type AppRow } from "./app-rows.ts";
 import { folderName } from "./names.ts";
+import { offered } from "./skills-offered.ts";
 import { installThothSkills, skillPath, THOTH_SKILLS } from "./thoth-skills.ts";
 import { useOfferSkills, type AiApps } from "./use-ai-apps.ts";
 
@@ -91,7 +92,9 @@ export function AppList({ connectedApps, apps, place }: { connectedApps: Connect
     await connectedApps.install(app, ...(replace ? [true] : []));
     if (!reads(app)) return newlyShared ? quietSkills() : undefined;
     await instruct(app);
-    const done = await installThothSkills(vault);
+    // One the person deleted does not come back.
+    const seen = offered(root);
+    const done = await installThothSkills(vault, THOTH_SKILLS, { add: (name) => !seen.includes(name) });
     if (done.added.length + done.updated.length > 0) await refresh(THOTH_SKILLS.map((s) => skillPath(s.name)));
     if (done.kept.length > 0) note(app, words.cards.skillsKept(done.kept));
     const { skipped } = await connectedApps.skillLinks(root, true);
@@ -125,10 +128,12 @@ export function AppList({ connectedApps, apps, place }: { connectedApps: Connect
   };
   const failureOf = (row: AppRow, action: Action, error: unknown): Failure => {
     const { app } = row;
-    if (codeOf(error) !== "UNAVAILABLE" || (action !== "setUp" && action !== "update" && action !== "disconnect")) return { reason: t.failed(messageOf(error)), again: action };
+    // The claude command ran and failed: its message says to run it yourself.
+    const claudeFailed = app === "claude-code" && codeOf(error) === "INTERNAL";
+    if ((codeOf(error) !== "UNAVAILABLE" && !claudeFailed) || (action !== "setUp" && action !== "update" && action !== "disconnect")) return { reason: t.failed(messageOf(error)), again: action };
     if (app !== "claude-code") return { reason: t.notThere(t.names[app]), again: action };
     const command = action === "disconnect" ? CLAUDE_REMOVE : settings?.setup ? claudeCommand(settings.setup) : undefined;
-    return { reason: t.noClaude, again: action, ...(command ? { command } : {}) };
+    return { reason: claudeFailed ? t.failed(messageOf(error)) : t.noClaude, again: action, ...(command ? { command } : {}) };
   };
   const run = async (row: AppRow, action: Action) => {
     if (running.current) return;
@@ -375,9 +380,10 @@ function Changes({ row, settings, root }: { row: AppRow; settings: ConnectedApps
         {folders.length > 0 && (
           <li>
             {t.skillPages}{" "}
-            {THOTH_SKILLS.map((s) => (
-              <span key={s.name} className="mono">
-                {skillPath(s.name)}
+            {THOTH_SKILLS.map((s, i) => (
+              <span key={s.name}>
+                {i > 0 && ", "}
+                <span className="mono">{skillPath(s.name)}</span>
               </span>
             ))}
           </li>

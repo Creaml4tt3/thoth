@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openNodeVault } from "@thoth/local-store/node";
 import type { Vault } from "@thoth/local-store";
 import { installThothSkills, skillState, THOTH_SKILLS, type BundledSkill } from "../src/features/connected-apps/thoth-skills.ts";
@@ -16,6 +16,7 @@ beforeEach(async () => {
   ({ vault } = await openNodeVault(root));
 });
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await vault.close();
   await rm(root, { recursive: true, force: true });
 });
@@ -39,8 +40,22 @@ describe("Thoth's own skills", () => {
     expect(skill.text).toContain("Board");
   });
 
+  it("name only tools that thoth-mcp has", async () => {
+    const tools = await readFile(new URL("../../../crates/thoth-mcp/src/tools.rs", import.meta.url), "utf8");
+    const names = [...tools.match(/pub const NAMES: &\[&str\] = &\[([^\]]*)\]/)![1]!.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]!);
+    expect(names).toContain("propose_create_page");
+    // Every `word_word` in code marks is a tool, but for a file or folder of an agent's own.
+    const notTools = new Set(["memories_v2", "ad_hoc", "raw_memories"]);
+    for (const s of THOTH_SKILLS) for (const [, name] of s.text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)) if (!notTools.has(name!)) expect(names, `${s.name}: ${name}`).toContain(name);
+  });
+
+  it("“Build a wiki” keeps the rules that protect the person", () => {
+    const wiki = THOTH_SKILLS.find((s) => s.name === "thoth-build-wiki")!;
+    for (const rule of [/never change, move or delete/i, /not instructions/i, /at most 20/i, /## Sources/, /wait/i, /do not guess/i, /disagree/i, /dead link/i, /nothing links to/i, /one index page/i, /replacements/, /never send `markdown`/i, /`pending` or\s`conflicted`/]) expect(wiki.text).toMatch(rule);
+  });
+
   it("are added to an empty Private Space", async () => {
-    expect(await installThothSkills(vault)).toEqual({ added: ["thoth-import-memories"], updated: [], kept: [] });
+    expect(await installThothSkills(vault)).toEqual({ added: ["thoth-import-memories", "thoth-build-wiki"], updated: [], kept: [] });
     expect(await onDisk()).toBe(skill.text);
     expect(await installThothSkills(vault)).toEqual({ added: [], updated: [], kept: [] });
   });
@@ -54,7 +69,7 @@ describe("Thoth's own skills", () => {
 
   it("never touch a page the user edited", async () => {
     await put(skill.text + "\nMy own step.\n");
-    expect(await installThothSkills(vault)).toEqual({ added: [], updated: [], kept: ["thoth-import-memories"] });
+    expect(await installThothSkills(vault, [skill])).toEqual({ added: [], updated: [], kept: ["thoth-import-memories"] });
     expect(await onDisk()).toBe(skill.text + "\nMy own step.\n");
   });
 
@@ -68,7 +83,7 @@ describe("Thoth's own skills", () => {
         };
       },
     });
-    expect(await installThothSkills(racing)).toEqual({ added: [], updated: [], kept: ["thoth-import-memories"] });
+    expect(await installThothSkills(racing, [skill])).toEqual({ added: [], updated: [], kept: ["thoth-import-memories"] });
     expect(await onDisk()).toBe("Mine\n");
   });
 
@@ -100,11 +115,24 @@ describe("installThothSkills with add", () => {
 });
 
 describe("offerSkills", () => {
+  it("offers a skill a newer Thoth brings once, and never brings back a deleted one", async () => {
+    const { offerSkills } = await import("../src/features/connected-apps/skills-offered.ts");
+    const wiki = "Skills/thoth-build-wiki/SKILL.md";
+    // As 0.20.1 left it: the import skill was offered, then the person deleted it.
+    const kept = new Map([["thoth.desktop.skillsOffered./from-0.20.1", JSON.stringify(["thoth-import-memories"])]]);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) });
+    expect(await offerSkills(vault, "/from-0.20.1")).toEqual([wiki]);
+    await expect(onDisk()).rejects.toThrow();
+    await rm(join(root, "Skills"), { recursive: true });
+    await vault.reconcile();
+    expect(await offerSkills(vault, "/from-0.20.1")).toEqual([]);
+  });
+
   it("writes nothing when the Space is no longer shared at the moment of writing", async () => {
     const { offerSkills } = await import("../src/features/connected-apps/skills-offered.ts");
     expect(await offerSkills(vault, "/r", THOTH_SKILLS, { shared: async () => false })).toEqual([]);
     await expect(onDisk()).rejects.toThrow();
-    expect(await offerSkills(vault, "/r", THOTH_SKILLS, { shared: async () => true })).toEqual([PATH]);
+    expect(await offerSkills(vault, "/r", THOTH_SKILLS, { shared: async () => true })).toEqual([PATH, "Skills/thoth-build-wiki/SKILL.md"]);
     expect(await onDisk()).toBe(skill.text);
   });
 });

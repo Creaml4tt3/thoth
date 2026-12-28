@@ -60,8 +60,9 @@ export async function openApp(root: string, options: Partial<AppOptions> = {}, p
  * the pointer, so this moves it away and waits the guard out.
  */
 export async function pastGuard(): Promise<void> {
-  window.dispatchEvent(new MouseEvent("pointermove", { clientX: 4000, clientY: 4000 }));
   await new Promise((resolve) => setTimeout(resolve, GUARD_MS + 50));
+  // Last: on a busy machine the button starts to watch the pointer a little after it is drawn.
+  window.dispatchEvent(new MouseEvent("pointermove", { clientX: 4000, clientY: 4000 }));
 }
 
 /**

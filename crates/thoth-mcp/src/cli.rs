@@ -6,11 +6,17 @@
 //! limits, the request log). With Thoth closed, only what the user ticked for that (`thoth_host::mcp::closed`) answers.
 //! It never reads or writes a note itself, has no `--yes`, and no edit, delete or forget.
 //!
+//! `connect` is the exception that sends nothing: it writes an AI app's own settings as Thoth's Settings do
+//! (`thoth_host::mcp::install`), after naming the files and a yes typed in the terminal. It never shares a Private Space
+//! or allows an app: the user does that in Thoth.
+//!
 //! Exit codes: 0 ok, 1 error, 2 Thoth not running or Connected apps off, 3 this app is denied, 4 saved as a proposal
 //! that waits for the user's review.
 use serde_json::{Map, Value, json};
-use std::io::{IsTerminal, Read, Write};
+use std::io::{BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
+use thoth_host::error::{HostError, HostResult};
+use thoth_host::mcp::install::{self, RunClaude, Setup};
 use thoth_host::mcp::{CLI_APP as APP, MAX_REQUEST};
 use thoth_mcp::relay::{self, Failure};
 
@@ -79,6 +85,12 @@ const COMMANDS: &[Spec] = &[
         about: "List your memories, newest first.",
     },
     Spec { name: "open", flags: &[], usage: "thoth open <file.md>", about: "Open a Markdown file in Thoth, as Open With does." },
+    Spec {
+        name: "connect",
+        flags: &[],
+        usage: "thoth connect [claude-code | codex | claude-desktop | cursor]",
+        about: "List the AI apps on this computer, or set one up. It names the files it changes and asks first. Works with Thoth closed.",
+    },
 ];
 
 const GLOBAL_HELP: &str = "Options for every command:
@@ -103,6 +115,7 @@ enum Command {
     Status,
     Tool { tool: &'static str, arguments: Map<String, Value>, body: Body, proposes: bool },
     Open(PathBuf),
+    Connect(Option<String>),
 }
 
 /// Where a command's text comes from, read before the call.
@@ -219,6 +232,10 @@ fn build(spec: &'static Spec, words: Vec<String>, flags: &[(&'static str, Option
         "open" => {
             count(1..=1, "one file")?;
             return Ok(Command::Open(PathBuf::from(&words[0])));
+        }
+        "connect" => {
+            count(0..=1, "at most one app")?;
+            return Ok(Command::Connect(words.into_iter().next()));
         }
         "search" => {
             count(1..=usize::MAX, "the words to look for")?;
@@ -416,6 +433,18 @@ fn run(cli: Cli) -> i32 {
         }
         Command::Status => status(socket.as_deref(), cli.json),
         Command::Open(file) => open(&file, socket.as_deref(), cli.json),
+        Command::Connect(app) => {
+            let (stdin, mut out) = (std::io::stdin(), std::io::stdout());
+            let mut typed = (stdin.is_terminal() && out.is_terminal()).then(|| stdin.lock());
+            let ask = typed.as_mut().map(|t| t as &mut dyn BufRead);
+            let agents = thoth_host::agent::Agents::new(None, None);
+            let claude = |args: &[String]| agents.run_once("claude", args);
+            let done = setup_here(socket.as_deref()).and_then(|(setup, home)| connect(app.as_deref(), cli.json, &setup, &home, &claude, ask, &mut out));
+            done.unwrap_or_else(|error| {
+                fail(cli.json, error.code, &error.message);
+                ERROR
+            })
+        }
         Command::Tool { tool, mut arguments, body, proposes } => {
             if let Err(message) = fill(body, &mut arguments) {
                 fail(cli.json, "BAD_ARGUMENT", &message);
@@ -483,6 +512,164 @@ fn status(socket: Option<&Path>, json: bool) -> i32 {
         yes(meaning, "installed", "not installed"),
     );
     OK
+}
+
+/// What the app's own setup writes (`Relay::setup`), and the user's home folder: the `thoth-mcp` beside this program, after
+/// links are followed (`~/.local/bin/thoth` is one).
+fn setup_here(socket: Option<&Path>) -> HostResult<(Setup, PathBuf)> {
+    let sidecar = if cfg!(windows) { "thoth-mcp.exe" } else { "thoth-mcp" };
+    let command = std::env::current_exe().ok().and_then(|e| thoth_host::paths::canonicalize_path(&e).ok()).map(|e| e.with_file_name(sidecar));
+    let command = command.filter(|c| c.is_file()).ok_or_else(|| {
+        // The AppImage's copy of this program: the image's own folder changes on every run.
+        HostError::new("UNAVAILABLE", "This copy of thoth cannot set up apps. Do it in Thoth: Settings → Connected apps")
+    })?;
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).filter(|h| h.is_absolute());
+    let (Some(home), Some(socket)) = (home, socket) else { return Err(HostError::new("UNAVAILABLE", "Thoth could not find your home folder")) };
+    Ok((Setup { command: command.to_string_lossy().into_owned(), args: vec!["--socket".into(), socket.to_string_lossy().into_owned()] }, home))
+}
+
+fn app_name(app: &str) -> &'static str {
+    match app {
+        "claude-code" => "Claude Code",
+        "codex" => "Codex and ChatGPT",
+        "claude-desktop" => "Claude Desktop",
+        _ => "Cursor",
+    }
+}
+
+/// `thoth connect [app]`: the apps found, or one set up after a yes typed into `ask` (None: no terminal to ask in, so
+/// nothing is written). Paths only, never what is in a settings file.
+fn connect(
+    app: Option<&str>,
+    json: bool,
+    setup: &Setup,
+    home: &Path,
+    claude: RunClaude<'_>,
+    ask: Option<&mut dyn BufRead>,
+    out: &mut impl Write,
+) -> HostResult<i32> {
+    let status = install::status(setup, home);
+    let state = |app: &str| match status[app]["server"].as_str() {
+        Some("none") => ("ready", "not set up"),
+        Some("this") => ("added", "set up"),
+        Some("other") => ("older", "set up for another copy of Thoth"),
+        Some("edited") => ("edited", "changed by hand"),
+        _ => ("unknown", "its settings could not be read"),
+    };
+    let there = |app: &str| status[app]["server"] != "unavailable";
+    let Some(app) = app else {
+        let found: Vec<&str> = install::APPS.iter().copied().filter(|app| there(app)).collect();
+        if json {
+            let apps: Vec<Value> = found.iter().map(|app| json!({ "app": app, "name": app_name(app), "state": state(app).0 })).collect();
+            print(out, &serde_json::to_string_pretty(&json!({ "apps": apps })).unwrap_or_default());
+        } else if found.is_empty() {
+            print(out, "No AI apps found on this computer. Open an app like Claude Code or ChatGPT once, then try again.");
+        } else {
+            for app in found {
+                print(out, &format!("  {app:<16}{:<20}{}", app_name(app), state(app).1));
+            }
+            print(out, "\nTo set one up: thoth connect <app>, such as thoth connect cursor.");
+        }
+        return Ok(OK);
+    };
+    if !install::APPS.contains(&app) {
+        return Err(HostError::bad_argument(format!("{app:?} is not an app Thoth can set up: use one of {}", install::APPS.join(", "))));
+    }
+    let name = app_name(app);
+    if !there(app) {
+        return Err(HostError::new("UNAVAILABLE", format!("Could not find {name} on this computer. Open it once, then try again")));
+    }
+    let short = |path: &str| match Path::new(path).strip_prefix(home) {
+        Ok(rest) => Path::new("~").join(rest).to_string_lossy().into_owned(),
+        Err(_) => path.to_owned(),
+    };
+    let all = status[app]["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let path_of = |what: &str| all.iter().find(|f| f["what"] == what).and_then(|f| f["path"].as_str()).map(short).unwrap_or_default();
+    let instructions = status[app]["instructions"].as_str().unwrap_or_default();
+    let (state, _) = state(app);
+    // What is left to write: each part Thoth may write that is not there as it writes it now.
+    let files: Vec<&Value> = all
+        .iter()
+        .filter(|f| match f["what"].as_str() {
+            Some("server") => matches!(state, "ready" | "older"),
+            Some("instructions") => matches!(instructions, "none" | "outdated"),
+            _ => false,
+        })
+        .collect();
+    if json {
+        let files: Vec<Value> = files.iter().map(|f| json!({ "path": f["path"].as_str().map(short), "what": f["what"], "backup": f["backup"] })).collect();
+        print(out, &serde_json::to_string_pretty(&json!({ "app": app, "name": name, "state": state, "files": files })).unwrap_or_default());
+        return Ok(OK);
+    }
+    match state {
+        "edited" => {
+            return Err(HostError::new(
+                "EEXIST",
+                format!("You changed the thoth entry in {} by hand, so Thoth leaves it alone. Edit it yourself", path_of("server")),
+            ));
+        }
+        "unknown" => return Err(HostError::bad_argument(format!("Thoth could not read {}. Nothing was changed", path_of("server")))),
+        _ => {}
+    }
+    let kept = match instructions {
+        "edited" => format!("You changed Thoth's instructions in {} by hand, so they stay as they are.\n", path_of("instructions")),
+        "unknown" => format!("Thoth could not read {}, so its memory instructions are not added.\n", path_of("instructions")),
+        _ => String::new(),
+    };
+    let next = format!("Now open Thoth, share a Private Space, and allow {name} when {}.", if app == "codex" { "they ask" } else { "it asks" });
+    if files.is_empty() {
+        print(out, &format!("{name}: already set up.\n{kept}{next}"));
+        return Ok(OK);
+    }
+    let mut plan = format!("To set up {name}, Thoth will change:\n");
+    for file in &files {
+        let path = file["path"].as_str().unwrap_or_default();
+        let what = match (file["what"].as_str(), app) {
+            (Some("instructions"), _) => "memory instructions",
+            (_, "claude-code") => "a Thoth entry, written by Claude Code itself",
+            _ => "a Thoth entry",
+        };
+        let backup = Path::new(path)
+            .file_name()
+            .filter(|_| file["backup"] == true)
+            .map(|n| format!("; the file as it is now is kept as {}.thoth.bak", n.to_string_lossy()));
+        plan.push_str(&format!("  {}  ({what}{})\n", short(path), backup.unwrap_or_default()));
+    }
+    print(out, &format!("{plan}{kept}"));
+    let yes = ask.is_some_and(|input| {
+        let _ = write!(out, "Continue? [y/N] ");
+        let _ = out.flush();
+        let mut line = String::new();
+        input.read_line(&mut line).is_ok() && matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
+    });
+    if !yes {
+        print(out, "Nothing was changed.");
+        return Ok(ERROR);
+    }
+    let said = |e: HostError| HostError::new(e.code, e.message.replace(&*home.to_string_lossy(), "~"));
+    for file in files {
+        if file["what"] == "instructions" {
+            install::instruct(app, home).map_err(said)?;
+            continue;
+        }
+        install::install(app, state == "older", setup, home, claude).map_err(|e| match (app, e.code) {
+            ("claude-code", "UNAVAILABLE") => {
+                HostError::new(e.code, format!("Thoth could not find the claude command. Run this yourself:\n{}", claude_command(setup)))
+            }
+            ("claude-code", "INTERNAL") => {
+                HostError::new(e.code, format!("Claude Code could not add Thoth. Run this yourself to see why:\n{}", claude_command(setup)))
+            }
+            _ => said(e),
+        })?;
+    }
+    print(out, &format!("Added Thoth to {name}. Restart it if it is open.\n{next}"));
+    Ok(OK)
+}
+
+fn claude_command(setup: &Setup) -> String {
+    let word = |w: &String| if cfg!(windows) { format!("\"{w}\"") } else { format!("'{}'", w.replace('\'', r"'\''")) };
+    let words: Vec<String> = std::iter::once(&setup.command).chain(&setup.args).map(word).collect();
+    format!("claude mcp add --scope user thoth -- {}", words.join(" "))
 }
 
 /// `thoth open`: the file handed to Thoth as Open With hands it (ADR-0057), which checks it again.
@@ -621,6 +808,160 @@ mod tests {
         assert_eq!(cli("open a.md").unwrap().command, Command::Open(PathBuf::from("a.md")));
         // After --, a word that starts with - is text.
         assert_eq!(tool("append --today -- --not-a-flag").1, json!({ "today": true, "markdown": "--not-a-flag" }));
+    }
+
+    /// A home folder where these apps were opened once, and the setup a Thoth beside this program writes.
+    fn home(dirs: &[&str]) -> (tempfile::TempDir, Setup) {
+        let home = tempfile::tempdir().unwrap();
+        for dir in dirs {
+            std::fs::create_dir_all(home.path().join(dir)).unwrap();
+        }
+        (home, Setup { command: "/Thoth/thoth-mcp".into(), args: vec!["--socket".into(), "/data/thoth.sock".into()] })
+    }
+
+    /// `thoth connect [app]` answered with `answer` (None: no terminal): what it returned and printed.
+    fn connected(app: Option<&str>, json: bool, at: &(tempfile::TempDir, Setup), answer: Option<&str>) -> (Result<i32, HostError>, String) {
+        connected_with(&|_| None, app, json, at, answer)
+    }
+
+    fn connected_with(
+        claude: RunClaude<'_>,
+        app: Option<&str>,
+        json: bool,
+        at: &(tempfile::TempDir, Setup),
+        answer: Option<&str>,
+    ) -> (Result<i32, HostError>, String) {
+        let mut out = Vec::new();
+        let mut input = answer.map(str::as_bytes);
+        let ask = input.as_mut().map(|i| i as &mut dyn BufRead);
+        let done = connect(app, json, &at.1, at.0.path(), claude, ask, &mut out);
+        (done, String::from_utf8(out).unwrap())
+    }
+
+    fn files(home: &Path) -> Vec<String> {
+        let mut all = Vec::new();
+        let mut dirs = vec![home.to_path_buf()];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() { dirs.push(path) } else { all.push(path.strip_prefix(home).unwrap().to_string_lossy().replace('\\', "/")) }
+            }
+        }
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn connect_is_a_command_with_at_most_one_app() {
+        assert_eq!(cli("connect").unwrap().command, Command::Connect(None));
+        assert_eq!(cli("connect cursor").unwrap().command, Command::Connect(Some("cursor".into())));
+        assert!(cli("connect a b").unwrap_err().contains("at most one app"));
+        assert!(cli("connect cursor --yes").unwrap_err().contains("connect has no option --yes"));
+    }
+
+    #[test]
+    fn connect_lists_the_apps_found_and_their_state() {
+        let at = home(&[".codex", ".cursor", ".claude"]);
+        std::fs::write(at.0.path().join(".cursor/mcp.json"), r#"{"mcpServers":{"thoth":{"command":"/mine"}}}"#).unwrap();
+        connected(Some("codex"), false, &at, Some("y\n")).0.unwrap();
+        let (done, said) = connected(None, false, &at, None);
+        assert_eq!(done.unwrap(), OK);
+        let line = |app: &str| said.lines().find(|l| l.trim_start().starts_with(app)).unwrap_or_default().to_owned();
+        assert!(line("claude-code").ends_with("not set up"), "{said}");
+        assert!(line("codex").contains("Codex and ChatGPT") && line("codex").ends_with("  set up"), "{said}");
+        assert!(line("cursor").ends_with("changed by hand"), "{said}");
+        assert!(!said.contains("Claude Desktop"), "not on this computer: {said}");
+        let (_, json) = connected(None, true, &at, None);
+        let json: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(json["apps"][1], json!({ "app": "codex", "name": "Codex and ChatGPT", "state": "added" }));
+        // None found: said, with what to do.
+        let (done, said) = connected(None, false, &home(&[]), None);
+        assert!(done.unwrap() == OK && said.contains("No AI apps found"), "{said}");
+    }
+
+    #[test]
+    fn connect_names_the_files_and_writes_only_after_a_yes() {
+        let at = home(&[".codex"]);
+        std::fs::write(at.0.path().join(".codex/config.toml"), "model = \"x\"\n").unwrap();
+        for answer in [Some("\n"), Some("n\n"), Some("yesterday\n"), Some(""), None] {
+            let (done, said) = connected(Some("codex"), false, &at, answer);
+            assert_eq!(done.unwrap(), ERROR, "{answer:?}");
+            assert!(said.contains("~/.codex/config.toml") && said.contains("~/.codex/AGENTS.md") && said.contains("Nothing was changed"), "{said}");
+            assert!(said.contains("config.toml.thoth.bak") && !said.contains("AGENTS.md.thoth.bak"), "only a file that is there is backed up: {said}");
+            assert!(!said.contains(at.0.path().to_str().unwrap()), "home is ~: {said}");
+            assert_eq!(said.contains("Continue? [y/N]"), answer.is_some());
+            assert_eq!(files(at.0.path()), [".codex/config.toml"]);
+        }
+        let (done, said) = connected(Some("codex"), false, &at, Some("Y\n"));
+        assert_eq!(done.unwrap(), OK);
+        assert!(said.ends_with("Now open Thoth, share a Private Space, and allow Codex and ChatGPT when they ask.\n"), "{said}");
+        assert_eq!(files(at.0.path()), [".codex/AGENTS.md", ".codex/config.toml", ".codex/config.toml.thoth.bak"]);
+        let toml = std::fs::read_to_string(at.0.path().join(".codex/config.toml")).unwrap();
+        assert!(toml.starts_with("model = \"x\"\n") && toml.contains("command = \"/Thoth/thoth-mcp\""), "{toml}");
+        // Done already: nothing to ask or write.
+        let (done, said) = connected(Some("codex"), false, &at, None);
+        assert_eq!(done.unwrap(), OK);
+        assert!(said.contains("already set up") && !said.contains("[y/N]"), "{said}");
+        // Only the instructions are missing: only they are named.
+        std::fs::remove_file(at.0.path().join(".codex/AGENTS.md")).unwrap();
+        let (_, said) = connected(Some("codex"), false, &at, Some("y\n"));
+        assert!(!said.contains("config.toml") && said.contains("AGENTS.md"), "{said}");
+        assert!(at.0.path().join(".codex/AGENTS.md").is_file());
+    }
+
+    #[test]
+    fn connect_updates_an_older_setup_and_leaves_one_changed_by_hand() {
+        let at = home(&[".cursor", ".codex"]);
+        let file = at.0.path().join(".cursor/mcp.json");
+        std::fs::write(&file, r#"{"mcpServers":{"thoth":{"command":"/old/thoth-mcp","args":["--socket","/old/s"]}}}"#).unwrap();
+        let (done, said) = connected(Some("cursor"), false, &at, Some("y\n"));
+        assert_eq!(done.unwrap(), OK, "{said}");
+        assert!(std::fs::read_to_string(&file).unwrap().contains("/Thoth/thoth-mcp"));
+        let mine = r#"{"mcpServers":{"thoth":{"command":"/mine"}}}"#;
+        std::fs::write(&file, mine).unwrap();
+        let error = connected(Some("cursor"), false, &at, Some("y\n")).0.unwrap_err();
+        assert!(error.message.contains("~/.cursor/mcp.json") && error.message.contains("by hand"), "{}", error.message);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
+        // Instructions changed by hand stay, and the rest is still set up.
+        let agents = "<!-- thoth:start (added by Thoth; edit or remove freely) -->\nMine\n<!-- thoth:end -->\n";
+        std::fs::write(at.0.path().join(".codex/AGENTS.md"), agents).unwrap();
+        let (done, said) = connected(Some("codex"), false, &at, Some("y\n"));
+        assert_eq!(done.unwrap(), OK, "{said}");
+        assert!(said.contains("~/.codex/AGENTS.md") && said.contains("by hand"), "{said}");
+        assert_eq!(std::fs::read_to_string(at.0.path().join(".codex/AGENTS.md")).unwrap(), agents);
+    }
+
+    #[test]
+    fn connect_says_what_is_wrong_and_writes_nothing() {
+        let at = home(&[".claude", ".cursor"]);
+        let error = |app: &str| connected(Some(app), false, &at, Some("y\n")).0.unwrap_err();
+        let unknown = error("vscode").message;
+        assert!(unknown.contains("claude-code, codex, claude-desktop, cursor"), "{unknown}");
+        assert!(error("codex").message.contains("Open it once"), "not on this computer");
+        // No `claude` to run: the command to run yourself.
+        let missing = error("claude-code").message;
+        assert!(missing.contains("claude mcp add --scope user thoth -- '/Thoth/thoth-mcp' '--socket' '/data/thoth.sock'") || cfg!(windows), "{missing}");
+        // What a failing `claude` prints is never shown: it can hold a key.
+        let failing = |_: &[String]| Some(json!({ "code": 1, "stdout": "KEY-out", "stderr": "KEY-err" }));
+        let (done, said) = connected_with(&failing, Some("claude-code"), false, &at, Some("y\n"));
+        let message = done.unwrap_err().message;
+        assert!(message.contains("claude mcp add --scope user thoth"), "{message}");
+        assert!(!message.contains("KEY") && !said.contains("KEY"), "{message}");
+        std::fs::write(at.0.path().join(".cursor/mcp.json"), "{ not json").unwrap();
+        assert!(error("cursor").message.contains("could not read"));
+        assert_eq!(files(at.0.path()), [".cursor/mcp.json"]);
+    }
+
+    #[test]
+    fn connect_json_prints_the_plan_and_writes_nothing() {
+        let at = home(&[".cursor"]);
+        let (done, said) = connected(Some("cursor"), true, &at, Some("y\n"));
+        assert_eq!(done.unwrap(), OK);
+        assert_eq!(
+            serde_json::from_str::<Value>(&said).unwrap(),
+            json!({ "app": "cursor", "name": "Cursor", "state": "ready", "files": [{ "path": Path::new("~").join(".cursor/mcp.json"), "what": "server", "backup": false }] })
+        );
+        assert!(files(at.0.path()).is_empty());
     }
 
     #[test]

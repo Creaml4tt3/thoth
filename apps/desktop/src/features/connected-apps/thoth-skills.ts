@@ -4,6 +4,7 @@
  * touched; one that is exactly an older bundled text is brought up to date with compare-and-swap.
  */
 import { ConflictError, NotFoundError, SKILL_FILE, SKILLS_FOLDER, type Vault } from "@thoth/local-store";
+import buildWiki from "./thoth-skills/thoth-build-wiki.md?raw";
 import importMemories from "./thoth-skills/thoth-import-memories.md?raw";
 
 export interface BundledSkill {
@@ -16,7 +17,8 @@ export interface BundledSkill {
   past: string[];
 }
 
-export const THOTH_SKILLS: readonly BundledSkill[] = [{ name: "thoth-import-memories", version: 1, text: importMemories, past: [] }];
+export const IMPORT_SKILL: BundledSkill = { name: "thoth-import-memories", version: 1, text: importMemories, past: [] };
+export const THOTH_SKILLS: readonly BundledSkill[] = [IMPORT_SKILL, { name: "thoth-build-wiki", version: 1, text: buildWiki, past: [] }];
 
 export type SkillState = "missing" | "current" | "outdated" | "edited";
 

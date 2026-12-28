@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, openApp, openSettingsAt, pastGuard, screen, waitFor, within, type Harness } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { FakeConnectedApps, INSTRUCTIONS, SIDECAR, SOCKET } from "./support/connected-apps.ts";
+import { SKILLS_OFFERED_PREFIX } from "../src/features/connected-apps/skills-offered.ts";
 import { THOTH_SKILLS } from "../src/features/connected-apps/thoth-skills.ts";
 import type { SetupApp } from "@thoth/platform";
 
@@ -99,6 +100,15 @@ describe("Set up", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(`claude mcp add --scope user thoth -- ${SIDECAR} --socket '${SOCKET}'`));
   });
 
+  it("when the claude command fails says so, and gives the command to copy", async () => {
+    const { app, row } = await open();
+    vi.spyOn(apps, "install").mockRejectedValue(Object.assign(new Error("Claude Code could not add Thoth: copy the command and run it yourself"), { code: "INTERNAL" }));
+    await app.user.click(button(row("Claude Code"), "Set up Claude Code"));
+    expect((await within(row("Claude Code")).findByRole("alert")).textContent).toContain("Claude Code could not add Thoth");
+    await app.user.click(button(row("Claude Code"), "Copy the command"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`claude mcp add --scope user thoth -- ${SIDECAR} --socket '${SOCKET}'`));
+  });
+
   it("goes on when only the instructions were changed by hand, and offers to show that file", async () => {
     apps.setup.codex.instructions = "edited";
     vi.spyOn(apps, "instruct").mockRejectedValue(Object.assign(new Error("edited"), { code: "EEXIST" }));
@@ -108,6 +118,15 @@ describe("Set up", () => {
     expect(within(row("Codex and ChatGPT")).getByText(/You changed Thoth's instructions by hand/)).toBeTruthy();
     await app.user.click(button(row("Codex and ChatGPT"), "View file Codex and ChatGPT"));
     expect(apps.calls).toContainEqual(["revealSetup", "codex", "instructions"]);
+  });
+
+  it("does not bring back a skill the person deleted", async () => {
+    localStorage.setItem(`${SKILLS_OFFERED_PREFIX}${root}`, JSON.stringify(["thoth-import-memories"]));
+    const { app, row } = await open();
+    await app.user.click(button(row("Claude Code"), "Set up Claude Code"));
+    await waitFor(async () => expect(await readFile(join(root, "Skills/thoth-build-wiki/SKILL.md"), "utf8")).toBe(THOTH_SKILLS[1]!.text));
+    await waitFor(() => expect(apps.calls.some((c) => c[0] === "skillLinks" && c[2] === true)).toBe(true));
+    await expect(readFile(join(root, "Skills/thoth-import-memories/SKILL.md"), "utf8")).rejects.toThrow();
   });
 
   it("says when a skill page the person edited was kept", async () => {
@@ -128,7 +147,7 @@ describe("What changes", () => {
     expect(line("~/.claude.json")).not.toContain("backs up");
     expect(line("~/.claude/CLAUDE.md")).toContain("Thoth backs up this file first");
     expect(line("~/.claude/skills")).toContain("~/.agents/skills");
-    expect(line("Skills/thoth-import-memories/SKILL.md")).toBeTruthy();
+    expect(line("Skills/thoth-import-memories/SKILL.md")).toContain("SKILL.md, Skills/thoth-build-wiki/SKILL.md");
     expect(changes.textContent).toContain("Lets the apps you allow read");
     expect(changes.textContent).not.toContain("/Users/someone");
     expect(apps.calls.filter((c) => !["skillLinks", "terminal"].includes(String(c[0])))).toEqual([]);

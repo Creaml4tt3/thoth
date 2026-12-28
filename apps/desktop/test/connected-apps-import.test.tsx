@@ -4,7 +4,7 @@
  * host's count), Import writes Thoth's own skill into the Space and copies the line to paste, and Set up adds Thoth's
  * skills and links the Space's skills.
  */
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, openApp, openSettingsAt, screen, waitFor, within, type Harness } from "./support/render.tsx";
@@ -69,6 +69,8 @@ describe("Your old memories", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("Import my memories into Thoth"));
     expect(await claude.findByText(/^Copied\. Paste it into Claude Code\. It asks before it reads anything, and never deletes your old memories\.$/)).toBeTruthy();
     expect(await readFile(join(root, SKILL), "utf8")).toBe(THOTH_SKILLS[0]!.text);
+    // Only the skill it needs: another one deleted on purpose stays deleted.
+    expect(await readdir(join(root, "Skills"))).toEqual(["thoth-import-memories"]);
   });
 
   it("with no count, or one it could not take, offers a quieter Import memories", async () => {
