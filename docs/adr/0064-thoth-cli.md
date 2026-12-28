@@ -23,7 +23,8 @@ that ship a CLI put it inside the app and offer a PATH step. The question was ho
    request `{"v":1,"app":"Thoth CLI","tool","arguments"}` on the same user-only socket or pipe.
 2. **Ten commands.** `status`, `search`, `read`, `ls`, `new`, `append [--today] [--heading]`, `recall`, `remember`,
    `memories`, `open`. Global `--json` (prints the tool's structured answer) and `--space <name>`; `--help` for each.
-   `new`, `append` and `remember` read their text from stdin when it is not on the command line.
+   `new`, `append` and `remember` read their text from stdin when it is not on the command line. (0.21.0, ADR-0070 rule 10:
+   `connect [app]` is the eleventh. It sends no request, and changes an app's settings, never the notes.)
 3. **Exit codes.** 0 ok; 1 error; 2 Thoth not running or Connected apps off; 3 this app is denied; 4 saved as a
    proposal waiting for review (it prints "Waiting for your review in Thoth").
 4. **Safety rules**, the same as the MCP's:

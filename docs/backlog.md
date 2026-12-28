@@ -217,6 +217,10 @@ next start. Use the result to decide whether the NSIS hooks need rollback handli
 - Open With during a Quit: the waiting files and a Quit that stops at the same moment can race, so a file may not open (S) (`open_paths`, `DEFERRED`).
 - Open With replayed into a window whose save failed is dropped instead of opened after the person resolves it (S) (`apps/desktop/src/app/VaultHost.tsx`).
 - Linux: every "Show in Files" says nothing when `xdg-open` starts but finds no file manager (S) (`SystemFileManager::reveal`, `apps/desktop/src-tauri/src/lib.rs`).
+- `thoth connect --json` with a settings file it can't read gives `"state":"unknown"` and exit 0 (S): decide on an exit code.
+- Claude Desktop and Cursor: an entry the app rewrote with `"type":"stdio"` or an empty `env` counts as changed by hand (S).
+- A click on the first folder at the very moment Thoth opens it at start closes it again (S); a second click opens it.
+- After Apply in the Review window there is no Undo (S), from the 0.21.0 UX review.
 - UX notes from the 0.19.0 check, not picked for it (S each): the Board toolbar wraps to two rows with two similar
   switches; the Board sky looks empty with few pages; Tasks checkboxes are small and "+ date" shows only on hover;
   Home's Timeline link repeats the sidebar's; the sidebar's labels are 10–11 px.

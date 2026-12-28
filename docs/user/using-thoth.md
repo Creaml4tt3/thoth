@@ -219,17 +219,27 @@ permissions.
 AI apps on your computer that speak MCP (the Model Context Protocol), such as Claude Code, Codex, the ChatGPT
 desktop app, Claude Desktop or Cursor, can search and read your notes through Thoth. If you let them, they can also
 propose changes, which you review before anything is written, and keep a shared memory of what you tell them. It is
-off until you turn it on.
+off until you set up an app or turn it on.
 
-1. In **Settings → Connected apps**, turn on **Let other apps read my notes**.
-2. Under **Private Spaces apps may read**, tick the ones apps may see. The others stay invisible to apps.
-3. Under **Set up an app**, choose **Set up** on the card for Claude Code, Codex and the ChatGPT app, Claude
-   Desktop or Cursor. Thoth adds itself to that app's settings, says what it changed, and keeps a backup of any file
-   it edits. For another app, choose **Copy the setup** and paste it into the app's MCP settings, or copy the prompt
-   under **Any other agent** into the agent and it sets Thoth up from
-   [the setup guide](https://thothnotes.com/agents/setup).
-4. The first time an app connects, Thoth asks whether it may read your notes. Choose **Allow** or **Deny**. You can
-   change your answer later in the list of apps.
+After you choose your first Private Space, Thoth shows **Connect your AI apps** with the AI apps found on your computer.
+The same list is always at the top of **Settings → Connected apps**.
+
+1. Choose **Set up** next to Claude Code, Codex and ChatGPT, Claude Desktop or Cursor. This lets the apps you allow read
+   the Private Space you have open, adds Thoth to that app's settings, and gives Claude Code and Codex the memory
+   instructions and Thoth's skills. **What changes** lists every file first. Thoth backs up the files it edits.
+2. Open the app and ask it about a page. The question under **Try asking** works for this.
+3. The first time an app connects, Thoth asks whether it may read your notes. Choose **Allow** or **Don't allow**. You can
+   change your answer later.
+
+An app is missing? Open it once, then come back to Thoth. For another app, choose **Copy the setup** and paste it into the
+app's MCP settings, or copy the prompt under **Any other agent** into the agent and it sets Thoth up from
+[the setup guide](https://thothnotes.com/agents/setup).
+
+**Disconnect** takes out only what Thoth added. If nothing else has changed in the app's settings file since, it is again
+exactly as it was; otherwise your later changes stay. The app has to ask again next time. Your pages, memories and skill
+pages stay. If you changed Thoth's lines yourself, Thoth leaves them alone and shows you the file.
+
+To choose which Private Spaces apps may read, or to turn it all off, use **What apps may read** in the same place.
 
 Thoth must be running, with the Private Space open in a window, for an app to read it.
 
@@ -239,7 +249,9 @@ Thoth must be running, with the Private Space open in a window, for an app to re
   use my memory folder while Thoth is closed**, agents can still recall and save memories while Thoth is closed.
 - **Skills.** A folder in `Skills/` with a `SKILL.md` page is a skill your agents can list and follow. Turn on **Use
   this Private Space's skills in Claude Code and Codex** to use them there too. Agents change a skill only by
-  proposing it for your review.
+  proposing it for your review. Thoth adds two of its own: one imports your agents' old memories, and one turns your files
+  into linked pages: ask your agent to "build a wiki from these files". Every page names the files it came from, and you
+  review each one before it is written.
 - **Team memory.** Tick a workspace under **Team memory**, and agents can recall and save memories in its `Team
   memory` folder, as you, with your role. Each memory they save there waits for review, unless an owner or manager
   turns review off.
@@ -260,10 +272,10 @@ Your agent's memory starts empty. Once the app is connected, try these two promp
 The first one checks the connection; Thoth asks you to allow the app if you have not yet. The second one fills in the
 start of your profile, which every agent then reads.
 
-To have your agent use its Thoth memory every time, choose **Add the instructions** on the Claude Code or Codex card.
-It adds a few lines to `~/.claude/CLAUDE.md` (Claude Code) or `~/.codex/AGENTS.md` (Codex) telling the agent to
-recall and save memories in Thoth, after keeping a backup of the file. For Claude Desktop and Cursor, choose **Copy
-the instructions** and paste them into the app's own instructions.
+**Set up** also has Claude Code and Codex use their Thoth memory every time: it adds a few lines to
+`~/.claude/CLAUDE.md` (Claude Code) or `~/.codex/AGENTS.md` (Codex) telling the agent to recall and save memories in
+Thoth, after keeping a backup of the file. If you set the app up before, choose **Add the instructions** in its row. For
+Claude Desktop and Cursor, choose **Copy the instructions** and paste them into the app's own instructions.
 
 ## Updates
 
