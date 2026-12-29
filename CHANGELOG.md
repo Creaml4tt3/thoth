@@ -8,11 +8,11 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
-## [0.21.0] - 2026-12-28
+## [0.21.0] - 2026-12-30
 
 ### Added
 
-- **Connect your AI apps** in one press each. After you choose your first Private Space, Thoth lists the AI apps on your computer: Claude Code, Codex and ChatGPT, Claude Desktop and Cursor. **Set up** does the steps for you, **What changes** lists the files first, and there is a question to try. The same list is in Settings → Connected apps, and Home tells you when it finds a new app. Each app still asks you before it reads your notes. We have not tried this with the real Cursor app yet.
+- **Connect your AI apps** in one press each. After you choose your first Private Space, Thoth lists the AI apps on your computer: Claude Code, Codex and ChatGPT, Claude Desktop and Cursor. **Set up** does the steps for you, **What changes** lists the files first, and there is a question to try. The same list is in Settings → Connected apps, and Home tells you when it finds a new app. Each app still asks you before it reads your notes. We have not tried this with the real Claude Desktop and Cursor apps yet.
 - **Disconnect** takes Thoth out of an app again. It removes only what Thoth added and keeps your own changes.
 - `thoth connect` in the terminal lists your AI apps and sets one up. It names the files and asks first.
 - A **Build a wiki** skill for your AI apps. Ask your app to build a wiki from your files: it proposes linked pages that name the files they came from, and you review each one before it is written.
