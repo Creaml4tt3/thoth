@@ -901,7 +901,7 @@ export const th: Strings = {
     appChanged: (app) => `${app} แก้ไขโน้ตของคุณแล้ว`,
     appAsks: {
       read: (app) => `${app} ขออ่านโน้ตของคุณ`,
-      propose: (app) => `${app} ขอเสนอการแก้ไข`,
+      propose: (app) => `${app} ขออนุญาตเสนอการแก้ไข`,
       folder: (space) => `เอเจนต์ถามว่าจะใช้โฟลเดอร์ไหนเก็บความจำใน ${space}`,
     },
     appAsksBody: "เปิด Thoth เพื่อตอบ",
