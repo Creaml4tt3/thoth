@@ -679,6 +679,8 @@ export interface ConnectedAppProposalText extends ConnectedAppProposal {
   before: string | null;
   /** The page as proposed (null once settled). */
   after: string | null;
+  /** This window was asked to apply it (`apply_proposal`) and still may, without review (ADR-0071). */
+  withoutReview?: boolean;
 }
 
 /** The apps Thoth sets up itself (ADR-0052 rule 10). */

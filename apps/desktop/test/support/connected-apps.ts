@@ -103,8 +103,10 @@ export class FakeConnectedApps implements ConnectedApps {
   async proposal(id: string) {
     const found = this.kept.find((p) => p.id === id);
     if (!found) throw Object.assign(new Error(`No proposal ${id}`), { code: "NOT_FOUND" });
-    return structuredClone(found);
+    return { ...structuredClone(found), withoutReview: this.approved };
   }
+  /** Whether the host still lets a window apply without review (ADR-0071). */
+  approved = true;
   async settle(id: string, status: "applied" | "declined" | "conflicted") {
     this.calls.push(["settle", id, status]);
     const found = this.kept.find((p) => p.id === id);

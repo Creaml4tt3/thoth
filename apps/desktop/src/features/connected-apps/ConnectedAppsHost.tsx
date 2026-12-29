@@ -47,8 +47,8 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
   const linkedSkills = useRef<string | null>(null);
   /** Thoth's skills were offered to this window's Space, opened while it was already shared (plan Task 9). */
   const skillsOffered = useRef(false);
-  /** The questions already asked in this window; null until the settings were first read. */
-  const asked = useRef<Set<string> | null>(null);
+  /** The questions on screen in this window. */
+  const asked = useRef(new Set<string>());
 
   useEffect(() => {
     let live = true;
@@ -58,7 +58,9 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
     // are writing in counts as changed: the change then waits for review, as does one this window could not save for.
     const apply = async (id: string) => {
       if (!(await flushRef.current())) throw new Error("The user has text that is not saved yet");
+      // Read after the save, which can take long: the host says whether this may still be written without review.
       const proposal = await connectedApps.proposal(id);
+      if (!proposal.withoutReview) throw new Error("This change waits for the user's review now");
       const { status } = await applyProposal(vault, connectedApps, proposal);
       if (status === "conflicted") return { status };
       const { app, path } = proposal;
@@ -139,7 +141,7 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
       const before = asked.current;
       asked.current = new Set(questions.map((q) => `${q.what}:${q.name}`));
       for (const q of questions) {
-        if (!before || before.has(`${q.what}:${q.name}`)) continue;
+        if (before.has(`${q.what}:${q.name}`)) continue;
         void tellsSystem(connectedApps, windowId, q.what === "folder" ? connection.root : undefined).then((mine) => mine && notifications.alert({ kind: "appAsks", ...q }), () => undefined);
       }
       setLinksOn((s.skillLinks ?? []).includes(connection.root));

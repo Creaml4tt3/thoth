@@ -20,12 +20,14 @@ nothing appeared outside Thoth's window, which is where the user is at that mome
    permission it belongs to: turning off "May propose changes", revoking or removing the app turns it off too.
 2. **A proposal is still made, then applied by a window.** The host keeps it, asks a window of that Private Space to apply
    it (`apply_proposal`) with the same compare-and-swap as Apply, and answers the app `status: "applied"`. While that runs
-   it is not listed, so nobody is asked about it.
+   it is not listed, so nobody is asked about it. Right before writing, the window asks the host whether it still may: not
+   after the wait is over, or once the user turned off the switch, the app or Connected apps.
 3. **What still waits for review:**
    - `Skills/`: a skill is instructions for every agent (ADR-0052 rule 7);
-   - the memory folder, while the user has memories from that app wait for review (ADR-0052 rule 5);
+   - the memory folder (`Memory` until one is recorded), while the user has memories from that app wait for review (ADR-0052 rule 5);
    - a page that changed after the app read it. The window saves what the user is typing first, so a page they are writing
-     in counts as changed;
+     in counts as changed. When they write in another window on the same page, that window asks which version to keep, as
+     for any change made elsewhere;
    - anything the window could not apply or answer in time, and proposals that already waited when the switch went on.
 4. **The user can see and take back what was written.** The bell lists the pages per app, in the list only, as for
    memories. Page history says the app wrote it and keeps the text from before (ADR-0059).

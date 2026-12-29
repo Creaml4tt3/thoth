@@ -659,6 +659,7 @@ fn applying(f: &Fixture) {
                     let proposal = request["args"]["id"].as_str().unwrap();
                     // While it is applied it is nobody's to review: no card, no notification.
                     assert_eq!(relay.proposals()["proposals"].as_array().unwrap().iter().filter(|p| p["id"] == proposal).count(), 0);
+                    assert_eq!(relay.proposal(proposal).unwrap()["withoutReview"], true);
                     relay.settle(owner, proposal, "applied").unwrap();
                     json!({ "result": { "status": "applied" } })
                 } else {
@@ -709,6 +710,47 @@ fn approving_everything_ends_with_the_permission_it_belongs_to() {
     f.relay.decide("Claude", false).unwrap();
     f.relay.decide("Claude", true).unwrap();
     assert_eq!(on(), false, "allowed again, it is asked about again");
+    // A question left open in a window while the app was denied turns nothing on.
+    f.relay.decide("Claude", false).unwrap();
+    f.relay.may_propose("Claude", true, true).unwrap();
+    f.relay.decide("Claude", true).unwrap();
+    assert_eq!(on(), false);
+}
+
+#[test]
+fn a_window_that_was_slow_learns_that_it_may_no_longer_apply_without_review() {
+    type End = (&'static str, fn(&Fixture));
+    let ends: [End; 4] = [
+        ("the permission", |f| drop(f.relay.may_propose("Claude", true, false).unwrap())),
+        ("the app", |f| drop(f.relay.decide("Claude", false).unwrap())),
+        ("the switch", |f| drop(f.relay.configure(&json!({ "enabled": false }), &[]).unwrap())),
+        ("the wait", |_| std::thread::sleep(Duration::from_millis(900))),
+    ];
+    for (what, end) in ends {
+        let f = fixture(McpOptions { answer_timeout: Duration::from_millis(600), ..fast() });
+        may_propose(&f, "Claude");
+        f.relay.may_propose("Claude", true, true).unwrap();
+        let (socket, seen) = (socket(&f), f.requests.lock().unwrap().len());
+        *f.answering.lock().unwrap() = false;
+        let asking = std::thread::spawn(move || ask(&socket, "Claude", "propose_create_page", json!({ "path": "New.md", "markdown": "# x" })));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let id = loop {
+            // The window looks for the page, then says nothing more.
+            let asked: Vec<Value> = f.requests.lock().unwrap().iter().skip(seen).cloned().collect();
+            if let Some(request) = asked.iter().find(|r| r["tool"] == "apply_proposal") {
+                break request["args"]["id"].as_str().unwrap().to_owned();
+            }
+            for request in asked {
+                let _ = f.relay.answer(request["owner"].as_str().unwrap(), request["id"].as_str().unwrap(), &window_answer("read_page", &request["args"]));
+            }
+            assert!(Instant::now() < deadline, "the window is asked to apply");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(f.relay.proposal(&id).unwrap()["withoutReview"], true);
+        end(&f);
+        assert_eq!(f.relay.proposal(&id).unwrap()["withoutReview"], false, "{what} ended");
+        asking.join().unwrap();
+    }
 }
 
 #[test]
@@ -732,11 +774,13 @@ fn an_approved_change_the_window_could_not_apply_waits_for_review() {
 fn a_memory_page_waits_when_the_user_reviews_the_apps_memories() {
     let f = fixture(fast());
     may_propose(&f, "Claude");
-    f.relay.memory_folder("main", NOTES, "AI/Memory").unwrap();
     f.relay.may_remember("Claude", false).unwrap();
     applying(&f);
     let make =
         |path: &str| ask(&socket(&f), "Claude", "propose_create_page", json!({ "path": path, "markdown": "# x" }))["result"]["structured"]["status"].clone();
+    // No folder is recorded before an app first uses memory: it would be Memory.
+    assert_eq!(make("Memory/x.md"), "pending");
+    f.relay.memory_folder("main", NOTES, "AI/Memory").unwrap();
     assert_eq!((make("AI/Memory/x.md"), make("AI/Memory of us.md")), (json!("pending"), json!("applied")));
     f.relay.may_remember("Claude", true).unwrap();
     assert_eq!(make("AI/Memory/y.md"), "applied");

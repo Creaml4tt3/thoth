@@ -343,6 +343,29 @@ describe("Approve all changes (ADR-0071)", () => {
     await waitFor(() => expect(screen.getByRole("tab", { name: /Ideas/ })).toBeTruthy());
   });
 
+  it("writes nothing when the host no longer lets it, as after the user turned it off or a long wait", async () => {
+    const { shown } = await open();
+    const made = proposeEdit(shown, "# Plan\n\nThe budget is large.\n");
+    apps.approved = false;
+    expect(await apply(shown, made)).toMatchObject({ error: { code: "INTERNAL" } });
+    expect(await onDisk("Plan.md")).toBe(PLAN);
+    expect(apps.kept.find((p) => p.id === made)!.status).toBe("pending");
+  });
+
+  it("asks which version to keep when another window applied a change to a page being written in", async () => {
+    const { app } = await open();
+    await app.user.click(within(screen.getByRole("tree")).getByRole("treeitem", { name: "Plan" }));
+    const box = await editorBox();
+    await waitFor(() => expect(box.textContent).toContain("The budget is small."));
+    box.focus();
+    caretAtEnd(paragraph(box, "The budget is small."));
+    await app.user.keyboard(" Mine.");
+    await app.external("Plan.md", "# Plan\n\nThe budget is large.\n");
+    app.platform.emit({ paths: ["Plan.md"] });
+    expect(await screen.findByRole("dialog", { name: /changed on disk/i })).toBeTruthy();
+    expect(box.textContent).toContain("Mine.");
+  });
+
   it("never writes over what the user just typed: the change waits for review", async () => {
     const { app, shown } = await open();
     await app.user.click(within(screen.getByRole("tree")).getByRole("treeitem", { name: "Plan" }));
@@ -388,6 +411,14 @@ describe("A system notification while the user is in the agent's app", () => {
     await apps.decide("Codex", true);
     await waitFor(() => expect(screen.queryByRole("group", { name: /Let “Codex” read/ })).toBeNull());
     expect(shown).toHaveLength(4);
+  });
+
+  it("tells of a question that was asked before the window was ready", async () => {
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    apps.connect("Codex");
+    const { shown } = await shownOf();
+    await waitFor(() => expect(shown.map((n) => n.title)).toEqual(["Codex asks to read your notes"]));
+    focus.mockRestore();
   });
 
   it("comes again for a change proposed right after the last ones were answered", async () => {

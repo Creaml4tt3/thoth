@@ -466,7 +466,7 @@ impl Relay {
             let known =
                 state.settings.apps.iter_mut().find(|a| a.name == name).ok_or_else(|| HostError::bad_argument(format!("No app called {name:?} connected")))?;
             known.propose = Some(allow);
-            known.without_review = allow && without_review;
+            known.without_review = known.allowed && allow && without_review;
             state.proposers.retain(|p| p != &name);
             self.inner.save(&state.settings)?;
         }
@@ -690,12 +690,16 @@ impl Relay {
         json!({ "proposals": list.iter().map(proposals::Record::to_json).collect::<Vec<_>>(), "open": open })
     }
 
-    /// `mcp.proposal { id }`: one proposal, with the page as it was and as proposed while it waits.
+    /// `mcp.proposal { id }`: one proposal, with the page as it was and as proposed while it waits. `withoutReview`: a
+    /// window asked to apply it still may. It looks right before it writes: the wait can be over by then, or the user has
+    /// turned something off.
     pub fn proposal(&self, id: &str) -> HostResult<Value> {
         let (record, before, after) = self.inner.proposals.get(id)?;
         let mut out = record.to_json();
         out["before"] = json!(before);
         out["after"] = json!(after);
+        let applying = self.inner.state().applying.iter().any(|a| a == id);
+        out["withoutReview"] = json!(applying && self.inner.without_review(&record.app, &record.root, &record.path));
         Ok(out)
     }
 
@@ -1092,7 +1096,7 @@ impl Inner {
             before,
             after,
         })?;
-        let applied = self.without_review(app, target, &path) && self.apply(target, &record.id);
+        let applied = self.without_review(app, &target.root, &path) && self.apply(target, &record.id);
         if !applied {
             self.emit_proposals();
         }
@@ -1287,20 +1291,22 @@ impl Inner {
 
     /// Whether `app`'s change to `path` is applied without review: the user's "Approve all changes" for it (ADR-0071).
     /// Skills are always reviewed (ADR-0052 rule 7), and so is the memory folder while the app's memories are.
-    fn without_review(&self, app: &str, target: &Target, path: &str) -> bool {
+    fn without_review(&self, app: &str, root: &str, path: &str) -> bool {
         let state = self.state();
         let Some(known) = state.settings.apps.iter().find(|a| a.name == app) else { return false };
         let reviews_memories = !state.settings.memories || known.remember == Some(false);
-        let memory = state.settings.memory_folders.get(&target.root).filter(|_| reviews_memories);
-        known.allowed
+        let memory = state.settings.memory_folders.get(root).map_or(tools::MEMORY_FOLDER, String::as_str);
+        state.settings.enabled
+            && state.settings.spaces.iter().any(|s| s == root)
+            && known.allowed
             && known.propose == Some(true)
             && known.without_review
             && !tools::is_inside(path, tools::SKILLS_FOLDER)
-            && !memory.is_some_and(|folder| tools::is_inside(path, folder))
+            && !(reviews_memories && tools::is_inside(path, memory))
     }
 
-    /// Has the window apply a kept proposal and settle it; whether it is applied now. A window that is slow may still
-    /// apply it later: until then it waits for review like any other.
+    /// Has the window apply a kept proposal and settle it; whether it is applied now. If not, or the window is too slow, it
+    /// waits for review like any other (`proposal` tells the window so).
     fn apply(&self, target: &Target, id: &str) -> bool {
         self.state().applying.push(id.to_owned());
         let _ = self.request(target, "apply_proposal", json!({ "id": id }));
