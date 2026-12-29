@@ -82,7 +82,7 @@ const SIDECAR: &str = if cfg!(windows) { "thoth-mcp.exe" } else { "thoth-mcp" };
 pub struct McpOptions {
     /// How long a request waits for the user to answer Allow or Deny.
     pub prompt_timeout: Duration,
-    /// How long a request waits for the windows' answer.
+    /// How long a request waits for the windows' answer (twice this for a memory they write).
     pub answer_timeout: Duration,
     /// How long `thoth-mcp` has to send its request line (and to read the answer).
     pub read_timeout: Duration,
@@ -1229,7 +1229,7 @@ impl Inner {
                 tools::answer(call, &[Found { space: &target.label, value: &value }])
             }
             Call::Remember { .. } | Call::UpdateMemory { .. } => {
-                let value = self.request(target, "team_remember", at(call.memory_change_args(app)))?;
+                let value = self.request_write(target, "team_remember", at(call.memory_change_args(app)), "saved")?;
                 tools::team_answer(&target.label, &value)
             }
             Call::Forget { .. } => Err(HostError::new(
@@ -1251,10 +1251,21 @@ impl Inner {
 
     /// Asks `target`'s window and waits for its answer.
     fn request(&self, target: &Target, tool: &str, args: Value) -> HostResult<Value> {
+        self.request_for(self.options.answer_timeout, target, tool, args, "Thoth did not answer in time: try again")
+    }
+
+    /// `request` for a memory the window writes: it waits twice as long, and when the answer never comes it says the
+    /// write may be `done`, since an app that only tries again could save the memory twice.
+    fn request_write(&self, target: &Target, tool: &str, args: Value, done: &str) -> HostResult<Value> {
+        let late = format!("Thoth did not say in time whether this was written. It may be {done}: recall it first, and ask again only if it is not");
+        self.request_for(self.options.answer_timeout * 2, target, tool, args, &late)
+    }
+
+    fn request_for(&self, timeout: Duration, target: &Target, tool: &str, args: Value, late: &str) -> HostResult<Value> {
         let waiting = self.ask_window(target, tool, args)?;
-        let answer = waiting.1.recv_timeout(self.options.answer_timeout);
+        let answer = waiting.1.recv_timeout(timeout);
         self.forget_waits(std::slice::from_ref(&waiting));
-        answer.unwrap_or_else(|_| Err(HostError::new("TIMEOUT", "Thoth did not answer in time: try again")))
+        answer.unwrap_or_else(|_| Err(HostError::new("TIMEOUT", late)))
     }
 
     /// The memory folder of `target` (ADR-0052 rule 1). The first time, `Memory` is recorded if it is empty or Thoth set
@@ -1376,7 +1387,8 @@ impl Inner {
             Some(after) => json!({ "op": "write", "path": change.path, "text": after, "expected": change.base_hash, "folder": folder, "app": app }),
             None => json!({ "op": "trash", "path": change.path, "expected": change.base_hash, "folder": folder, "app": app }),
         };
-        let written = self.request(target, "memory_commit", commit)?;
+        let done = if change.after.is_some() { "saved" } else { "forgotten" };
+        let written = self.request_write(target, "memory_commit", commit, done)?;
         let after_hash = match change.after {
             Some(_) => Some(
                 written

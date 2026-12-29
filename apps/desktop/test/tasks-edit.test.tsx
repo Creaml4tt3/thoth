@@ -213,8 +213,10 @@ describe("dates", () => {
       await app.user.click(within(dialog).getByRole("button", { name: pick }));
       await waitFor(async () => expect(await app.read("Plan.md")).toBe(PLAN.replace("- [ ] No date yet", `- [ ] No date yet 📅 ${day(offset)}`)));
       expect(await within(view).findByText(new RegExp(`^No date yet: due `))).toBeTruthy();
-      await waitFor(() => expect(document.activeElement?.closest("li")?.textContent).toContain("No date yet"));
-      expect(document.activeElement?.classList.contains("tasks-chip")).toBe(true);
+      await waitFor(() => {
+        expect(document.activeElement?.closest("li")?.textContent).toContain("No date yet");
+        expect(document.activeElement?.classList.contains("tasks-chip")).toBe(true);
+      });
     });
   }
 

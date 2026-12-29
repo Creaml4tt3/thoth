@@ -37,6 +37,18 @@ import { teamList, teamRecall, teamRemember, type TeamClient } from "./team.ts";
 
 class NotFound extends Error {}
 
+/**
+ * The host waits 15 s for a window's answer; meaning search may take longer (a model that starts, a busy computer).
+ * Recall waits for it twice, so twice this leaves time for the words' answer.
+ */
+const MEANING_WAIT_MS = 6_000;
+
+/** Meaning search's answer, or null when it takes too long: the app then gets the words' answer, not a timeout. */
+function soon<T>(answer: Promise<T | null>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([answer, new Promise<null>((done) => (timer = setTimeout(() => done(null), MEANING_WAIT_MS)))]).finally(() => clearTimeout(timer));
+}
+
 export interface AnswerOptions {
   /** Moves a file to the system Trash (`forget`); absent where there is none. */
   trash?: (path: string, options?: { by?: Writer }) => Promise<void>;
@@ -70,7 +82,8 @@ async function run(vault: Vault, request: McpRequest, now: Date, options: Answer
     case "search": {
       // With the Space set to search all its notes by meaning, the host's pages close in meaning are merged in; for a
       // Space on memories only, the host has none and this is the words' search as before.
-      const hits = await vault.search(request.args.query, request.args.limit, options.meaning);
+      const search = options.meaning;
+      const hits = await vault.search(request.args.query, request.args.limit, search && { pages: (query, limit) => soon(search.pages(query, limit)) });
       return { hits: hits.map((h) => ({ id: h.id, path: h.path, title: h.title, snippet: h.snippet, ...(h.meaningOnly ? { meaningOnly: true } : {}), ...(h.weak ? { weak: true } : {}), ...(h.exact ? { exact: true } : {}) })) };
     }
     case "list_pages": {
@@ -173,12 +186,12 @@ async function run(vault: Vault, request: McpRequest, now: Date, options: Answer
  * the memories (embedding up to 20 without a vector) and says how many it left to words. Null: words only.
  */
 async function meaningFor(search: MeaningSearch | undefined): Promise<{ options: MeaningOptions; notYet: () => number } | null> {
-  const settings = search ? await search.status().catch(() => null) : null;
+  const settings = search ? await soon(search.status()).catch(() => null) : null;
   if (!search || !settings) return null;
   let notYet = 0;
   const source = {
     similar: async (query: string, paths: readonly string[]) => {
-      const got = await search.similar(query, paths);
+      const got = await soon(search.similar(query, paths));
       if (!got) return null;
       notYet = got.notYet;
       return new Map(got.similar);
