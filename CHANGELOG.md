@@ -8,7 +8,7 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
-## [Unreleased]
+## [0.21.1] - 2026-12-30
 
 ### Added
 
@@ -698,7 +698,8 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
-[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.21.1...HEAD
+[0.21.1]: https://github.com/Creaml4tt3/thoth/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/Creaml4tt3/thoth/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/Creaml4tt3/thoth/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/Creaml4tt3/thoth/compare/v0.19.1...v0.20.0
