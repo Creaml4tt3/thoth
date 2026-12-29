@@ -838,13 +838,18 @@ mod tests {
         (done, String::from_utf8(out).unwrap())
     }
 
+    /// What was printed, with a Windows path's separators as `/`.
+    fn slashed(said: &str) -> String {
+        said.replace('\\', "/")
+    }
+
     fn files(home: &Path) -> Vec<String> {
         let mut all = Vec::new();
         let mut dirs = vec![home.to_path_buf()];
         while let Some(dir) = dirs.pop() {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
-                if path.is_dir() { dirs.push(path) } else { all.push(path.strip_prefix(home).unwrap().to_string_lossy().replace('\\', "/")) }
+                if path.is_dir() { dirs.push(path) } else { all.push(slashed(&path.strip_prefix(home).unwrap().to_string_lossy())) }
             }
         }
         all.sort();
@@ -886,7 +891,8 @@ mod tests {
         for answer in [Some("\n"), Some("n\n"), Some("yesterday\n"), Some(""), None] {
             let (done, said) = connected(Some("codex"), false, &at, answer);
             assert_eq!(done.unwrap(), ERROR, "{answer:?}");
-            assert!(said.contains("~/.codex/config.toml") && said.contains("~/.codex/AGENTS.md") && said.contains("Nothing was changed"), "{said}");
+            let paths = slashed(&said);
+            assert!(paths.contains("~/.codex/config.toml") && paths.contains("~/.codex/AGENTS.md") && said.contains("Nothing was changed"), "{said}");
             assert!(said.contains("config.toml.thoth.bak") && !said.contains("AGENTS.md.thoth.bak"), "only a file that is there is backed up: {said}");
             assert!(!said.contains(at.0.path().to_str().unwrap()), "home is ~: {said}");
             assert_eq!(said.contains("Continue? [y/N]"), answer.is_some());
@@ -920,14 +926,14 @@ mod tests {
         let mine = r#"{"mcpServers":{"thoth":{"command":"/mine"}}}"#;
         std::fs::write(&file, mine).unwrap();
         let error = connected(Some("cursor"), false, &at, Some("y\n")).0.unwrap_err();
-        assert!(error.message.contains("~/.cursor/mcp.json") && error.message.contains("by hand"), "{}", error.message);
+        assert!(slashed(&error.message).contains("~/.cursor/mcp.json") && error.message.contains("by hand"), "{}", error.message);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
         // Instructions changed by hand stay, and the rest is still set up.
         let agents = "<!-- thoth:start (added by Thoth; edit or remove freely) -->\nMine\n<!-- thoth:end -->\n";
         std::fs::write(at.0.path().join(".codex/AGENTS.md"), agents).unwrap();
         let (done, said) = connected(Some("codex"), false, &at, Some("y\n"));
         assert_eq!(done.unwrap(), OK, "{said}");
-        assert!(said.contains("~/.codex/AGENTS.md") && said.contains("by hand"), "{said}");
+        assert!(slashed(&said).contains("~/.codex/AGENTS.md") && said.contains("by hand"), "{said}");
         assert_eq!(std::fs::read_to_string(at.0.path().join(".codex/AGENTS.md")).unwrap(), agents);
     }
 
@@ -959,7 +965,7 @@ mod tests {
         assert_eq!(done.unwrap(), OK);
         assert_eq!(
             serde_json::from_str::<Value>(&said).unwrap(),
-            json!({ "app": "cursor", "name": "Cursor", "state": "ready", "files": [{ "path": Path::new("~").join(".cursor/mcp.json"), "what": "server", "backup": false }] })
+            json!({ "app": "cursor", "name": "Cursor", "state": "ready", "files": [{ "path": Path::new("~").join(".cursor").join("mcp.json"), "what": "server", "backup": false }] })
         );
         assert!(files(at.0.path()).is_empty());
     }
