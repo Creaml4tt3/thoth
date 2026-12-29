@@ -116,8 +116,8 @@ fn exchange(socket: &Path, line: &str) -> Result<String, Failure> {
     use std::time::Duration;
 
     let mut stream = connect(socket)?;
-    // The app may wait up to a minute for the user's Allow, then up to a minute for its windows (a memory saved for the first time).
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
+    // Longer than the app's slowest answer, a first memory: a minute for Allow and one for the memory folder, a minute for its windows.
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(200)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     stream.write_all(line.as_bytes()).and_then(|()| stream.write_all(b"\n")).map_err(|_| Failure::new(NOT_RUNNING))?;
     read_answer(BufReader::new(&stream))
@@ -142,8 +142,8 @@ fn exchange(socket: &Path, line: &str) -> Result<String, Failure> {
     stream.set_deadline(Some(Instant::now() + Duration::from_secs(10)));
     let mut out = &stream;
     out.write_all(line.as_bytes()).and_then(|()| out.write_all(b"\n")).map_err(|_| Failure::new(NOT_RUNNING))?;
-    // The app may wait up to a minute for the user's Allow, then up to a minute for its windows (a memory saved for the first time).
-    stream.set_deadline(Some(Instant::now() + Duration::from_secs(120)));
+    // Longer than the app's slowest answer, a first memory: a minute for Allow and one for the memory folder, a minute for its windows.
+    stream.set_deadline(Some(Instant::now() + Duration::from_secs(200)));
     read_answer(BufReader::new(&stream))
 }
 

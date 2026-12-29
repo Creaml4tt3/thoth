@@ -82,7 +82,7 @@ const SIDECAR: &str = if cfg!(windows) { "thoth-mcp.exe" } else { "thoth-mcp" };
 pub struct McpOptions {
     /// How long a request waits for the user to answer Allow or Deny.
     pub prompt_timeout: Duration,
-    /// How long a request waits for the windows' answer (twice this for a memory they write).
+    /// How long a request waits for the windows' answer (twice this for one they write a page for).
     pub answer_timeout: Duration,
     /// How long `thoth-mcp` has to send its request line (and to read the answer).
     pub read_timeout: Duration,
@@ -1254,8 +1254,8 @@ impl Inner {
         self.request_for(self.options.answer_timeout, target, tool, args, "Thoth did not answer in time: try again")
     }
 
-    /// `request` for a memory the window writes: it waits twice as long, and when the answer never comes it says the
-    /// write may be `done`, since an app that only tries again could save the memory twice.
+    /// `request` for a page the window writes: it waits twice as long, and when the answer never comes it says the
+    /// write may be `done`, since an app that only tries again could save a memory twice.
     fn request_write(&self, target: &Target, tool: &str, args: Value, done: &str) -> HostResult<Value> {
         let late = format!("Thoth did not say in time whether this was written. It may be {done}: recall it first, and ask again only if it is not");
         self.request_for(self.options.answer_timeout * 2, target, tool, args, &late)
@@ -1320,7 +1320,7 @@ impl Inner {
     /// waits for review like any other (`proposal` tells the window so).
     fn apply(&self, target: &Target, id: &str) -> bool {
         self.state().applying.push(id.to_owned());
-        let _ = self.request(target, "apply_proposal", json!({ "id": id }));
+        let _ = self.request_write(target, "apply_proposal", json!({ "id": id }), "applied");
         let applied = self.proposals.get(id).is_ok_and(|(record, ..)| record.status == Status::Applied);
         self.state().applying.retain(|a| a != id);
         applied

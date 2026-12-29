@@ -724,7 +724,7 @@ fn a_window_that_was_slow_learns_that_it_may_no_longer_apply_without_review() {
         ("the permission", |f| drop(f.relay.may_propose("Claude", true, false).unwrap())),
         ("the app", |f| drop(f.relay.decide("Claude", false).unwrap())),
         ("the switch", |f| drop(f.relay.configure(&json!({ "enabled": false }), &[]).unwrap())),
-        ("the wait", |_| std::thread::sleep(Duration::from_millis(900))),
+        ("the wait", |_| std::thread::sleep(Duration::from_millis(1500))),
     ];
     for (what, end) in ends {
         let f = fixture(McpOptions { answer_timeout: Duration::from_millis(600), ..fast() });
@@ -746,6 +746,8 @@ fn a_window_that_was_slow_learns_that_it_may_no_longer_apply_without_review() {
             assert!(Instant::now() < deadline, "the window is asked to apply");
             std::thread::sleep(Duration::from_millis(5));
         };
+        // A write may take longer than a read: past `answer_timeout` it is still waited for.
+        std::thread::sleep(Duration::from_millis(700));
         assert_eq!(f.relay.proposal(&id).unwrap()["withoutReview"], true);
         end(&f);
         assert_eq!(f.relay.proposal(&id).unwrap()["withoutReview"], false, "{what} ended");
