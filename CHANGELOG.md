@@ -18,6 +18,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 
 - When an AI app asks something or proposes a change while Thoth is in the background, your computer now shows a notification. Before, only Thoth's own window did.
 - **Set up** for Claude Desktop now works when your organization runs Claude through its own gateway. Before, Thoth wrote to a folder that Claude does not read there. We have not tried this with a real one yet.
+- An AI app no longer gets “Thoth did not answer in time” when only the search by meaning is slow: Thoth then answers from the words in your notes. When a memory takes long to save, Thoth waits longer, and tells the app to check before it saves again.
 
 ## [0.21.0] - 2026-12-30
 

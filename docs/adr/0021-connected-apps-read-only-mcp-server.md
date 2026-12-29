@@ -134,7 +134,7 @@ Constraints from Thoth:
      | Query length | at most 500 characters |
      | Request line | at most 64 KiB |
      | Answer | at most 1 MB (`TOO_LARGE`) |
-     | Windows' answer time | 15 s per request (`TIMEOUT`) |
+     | Windows' answer time | 15 s per request (`TIMEOUT`), 30 s for a page they write |
      | Reading the request line | 5 s |
      | Connections at once | at most 8 |
      | Apps waiting for an answer | at most 4 |

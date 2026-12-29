@@ -7,7 +7,7 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MeaningPages, MeaningScope, MeaningSearch, MeaningSettings, MeaningSimilar } from "@thoth/platform";
 import { MEMORY_README_TEXT } from "@thoth/local-store";
 import { cleanup, openApp, screen, waitFor } from "./support/render.tsx";
@@ -128,6 +128,31 @@ describe("Recall with meaning search", () => {
       throw new Error("host gone");
     };
     expect(await recall(shown, "release steps")).toEqual(words);
+  });
+
+  it("answers by words when meaning takes longer than the host waits for an answer", async () => {
+    const { shown } = await open();
+    const never = () => new Promise<null>(() => undefined);
+    const ask = async (tool: "recall" | "search", args: Record<string, unknown>) => {
+      const id = `late-${tool}`;
+      let waited = 0;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        apps.request({ id, owner: "main", root: shown, space: "Notes", tool, args } as Parameters<typeof apps.request>[0]);
+        // Less than the 15 s the host waits, with room for the words' search.
+        for (; waited < 10_000 && !apps.answers.some((a) => a.id === id); waited += 100) {
+          await vi.advanceTimersByTimeAsync(100);
+          await new Promise((done) => setImmediate(done));
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      return (apps.answers.find((a) => a.id === id)?.answer as { result: { memories: { path: string }[]; hits: { path: string }[] } } | undefined)?.result;
+    };
+    meaning.answer = never;
+    meaning.pagesAnswer = never;
+    expect((await ask("recall", { folder: "Memory", query: "release steps", limit: 10 }))?.memories.map((m) => m.path)).toEqual(["Memory/release.md"]);
+    expect((await ask("search", { query: "Inter", limit: 10 }))?.hits.map((h) => h.path)).toEqual(["Memory/fonts.md"]);
   });
 
   it("has the host fill in missing vectors when the window opens and after a memory changes, not after other changes", async () => {

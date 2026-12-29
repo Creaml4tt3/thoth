@@ -724,7 +724,7 @@ fn a_window_that_was_slow_learns_that_it_may_no_longer_apply_without_review() {
         ("the permission", |f| drop(f.relay.may_propose("Claude", true, false).unwrap())),
         ("the app", |f| drop(f.relay.decide("Claude", false).unwrap())),
         ("the switch", |f| drop(f.relay.configure(&json!({ "enabled": false }), &[]).unwrap())),
-        ("the wait", |_| std::thread::sleep(Duration::from_millis(900))),
+        ("the wait", |_| std::thread::sleep(Duration::from_millis(1500))),
     ];
     for (what, end) in ends {
         let f = fixture(McpOptions { answer_timeout: Duration::from_millis(600), ..fast() });
@@ -746,6 +746,8 @@ fn a_window_that_was_slow_learns_that_it_may_no_longer_apply_without_review() {
             assert!(Instant::now() < deadline, "the window is asked to apply");
             std::thread::sleep(Duration::from_millis(5));
         };
+        // A write may take longer than a read: past `answer_timeout` it is still waited for.
+        std::thread::sleep(Duration::from_millis(700));
         assert_eq!(f.relay.proposal(&id).unwrap()["withoutReview"], true);
         end(&f);
         assert_eq!(f.relay.proposal(&id).unwrap()["withoutReview"], false, "{what} ended");
@@ -1107,6 +1109,42 @@ fn with_saving_without_asking_off_a_memory_waits_for_review() {
     assert_eq!(edit["result"]["structured"]["status"], "pending", "{edit}");
     assert_eq!(f.relay.proposals()["proposals"][1]["baseHash"], "h1");
     assert!(f.relay.memory_history("main", None).unwrap()["changes"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_memory_save_waits_longer_and_says_it_may_be_saved_when_the_answer_never_comes() {
+    // `slow`: how long the window takes to say the memory is written, if it ever does.
+    let save = |slow: Option<Duration>| {
+        let f = fixture(McpOptions { answer_timeout: Duration::from_millis(600), ..fast() });
+        ready(&f, "Claude");
+        let (socket, seen) = (socket(&f), f.requests.lock().unwrap().len());
+        *f.answering.lock().unwrap() = false;
+        let asking = std::thread::spawn(move || ask(&socket, "Claude", "remember", json!({ "text": "Put blockers first.", "kind": "preference" })));
+        let (mut done, deadline) = (seen, Instant::now() + Duration::from_secs(10));
+        while !asking.is_finished() {
+            assert!(Instant::now() < deadline);
+            let asked: Vec<Value> = f.requests.lock().unwrap().iter().skip(done).cloned().collect();
+            for request in asked {
+                done += 1;
+                if request["tool"] == "memory_commit" {
+                    let Some(slow) = slow else { continue };
+                    std::thread::sleep(slow);
+                }
+                let tool = request["tool"].as_str().unwrap();
+                f.relay.answer("main", request["id"].as_str().unwrap(), &window_answer(tool, &request["args"])).unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        asking.join().unwrap()
+    };
+    // Later than a read may take: the memory is saved, and the app hears so.
+    let saved = save(Some(Duration::from_millis(800)));
+    assert_eq!(saved["result"]["structured"]["status"], "saved", "{saved}");
+    // Nothing is known: trying again could save it twice, so the app is told to look first.
+    let unknown = save(None);
+    assert_eq!(error_code(&unknown), "TIMEOUT");
+    let message = unknown["error"]["message"].as_str().unwrap();
+    assert!(message.contains("may be saved") && message.contains("recall") && !message.contains("try again"), "{message}");
 }
 
 #[test]
