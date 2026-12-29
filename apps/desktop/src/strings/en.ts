@@ -386,8 +386,11 @@ export const en = {
       update: "A new version is out",
       memories: "Agents saved memories",
       backupStale: "No recent backup",
+      appChanged: "Agents changed pages",
     } satisfies Record<NotificationKind, string>,
     groups: { agent: "Thoth assistant", transfer: "Copy and move", import: "Import", editor: "Editing" },
+    connectedApps: "Connected apps",
+    connectedAppsAsk: "Questions and proposed changes",
     /** The new-version switch is not about system notifications (there are none for it): it adds an entry to the list. */
     updateEntry: "Add a new version to the list under the bell",
     /** Like the new-version switch: memories never show as system notifications (ADR-0052). */
@@ -784,7 +787,16 @@ export const en = {
       caution: (app: string) => `Apps name themselves: Thoth cannot check that this is really ${app}. Allow it only if you just set it up.`,
     },
     mayPropose: "May propose changes",
-    mayProposeHint: "Off until you turn it on. Each change waits for your review under the bell; nothing is written until you apply it.",
+    mayProposeHint: "Off until you turn it on. Each change waits for your review under the bell; nothing is written until you apply it. Approve all changes turns that review off for one app.",
+    /** ADR-0071. */
+    approveAll: {
+      label: "Approve all changes",
+      title: (app: string) => `Approve all changes from “${app}”?`,
+      body: (app: string) => `Thoth will write what ${app} proposes at once, without asking you. The bell lists the pages it changed, and page history keeps the text they had before.`,
+      stillWait: "Changes to your skills, and to a page that changed meanwhile, still wait for you.",
+      caution: (app: string) => `Apps name themselves: anything on this computer that calls itself ${app} could then change your notes.`,
+      cancel: "Cancel",
+    },
     memories: "Agents save memories without asking",
     memoriesHint:
       "On by default. Allowed apps save, change and forget memories in the memory folder of each shared Private Space, and nowhere else. Off: each memory waits for your review under the bell, as a proposed change.",

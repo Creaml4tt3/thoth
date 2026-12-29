@@ -63,6 +63,7 @@ export const DESKTOP_ONLY = [
   "thoth:mcp-proposals",
   "mcp-proposals",
   "propose_create_page",
+  "apply_proposal",
   // Agents' memory written without review (ADR-0052): the desktop window's, never the web client's.
   "memory_commit",
   "mcp.memoryFolder",

@@ -11,7 +11,7 @@ import type { Strings } from "../strings/en.ts";
 
 export type NotificationStrings = Strings["notifications"];
 
-export const NOTIFICATION_KINDS = ["agentReview", "agentFinished", "agentFailed", "agentLimit", "transferDone", "transferFailed", "importDone", "importFailed", "saveConflict", "update", "memories", "backupStale"] as const;
+export const NOTIFICATION_KINDS = ["agentReview", "agentFinished", "agentFailed", "agentLimit", "transferDone", "transferFailed", "importDone", "importFailed", "saveConflict", "update", "memories", "backupStale", "appChanged"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 /** Kinds that wait for the person's answer: their system notification cannot be turned off per kind (spec 6.1). */
 export const WAITING_KINDS: readonly NotificationKind[] = ["agentReview"];
@@ -55,7 +55,21 @@ export type NotificationEvent =
    */
   | ({ kind: "memories"; app: string; saved: number; forgot: number } & Pages)
   /** Backups are on and the last good one is `days` old (ADR-0059). Only in the list, at most once a day. */
-  | { kind: "backupStale"; space: string; days: number };
+  | { kind: "backupStale"; space: string; days: number }
+  /**
+   * A connected app changed pages, and the user approves its changes without review (ADR-0071). Only in the list, like
+   * `memories`; opens the page changed last.
+   */
+  | ({ kind: "appChanged"; app: string; open: NotificationTarget } & Pages);
+
+/**
+ * What a waiting card already shows and the bell already counts (spec 5.8, 5.9): told outside the window only, never a
+ * second time in the list. It waits for an answer, so like `WAITING_KINDS` it has no switch of its own.
+ */
+export type NotificationAlert =
+  /** A connected app's question; `name`: the app, or for the memory folder the Private Space. */
+  | { kind: "appAsks"; what: "read" | "propose" | "folder"; name: string }
+  | ({ kind: "appProposes"; app: string } & Pages);
 
 export interface NotificationEntry {
   id: string;
@@ -223,6 +237,8 @@ export function normalizeEvent(e: NotificationEvent): NotificationEvent {
       return { kind: e.kind, app: safeName(e.app), saved: count(e.saved), forgot: count(e.forgot), ...pages(e) };
     case "backupStale":
       return { kind: e.kind, space: safeName(e.space), days: count(e.days) };
+    case "appChanged":
+      return { kind: e.kind, app: safeName(e.app), open: target(e.open), ...pages(e) };
   }
 }
 
@@ -251,8 +267,8 @@ export function notificationTarget(e: NotificationEvent): NotificationTarget {
 /** Repeats of the same thing: the same kind about the same run, transfer, import or page. */
 function keyOf(e: NotificationEvent): string {
   if (e.kind === "update") return `update\n${e.version}`;
-  // One entry per app: its next memories within `REPEAT_MS` join it, with the counts so far.
-  if (e.kind === "memories") return `memories\n${e.app}`;
+  // One entry per app: its next memories or changes within `REPEAT_MS` join it, with the counts so far.
+  if (e.kind === "memories" || e.kind === "appChanged") return `${e.kind}\n${e.app}`;
   if (e.kind === "backupStale") return `backupStale\n${e.space}`;
   const t = notificationTarget(e);
   const about = t.kind === "workspacePage" ? `${t.server}\n${t.workspace}\n${t.page}` : t.kind === "agentRun" ? t.runId : t.kind === "update" || t.kind === "memories" || t.kind === "backup" ? "" : t.path;
@@ -289,7 +305,15 @@ export function describeNotification(e: NotificationEvent, t: NotificationString
       return { title: t.memories(e.app, e.saved, e.forgot), body: e.pages.length > 0 ? list(e) : t.memoriesBody };
     case "backupStale":
       return { title: t.backupStale(e.space, e.days), body: t.backupStaleBody };
+    case "appChanged":
+      return { title: t.appChanged(e.app), body: list(e) };
   }
+}
+
+function describeAlert(a: NotificationAlert, t: NotificationStrings): SystemNotification {
+  if (a.kind === "appAsks") return { title: t.appAsks[a.what](safeName(a.name)), body: t.appAsksBody };
+  const p = pages(a);
+  return { title: t.appProposes(safeName(a.app)), body: t.pages(p.pages[0] ?? "", p.pages.length - 1 + (p.more ?? 0)) };
 }
 
 // --- The list ------------------------------------------------------------------------------------------------
@@ -314,6 +338,8 @@ export interface NotificationCenter {
    * is already counted elsewhere (a run waiting on the card is the bell's waiting item, spec 5.9), so it is not unread.
    */
   push(event: NotificationEvent, options?: { read?: boolean }): NotificationEntry;
+  /** Shows only a system notification, when the rules allow; whether they did. */
+  alert(alert: NotificationAlert): boolean;
   markRead(id: string): void;
   markAllRead(): void;
   clear(): void;
@@ -335,15 +361,20 @@ export function createNotificationCenter(options: NotificationCenterOptions): No
     for (const listener of [...listeners]) listener();
   };
 
+  const show = (settings: NotificationSettings, text: SystemNotification): boolean => {
+    if (!settings.system || !(options.background?.() ?? false)) return false;
+    void notifier.show(settings.sound ? { ...text, sound: true } : text).catch(() => false);
+    return true;
+  };
+  const current = () => options.settings?.() ?? DEFAULT_NOTIFICATION_SETTINGS;
   const system = (event: NotificationEvent, text: SystemNotification) => {
     // A new version is told in the app only (ADR-0022): the list and its popup, never the system's notification centre.
     // So are memories agents saved (ADR-0052): they come while the user works in the agent's app, and would pile up.
     // And a stale backup (ADR-0059): one quiet line, never a system notification.
-    if (event.kind === "update" || event.kind === "memories" || event.kind === "backupStale") return;
-    const settings = options.settings?.() ?? DEFAULT_NOTIFICATION_SETTINGS;
-    if (!settings.system || (settings.kinds[event.kind] === false && !WAITING_KINDS.includes(event.kind))) return;
-    if (!(options.background?.() ?? false)) return;
-    void notifier.show(settings.sound ? { ...text, sound: true } : text).catch(() => false);
+    // And changes the user approves without review (ADR-0071), for the same reason as memories.
+    if (event.kind === "update" || event.kind === "memories" || event.kind === "backupStale" || event.kind === "appChanged") return;
+    const settings = current();
+    if (settings.kinds[event.kind] !== false || WAITING_KINDS.includes(event.kind)) show(settings, text);
   };
 
   return {
@@ -370,6 +401,7 @@ export function createNotificationCenter(options: NotificationCenterOptions): No
       system(event, text);
       return entry;
     },
+    alert: (alert) => show(current(), describeAlert(alert, options.strings())),
     markRead(id) {
       if (state.entries.some((e) => e.id === id && !e.read)) set(state.entries.map((e) => (e.id === id ? { ...e, read: true } : e)));
     },

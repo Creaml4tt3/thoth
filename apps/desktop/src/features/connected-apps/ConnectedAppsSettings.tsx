@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ConnectedApps, ConnectedAppsLogEntry, ConnectedAppsSettings as Settings, TerminalReport } from "@thoth/platform";
 import { loadMemories, MEMORY_FOLDER, NotFoundError } from "@thoth/local-store";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
+import { Confirm } from "@thoth/app-ui/ui/Confirm.tsx";
 import { once } from "@thoth/app-ui/ui/guards.ts";
 import { copyText } from "@thoth/app-ui/editor/link-cards.ts";
 import { useSession } from "../../app/context.ts";
@@ -52,6 +53,8 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
   const { settings, setSettings, reload } = apps;
   const offerSkills = useOfferSkills(connectedApps);
   const [recent, setRecent] = useState<string[]>([]);
+  /** The app "Approve all changes" is being asked about. */
+  const [approving, setApproving] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [log, setLog] = useState<ConnectedAppsLogEntry[] | null>(null);
   const [notice, setNotice] = useState<boolean | null>(null);
@@ -239,6 +242,20 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
                   {settings.proposers.includes(app.name) && <span className="badge">{t.waiting}</span>}
                 </span>
               )}
+              {app.allowed && app.propose === true && (
+                <span className="set-toggle mcp-app-propose">
+                  {/* ADR-0071: off until the user turns it on and confirms; off again at once. */}
+                  <input
+                    id={`mcp-approve-${i}`}
+                    type="checkbox"
+                    role="switch"
+                    checked={app.withoutReview === true}
+                    onChange={(e) => (e.target.checked ? setApproving(app.name) : void change(() => connectedApps.mayPropose(app.name, true, false)))}
+                    aria-describedby="mcp-propose-hint"
+                  />
+                  <label htmlFor={`mcp-approve-${i}`}>{t.approveAll.label}</label>
+                </span>
+              )}
               {app.allowed && settings.memories !== false && (
                 <span className="set-toggle mcp-app-propose">
                   <input
@@ -264,6 +281,23 @@ export function ConnectedAppsSettings({ connectedApps }: { connectedApps: Connec
             </li>
           ))}
         </ul>
+      )}
+
+      {approving !== null && (
+        <Confirm
+          title={t.approveAll.title(approving)}
+          cancel={t.approveAll.cancel}
+          confirm={t.approveAll.label}
+          onClose={() => setApproving(null)}
+          onConfirm={() => {
+            setApproving(null);
+            void change(() => connectedApps.mayPropose(approving, true, true));
+          }}
+        >
+          <p>{t.approveAll.body(approving)}</p>
+          <p>{t.approveAll.stillWait}</p>
+          <p className="muted small">{t.approveAll.caution(approving)}</p>
+        </Confirm>
       )}
 
       {setup && <OtherApps setup={setup} onCopied={dismissNotice} />}

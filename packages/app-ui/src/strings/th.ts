@@ -897,6 +897,15 @@ export const th: Strings = {
     memoriesBody: "เปิดเพื่อดู หรือเลิกทำ",
     backupStale: (space, days) => `สำรอง ${space} ครั้งล่าสุดเมื่อ ${count(days)} วันก่อน`,
     backupStaleBody: "เปิดการตั้งค่า → การสำรองข้อมูล เพื่อสำรองเลย",
+    // REVIEW: the strings below (ADR-0071).
+    appChanged: (app) => `${app} แก้ไขโน้ตของคุณแล้ว`,
+    appAsks: {
+      read: (app) => `${app} ขออ่านโน้ตของคุณ`,
+      propose: (app) => `${app} ขอเสนอการแก้ไข`,
+      folder: (space) => `เอเจนต์ถามว่าจะใช้โฟลเดอร์ไหนเก็บความจำใน ${space}`,
+    },
+    appAsksBody: "เปิด Thoth เพื่อตอบ",
+    appProposes: (app) => `${app} เสนอการแก้ไข`,
   },
 
   download: {

@@ -8,6 +8,17 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Added
+
+- **Approve all changes**, for one AI app at a time. Turn it on in Settings → Connected apps, under **May propose changes**, and Thoth writes that app's changes at once. Changes to your skills, and to a page that changed meanwhile, still wait for you. The bell lists what the app changed, and page history keeps the text from before. It is off until you turn it on.
+
+### Fixed
+
+- When an AI app asks something or proposes a change while Thoth is in the background, your computer now shows a notification. Before, only Thoth's own window did.
+- **Set up** for Claude Desktop now works when your organization runs Claude through its own gateway. Before, Thoth wrote to a folder that Claude does not read there. We have not tried this with a real one yet.
+
 ## [0.21.0] - 2026-12-28
 
 ### Added

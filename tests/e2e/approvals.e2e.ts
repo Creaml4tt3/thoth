@@ -214,3 +214,69 @@ test("an app asks, proposes, and each answer is given on the card at the bottom 
     await client.close();
   }
 });
+
+test("while the user is in the agent's app, a system notification tells of each question and change; Approve all changes then writes them at once", async ({ page }) => {
+  // The notification plugin, stood in for by a spy (see notifications.e2e.ts); installed before the app starts.
+  await page.addInitScript(`
+    window.__notified = [];
+    window.__THOTH_NOTIFICATION_PLUGIN__ = { isPermissionGranted: async () => true, requestPermission: async () => "granted", sendNotification: (o) => { window.__notified.push(o.title + " | " + o.body); } };
+  `);
+  await page.reload();
+  await expect(page.getByRole("tree", { name: "Pages in this Private Space" })).toBeVisible();
+  const notified = () => page.evaluate(() => (window as unknown as { __notified: string[] }).__notified);
+  await page.getByRole("button", { name: "Settings" }).first().click();
+  await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Connected apps" }).click();
+  const section = page.getByTestId("connected-apps-settings");
+  await section.getByRole("switch", { name: "Let other apps read my notes" }).click();
+  await section.getByRole("checkbox", { name: /^Notes/ }).click();
+  await expect.poll(async () => (await readdir(join(data, "mcp"))).includes("thoth.sock")).toBe(true);
+
+  const region = page.getByRole("region", { name: "Waiting for you" });
+  const client = new McpClient(mcp, join(data, "mcp", "thoth.sock"));
+  try {
+    await client.initialize("Claude Desktop");
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    const edit = (find: string, replace: string) => ({ name: "propose_edit_page", arguments: { path: "Plan.md", replacements: [{ find, replace }] } });
+    const first = client.request(1, "tools/call", edit("A garden", "A big garden"));
+    await expect.poll(notified).toEqual(["Claude Desktop asks to read your notes | Open Thoth to answer."]);
+    await region.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect.poll(async () => (await notified()).slice(1)).toEqual(["Claude Desktop asks to propose changes | Open Thoth to answer."]);
+    await region.getByRole("group", { name: "Let “Claude Desktop” propose changes?" }).getByRole("button", { name: "Allow", exact: true }).click();
+    expect(result(await first).content[0]!.text).toContain("(pending)");
+    await expect.poll(async () => (await notified()).slice(2)).toEqual(["Claude Desktop proposes changes | Plan"]);
+    expect(await readFile(join(vault, "Plan.md"), "utf8")).toBe(PLAN);
+    const card = region.getByRole("group", { name: "Claude Desktop proposes changes" });
+    await card.getByRole("button", { name: "Decline" }).click();
+    await expect(card).toBeHidden();
+
+    // The switch asks first; the pictures are of the row and the question.
+    const row = section.getByRole("listitem", { name: "Claude Desktop" });
+    const approve = row.getByRole("switch", { name: "Approve all changes" });
+    await approve.click();
+    const question = page.getByRole("dialog", { name: "Approve all changes from “Claude Desktop”?" });
+    await expect(question).toBeVisible();
+    await expectAccessible(page, "[role=dialog]");
+    await shoot(page, question, "approve-all");
+    await question.getByRole("button", { name: "Cancel" }).press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(approve).toBeChecked();
+    await expect(question).toHaveCount(0);
+    await settled(page);
+    await row.scrollIntoViewIfNeeded();
+    await shoot(page, row, "approve-all-row");
+
+    const second = result(await client.request(2, "tools/call", edit("A garden", "A small garden")));
+    expect(second.content[0]!.text).toContain("Applied");
+    expect(await readFile(join(vault, "Plan.md"), "utf8")).toContain("A small garden");
+    await expect(card).toHaveCount(0);
+    await page.getByRole("button", { name: /^Notifications/ }).click();
+    await expect(page.getByRole("dialog", { name: "Notifications" }).getByRole("button", { name: /Claude Desktop changed your notes/ })).toBeVisible();
+    // A skill still waits.
+    const skill = result(await client.request(3, "tools/call", { name: "propose_create_page", arguments: { path: "Skills/tone/SKILL.md", markdown: "# Tone\n" } }));
+    expect(skill.content[0]!.text).toContain("(pending)");
+    await expect(card).toBeVisible({ timeout: 10_000 });
+    expect((await notified()).filter((n) => n.includes("changed your notes"))).toEqual([]);
+  } finally {
+    await client.close();
+  }
+});

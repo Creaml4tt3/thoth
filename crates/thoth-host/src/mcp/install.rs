@@ -415,6 +415,19 @@ fn app_dir(home: &Path, dir: &str, name: &str) -> HostResult<PathBuf> {
 /// Where Claude Desktop keeps its settings: Application Support on macOS, AppData on Windows.
 // shortcut: AppData under the home folder; a redirected AppData is not found, so the user pastes the setup there.
 fn claude_desktop_path(home: &Path) -> PathBuf {
+    // Set up to run through an organization's gateway ("third-party" mode), Claude Desktop keeps to a folder of its own
+    // and never reads the usual one. It remembers the mode in that folder's file, which is what it reads itself at start.
+    let gateway = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/Claude-3p")
+    } else if cfg!(windows) {
+        home.join("AppData").join("Local").join("Claude-3p")
+    } else {
+        home.join(".config/Claude-3p")
+    };
+    let mode = std::fs::read(gateway.join("claude_desktop_config.json")).ok().and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
+    if mode.is_some_and(|settings| settings["deploymentMode"] == "3p") {
+        return gateway;
+    }
     if cfg!(target_os = "macos") {
         home.join("Library/Application Support/Claude")
     } else if cfg!(windows) {
@@ -1525,6 +1538,25 @@ mod tests {
         // The names each app gives when it connects.
         assert_eq!(status(&setup(), h)["codex"]["names"], json!(["codex-mcp-client"]));
         assert_eq!((names("claude-code"), names("cursor")), (&["claude-code"][..], &[][..]));
+    }
+
+    #[test]
+    fn a_claude_desktop_that_runs_through_a_gateway_is_set_up_in_the_folder_it_reads() {
+        let home = tempfile::tempdir().unwrap();
+        let usual = claude_desktop_path(home.path());
+        let gateway = match cfg!(windows) {
+            true => home.path().join("AppData").join("Local").join("Claude-3p"),
+            false => usual.with_file_name("Claude-3p"),
+        };
+        std::fs::create_dir_all(&usual).unwrap();
+        std::fs::create_dir_all(&gateway).unwrap();
+        let file = gateway.join("claude_desktop_config.json");
+        for back in [r#"{"deploymentMode":"1p"}"#, "{}", "not JSON"] {
+            std::fs::write(&file, back).unwrap();
+            assert_eq!(claude_desktop_path(home.path()), usual, "{back}");
+        }
+        std::fs::write(&file, r#"{"deploymentMode":"3p","preferences":{"x":1}}"#).unwrap();
+        assert_eq!(claude_desktop_path(home.path()), gateway);
     }
 
     #[test]

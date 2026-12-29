@@ -839,7 +839,12 @@ impl Host {
                     Some(Value::Bool(b)) => *b,
                     _ => return Err(HostError::bad_argument("allow must be a boolean")),
                 };
-                json(self.mcp.may_propose(str_arg(args, "app")?, allow)?)
+                let without_review = match args.get("withoutReview") {
+                    None | Some(Value::Null) => false,
+                    Some(Value::Bool(b)) => *b,
+                    _ => return Err(HostError::bad_argument("withoutReview must be a boolean")),
+                };
+                json(self.mcp.may_propose(str_arg(args, "app")?, allow, without_review)?)
             }
             // Agents' memory (ADR-0052): the per-app "Save memories without asking", and a window's answer naming the
             // memory folder of a Private Space it has open.

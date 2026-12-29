@@ -1003,6 +1003,16 @@ export const en = {
     /** Backups are on and the last good one is old (ADR-0059). */
     backupStale: (space: string, days: number) => `Your last backup of ${space} was ${plural(days, "day")} ago.`,
     backupStaleBody: "Open Settings → Backups to back up now.",
+    /** A connected app's changes, written without review as the user chose (ADR-0071). */
+    appChanged: (app: string) => `${app} changed your notes`,
+    /** System notifications only, for what waits on a card (ADR-0018). */
+    appAsks: {
+      read: (app: string) => `${app} asks to read your notes`,
+      propose: (app: string) => `${app} asks to propose changes`,
+      folder: (space: string) => `Agents ask which folder to use for memory in ${space}`,
+    },
+    appAsksBody: "Open Thoth to answer.",
+    appProposes: (app: string) => `${app} proposes changes`,
   },
 
   /** Favorites (ADR-0027): starred pages, at the top of the sidebar. */

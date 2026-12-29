@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConnectedApps } from "@thoth/platform";
 import { Button } from "@thoth/app-ui/ui/Button.tsx";
 import { Modal } from "@thoth/app-ui/ui/Modal.tsx";
+import { basename, stripExtension } from "@thoth/domain";
 import { checkMemoryFolder, listSkills } from "@thoth/local-store";
 import { REPEAT_MS } from "@thoth/app-ui/notifications/core.ts";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
+import { tellsSystem } from "./alerts.ts";
 import { answerRequest } from "./answer.ts";
+import { applyProposal } from "./apply.ts";
 import { TEAM_MEMORY_CHANGED } from "./TeamMemory.tsx";
 import { folderName } from "./names.ts";
 import { offerSkills } from "./skills-offered.ts";
@@ -22,12 +25,15 @@ const FILL_DELAY_MS = 2000;
  * first proposes one (ADR-0048), on waiting cards at the bottom of the page (spec 5.8). When an app first uses memory
  * in this Private Space and its `Memory` folder holds pages of the user's own, it asks which folder agents should use
  * (ADR-0052 rule 1). Every window shows the question; the first answer closes it everywhere (the host tells them). The
- * bell says what agents saved without review.
+ * bell says what agents saved, and what they changed where the user approves an app's changes (ADR-0071), without
+ * review. A question also gets a system notification: it is asked while the user is in the agent's app.
  */
 export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedApps }) {
-  const { vault, connection, windowId, notifications, notificationPrefs, revision, changedPaths, servers, refresh } = useSession();
+  const { vault, connection, windowId, notifications, notificationPrefs, revision, changedPaths, servers, refresh, flushAll } = useSession();
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+  const flushRef = useRef(flushAll);
+  flushRef.current = flushAll;
   const trash = connection.trash?.bind(connection);
   const [pending, setPending] = useState<string[]>([]);
   const [proposers, setProposers] = useState<string[]>([]);
@@ -41,17 +47,37 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
   const linkedSkills = useRef<string | null>(null);
   /** Thoth's skills were offered to this window's Space, opened while it was already shared (plan Task 9). */
   const skillsOffered = useRef(false);
+  /** The questions already asked in this window; null until the settings were first read. */
+  const asked = useRef<Set<string> | null>(null);
 
   useEffect(() => {
     let live = true;
     let stop: (() => void) | undefined;
+    const changed = new Map<string, { pages: string[]; at: number }>();
+    // The user approves this app's changes without review (ADR-0071). Their own edits are saved first, so a page they
+    // are writing in counts as changed: the change then waits for review, as does one this window could not save for.
+    const apply = async (id: string) => {
+      if (!(await flushRef.current())) throw new Error("The user has text that is not saved yet");
+      const proposal = await connectedApps.proposal(id);
+      const { status } = await applyProposal(vault, connectedApps, proposal);
+      if (status === "conflicted") return { status };
+      const { app, path } = proposal;
+      await refreshRef.current([path]).catch(() => undefined);
+      const at = Date.now();
+      const last = changed.get(app);
+      const title = stripExtension(basename(path));
+      const pages = [title, ...(last && at - last.at <= REPEAT_MS ? last.pages.filter((p) => p !== title) : [])];
+      changed.set(app, { pages, at });
+      notifications.push({ kind: "appChanged", app, pages, open: { kind: "page", path } });
+      return { status };
+    };
     void connectedApps
       .onRequest((request) => {
         // Every window hears every request: answer only the ones for this window and its Private Space, or for a
         // workspace's Team memory (its root names the workspace), which this window reaches through its servers.
         const team = request.tool.startsWith("team_");
         if (request.owner !== windowId || (!team && request.root !== connection.root)) return;
-        void answerRequest(vault, request, { ...(trash ? { trash } : {}), ...(connection.meaning ? { meaning: connection.meaning } : {}), team: (server) => servers.client(server) })
+        void answerRequest(vault, request, { ...(trash ? { trash } : {}), ...(connection.meaning ? { meaning: connection.meaning } : {}), team: (server) => servers.client(server), apply })
           .then((answer) => {
             // The bell counts team memories waiting for review: one more may wait now.
             if (request.tool === "team_remember") window.dispatchEvent(new Event(TEAM_MEMORY_CHANGED));
@@ -67,7 +93,7 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
       stop?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `trash` is bound anew each render; the connection's root names it
-  }, [connectedApps, vault, connection.root, windowId, servers]);
+  }, [connectedApps, vault, connection.root, windowId, servers, notifications]);
 
   // ADR-0052 rule 5: "Claude Code saved 3 memories", one entry per app; its next memories within a minute join it.
   useEffect(() => {
@@ -105,6 +131,17 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
       setProposers(s.proposers ?? []);
       setShared(s.spaces);
       setFolders(s.folders ?? []);
+      const questions = [
+        ...s.pending.map((name) => ({ what: "read" as const, name })),
+        ...(s.proposers ?? []).map((name) => ({ what: "propose" as const, name })),
+        ...(s.folders ?? []).filter((root) => root === connection.root).map((root) => ({ what: "folder" as const, name: folderName(root) })),
+      ];
+      const before = asked.current;
+      asked.current = new Set(questions.map((q) => `${q.what}:${q.name}`));
+      for (const q of questions) {
+        if (!before || before.has(`${q.what}:${q.name}`)) continue;
+        void tellsSystem(connectedApps, windowId, q.what === "folder" ? connection.root : undefined).then((mine) => mine && notifications.alert({ kind: "appAsks", ...q }), () => undefined);
+      }
       setLinksOn((s.skillLinks ?? []).includes(connection.root));
       // Once per window: sharing does not tell the windows, so a Space shared earlier, or from another window, gets its
       // skills when its window opens; Settings writes them right after a share from here.
@@ -125,7 +162,7 @@ export function ConnectedAppsHost({ connectedApps }: { connectedApps: ConnectedA
       live = false;
       stop?.();
     };
-  }, [connectedApps, connection.root, vault]);
+  }, [connectedApps, connection.root, vault, windowId, notifications]);
 
   // Meaning search (Phase 2): the memories without a vector get one in the background, when the window opens and a
   // little after a memory changes, so a recall seldom has to embed any itself. Other changes leave a waiting fill alone.

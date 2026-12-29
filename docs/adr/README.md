@@ -27,7 +27,7 @@ trade-off.
 | [0015](0015-website-web-client-and-analytics.md) | Website, trial-only web client, and analytics (GA4) | Accepted 2026-10-24 |
 | [0016](0016-editor-ux-text-styles-order-tabs-and-themes.md) | Text styles, page order, folders, tabs and themes | Accepted 2026-10-24 |
 | [0017](0017-page-kind-in-the-workspace-protocol.md) | Page kind in the workspace protocol | Accepted 2026-10-25 |
-| [0018](0018-notifications.md) | Notifications: in-app list, mascot, system notifications | Accepted 2026-10-25 |
+| [0018](0018-notifications.md) | Notifications: in-app list, mascot, system notifications | Accepted 2026-10-25; cards told outside the window by 0071 |
 | [0019](0019-tab-order-and-windows.md) | Tab order and windows | Accepted 2026-10-26; amendment (live tab preview, tab width, sidebar sections) Proposed 2026-10-26 |
 | [0020](0020-links-from-pasted-urls-and-link-previews.md) | Links from pasted URLs and link previews | Accepted 2026-10-26 |
 | [0021](0021-connected-apps-read-only-mcp-server.md) | Connected apps: a read-only MCP server | Accepted 2026-10-26 |
@@ -57,7 +57,7 @@ trade-off.
 | [0045](0045-switching-from-obsidian-on-thoths-terms.md) | Switching from Obsidian, on Thoth's own terms | Accepted 2026-11-02; "no graph view" amended by 0056 |
 | [0046](0046-index-outside-the-notes-folder.md) | The search index lives outside the notes folder | Accepted 2026-11-02; the data folder also holds `spaces/` (0059) |
 | [0047](0047-duplicate-pages-and-folders.md) | Duplicating pages and folders | Proposed 2026-11-02 |
-| [0048](0048-connected-apps-propose-changes.md) | Connected apps propose changes, reviewed in Thoth | Accepted 2026-11-02 |
+| [0048](0048-connected-apps-propose-changes.md) | Connected apps propose changes, reviewed in Thoth | Accepted 2026-11-02; rule 4 amended by 0071 |
 | [0049](0049-at-links-to-pages-folders-and-people.md) | "@" to link pages, folders and people | Proposed 2026-11-01 |
 | [0050](0050-connections-and-today.md) | Connections and Today | Proposed 2026-11-03 |
 | [0051](0051-timeline-folders-you-use-and-daily-notes.md) | Timeline, a folder you already use, and daily notes your way | Proposed 2026-11-04 |
@@ -80,6 +80,7 @@ trade-off.
 | [0068](0068-tasks-across-pages.md) | Tasks across pages: a tasks index, hash-bound line edits inside the page session, and `list_tasks` | Proposed 2026-12-16 |
 | [0069](0069-auto-detect-while-typing-and-pasting.md) | Lists, styles and tags are detected while typing and pasting | Accepted 2026-12-24 |
 | [0070](0070-setting-up-and-disconnecting-ai-apps.md) | Setting up and disconnecting AI apps: one list, Disconnect, `thoth connect`, the wiki skill (refines 0021, 0052, 0058, 0064) | Accepted 2026-12-26 |
+| [0071](0071-approve-all-changes-from-an-app.md) | "Approve all changes" from one app, and system notifications for what waits on a card (amends 0018, 0045, 0048) | Accepted 2026-12-30 |
 
 Template: [0000-template.md](0000-template.md).
 

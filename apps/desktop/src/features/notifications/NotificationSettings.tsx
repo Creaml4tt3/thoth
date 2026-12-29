@@ -71,6 +71,18 @@ export function NotificationSettings() {
             )}
           </fieldset>
         ))}
+        {platform.connectedApps && (
+          <fieldset className="notif-group">
+            <legend className="label">{t.connectedApps}</legend>
+            <label className="notif-kind">
+              <input type="checkbox" checked disabled aria-describedby="notif-apps-why" />
+              <span>{t.connectedAppsAsk}</span>
+            </label>
+            <small id="notif-apps-why" className="muted notif-why">
+              {t.waits}
+            </small>
+          </fieldset>
+        )}
       </fieldset>
       {/* A new version is told in the app only, never as a system notification, so this switch is not about those. */}
       <label className="notif-kind notif-update">

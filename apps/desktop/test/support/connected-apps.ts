@@ -72,9 +72,9 @@ export class FakeConnectedApps implements ConnectedApps {
   async answer(id: string, answer: McpAnswer) {
     this.answers.push({ id, answer });
   }
-  async mayPropose(app: string, allow: boolean) {
-    this.calls.push(["mayPropose", app, allow]);
-    this.state.apps = this.state.apps.map((a) => (a.name === app ? { ...a, propose: allow } : a));
+  async mayPropose(app: string, allow: boolean, withoutReview?: boolean) {
+    this.calls.push(withoutReview === undefined ? ["mayPropose", app, allow] : ["mayPropose", app, allow, withoutReview]);
+    this.state.apps = this.state.apps.map((a) => (a.name === app ? { ...a, propose: allow, withoutReview: allow && withoutReview === true } : a));
     this.state.proposers = this.state.proposers.filter((p) => p !== app);
     this.emitPending();
     return this.copy();

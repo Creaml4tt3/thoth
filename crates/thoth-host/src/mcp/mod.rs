@@ -177,6 +177,9 @@ struct App {
     /// "Save memories without asking" for this app (ADR-0052 rule 5): None is on, the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     remember: Option<bool>,
+    /// "Approve all changes" (ADR-0071): its proposals are applied at once. Off by default, and only while `propose` is on.
+    #[serde(default)]
+    without_review: bool,
 }
 
 struct Waiting {
@@ -194,6 +197,8 @@ struct State {
     folders: Vec<String>,
     /// Requests sent to a window, by id.
     waiting: HashMap<String, Waiting>,
+    /// Proposals a window is applying right now without review (ADR-0071): not listed, so nobody is asked about them.
+    applying: Vec<String>,
     /// Why listening failed, when it did.
     error: Option<String>,
 }
@@ -259,7 +264,8 @@ impl Relay {
         let log = Log::new(dir.as_deref());
         let proposals = Proposals::new(dir.as_deref(), Arc::new(log::now_secs));
         let history = History::new(dir.as_deref(), Arc::new(log::now_secs));
-        let state = State { settings, pending: Vec::new(), proposers: Vec::new(), folders: Vec::new(), waiting: HashMap::new(), error: None };
+        let state =
+            State { settings, pending: Vec::new(), proposers: Vec::new(), folders: Vec::new(), waiting: HashMap::new(), applying: Vec::new(), error: None };
         let relay = Self {
             inner: Arc::new(Inner { dir, events, spaces, options, state: Mutex::new(state), decided: Condvar::new(), log, proposals, history }),
             listener: Mutex::new(None),
@@ -274,12 +280,13 @@ impl Relay {
     /// to paste into an app.
     pub fn settings(&self) -> Value {
         let listening = lock(&self.listener).is_some();
+        let windows: Vec<Value> = (self.inner.spaces)().iter().map(|s| json!({ "id": s.owner, "root": s.root.to_string_lossy() })).collect();
         let state = self.inner.state();
         let apps: Vec<Value> = state
             .settings
             .apps
             .iter()
-            .map(|a| json!({ "name": a.name, "allowed": a.allowed, "decidedAt": a.decided_at, "propose": a.propose, "remember": a.remember.unwrap_or(true) }))
+            .map(|a| json!({ "name": a.name, "allowed": a.allowed, "decidedAt": a.decided_at, "propose": a.propose, "remember": a.remember.unwrap_or(true), "withoutReview": a.without_review }))
             .collect();
         json!({
             "available": self.inner.dir.is_some(),
@@ -288,6 +295,7 @@ impl Relay {
             "error": state.error,
             "spaces": state.settings.spaces,
             "apps": apps,
+            "windows": windows,
             "pending": state.pending,
             "proposers": state.proposers,
             "memories": state.settings.memories,
@@ -411,9 +419,17 @@ impl Relay {
                 Some(i) => {
                     let app = &mut state.settings.apps[i];
                     app.allowed = allow;
+                    app.without_review &= allow;
                     app.decided_at = log::timestamp();
                 }
-                None => state.settings.apps.push(App { name: name.clone(), allowed: allow, decided_at: log::timestamp(), propose: None, remember: None }),
+                None => state.settings.apps.push(App {
+                    name: name.clone(),
+                    allowed: allow,
+                    decided_at: log::timestamp(),
+                    propose: None,
+                    remember: None,
+                    without_review: false,
+                }),
             }
             state.pending.retain(|p| p != &name);
             if !allow {
@@ -440,15 +456,17 @@ impl Relay {
         Ok(self.settings())
     }
 
-    /// `mcp.mayPropose { app, allow }`: the per-app switch "May propose changes" (ADR-0048), and the answer to the
-    /// question asked when an allowed app first proposes.
-    pub fn may_propose(&self, app: &str, allow: bool) -> HostResult<Value> {
+    /// `mcp.mayPropose { app, allow, withoutReview? }`: the per-app switch "May propose changes" (ADR-0048), and the
+    /// answer to the question asked when an allowed app first proposes. `without_review`: "Approve all changes" too
+    /// (ADR-0071), which goes with the permission.
+    pub fn may_propose(&self, app: &str, allow: bool, without_review: bool) -> HostResult<Value> {
         let name = app_name(app).ok_or_else(|| HostError::bad_argument("app must be an app's name"))?;
         {
             let mut state = self.inner.state();
             let known =
                 state.settings.apps.iter_mut().find(|a| a.name == name).ok_or_else(|| HostError::bad_argument(format!("No app called {name:?} connected")))?;
             known.propose = Some(allow);
+            known.without_review = allow && without_review;
             state.proposers.retain(|p| p != &name);
             self.inner.save(&state.settings)?;
         }
@@ -665,7 +683,9 @@ impl Relay {
 
     /// `mcp.proposals`: every proposal remembered (without text), oldest first, and how many wait for review.
     pub fn proposals(&self) -> Value {
-        let list = self.inner.proposals.list();
+        let mut list = self.inner.proposals.list();
+        let applying = self.inner.state().applying.clone();
+        list.retain(|r| !applying.contains(&r.id));
         let open = list.iter().filter(|r| r.status.open()).count();
         json!({ "proposals": list.iter().map(proposals::Record::to_json).collect::<Vec<_>>(), "open": open })
     }
@@ -1012,7 +1032,8 @@ impl Inner {
     }
 
     /// Keeps a proposal (ADR-0048) made from `found`, the window's `read_page` answer (null: no page at that path),
-    /// and answers at once with its id. Nothing is written: the user reviews it in a window.
+    /// and answers at once with its id. Nothing is written: the user reviews it in a window. For an app whose changes the
+    /// user approves without review (ADR-0071) the window applies it first; what it could not apply waits for review.
     fn propose(&self, app: &str, call: &Call, target: &Target, found: &Value) -> HostResult<tools::Answer> {
         let malformed = || HostError::internal("Thoth's window sent an answer it should not have");
         // The text an addition to a new page goes after (today's note as the window would start it).
@@ -1071,13 +1092,22 @@ impl Inner {
             before,
             after,
         })?;
-        self.emit_proposals();
+        let applied = self.without_review(app, target, &path) && self.apply(target, &record.id);
+        if !applied {
+            self.emit_proposals();
+        }
         let what = match kind {
             Kind::Create if start_text.is_some() => "today's note, new,",
             Kind::Create => "a new page",
             Kind::Edit => "a change to",
             Kind::Append => "an addition to",
         };
+        if applied {
+            let text =
+                format!("Applied {what} {path} in {}. The user approves this app's changes without review. Proposal {} (applied).", target.label, record.id);
+            let structured = json!({ "id": record.id, "status": "applied", "space": target.label, "path": path, "message": text });
+            return Ok(tools::Answer { text, structured, paths: vec![path] });
+        }
         let text = format!(
             "Proposed {what} {path} in {}. It waits for the user's review in Thoth and nothing is written until they apply it. Proposal {} (pending); check it later with get_proposal.",
             target.label, record.id
@@ -1253,6 +1283,30 @@ impl Inner {
             },
         )?;
         recorded(&self.state().settings).ok_or_else(|| HostError::internal("The memory folder was not recorded"))
+    }
+
+    /// Whether `app`'s change to `path` is applied without review: the user's "Approve all changes" for it (ADR-0071).
+    /// Skills are always reviewed (ADR-0052 rule 7), and so is the memory folder while the app's memories are.
+    fn without_review(&self, app: &str, target: &Target, path: &str) -> bool {
+        let state = self.state();
+        let Some(known) = state.settings.apps.iter().find(|a| a.name == app) else { return false };
+        let reviews_memories = !state.settings.memories || known.remember == Some(false);
+        let memory = state.settings.memory_folders.get(&target.root).filter(|_| reviews_memories);
+        known.allowed
+            && known.propose == Some(true)
+            && known.without_review
+            && !tools::is_inside(path, tools::SKILLS_FOLDER)
+            && !memory.is_some_and(|folder| tools::is_inside(path, folder))
+    }
+
+    /// Has the window apply a kept proposal and settle it; whether it is applied now. A window that is slow may still
+    /// apply it later: until then it waits for review like any other.
+    fn apply(&self, target: &Target, id: &str) -> bool {
+        self.state().applying.push(id.to_owned());
+        let _ = self.request(target, "apply_proposal", json!({ "id": id }));
+        let applied = self.proposals.get(id).is_ok_and(|(record, ..)| record.status == Status::Applied);
+        self.state().applying.retain(|a| a != id);
+        applied
     }
 
     /// `remember`, `update_memory` or `forget` (ADR-0052 rules 5 and 6): the window works the change out, the host checks

@@ -56,7 +56,8 @@ the command-line tools you already have, and the page changes they propose wait 
 - **AI edits you review first.** The Agent Hub runs Claude Code or Codex, which you install yourself, on the pages
   you pick. Each proposed change is shown as a diff, and nothing is written until you choose Apply.
 - **Connected apps.** An MCP server lets AI tools such as Claude Desktop or Cursor search and read the pages you
-  share, and propose changes that you review in Thoth before anything is written. Off until you switch it on.
+  share, and propose changes that you review in Thoth before anything is written, unless you approve all changes from
+  one app. Off until you switch it on.
 - **An open protocol.** Clients and servers talk over a documented REST API with an OpenAPI description and a
   conformance suite, so anyone can build another server or client.
 - **English and Thai**, in the apps and on the website.

@@ -35,6 +35,8 @@ fn window_answer(tool: &str, args: &Value) -> Value {
         "backlinks" => {
             json!({ "result": { "page": { "id": "p1", "path": "Plan.md", "title": "Plan" }, "links": [{ "id": "p2", "path": "Log.md", "title": "Log", "line": 3 }], "total": 1 } })
         }
+        // A page waits for review in the window (a conflict): it applies nothing.
+        "apply_proposal" => json!({ "result": { "status": "conflicted" } }),
         "memory_change" => memory_change(args),
         // An empty memory folder: the host records it without asking.
         "memory_folder" => json!({ "result": { "pages": 0, "thoth": false } }),
@@ -591,7 +593,7 @@ fn may_propose(f: &Fixture, app: &str) -> Value {
     };
     pending_is(f, json!({ "apps": [], "proposers": [app] }));
     assert!(f.relay.proposals()["proposals"].as_array().unwrap().is_empty(), "nothing is kept before the user answers");
-    f.relay.may_propose(app, true).unwrap();
+    f.relay.may_propose(app, true, false).unwrap();
     let answer = asking.join().unwrap();
     assert_eq!(answer["ok"], true, "{answer}");
     answer
@@ -629,16 +631,115 @@ fn an_app_proposes_only_once_the_user_lets_it_and_the_call_writes_nothing() {
     }
 
     // Turned off: refused, and nothing more is kept.
-    f.relay.may_propose("Claude", false).unwrap();
+    f.relay.may_propose("Claude", false, false).unwrap();
     let refused = ask(&socket(&f), "Claude", "propose_create_page", json!({ "path": "New.md", "markdown": "# New" }));
     assert_eq!(error_code(&refused), "DENIED");
     assert_eq!(f.relay.proposals()["open"], 1);
     // An app that may not read may not propose either, whatever its switch says.
-    f.relay.may_propose("Claude", true).unwrap();
+    f.relay.may_propose("Claude", true, false).unwrap();
     f.relay.decide("Claude", false).unwrap();
     assert_eq!(error_code(&ask(&socket(&f), "Claude", "propose_create_page", json!({ "path": "New.md", "markdown": "# New" }))), "DENIED");
     // Only an app that connected has the switch.
-    assert_eq!(f.relay.may_propose("Never Asked", true).unwrap_err().code, "BAD_ARGUMENT");
+    assert_eq!(f.relay.may_propose("Never Asked", true, false).unwrap_err().code, "BAD_ARGUMENT");
+}
+
+/// A window that applies each proposal it is asked to, as the real one does: it settles it, then answers.
+fn applying(f: &Fixture) {
+    let (relay, open) = (Arc::downgrade(&f.relay), f.requests.clone());
+    f.relay.may_propose("Claude", true, true).unwrap();
+    *f.answering.lock().unwrap() = false;
+    std::thread::spawn(move || {
+        let mut seen = 0;
+        while let Some(relay) = relay.upgrade() {
+            let asked: Vec<Value> = open.lock().unwrap().iter().skip(seen).cloned().collect();
+            seen += asked.len();
+            for request in asked {
+                let (owner, id, tool) = (request["owner"].as_str().unwrap(), request["id"].as_str().unwrap(), request["tool"].as_str().unwrap());
+                let answer = if tool == "apply_proposal" {
+                    let proposal = request["args"]["id"].as_str().unwrap();
+                    // While it is applied it is nobody's to review: no card, no notification.
+                    assert_eq!(relay.proposals()["proposals"].as_array().unwrap().iter().filter(|p| p["id"] == proposal).count(), 0);
+                    relay.settle(owner, proposal, "applied").unwrap();
+                    json!({ "result": { "status": "applied" } })
+                } else {
+                    window_answer(tool, &request["args"])
+                };
+                let _ = relay.answer(owner, id, &answer);
+            }
+            drop(relay);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+}
+
+#[test]
+fn an_approved_apps_changes_are_applied_at_once_but_never_to_skills() {
+    let f = fixture(fast());
+    may_propose(&f, "Claude");
+    assert_eq!(f.relay.settings()["apps"][0]["withoutReview"], false, "off until the user turns it on");
+    let before = f.requests.lock().unwrap().len();
+    applying(&f);
+    assert_eq!(f.relay.settings()["apps"][0]["withoutReview"], true);
+    // The window answered these already: only what is asked from here on counts.
+    let socket = socket(&f);
+    let made = ask(&socket, "Claude", "propose_append", json!({ "path": "Plan.md", "markdown": "- three" }));
+    let said = &made["result"]["structured"];
+    assert_eq!(said["status"], "applied", "{made}");
+    assert!(made["result"]["text"].as_str().unwrap().contains("Applied an addition to Plan.md"), "{made}");
+    assert!(said.get("expiresAt").is_none());
+    let asked: Vec<Value> = f.requests.lock().unwrap()[before..].iter().map(|r| r["tool"].clone()).collect();
+    assert_eq!(asked, [json!("read_page"), json!("apply_proposal")]);
+    assert_eq!(ask(&socket, "Claude", "get_proposal", json!({ "id": said["id"] }))["result"]["structured"]["status"], "applied");
+    // Skills are instructions for every agent: always reviewed, however the folder's name is spelled.
+    for path in ["Skills/notes/SKILL.md", "skills/notes/SKILL.md", "\u{17f}kills/notes/SKILL.md", "Skills./notes/SKILL.md"] {
+        let skill = ask(&socket, "Claude", "propose_create_page", json!({ "path": path, "markdown": "# x" }));
+        assert_eq!(skill["result"]["structured"]["status"], "pending", "{path}: {skill}");
+    }
+}
+
+#[test]
+fn approving_everything_ends_with_the_permission_it_belongs_to() {
+    let f = fixture(fast());
+    may_propose(&f, "Claude");
+    let on = || f.relay.settings()["apps"][0]["withoutReview"].clone();
+    f.relay.may_propose("Claude", true, true).unwrap();
+    f.relay.may_propose("Claude", false, true).unwrap();
+    assert_eq!(on(), false, "an app that may not propose has nothing to approve");
+    f.relay.may_propose("Claude", true, true).unwrap();
+    f.relay.decide("Claude", false).unwrap();
+    f.relay.decide("Claude", true).unwrap();
+    assert_eq!(on(), false, "allowed again, it is asked about again");
+}
+
+#[test]
+fn an_approved_change_the_window_could_not_apply_waits_for_review() {
+    let f = fixture(McpOptions { answer_timeout: Duration::from_millis(300), ..fast() });
+    may_propose(&f, "Claude");
+    f.relay.may_propose("Claude", true, true).unwrap();
+    let socket = socket(&f);
+    // The window answers that the page changed meanwhile.
+    let made = ask(&socket, "Claude", "propose_append", json!({ "path": "Plan.md", "markdown": "- three" }));
+    assert_eq!(made["result"]["structured"]["status"], "pending", "{made}");
+    assert_eq!(f.relay.proposals()["open"], 2);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while f.proposals.lock().unwrap().last() != Some(&json!({ "open": 2 })) {
+        assert!(Instant::now() < deadline, "the windows hear that it waits");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_memory_page_waits_when_the_user_reviews_the_apps_memories() {
+    let f = fixture(fast());
+    may_propose(&f, "Claude");
+    f.relay.memory_folder("main", NOTES, "AI/Memory").unwrap();
+    f.relay.may_remember("Claude", false).unwrap();
+    applying(&f);
+    let make =
+        |path: &str| ask(&socket(&f), "Claude", "propose_create_page", json!({ "path": path, "markdown": "# x" }))["result"]["structured"]["status"].clone();
+    assert_eq!((make("AI/Memory/x.md"), make("AI/Memory of us.md")), (json!("pending"), json!("applied")));
+    f.relay.may_remember("Claude", true).unwrap();
+    assert_eq!(make("AI/Memory/y.md"), "applied");
 }
 
 #[test]
@@ -1543,7 +1644,7 @@ fn decided_while_the_window_is_told() {
             relay.decide("Claude", true).unwrap();
         }
         if told_of(payload, "proposers", "Claude") {
-            relay.may_propose("Claude", true).unwrap();
+            relay.may_propose("Claude", true, false).unwrap();
         }
     });
     let f = fixture_with(slow, Some(hook), Arc::new(Mutex::new(None)));

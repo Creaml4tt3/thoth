@@ -74,8 +74,9 @@ use propose_append with today: true. list_tasks gives the open tasks, overdue fi
 of its line.
 
 The other tools read the Private Spaces (folders of Markdown pages) the user shares with this app, and propose \
-changes to them. A proposal is never written by the call: the user reviews it in Thoth and applies or declines it, so \
-tell the user it waits for their review; get_proposal says what became of it. Page paths are relative to their \
+changes to them. The user reviews a proposal in Thoth and applies or declines it, so with status pending nothing is \
+written yet: tell the user it waits for their review; get_proposal says what became of it. Status applied means the \
+user approves this app's changes without review: it is written. Page paths are relative to their \
 Private Space, like Projects/Plan.md. When more than one Private Space is shared, results name theirs in `space`; give \
 `space` to read a page, propose a change or save a memory. Each app is allowed or denied by the user in Thoth the \
 first time it connects, and asked again before its first proposal.";

@@ -218,8 +218,8 @@ export interface ConnectedApps {
   forget(app: string): Promise<ConnectedAppsSettings>;
   log(): Promise<ConnectedAppsLogEntry[]>;
   answer(id: string, answer: McpAnswer): Promise<void>;
-  /** "May propose changes" for an app (ADR-0048). */
-  mayPropose(app: string, allow: boolean): Promise<ConnectedAppsSettings>;
+  /** "May propose changes" for an app (ADR-0048), and with it "Approve all changes" (ADR-0071; off when left out). */
+  mayPropose(app: string, allow: boolean, withoutReview?: boolean): Promise<ConnectedAppsSettings>;
   /** "Save memories without asking" for an app (ADR-0052). */
   mayRemember(app: string, allow: boolean): Promise<ConnectedAppsSettings>;
   /** The memory folder for a Private Space this window has open (ADR-0052 rule 1). */

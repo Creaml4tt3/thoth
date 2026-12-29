@@ -2,8 +2,9 @@
 
 Apps such as Claude Desktop or Cursor can read the Private Spaces you share with them
 (Settings → Connected apps). They can also **propose changes**: a new page, an edit, or
-something added to a page. Thoth never writes a proposed change by itself. Each one waits
-under the bell until you look at it and choose **Apply** or **Decline**.
+something added to a page. Each one waits under the bell until you look at it and choose
+**Apply** or **Decline**. Nothing is written before that, unless you
+[approve all changes](#approve-all-changes-from-one-app) from that app.
 
 ## Turn it on
 
@@ -44,9 +45,29 @@ Thoth checks each change against the page as it is now:
 A change you do not review within 7 days expires. At most 100 changes wait at once. The app
 can ask what became of each one: pending, applied, declined, expired or conflicted.
 
+While Thoth is in the background, a system notification tells you when an app asks something
+or proposes a change. See Settings → **Notifications**.
+
 Thoth keeps proposed changes on this computer, in the app's own data folder, never in your
 notes folder. The request log (Settings → Connected apps → **Requests**) lists each proposal
 with the app, the page and the result, never the text.
+
+## Approve all changes from one app
+
+If you trust an app and don't want to review each change, turn on **Approve all changes**
+under **May propose changes** in Settings → Connected apps. Thoth asks once, then writes that
+app's changes at once.
+
+These still wait for you:
+
+- changes to your skills (the `Skills` folder);
+- a change to a page that you or a sync changed after the app read it;
+- pages in the memory folder, when you review that app's memories;
+- changes that already waited when you turned it on.
+
+The bell lists the pages the app changed. To take a change back, open the page's history and
+restore the version from before. Apps name themselves, so turn this on only for an app you
+set up yourself. You can turn it off at any time.
 
 ## The tools an app uses
 
