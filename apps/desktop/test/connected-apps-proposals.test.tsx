@@ -8,11 +8,13 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axeViolations } from "../../../tests/helpers/axe.ts";
-import { cleanup, editorBox, openApp, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
+import { caretAtEnd, cleanup, editorBox, openApp, paragraph, screen, waitFor, within, type Harness, openSettingsAt } from "./support/render.tsx";
 import { createNodePlatform, tempDirs } from "./support/node-platform.ts";
 import { FakeConnectedApps } from "./support/connected-apps.ts";
+import { tellsSystem } from "../src/features/connected-apps/alerts.ts";
+import type { SystemNotification, SystemNotifier } from "@thoth/app-ui/notifications/core.ts";
 
 const PLAN = "# Plan\n\nThe budget is small.\n";
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -282,5 +284,161 @@ describe("Letting an app propose", () => {
     await waitFor(() => expect(toggle.checked).toBe(true));
     expect(apps.calls).toContainEqual(["mayPropose", "Claude", true]);
     expect(section.getByText(/nothing is written until you apply it/)).toBeTruthy();
+  });
+});
+
+describe("Approve all changes (ADR-0071)", () => {
+  const approve = (section: ReturnType<typeof within>) => section.queryByRole("switch", { name: "Approve all changes" }) as HTMLInputElement | null;
+
+  it("is offered under May propose changes, asks before it goes on, and goes off at once", async () => {
+    apps.state.apps = [{ name: "Claude", allowed: true, decidedAt: "2026-11-02T08:00:00Z", propose: null }];
+    const { app } = await open();
+    await openSettingsAt(app, "Connected apps");
+    const section = within(await screen.findByTestId("connected-apps-settings"));
+    const claude = within(section.getByRole("listitem", { name: "Claude" }));
+    expect(approve(claude)).toBeNull();
+    await app.user.click(claude.getByRole("switch", { name: "May propose changes" }));
+    await waitFor(() => expect(approve(claude)?.checked).toBe(false));
+
+    await app.user.click(approve(claude)!);
+    let asked = within(await screen.findByRole("dialog", { name: "Approve all changes from “Claude”?" }));
+    expect(approve(claude)!.checked).toBe(false);
+    expect(await axeViolations(screen.getByRole("dialog"))).toEqual([]);
+    await app.user.click(asked.getByRole("button", { name: "Cancel" }));
+    expect(apps.state.apps[0]!.withoutReview).not.toBe(true);
+
+    await app.user.click(approve(claude)!);
+    asked = within(await screen.findByRole("dialog", { name: "Approve all changes from “Claude”?" }));
+    asked.getByRole("button", { name: "Approve all changes" }).click();
+    await waitFor(() => expect(approve(claude)!.checked).toBe(true));
+    expect(apps.calls).toContainEqual(["mayPropose", "Claude", true, true]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await app.user.click(approve(claude)!);
+    await waitFor(() => expect(approve(claude)!.checked).toBe(false));
+    expect(apps.calls.at(-1)).toEqual(["mayPropose", "Claude", true, false]);
+  });
+
+  /** The host asks the window to apply a kept proposal, as it does for an app whose changes are approved. */
+  async function apply(shown: string, made: string) {
+    apps.request({ id: `req-${made}`, owner: "main", root: shown, space: "Notes", tool: "apply_proposal", args: { id: made } });
+    await waitFor(() => expect(apps.answers.some((a) => a.id === `req-${made}`)).toBe(true));
+    return apps.answers.find((a) => a.id === `req-${made}`)!.answer;
+  }
+
+  it("applies the change when the host asks, shows it in the open page, and says so under the bell", async () => {
+    const { app, shown } = await open();
+    await app.user.click(within(screen.getByRole("tree")).getByRole("treeitem", { name: "Plan" }));
+    const box = await editorBox();
+    await waitFor(() => expect(box.textContent).toContain("The budget is small."));
+    expect(await apply(shown, proposeEdit(shown, "# Plan\n\nThe budget is large.\n"))).toEqual({ result: { status: "applied" } });
+    expect(await onDisk("Plan.md")).toBe("# Plan\n\nThe budget is large.\n");
+    await waitFor(() => expect(box.textContent).toContain("The budget is large."));
+    expect(await apply(shown, proposeCreate(shown, "Ideas.md", "# Ideas\n"))).toEqual({ result: { status: "applied" } });
+    await app.user.click(bell());
+    const list = within(screen.getByRole("dialog", { name: "Notifications" }));
+    const entry = await list.findByRole("button", { name: /Claude changed your notes/ });
+    expect(entry.textContent).toContain("Ideas and 1 more page");
+    await app.user.click(entry);
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Ideas/ })).toBeTruthy());
+  });
+
+  it("writes nothing when the host no longer lets it, as after the user turned it off or a long wait", async () => {
+    const { shown } = await open();
+    const made = proposeEdit(shown, "# Plan\n\nThe budget is large.\n");
+    apps.approved = false;
+    expect(await apply(shown, made)).toMatchObject({ error: { code: "INTERNAL" } });
+    expect(await onDisk("Plan.md")).toBe(PLAN);
+    expect(apps.kept.find((p) => p.id === made)!.status).toBe("pending");
+  });
+
+  it("asks which version to keep when another window applied a change to a page being written in", async () => {
+    const { app } = await open();
+    await app.user.click(within(screen.getByRole("tree")).getByRole("treeitem", { name: "Plan" }));
+    const box = await editorBox();
+    await waitFor(() => expect(box.textContent).toContain("The budget is small."));
+    box.focus();
+    caretAtEnd(paragraph(box, "The budget is small."));
+    await app.user.keyboard(" Mine.");
+    await app.external("Plan.md", "# Plan\n\nThe budget is large.\n");
+    app.platform.emit({ paths: ["Plan.md"] });
+    expect(await screen.findByRole("dialog", { name: /changed on disk/i })).toBeTruthy();
+    expect(box.textContent).toContain("Mine.");
+  });
+
+  it("never writes over what the user just typed: the change waits for review", async () => {
+    const { app, shown } = await open();
+    await app.user.click(within(screen.getByRole("tree")).getByRole("treeitem", { name: "Plan" }));
+    const box = await editorBox();
+    await waitFor(() => expect(box.textContent).toContain("The budget is small."));
+    box.focus();
+    caretAtEnd(paragraph(box, "The budget is small."));
+    await app.user.keyboard(" Mine.");
+    await waitFor(() => expect(box.textContent).toContain("The budget is small. Mine."));
+    expect(await onDisk("Plan.md")).toBe(PLAN);
+    const made = proposeEdit(shown, "# Plan\n\nThe budget is large.\n");
+    expect(await apply(shown, made)).toEqual({ result: { status: "conflicted" } });
+    expect(await onDisk("Plan.md")).toContain("The budget is small. Mine.");
+    expect(apps.kept.find((p) => p.id === made)!.status).toBe("conflicted");
+  });
+});
+
+describe("A system notification while the user is in the agent's app", () => {
+  const shownOf = async (state: Partial<FakeConnectedApps["state"]> = {}) => {
+    const shown: SystemNotification[] = [];
+    const notifier: SystemNotifier = { kind: "system", show: vi.fn(async (n: SystemNotification) => (shown.push(n), true)) };
+    const app = await openApp(root, { notifier }, createNodePlatform({ vault: root, connectedApps: apps }));
+    await screen.findByRole("tree");
+    const at = app.platform.connections[0]!.root;
+    apps.state = { ...apps.state, spaces: [at], ...state };
+    window.dispatchEvent(new Event("blur"));
+    return { app, shown, at };
+  };
+  afterEach(() => void window.dispatchEvent(new Event("focus")));
+
+  it("tells of each question and of proposed changes, once", async () => {
+    const { shown, at } = await shownOf();
+    apps.connect("Codex");
+    await waitFor(() => expect(shown.map((n) => n.title)).toEqual(["Codex asks to read your notes"]));
+    apps.wantsToPropose("Claude");
+    await waitFor(() => expect(shown.map((n) => n.title)).toContain("Claude asks to propose changes"));
+    apps.asksForFolder(at);
+    await waitFor(() => expect(shown).toHaveLength(3));
+    proposeEdit(at, "# Plan\n\nThe budget is large.\n");
+    await waitFor(() => expect(shown.at(-1)).toEqual({ title: "Claude proposes changes", body: "Plan" }));
+    // More from the same app, and an answer to an earlier question, say nothing new.
+    proposeCreate(at, "Ideas.md", "# Ideas\n");
+    await apps.decide("Codex", true);
+    await waitFor(() => expect(screen.queryByRole("group", { name: /Let “Codex” read/ })).toBeNull());
+    expect(shown).toHaveLength(4);
+  });
+
+  it("tells of a question that was asked before the window was ready", async () => {
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    apps.connect("Codex");
+    const { shown } = await shownOf();
+    await waitFor(() => expect(shown.map((n) => n.title)).toEqual(["Codex asks to read your notes"]));
+    focus.mockRestore();
+  });
+
+  it("comes again for a change proposed right after the last ones were answered", async () => {
+    const { shown, at } = await shownOf();
+    const first = proposeEdit(at, "# Plan\n\nThe budget is large.\n");
+    await waitFor(() => expect(shown).toHaveLength(1));
+    await apps.settle(first, "declined");
+    await waitFor(() => expect(screen.queryByRole("group", { name: /proposes changes/ })).toBeNull());
+    proposeCreate(at, "Ideas.md", "# Ideas\n");
+    await waitFor(() => expect(shown).toHaveLength(2));
+  });
+
+  it("comes from one window when several are open: the main one, else the first on that Private Space", async () => {
+    const tells = async (root?: string) => {
+      const ids = ["main", "w1", "w2"];
+      return (await Promise.all(ids.map((id) => tellsSystem(apps, id, root)))).flatMap((mine, i) => (mine ? [ids[i]] : []));
+    };
+    apps.state.windows = [{ id: "w2", root: "/a" }, { id: "main", root: "/b" }, { id: "w1", root: "/a" }];
+    expect(await tells()).toEqual(["main"]);
+    expect(await tells("/b")).toEqual(["main"]);
+    expect(await tells("/a")).toEqual(["w1"]);
   });
 });

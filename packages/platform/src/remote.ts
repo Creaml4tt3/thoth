@@ -445,7 +445,7 @@ export function remoteConnectedApps(transport: Transport, events: Pick<Connected
     forget: (app) => transport.call("mcp.forget", { app }),
     log: () => transport.call("mcp.log", {}),
     answer: async (id, answer) => void (await transport.call("mcp.answer", { id, ...answer })),
-    mayPropose: (app, allow) => transport.call("mcp.mayPropose", { app, allow }),
+    mayPropose: (app, allow, withoutReview = false) => transport.call("mcp.mayPropose", { app, allow, withoutReview }),
     mayRemember: (app, allow) => transport.call("mcp.mayRemember", { app, allow }),
     memoryFolder: (root, folder) => transport.call("mcp.memoryFolder", { root, folder }),
     install: (app, replace) => transport.call("mcp.install", replace ? { app, replace } : { app }),

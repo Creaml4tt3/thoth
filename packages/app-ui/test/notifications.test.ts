@@ -29,6 +29,7 @@ const EVENTS = {
   update: { kind: "update", version: "0.2.0" },
   memories: { kind: "memories", app: "Claude Code", saved: 3, forgot: 0, pages: ["Blockers first", "Tea"] },
   backupStale: { kind: "backupStale", space: "Notes", days: 4 },
+  appChanged: { kind: "appChanged", app: "Claude", pages: ["Plan", "Ideas"], open: { kind: "page", path: "Plan.md" } },
 } satisfies { [K in NotificationKind]: NotificationEvent & { kind: K } };
 
 function center(options: Partial<NotificationCenterOptions> = {}) {
@@ -60,6 +61,7 @@ describe("notification center: entries", () => {
       update: { title: "Thoth 0.2.0 is out", body: "Open to download it, read what is new, or skip it." },
       memories: { title: "Claude Code saved 3 memories", body: "Blockers first and 1 more page" },
       backupStale: { title: "Your last backup of Notes was 4 days ago.", body: "Open Settings → Backups to back up now." },
+      appChanged: { title: "Claude changed your notes", body: "Plan and 1 more page" },
     });
   });
 
@@ -337,5 +339,52 @@ describe("system notifier through the notification plugin", () => {
     const { NO_SYSTEM_NOTIFIER } = await import("../src/notifications/core.ts");
     expect(NO_SYSTEM_NOTIFIER.kind).toBe("none");
     expect(await NO_SYSTEM_NOTIFIER.show({ title: "T", body: "B" })).toBe(false);
+  });
+});
+
+describe("alerts: what already waits on a card, told outside the window only", () => {
+  const read = { kind: "appAsks", what: "read", name: "Claude" } as const;
+  const proposes = { kind: "appProposes", app: "Claude", pages: ["Plan"] } as const;
+
+  it("shows a system notification in the background and adds nothing to the list", () => {
+    const { c, shown } = center();
+    c.alert(read);
+    c.alert({ kind: "appAsks", what: "propose", name: "Claude" });
+    c.alert({ kind: "appAsks", what: "folder", name: "Notes" });
+    c.alert({ ...proposes, pages: ["Plan", "Ideas"] });
+    expect(shown).toEqual([
+      { title: "Claude asks to read your notes", body: "Open Thoth to answer." },
+      { title: "Claude asks to propose changes", body: "Open Thoth to answer." },
+      { title: "Agents ask which folder to use for memory in Notes", body: "Open Thoth to answer." },
+      { title: "Claude proposes changes", body: "Plan and 1 more page" },
+    ]);
+    expect(c.getState()).toMatchObject({ entries: [], unread: 0, announcement: null });
+  });
+
+  it("follows the switch for system notifications, and stays quiet while the window is in front", () => {
+    const off = center({ settings: () => ({ ...DEFAULT_NOTIFICATION_SETTINGS, system: false }) });
+    off.c.alert(read);
+    expect(off.shown).toEqual([]);
+    let background = false;
+    const front = center({ background: () => background });
+    expect(front.c.alert(read)).toBe(false);
+    expect(front.shown).toEqual([]);
+    background = true;
+    expect(front.c.alert(read)).toBe(true);
+    expect(front.shown).toHaveLength(1);
+  });
+
+  it("keeps names to one short line, and has Thai text", () => {
+    const { c, shown } = center({ strings: () => th.notifications });
+    c.alert({ kind: "appAsks", what: "read", name: `Bad\n${"x".repeat(200)}` });
+    expect(shown[0]!.title).not.toMatch(/\n|asks/);
+    expect(shown[0]!.title.length).toBeLessThan(140);
+  });
+
+  it("never shows a system notification for changes the user approved in advance", () => {
+    const { c, notifier } = center();
+    c.push(EVENTS.appChanged);
+    expect(notifier.show).not.toHaveBeenCalled();
+    expect(c.getState().unread).toBe(1);
   });
 });

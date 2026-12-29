@@ -256,7 +256,7 @@ Thoth must be running, with the Private Space open in a window, for an app to re
   memory` folder, as you, with your role. Each memory they save there waits for review, unless an owner or manager
   turns review off.
 - **Proposed changes.** An app may change pages only when you turn on **May propose changes** for it. Each change
-  waits under the bell until you apply it.
+  waits under the bell until you apply it. Turn on **Approve all changes** to have one app's changes written at once.
 - **Requests.** **Show requests** lists every request of the last 30 days: when, which app, what it asked for and
   which pages. It is kept on this computer only, and never holds what a page says or what was searched for.
 - **Terminal.** Turn on **Use Thoth from the terminal** to get the `thoth` command, for you and for scripts and

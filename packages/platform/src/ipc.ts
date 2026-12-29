@@ -406,8 +406,11 @@ export interface Commands {
   "mcp.answer": { args: { id: string } & McpAnswer; result: null };
   /** The requests of the last 30 days, newest first (at most 500). */
   "mcp.log": { args: Record<string, never>; result: ConnectedAppsLogEntry[] };
-  /** "May propose changes" for an app that connected (ADR-0048); also the answer when it first proposes. */
-  "mcp.mayPropose": { args: { app: string; allow: boolean }; result: ConnectedAppsSettings };
+  /**
+   * "May propose changes" for an app that connected (ADR-0048); also the answer when it first proposes. `withoutReview`:
+   * "Approve all changes" (ADR-0071), off when left out.
+   */
+  "mcp.mayPropose": { args: { app: string; allow: boolean; withoutReview?: boolean }; result: ConnectedAppsSettings };
   /** "Save memories without asking" for an app that connected (ADR-0052 rule 5). */
   "mcp.mayRemember": { args: { app: string; allow: boolean }; result: ConnectedAppsSettings };
   /**
@@ -608,9 +611,11 @@ export interface ConnectedAppsSettings {
   /**
    * Apps the user allowed or denied; `name` is what the app calls itself (MCP `clientInfo.name`), not verified.
    * `propose`: "May propose changes" (ADR-0048); null until the user answered. `remember`: "Save memories without
-   * asking" (ADR-0052), on unless the user turned it off.
+   * asking" (ADR-0052), on unless the user turned it off. `withoutReview`: "Approve all changes" (ADR-0071), off by default.
    */
-  apps: { name: string; allowed: boolean; decidedAt: string; propose: boolean | null; remember?: boolean }[];
+  apps: { name: string; allowed: boolean; decidedAt: string; propose: boolean | null; remember?: boolean; withoutReview?: boolean }[];
+  /** The open windows and the Private Space each shows, so that one of them shows a system notification, not all. */
+  windows?: { id: string; root: string }[];
   /** Apps waiting for Allow or Deny, oldest first. */
   pending: string[];
   /** Allowed apps that proposed a change and wait for "May propose changes", oldest first. */
@@ -674,6 +679,8 @@ export interface ConnectedAppProposalText extends ConnectedAppProposal {
   before: string | null;
   /** The page as proposed (null once settled). */
   after: string | null;
+  /** This window was asked to apply it (`apply_proposal`) and still may, without review (ADR-0071). */
+  withoutReview?: boolean;
 }
 
 /** The apps Thoth sets up itself (ADR-0052 rule 10). */
@@ -814,6 +821,8 @@ export type McpRequest = {
       args: { folder: string; app?: string } & ({ op: "write"; path: string; text: string; expected: string | null } | { op: "trash"; path: string; expected: string });
     }
   | { tool: "memory_folder"; args: { folder: string } }
+  // An app's kept proposal whose review the user turned off (ADR-0071): apply it and settle it, as Apply does.
+  | { tool: "apply_proposal"; args: { id: string } }
   // Skills (ADR-0052 rule 7): `Skills/<name>/SKILL.md`; `get_skill` answers `{ skill: null }` when there is none.
   // A workspace's Team memory (ADR-0052 rule 8): the window calls the server as the signed-in user. `root` is then
   // `workspace:<server>/<workspace>`, not a Private Space; the window that was asked answers whatever its Private Space.

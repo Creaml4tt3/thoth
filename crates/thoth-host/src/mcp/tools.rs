@@ -1512,6 +1512,14 @@ fn folder(raw: &str) -> HostResult<String> {
     Ok(folder.to_owned())
 }
 
+/// Whether `path` is in `folder`, as a file system that ignores case (macOS, Windows) or a name's trailing dots and
+/// spaces (Windows) would have it.
+pub fn is_inside(path: &str, folder: &str) -> bool {
+    let fold = |part: &str| part.trim_end_matches(['.', ' ']).to_uppercase().to_lowercase();
+    let mut parts = path.split('/').map(fold);
+    folder.split('/').map(fold).all(|f| parts.next() == Some(f)) && parts.next().is_some()
+}
+
 fn safe_parts(path: &str) -> bool {
     !path.chars().any(|c| c.is_control() || c == '\\') && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }

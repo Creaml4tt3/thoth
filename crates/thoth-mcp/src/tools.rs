@@ -10,8 +10,7 @@ const PATH: &str = "The page's path in its Private Space, such as Projects/Plan.
 const ID: &str = "The page's stable id (thoth_id), as search and list_pages give it. Instead of path.";
 const ONE_SPACE: &str = "The page's Private Space. Needed when more than one is shared.";
 const EXPECTED: &str = "The page's version this change is based on (read_page's version). If the page changed since, nothing is proposed.";
-const REVIEWED: &str =
-    " Nothing is written now: the user reviews the change in Thoth and applies or declines it. The answer is the proposal's id, with status pending.";
+const REVIEWED: &str = " Nothing is written now: the user reviews the change in Thoth and applies or declines it. The answer is the proposal's id, with status pending. Status applied means the user approves this app's changes without review: it is written.";
 
 /// The tools' names, in the order `tools/list` gives them.
 pub const NAMES: &[&str] = &[

@@ -8,11 +8,22 @@ The website’s changelog page (https://thothnotes.com/changelog/) and each GitH
 this file (`scripts/release-notes.ts`). The Thai page reads `CHANGELOG.th.md`, which lists the same versions, dates
 and number of entries. How to update both at a release: `docs/deploy/release.md`.
 
+## [Unreleased]
+
+### Added
+
+- **Approve all changes**, for one AI app at a time. Turn it on in Settings → Connected apps, under **May propose changes**, and Thoth writes that app's changes at once. Changes to your skills, and to a page that changed meanwhile, still wait for you. The bell lists what the app changed, and page history keeps the text from before. It is off until you turn it on.
+
+### Fixed
+
+- When an AI app asks something or proposes a change while Thoth is in the background, your computer now shows a notification. Before, only Thoth's own window did.
+- **Set up** for Claude Desktop now works when your organization runs Claude through its own gateway. Before, Thoth wrote to a folder that Claude does not read there. We have not tried this with a real one yet.
+
 ## [0.21.0] - 2026-12-30
 
 ### Added
 
-- **Connect your AI apps** in one press each. After you choose your first Private Space, Thoth lists the AI apps on your computer: Claude Code, Codex and ChatGPT, Claude Desktop and Cursor. **Set up** does the steps for you, **What changes** lists the files first, and there is a question to try. The same list is in Settings → Connected apps, and Home tells you when it finds a new app. Each app still asks you before it reads your notes. We have not tried this with the real Claude Desktop and Cursor apps yet.
+- **Connect your AI apps** in one press each. After you choose your first Private Space, Thoth lists the AI apps on your computer: Claude Code, Codex and ChatGPT, Claude Desktop and Cursor. **Set up** does the steps for you, **What changes** lists the files first, and there is a question to try. The same list is in Settings → Connected apps, and Home tells you when it finds a new app. Each app still asks you before it reads your notes. We have not tried this with the real Claude Desktop and Cursor apps yet. For ChatGPT, we tested the Codex program inside the app, not the ChatGPT window itself.
 - **Disconnect** takes Thoth out of an app again. It removes only what Thoth added and keeps your own changes.
 - `thoth connect` in the terminal lists your AI apps and sets one up. It names the files and asks first.
 - A **Build a wiki** skill for your AI apps. Ask your app to build a wiki from your files: it proposes linked pages that name the files they came from, and you review each one before it is written.
@@ -686,7 +697,7 @@ and number of entries. How to update both at a release: `docs/deploy/release.md`
 - The web app at thothnotes.com/app/, which opens workspaces on the free demo server.
 - The app in English and Thai, following your system, with a choice in Settings → Language.
 
-[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.20.1...HEAD
+[Unreleased]: https://github.com/Creaml4tt3/thoth/compare/v0.21.0...HEAD
 [0.21.0]: https://github.com/Creaml4tt3/thoth/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/Creaml4tt3/thoth/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/Creaml4tt3/thoth/compare/v0.19.1...v0.20.0

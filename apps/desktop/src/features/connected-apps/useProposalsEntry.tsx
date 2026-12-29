@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { basename, stripExtension } from "@thoth/domain";
+import { REPEAT_MS } from "@thoth/app-ui/notifications/core.ts";
 import { useSession } from "../../app/context.ts";
 import { useDesktopStrings } from "../../strings/index.ts";
 import { answered, countLines, declineLater, undoChanges, useWaitingSource, type WaitingItem } from "../shell/waiting.ts";
+import { tellsSystem } from "./alerts.ts";
 import { applyProposal, currentPage } from "./apply.ts";
 import type { AppliedEdit } from "./undo.ts";
 import { folderName } from "./names.ts";
@@ -13,13 +16,18 @@ import { load, ProposalsReview, type Item } from "./ProposalsReview.tsx";
  * item (spec 5.8), on the card and under the bell: Review changes opens the review, Apply all applies each pending
  * one with compare-and-swap (a page that changed stays, conflicted, for the review), Decline declines them all. Each
  * answer's toast has Undo: after Apply all it takes the added lines back by text, after Decline the card comes back.
+ * New ones get a system notification, once a minute at most while the app's earlier ones still wait.
  */
 export function useProposalsEntry(): ReactNode {
-  const { platform, connection, vault, flushAll, refresh: refreshViews } = useSession();
+  const { platform, connection, vault, flushAll, refresh: refreshViews, notifications, windowId } = useSession();
   const apps = platform.connectedApps;
   const tw = useDesktopStrings().waiting;
   const [open, setOpen] = useState<Item[]>([]);
   const [reviewing, setReviewing] = useState(false);
+  /** The proposals this window has seen; null until it first looked. */
+  const seen = useRef<Set<string> | null>(null);
+  /** When each app's proposals were last told outside the window. */
+  const told = useRef(new Map<string, number>());
 
   const refresh = useCallback(async () => (apps ? load(apps, connection.root, (path) => currentPage(vault, path)) : []), [apps, connection.root, vault]);
 
@@ -27,14 +35,30 @@ export function useProposalsEntry(): ReactNode {
     if (!apps) return;
     let live = true;
     let stop: (() => void) | undefined;
-    const show = () => void refresh().then((items) => live && setOpen(items), () => undefined);
+    const tell = async (fresh: Item[], waiting: Item[]) => {
+      if (!(await tellsSystem(apps, windowId, connection.root))) return;
+      for (const app of new Set(fresh.map((i) => i.proposal.app))) {
+        const of = (items: Item[]) => items.filter((i) => i.proposal.app === app);
+        const earlier = of(waiting).length > of(fresh).length;
+        if (earlier && Date.now() - (told.current.get(app) ?? 0) <= REPEAT_MS) continue;
+        if (notifications.alert({ kind: "appProposes", app, pages: of(fresh).map((i) => stripExtension(basename(i.proposal.path))) })) told.current.set(app, Date.now());
+      }
+    };
+    const show = () =>
+      void refresh().then((items) => {
+        if (!live) return;
+        setOpen(items);
+        const fresh = seen.current ? items.filter((i) => !seen.current!.has(i.proposal.id)) : [];
+        seen.current = new Set([...(seen.current ?? []), ...items.map((i) => i.proposal.id)]);
+        if (fresh.length > 0) void tell(fresh, items).catch(() => undefined);
+      }, () => undefined);
     show();
     void apps.onProposals(show).then((remove) => (live ? (stop = remove) : remove()));
     return () => {
       live = false;
       stop?.();
     };
-  }, [apps, refresh]);
+  }, [apps, refresh, connection.root, windowId, notifications]);
 
   const cards = useMemo((): readonly WaitingItem[] => {
     if (!apps) return [];

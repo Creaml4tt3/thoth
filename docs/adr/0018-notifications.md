@@ -1,6 +1,7 @@
 # ADR-0018: Notifications
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by ADR-0071 (2026-12-30): questions and proposed changes from connected apps, which wait on
+  a card, also get a system notification.
 - **Date:** 2026-10-25
 - **Deciders:** project owner (scope, implementation plan Track 4); the storage rule (6) and the content rule (5)
   were decided in this ADR within that scope.

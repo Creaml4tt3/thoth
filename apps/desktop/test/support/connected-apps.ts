@@ -72,9 +72,9 @@ export class FakeConnectedApps implements ConnectedApps {
   async answer(id: string, answer: McpAnswer) {
     this.answers.push({ id, answer });
   }
-  async mayPropose(app: string, allow: boolean) {
-    this.calls.push(["mayPropose", app, allow]);
-    this.state.apps = this.state.apps.map((a) => (a.name === app ? { ...a, propose: allow } : a));
+  async mayPropose(app: string, allow: boolean, withoutReview?: boolean) {
+    this.calls.push(withoutReview === undefined ? ["mayPropose", app, allow] : ["mayPropose", app, allow, withoutReview]);
+    this.state.apps = this.state.apps.map((a) => (a.name === app ? { ...a, propose: allow, withoutReview: allow && withoutReview === true } : a));
     this.state.proposers = this.state.proposers.filter((p) => p !== app);
     this.emitPending();
     return this.copy();
@@ -103,8 +103,10 @@ export class FakeConnectedApps implements ConnectedApps {
   async proposal(id: string) {
     const found = this.kept.find((p) => p.id === id);
     if (!found) throw Object.assign(new Error(`No proposal ${id}`), { code: "NOT_FOUND" });
-    return structuredClone(found);
+    return { ...structuredClone(found), withoutReview: this.approved };
   }
+  /** Whether the host still lets a window apply without review (ADR-0071). */
+  approved = true;
   async settle(id: string, status: "applied" | "declined" | "conflicted") {
     this.calls.push(["settle", id, status]);
     const found = this.kept.find((p) => p.id === id);

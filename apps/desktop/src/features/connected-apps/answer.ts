@@ -27,7 +27,7 @@ import {
   type Vault,
   type Writer,
 } from "@thoth/local-store";
-import type { McpAnswer, McpAnswerCode, McpRequest, MeaningSearch } from "@thoth/platform";
+import type { ConnectedAppProposal, McpAnswer, McpAnswerCode, McpRequest, MeaningSearch } from "@thoth/platform";
 import type { PageSummary } from "@thoth/domain";
 import { ProblemError } from "@thoth/workspace-client";
 import { TEMPLATES_FOLDER } from "@thoth/app-ui/templates/folder.ts";
@@ -44,6 +44,8 @@ export interface AnswerOptions {
   team?: (server: string) => TeamClient;
   /** The host's meaning search (Phase 2), merged into recall when the module is installed. */
   meaning?: MeaningSearch;
+  /** Applies a kept proposal and settles it (ADR-0071). */
+  apply?: (id: string) => Promise<{ status: ConnectedAppProposal["status"] }>;
   now?: () => Date;
 }
 
@@ -139,6 +141,10 @@ async function run(vault: Vault, request: McpRequest, now: Date, options: Answer
       if (!options.trash) throw new Error("This window cannot move files to the Trash");
       await commitForget(vault, options.trash, args.path, args.expected, now, folder, args.app);
       return {};
+    }
+    case "apply_proposal": {
+      if (!options.apply) throw new Error("This window cannot apply proposed changes");
+      return options.apply(request.args.id);
     }
     case "memory_folder":
       return memoryFolderUse(vault, checkMemoryFolder(request.args.folder));

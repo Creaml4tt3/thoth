@@ -2,7 +2,8 @@
 
 - **Status:** Accepted (owner, 2026-11-02): the direction, the brand rules and the order. Each step gets its own ADR
   or PR when it is built. "AI edits you review first" amended by ADR-0052 (2026-11-07): agents' memories in the
-  memory folder are written without review. "No graph view" amended by ADR-0056 (Proposed, 2026-11-20): a Board
+  memory folder are written without review. Amended again by ADR-0071 (2026-12-30): the user can
+  approve all changes from one app. "No graph view" amended by ADR-0056 (Proposed, 2026-11-20): a Board
   view of notes and their links, separate from the Connections panel.
 - **Date:** 2026-11-02
 - **Deciders:** owner
